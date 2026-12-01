@@ -1,6 +1,7 @@
-import { theme } from '../theme';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
+import { Check, ChevronDown, ClipboardCheck, Plus, RotateCcw, Search } from 'lucide-react-native';
+import { formatMoney } from '@shared/money-format';
 import { HcApiError } from '../api/hc-client';
 import { clientFrom } from '../api/products-api';
 import {
@@ -15,14 +16,17 @@ import { listSuppliers, SupplierSummary } from '../api/suppliers-api';
 import { cloudMode } from '../offline/cloud-mode';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
-import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
+import { Pressable } from '../ui/Pressable';
+import { useColors } from '../theme/ThemeProvider';
 import { ConnectionSettings } from '../types/scanner.types';
 import type { InvoiceFromBill } from '../navigation/FeatureScreen';
 import { BillPreview } from '../suppliers/BillPreview';
 import { linkAfterPurchase } from '../suppliers/bills-inbox';
 import { PurchaseLineEditor } from './PurchaseLineEditor';
+import { CheckRow } from './CheckRow';
+import { DateField } from '../kit/DateField';
 import {
   buildDescription,
   issueForInvoice,
@@ -35,9 +39,20 @@ import {
   toApiLine,
   today,
 } from './supplier-purchase-form';
-import { FormScreen } from '../ui/FormScreen';
-import { PageTitle } from '../ui/ScreenHeader';
-import { IconTile } from '../ui/Stats';
+import {
+  Avatar,
+  BottomSheet,
+  ChoiceChip,
+  DockedBar,
+  EntityRow,
+  EntityRowSkeleton,
+  FormBlock,
+  InfoRows,
+  InlineError,
+  PrimaryButton,
+  RowGroup,
+  displayDate,
+} from '../kit';
 
 interface SupplierPurchaseScreenProps {
   connection: ConnectionSettings;
@@ -282,322 +297,291 @@ export function SupplierPurchaseScreen({
     setStep('DETAILS');
   };
 
-  return (
-    <FormScreen>
-      {fromBill && step !== 'DONE' ? (
-        <View style={{ gap: 6 }}>
-          <Text style={styles.label}>Bill photo</Text>
-          <BillPreview bill={{ id: fromBill.billId, branchId: fromBill.billBranchId }} compact />
-        </View>
-      ) : null}
-      <PageTitle title="Supplier purchase" subtitle={supplier?.name} />
-      {banner ? <StatusBanner tone={banner.tone} message={banner.message} /> : null}
+  const colors = useColors();
+  const [more, setMore] = useState(false);
+  const billed = moneyMinorUnits(billedTotal, currency);
+  const billedDisplay = billed === null ? null : formatMoney(moneyText(billed, currency), currency);
 
-      {step === 'SUPPLIER' && (
-        <View style={styles.section}>
-          <Text style={styles.step}>1 of 3 · Choose supplier</Text>
-          <AppInput
-            label="Search suppliers"
-            value={supplierFilter}
-            onChangeText={setSupplierFilter}
-            placeholder="Name or phone"
-          />
-          {!suppliers && !banner ? <ActivityIndicator color={theme.colors.brand} /> : null}
-          {!suppliers && banner ? (
-            <AppButton
-              label="Retry"
+  if (step === 'DONE')
+    return (
+      <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-4 px-4 pb-10 pt-8" contentContainerStyle={PAGE}>
+        <View className="items-center gap-2">
+          <View className="h-16 w-16 items-center justify-center rounded-full bg-emerald-100">
+            <Check size={32} color={colors['emerald-600']} />
+          </View>
+          <Text className="text-center font-sans-bold text-xl">{queued ? 'Purchase saved' : 'Purchase recorded'}</Text>
+          {created ? (
+            <Text className="font-sans-extrabold text-3xl" style={{ fontVariant: ['tabular-nums'] }}>
+              {formatMoney(created.amount, created.currency)}
+            </Text>
+          ) : null}
+          {queued && receiptNumber.trim() ? (
+            <Text className="text-center text-sm text-muted-foreground">{`The shop PC checks invoice ${receiptNumber.trim()} for duplicates`}</Text>
+          ) : null}
+          {created ? <Text className="text-center text-sm text-muted-foreground">Use Pay supplier to record money paid</Text> : null}
+        </View>
+        {queued ? <OutboxStatus id={queued} /> : null}
+        {billResult ? (
+          billResult.linked ? (
+            <View className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+              <Text className="text-sm text-emerald-700">{billResult.message}</Text>
+            </View>
+          ) : (
+            <InlineError message={billResult.message} />
+          )
+        ) : created?.supplierReceivingId ? (
+          <Text className="text-center text-xs text-muted-foreground">Attach a bill photo from Bill photo or the Bills inbox</Text>
+        ) : null}
+        <View className="flex-row gap-3">
+          {!fromBill ? (
+            <PrimaryButton
+              label="Another"
+              icon={RotateCcw}
+              variant="outline"
               onPress={() => {
-                setBanner(null);
-                setSupplierRetry((value) => value + 1);
+                setQueued(null);
+                recordAnother();
               }}
             />
           ) : null}
-          {suppliers?.length === 0 ? <Text style={styles.muted}>No suppliers found</Text> : null}
-          {filteredSuppliers.map((item) => (
-            <Pressable
-              key={item.id}
-              style={styles.supplierRow}
+          <PrimaryButton label="Done" onPress={onDone} />
+        </View>
+      </ScrollView>
+    );
+
+  return (
+    <View className="flex-1 bg-background">
+      <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
+        {fromBill ? (
+          <FormBlock title="Bill photo">
+            <BillPreview bill={{ id: fromBill.billId, branchId: fromBill.billBranchId }} compact />
+          </FormBlock>
+        ) : null}
+        {banner && step !== 'SUPPLIER' ? <InlineError message={banner.message} /> : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={supplier ? `Supplier ${supplier.name}, change` : 'Choose supplier'}
+          onPress={() => {
+            setSupplier(null);
+            setStep('SUPPLIER');
+          }}
+          className="min-h-16 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2 active:bg-muted"
+        >
+          {supplier ? <Avatar name={supplier.name} /> : null}
+          <View className="min-w-0 flex-1">
+            <Text className="text-xs text-muted-foreground">Supplier</Text>
+            <Text numberOfLines={1} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+              {supplier?.name ?? 'Choose supplier'}
+            </Text>
+          </View>
+          <ChevronDown size={20} color={colors['slate-500']} />
+        </Pressable>
+
+        {supplier ? (
+          <>
+            <FormBlock title="Invoice">
+              <AppInput label="Receipt / invoice no." value={receiptNumber} onChangeText={setReceiptNumber} maxLength={200} />
+              <View className="flex-row flex-wrap gap-2">
+                <DateField testID="invoice-date" label="Date" value={transactionDate} onChange={setTransactionDate} />
+                <DateField testID="invoice-due" label="Due" value={dueDate} onChange={setDueDate} optional quick="future" />
+              </View>
+              <View className="flex-row gap-2">
+                {(['USD', 'LBP'] as PurchaseCurrency[]).map((value) => (
+                  <ChoiceChip key={value} label={value} selected={currency === value} onPress={() => chooseCurrency(value)} />
+                ))}
+              </View>
+              <CheckRow checked={receiveStock} label="Receive stock now" hint="Product lines only" onPress={() => setReceiveStock((value) => !value)} />
+            </FormBlock>
+
+            <FormBlock title={`Lines · ${lines.length}`}>
+              {lines.map((line, index) => (
+                <PurchaseLineEditor
+                  key={line.key}
+                  line={line}
+                  index={index}
+                  currency={currency}
+                  receiveStock={receiveStock}
+                  usedProductIds={
+                    new Set(
+                      lines
+                        .filter((other) => other.key !== line.key)
+                        .map((other) => other.product?.id)
+                        .filter((id): id is string => Boolean(id))
+                    )
+                  }
+                  client={client}
+                  onSessionInvalid={onSessionInvalid}
+                  onChange={updateLine}
+                  onRemove={() => removeLine(line.key)}
+                  canRemove={lines.length > 1}
+                />
+              ))}
+              <View className="flex-row">
+                <PrimaryButton
+                  label="Add line"
+                  icon={Plus}
+                  variant="outline"
+                  disabled={lines.length >= 100}
+                  onPress={() => setLines((current) => [...current, newPurchaseLine(newKey())])}
+                />
+              </View>
+              <Text className="text-xs text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>
+                {`Line amounts entered: ${formatMoney(moneyText(quotedSubtotal, currency), currency)} · VAT may change it`}
+              </Text>
+            </FormBlock>
+
+            <FormBlock title="Total on the supplier invoice">
+              <View className="flex-row items-center gap-3 rounded-2xl bg-muted px-4">
+                <Text className="font-sans-bold text-3xl text-muted-foreground">{currency === 'USD' ? '$' : 'LBP'}</Text>
+                <TextInput
+                  testID="invoice-total"
+                  accessibilityLabel={`Invoice total in ${currency}`}
+                  value={billedTotal}
+                  onChangeText={setBilledTotal}
+                  keyboardType="decimal-pad"
+                  placeholder={currency === 'USD' ? '0.00' : '0'}
+                  placeholderTextColor={colors['slate-400']}
+                  className="h-16 min-w-0 flex-1 font-sans-bold text-3xl text-foreground"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                />
+              </View>
+            </FormBlock>
+
+            {more || description || reference || notes ? (
+              <FormBlock title="Details">
+                <AppInput label="Description (optional)" value={description} onChangeText={setDescription} multiline maxLength={500} hint={`Suggested: ${generatedDescription || '—'}`} />
+                <AppInput label="Reference (optional)" value={reference} onChangeText={setReference} maxLength={200} />
+                <AppInput label="Notes (optional)" value={notes} onChangeText={setNotes} multiline maxLength={2000} />
+              </FormBlock>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={() => setMore(true)} className="h-11 justify-center">
+                <Text className="font-sans-semibold text-sm text-primary">Add description, reference or notes</Text>
+              </Pressable>
+            )}
+          </>
+        ) : null}
+      </ScrollView>
+
+      {supplier ? (
+        <DockedBar>
+          <PrimaryButton testID="invoice-review" label="Review" icon={ClipboardCheck} loading={reviewing} onPress={() => void review()} />
+        </DockedBar>
+      ) : null}
+
+      <BottomSheet visible={step === 'SUPPLIER'} onClose={() => (supplier ? setStep('DETAILS') : onDone())} title="Choose supplier">
+        <View className="gap-3">
+          {banner ? <InlineError message={banner.message} onRetry={!suppliers ? () => { setBanner(null); setSupplierRetry((value) => value + 1); } : undefined} /> : null}
+          <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
+            <Search size={18} color={colors['slate-500']} />
+            <TextInput
+              accessibilityLabel="Search suppliers"
+              value={supplierFilter}
+              onChangeText={setSupplierFilter}
+              placeholder="Name or phone"
+              placeholderTextColor={colors['slate-400']}
+              className="h-full flex-1 text-base text-foreground"
+            />
+          </View>
+          {!suppliers && !banner ? (
+            <RowGroup>
+              <EntityRowSkeleton count={3} />
+            </RowGroup>
+          ) : null}
+          {suppliers?.length === 0 ? <Text className="py-6 text-center text-sm text-muted-foreground">No suppliers found</Text> : null}
+          {filteredSuppliers.length ? (
+            <View className="overflow-hidden rounded-2xl border border-border">
+              {filteredSuppliers.map((item, index) => (
+                <View key={item.id} className={index ? 'border-t border-border' : undefined}>
+                  <EntityRow
+                    name={item.name}
+                    meta={item.phone ?? 'Supplier'}
+                    onPress={() => {
+                      setSupplier(item);
+                      setBanner(null);
+                      setStep('DETAILS');
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={step === 'REVIEW' && Boolean(supplier)}
+        onClose={() => {
+          setBanner(null);
+          setStep('DETAILS');
+        }}
+        title="Check the invoice"
+        footer={
+          <>
+            <PrimaryButton
+              label="Edit"
+              variant="outline"
               onPress={() => {
-                setSupplier(item);
                 setBanner(null);
                 setStep('DETAILS');
               }}
-            >
-              <Text style={styles.supplierName}>{item.name}</Text>
-              {item.phone ? <Text style={styles.muted}>{item.phone}</Text> : null}
-            </Pressable>
-          ))}
-          <AppButton label="Close" variant="secondary" onPress={onDone} />
-        </View>
-      )}
-
-      {step === 'DETAILS' && supplier && (
-        <View style={styles.section}>
-          <Text style={styles.step}>2 of 3 · Invoice details</Text>
-          <Text style={styles.supplierName}>{supplier.name}</Text>
-          <AppInput
-            label="Receipt / invoice no."
-            value={receiptNumber}
-            onChangeText={setReceiptNumber}
-            maxLength={200}
-          />
-          <AppInput
-            label="Purchase date (YYYY-MM-DD)"
-            value={transactionDate}
-            onChangeText={setTransactionDate}
-            keyboardType="numbers-and-punctuation"
-            maxLength={10}
-          />
-          <AppInput
-            label="Due date (optional)"
-            value={dueDate}
-            onChangeText={setDueDate}
-            keyboardType="numbers-and-punctuation"
-            maxLength={10}
-          />
-          <Text style={styles.label}>Currency</Text>
-          <View style={styles.choiceRow}>
-            {(['USD', 'LBP'] as PurchaseCurrency[]).map((value) => (
-              <Pressable
-                key={value}
-                style={[styles.choice, currency === value && styles.selected]}
-                onPress={() => chooseCurrency(value)}
-              >
-                <Text style={styles.choiceText}>{value}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <Pressable
-            style={styles.toggle}
-            onPress={() => setReceiveStock((value) => !value)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: receiveStock }}
-          >
-            <Text style={styles.mark}>{receiveStock ? '☑' : '□'}</Text>
-            <View style={styles.flex}>
-              <Text style={styles.label}>Receive stock now</Text>
-              <Text style={styles.muted}>Applies to product lines only</Text>
-            </View>
-          </Pressable>
-          <Text style={styles.label}>Lines</Text>
-          {lines.map((line, index) => (
-            <PurchaseLineEditor
-              key={line.key}
-              line={line}
-              index={index}
-              currency={currency}
-              receiveStock={receiveStock}
-              usedProductIds={
-                new Set(
-                  lines
-                    .filter((other) => other.key !== line.key)
-                    .map((other) => other.product?.id)
-                    .filter((id): id is string => Boolean(id))
-                )
-              }
-              client={client}
-              onSessionInvalid={onSessionInvalid}
-              onChange={updateLine}
-              onRemove={() => removeLine(line.key)}
-              canRemove={lines.length > 1}
             />
-          ))}
-          <AppButton
-            label="Add line"
-            variant="secondary"
-            disabled={lines.length >= 100}
-            onPress={() => setLines((current) => [...current, newPurchaseLine(newKey())])}
-          />
-          <Text style={styles.muted}>
-            Entered line amounts (VAT may change the line sum): {currency}{' '}
-            {moneyText(quotedSubtotal, currency)}
-          </Text>
-          <AppInput
-            label="Total on supplier invoice"
-            value={billedTotal}
-            onChangeText={setBilledTotal}
-            keyboardType="decimal-pad"
-          />
-          <AppInput
-            label="Description (optional)"
-            value={description}
-            onChangeText={setDescription}
-            multiline
-            maxLength={500}
-            hint={`Suggested: ${generatedDescription || '—'}`}
-          />
-          <AppInput
-            label="Reference (optional)"
-            value={reference}
-            onChangeText={setReference}
-            maxLength={200}
-          />
-          <AppInput
-            label="Notes (optional)"
-            value={notes}
-            onChangeText={setNotes}
-            multiline
-            maxLength={2000}
-          />
-          <AppButton label="Review invoice" onPress={() => void review()} loading={reviewing} />
-          <AppButton
-            label="Change supplier"
-            variant="secondary"
-            onPress={() => {
-              setSupplier(null);
-              setStep('SUPPLIER');
-            }}
-          />
-        </View>
-      )}
-
-      {step === 'REVIEW' && supplier && (
-        <View style={styles.section}>
-          <Text style={styles.step}>3 of 3 · Review</Text>
-          <View style={styles.summary}>
-            <Text style={styles.supplierName}>{supplier.name}</Text>
-            <Text style={styles.muted}>
-              Invoice: {receiptNumber.trim() || '—'} · {transactionDate}
+            <PrimaryButton
+              testID="invoice-confirm"
+              label="Record"
+              tone="success"
+              loading={submitting}
+              disabled={duplicateReceipt && !duplicateConfirmed}
+              onPress={() => void submit()}
+            />
+          </>
+        }
+      >
+        <View className="gap-3">
+          {banner ? <InlineError message={banner.message} /> : null}
+          <View className="items-center gap-0.5 rounded-2xl bg-muted py-4">
+            <Text className="text-xs text-muted-foreground">{`Posted total (${currency})`}</Text>
+            <Text className="font-sans-extrabold text-3xl" style={{ fontVariant: ['tabular-nums'] }}>
+              {billedDisplay ?? `${currency} ${billedTotal}`}
             </Text>
-            <Text style={styles.muted}>Due: {dueDate || 'No due date'}</Text>
-            <Text style={styles.muted}>
-              Stock: {receiveStock ? 'Receive now' : 'Do not receive'}
-            </Text>
+            <Text className="text-xs text-muted-foreground">No payment is recorded here</Text>
+          </View>
+          <InfoRows
+            rows={[
+              ['Supplier', supplier?.name],
+              ['Invoice', receiptNumber.trim() || '—'],
+              ['Date', displayDate(transactionDate)],
+              ['Due', dueDate ? displayDate(dueDate) : 'No due date'],
+              ['Stock', receiveStock ? 'Receive now' : 'Do not receive'],
+            ]}
+          />
+          <View className="overflow-hidden rounded-2xl border border-border bg-card">
             {lines.map((line, index) => (
-              <View key={line.key} style={styles.reviewLine}>
-                <Text style={styles.label}>
-                  {index + 1}.{' '}
-                  {line.kind === 'MANUAL'
-                    ? line.description
-                    : `${line.product?.name} × ${line.quantity}`}
-                </Text>
-                <Text style={styles.muted}>
-                  {currency} {moneyText(lineSubtotal(line, currency) ?? 0, currency)} ·{' '}
-                  {line.priceIncludesVat ? 'VAT included' : 'VAT added'}
-                </Text>
+              <View key={line.key} className={index ? 'gap-0.5 border-t border-border px-4 py-3' : 'gap-0.5 px-4 py-3'}>
+                <View className="flex-row items-start gap-3">
+                  <Text numberOfLines={2} className="min-w-0 flex-1 font-sans-semibold text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                    {line.kind === 'MANUAL' ? line.description : `${line.product?.name} × ${line.quantity}`}
+                  </Text>
+                  <Text className="font-sans-semibold text-sm" style={{ fontVariant: ['tabular-nums'] }}>
+                    {formatMoney(moneyText(lineSubtotal(line, currency) ?? 0, currency), currency)}
+                  </Text>
+                </View>
+                <Text className="text-xs text-muted-foreground">{line.priceIncludesVat ? 'VAT included' : 'VAT added'}</Text>
               </View>
             ))}
-            <Text style={styles.total}>
-              Posted total: {currency} {billedTotal}
-            </Text>
-            <Text style={styles.muted}>No payment is recorded here</Text>
           </View>
           {duplicateReceipt ? (
-            <StatusBanner
-              tone="warning"
-              message="This invoice number already exists for this supplier. Check before recording"
-            />
+            <>
+              <View className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2">
+                <Text className="text-sm text-amber-800">This invoice number already exists for this supplier. Check before recording.</Text>
+              </View>
+              <CheckRow checked={duplicateConfirmed} label="I checked the existing invoice" onPress={() => setDuplicateConfirmed((value) => !value)} />
+            </>
           ) : null}
-          {duplicateReceipt ? (
-            <Pressable
-              style={styles.toggle}
-              onPress={() => setDuplicateConfirmed((value) => !value)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: duplicateConfirmed }}
-            >
-              <Text style={styles.mark}>{duplicateConfirmed ? '☑' : '□'}</Text>
-              <Text style={styles.label}>I checked the existing invoice</Text>
-            </Pressable>
-          ) : null}
-          <AppButton
-            label="Record invoice"
-            onPress={() => void submit()}
-            loading={submitting}
-            disabled={duplicateReceipt && !duplicateConfirmed}
-          />
-          <AppButton
-            label="Edit details"
-            variant="secondary"
-            onPress={() => {
-              setBanner(null);
-              setStep('DETAILS');
-            }}
-          />
         </View>
-      )}
-
-      {step === 'DONE' && queued && (
-        <View style={styles.done}>
-          <Text style={styles.title}>Purchase saved</Text>
-          {receiptNumber.trim() ? (
-            <Text style={styles.muted}>The shop PC checks invoice {receiptNumber.trim()} for duplicates when it records it</Text>
-          ) : null}
-          <OutboxStatus id={queued} />
-          {!fromBill && <AppButton label="Record another" onPress={() => { setQueued(null); recordAnother(); }} />}
-          <AppButton label="Done" variant="secondary" onPress={onDone} />
-        </View>
-      )}
-      {step === 'DONE' && created && (
-        <View style={styles.done}>
-          <IconTile icon="checkmark-circle" tone="success" size={64} />
-          <Text style={styles.title}>Purchase recorded</Text>
-          <Text style={styles.total}>
-            {created.currency} {created.amount}
-          </Text>
-          <Text style={styles.muted}>Use Supplier payment to record money paid</Text>
-          {billResult ? (
-            <StatusBanner
-              tone={billResult.linked ? 'info' : 'warning'}
-              message={billResult.message}
-            />
-          ) : created.supplierReceivingId ? (
-            <Text style={styles.muted}>
-              A bill photo can be attached from Supplier bill or the bills inbox
-            </Text>
-          ) : null}
-          {!fromBill && <AppButton label="Record another" onPress={recordAnother} />}
-          <AppButton label="Done" variant="secondary" onPress={onDone} />
-        </View>
-      )}
-    </FormScreen>
+      </BottomSheet>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  title: { ...theme.text.headline, color: theme.colors.text },
-  section: { gap: 12 },
-  step: { color: theme.colors.brand, fontSize: 13, fontWeight: '800' },
-  supplierRow: {
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  supplierName: { color: theme.colors.text, fontSize: 18, fontWeight: '800' },
-  muted: { color: theme.colors.muted, fontSize: 12, lineHeight: 18 },
-  label: { color: theme.colors.muted, fontSize: 14, fontWeight: '700' },
-  choiceRow: { flexDirection: 'row', gap: 9 },
-  choice: {
-    flex: 1,
-    padding: 14,
-    alignItems: 'center',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-  },
-  selected: { backgroundColor: theme.colors.brandSoft, borderColor: theme.colors.brand },
-  choiceText: { color: theme.colors.text, fontWeight: '800' },
-  toggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 8,
-    backgroundColor: theme.colors.surface,
-    borderRadius: 10,
-  },
-  mark: { color: theme.colors.brand, fontSize: 22 },
-  flex: { flex: 1, gap: 2 },
-  summary: {
-    padding: 16,
-    gap: 10,
-    borderRadius: 14,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.brandSoft,
-  },
-  reviewLine: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: theme.colors.border },
-  total: { color: theme.colors.brand, fontSize: 19, fontWeight: '900' },
-  done: { flex: 1, minHeight: 400, justifyContent: 'center', gap: 14 },
-});
+const PAGE = { width: '100%', maxWidth: 640, alignSelf: 'center' } as const;

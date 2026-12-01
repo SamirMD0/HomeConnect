@@ -1,14 +1,16 @@
 import { forwardRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
+import { Pressable, TextInput, type TextInputProps, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { theme } from '../theme';
+import { cn } from '../lib/utils';
+import { Text } from '../components/ui/text';
+import { useColors } from '../theme/ThemeProvider';
 
 export interface TextFieldProps extends TextInputProps {
   label: string;
   /** Adds a red asterisk; screen readers hear "required". */
   required?: boolean;
   hint?: string;
-  /** Replaces the hint and turns the border red. */
+  /** Replaces the hint and turns the edge red. */
   error?: string | null;
   icon?: keyof typeof Ionicons.glyphMap;
   /** Visually hide the label (search boxes); screen readers still read it. */
@@ -16,48 +18,34 @@ export interface TextFieldProps extends TextInputProps {
 }
 
 /**
- * Filled light-blue field with the label above (Noble reference). Focus turns
- * the border brand blue; `secureTextEntry` adds a show/hide eye.
+ * Redesign field: filled, borderless until focus (blue ring), label above.
+ * `secureTextEntry` adds a show/hide eye.
  */
 export const TextField = forwardRef<TextInput, TextFieldProps>(function TextField(
-  {
-    label,
-    required,
-    hint,
-    error,
-    icon,
-    hideLabel,
-    secureTextEntry,
-    style,
-    onFocus,
-    onBlur,
-    editable = true,
-    ...props
-  },
+  { label, required, hint, error, icon, hideLabel, secureTextEntry, style, onFocus, onBlur, editable = true, ...props },
   ref
 ) {
+  const colors = useColors();
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const secure = Boolean(secureTextEntry);
   return (
-    <View style={styles.group}>
+    <View className="gap-1.5">
       {hideLabel ? null : (
-        <Text style={styles.label}>
+        <Text className="font-sans-medium text-sm text-muted-foreground">
           {label}
-          {required ? <Text style={styles.required}> *</Text> : null}
+          {required ? <Text className="text-danger"> *</Text> : null}
         </Text>
       )}
       <View
-        style={[
-          styles.box,
-          focused && styles.focused,
-          error ? styles.errored : null,
-          !editable && styles.disabled,
-        ]}
+        className={cn(
+          'min-h-12 flex-row items-center gap-2.5 rounded-xl border px-3.5',
+          focused ? 'border-ring bg-card' : 'border-transparent bg-muted',
+          error && 'border-danger',
+          !editable && 'opacity-60'
+        )}
       >
-        {icon ? (
-          <Ionicons name={icon} size={20} color={theme.colors.muted} accessible={false} />
-        ) : null}
+        {icon ? <Ionicons name={icon} size={19} color={colors['muted-foreground']} accessible={false} /> : null}
         <TextInput
           ref={ref}
           {...props}
@@ -65,9 +53,9 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
           secureTextEntry={secure && !revealed}
           accessibilityLabel={`${label}${required ? ', required' : ''}`}
           accessibilityHint={error ?? hint}
-          placeholderTextColor={theme.colors.placeholder}
-          selectionColor={theme.colors.brand}
-          cursorColor={theme.colors.brand}
+          placeholderTextColor={colors['slate-400']}
+          selectionColor={colors.primary}
+          cursorColor={colors.primary}
           onFocus={(event) => {
             setFocused(true);
             onFocus?.(event);
@@ -76,64 +64,35 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
             setFocused(false);
             onBlur?.(event);
           }}
-          style={[styles.input, style]}
+          style={[
+            { flex: 1, minHeight: 46, paddingVertical: 10, fontSize: 16, fontFamily: 'PlusJakartaSans_400Regular', color: colors.foreground },
+            style,
+          ]}
         />
         {secure ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={
-              revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`
-            }
+            accessibilityLabel={revealed ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
             onPress={() => setRevealed((value) => !value)}
             hitSlop={8}
-            style={styles.eye}
+            className="-mr-2 h-10 w-10 items-center justify-center"
           >
             <Ionicons
               name={revealed ? 'eye-outline' : 'eye-off-outline'}
-              size={22}
-              color={theme.colors.muted}
+              size={21}
+              color={colors['muted-foreground']}
               accessible={false}
             />
           </Pressable>
         ) : null}
       </View>
       {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <Text accessibilityRole="alert" className="text-xs text-danger">
           {error}
         </Text>
       ) : hint ? (
-        <Text style={styles.hint}>{hint}</Text>
+        <Text className="text-xs text-muted-foreground">{hint}</Text>
       ) : null}
     </View>
   );
-});
-
-const styles = StyleSheet.create({
-  group: { gap: 6 },
-  label: { ...theme.text.label, color: theme.colors.text },
-  required: { color: theme.colors.danger },
-  box: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    borderRadius: theme.radius.sm,
-    borderWidth: 1.5,
-    borderColor: theme.colors.fieldBorder,
-    backgroundColor: theme.colors.field,
-  },
-  focused: { borderColor: theme.colors.brand, backgroundColor: theme.colors.surface },
-  errored: { borderColor: theme.colors.danger },
-  disabled: { backgroundColor: theme.colors.neutralSoft, borderColor: theme.colors.border },
-  input: {
-    flex: 1,
-    minHeight: 48,
-    ...theme.text.body,
-    color: theme.colors.text,
-    paddingVertical: 10,
-  },
-  eye: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
-  hint: { ...theme.text.caption, color: theme.colors.muted },
-  error: { ...theme.text.caption, color: theme.colors.danger },
 });

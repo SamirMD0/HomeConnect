@@ -92,6 +92,14 @@ export interface CustomerRead extends CustomerSummary {
     overdueAmount: string;
     totalPaid: string;
     tier: string;
+    /** Sent by the PC's receivables projection (customers.service.ts); optional for older PCs. */
+    tierReason?: string;
+    overdueItemCount?: number;
+    maxOverdueDays?: number;
+    nextDueDate?: string | null;
+    lastPaymentDate?: string | null;
+    openDebtCount?: number;
+    activePlanCount?: number;
   } | null;
 }
 export interface CustomerFinancialRead {

@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useColors } from '../theme/ThemeProvider';
 import { StyleSheet, Text, View } from 'react-native';
 import { theme } from '../theme';
 
@@ -27,7 +28,7 @@ export function Badge({
   tone?: Tone;
   icon?: keyof typeof Ionicons.glyphMap;
 }) {
-  const colors = toneColors[tone];
+  const colors = useToneColors()[tone];
   return (
     <View style={[styles.badge, { backgroundColor: colors.bg }]}>
       {icon ? <Ionicons name={icon} size={12} color={colors.fg} accessible={false} /> : null}
@@ -61,3 +62,15 @@ const styles = StyleSheet.create({
   },
   text: { ...theme.text.caption, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });
+
+/** Theme-aware toneColors (light/dark). Prefer this in new and redesigned code. */
+export function useToneColors(): Record<Tone, { fg: string; bg: string; solid: string }> {
+  const c = useColors();
+  return {
+    brand: { fg: c['brand-700']!, bg: c['brand-50']!, solid: c.primary! },
+    success: { fg: c['emerald-700']!, bg: c['emerald-50']!, solid: c['emerald-600']! },
+    warning: { fg: c['amber-700']!, bg: c['amber-50']!, solid: c['amber-500']! },
+    danger: { fg: c['red-700']!, bg: c['red-50']!, solid: c.danger! },
+    neutral: { fg: c['slate-600']!, bg: c.muted!, solid: c['slate-500']! },
+  };
+}

@@ -1,174 +1,192 @@
 import { useState } from 'react';
-import { useRouter } from 'expo-router';
-import { StyleSheet, View, Text } from 'react-native';
-import { FigureUpdated } from '../offline/figure-ui';
-import { formatMoney } from '@shared/money-format';
+import { useQuery } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { FlatList, RefreshControl, View } from 'react-native';
 import {
   getReceivablesPage,
+  getReceivablesSummary,
   overdueTiers,
-  receivableTierLabels,
-  receivableTierOrder,
   type ReceivableItem,
   type ReceivablesPage,
   type ReceivableSort,
-  type ReceivablesSummary,
   type ReceivableTier,
 } from '../api/receivables-api';
-import { ListRow } from '../components/ListRow';
-import { MoneyText } from '../components/MoneyText';
 import { SearchBar } from '../components/SearchBar';
-import { LookupList } from '../lookup/LookupList';
-import { SelectFilter, useDebouncedSearch } from '../lookup/FilterControls';
+import { Text } from '../components/ui/text';
+import { useDebouncedSearch } from '../lookup/FilterControls';
 import { useLookup, useLookupPages } from '../lookup/useLookup';
-import { theme } from '../theme';
-import { Badge, type Tone } from '../ui/Badge';
-import { HeroCard, StatRow } from '../ui/Stats';
+import { FigureUpdated } from '../offline/figure-ui';
+import { cloudMode } from '../offline/cloud-mode';
+import { refreshFromUser } from '../offline/sync-status';
+import { useColors } from '../theme/ThemeProvider';
+import { cn } from '../lib/utils';
+import {
+  EntityRow,
+  EntityRowSkeleton,
+  FilterSheet,
+  InlineError,
+  KpiStrip,
+  SegmentBar,
+  StatusChips,
+  activeFilterCount,
+} from '../kit';
+import { useCustomerQuickActions } from '../lookup/screens/CustomersScreen';
+import { receivableKpis, receivableRow, standingFromParam, tiersFor, agingSegments, type Standing } from './receivables-model';
 
-/** Badge tone by how late a customer is, matching the PC standing chips. */
-const tierTone: Record<ReceivableTier, Tone> = {
-  CRITICAL: 'danger',
-  SEVERE: 'danger',
-  LATE: 'warning',
-  WATCH: 'warning',
-  CURRENT: 'brand',
-  NO_ACTIVITY: 'neutral',
-};
-
-type Standing = 'all' | 'overdue' | ReceivableTier;
-const standingOptions = [
-  { value: 'all', label: 'All' },
-  { value: 'overdue', label: 'Overdue' },
-  ...receivableTierOrder.map((tier) => ({ value: tier, label: receivableTierLabels[tier] })),
-];
+const sortDefault = { sort: 'outstanding' };
 const sortOptions: { value: ReceivableSort; label: string }[] = [
   { value: 'outstanding', label: 'Amount owed' },
   { value: 'overdue', label: 'Days overdue' },
   { value: 'name', label: 'Name' },
 ];
-const tiersFor = (standing: Standing): ReceivableTier[] =>
-  standing === 'all' ? [] : standing === 'overdue' ? overdueTiers : [standing];
 
-export function TierBadge({ tier }: { tier: ReceivableTier }) {
-  return <Badge tone={tierTone[tier]} label={receivableTierLabels[tier]} />;
-}
+/**
+ * Receivables: who owes money, worst first. The aging bar is the PC's own
+ * count of customers per standing (Watch ≤30 days late, Late 31–60,
+ * Severe 61–90, Critical 90+); tapping a part filters the list on the PC.
+ * `?standing=overdue` (Home's "Late customers") still opens it filtered.
+ */
+export function ReceivablesScreen() {
+  const { client, key, session } = useLookup(),
+    router = useRouter(),
+    colors = useColors(),
+    quickActions = useCustomerQuickActions();
+  const params = useLocalSearchParams<{ standing?: string }>();
+  const [search, setSearch] = useState(''),
+    term = useDebouncedSearch(search),
+    [standing, setStanding] = useState<Standing>(standingFromParam(params.standing)),
+    [sheet, setSheet] = useState(false),
+    [sort, setSort] = useState(sortDefault);
+  const filters = { search: term, tiers: tiersFor(standing), sortBy: sort.sort as ReceivableSort };
+  const receivables = useLookupPages(key('receivables', filters), (page) => getReceivablesPage(client, filters, page), session.can('sell'));
+  const first = receivables.data?.pages[0] as ReceivablesPage | undefined;
+  // The tiles always show the whole book (same figure as Home and the hub),
+  // never the filtered page's totals.
+  const totals = useQuery({ queryKey: key('receivables-summary'), queryFn: () => getReceivablesSummary(client), enabled: session.can('sell') });
+  const summary = totals.data;
+  const items = receivables.data?.pages.flatMap((page) => page.items) ?? [];
+  const tierFocus = overdueTiers.includes(standing as ReceivableTier) ? standing : undefined;
 
-function Totals({ summary }: { summary: ReceivablesSummary }) {
+  const header = (
+    <View className="gap-3 pb-3">
+      <FigureUpdated at={first?.cloudSnapshot?.updatedAt} />
+      {summary ? (
+        <KpiStrip
+          items={receivableKpis(summary, standing).map((tile) => ({
+            ...tile,
+            onPress: () => setStanding(tile.key === 'owed' ? 'all' : 'overdue'),
+          }))}
+        />
+      ) : session.mode === 'cloud' && !receivables.isPending ? (
+        <Text className="text-sm text-muted-foreground">Waiting for the PC</Text>
+      ) : null}
+      {first?.tierCounts ? (
+        <View className="gap-2">
+          <Text className="font-sans-semibold text-sm text-muted-foreground">Customers by days late</Text>
+          <SegmentBar
+            segments={agingSegments(first.tierCounts)}
+            active={tierFocus}
+            onSelect={(tier) => setStanding((tier as Standing | undefined) ?? 'overdue')}
+          />
+        </View>
+      ) : null}
+      <StatusChips<'all' | 'overdue'>
+        chips={[
+          { value: 'all', label: 'All owing' },
+          { value: 'overdue', label: 'Overdue', count: summary?.customersOverdue },
+        ]}
+        value={standing === 'all' || standing === 'overdue' ? standing : ('' as 'all')}
+        onChange={setStanding}
+        onFilter={() => setSheet(true)}
+        activeFilters={activeFilterCount(sort, sortDefault)}
+      />
+      <SearchBar label="Search customers" placeholder="Name or phone" value={search} onChangeText={setSearch} />
+    </View>
+  );
+
   return (
-    <View style={styles.totals}>
-      <HeroCard
-        label="Total owed"
-        value={formatMoney(summary.totalOutstanding)}
-        caption={`${summary.customersWithBalance} of ${summary.customerCount} customers`}
+    <View className="flex-1 bg-background">
+      <FlatList<ReceivableItem>
+        data={items}
+        keyExtractor={(item) => `${item.branchId}:${item.customer.id}`}
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="px-4 pt-4 pb-28"
+        contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}
+        ListHeaderComponent={header}
+        renderItem={({ item, index }) => {
+          const row = receivableRow(item);
+          return (
+            <View
+              className={cn(
+                'overflow-hidden border-x border-border bg-card',
+                index === 0 ? 'rounded-t-2xl border-t' : 'border-t',
+                index === items.length - 1 && 'rounded-b-2xl border-b'
+              )}
+            >
+              <EntityRow
+                testID={`receivable-${item.customer.id}`}
+                name={item.customer.name}
+                meta={row.meta}
+                amount={row.amount}
+                amountTone={row.amountTone}
+                ring={row.ring}
+                pill={row.pill}
+                actions={quickActions(item.customer)}
+                onPress={() => router.push({ pathname: '/(tabs)/sell/customer/[id]', params: { id: item.customer.id } })}
+              />
+            </View>
+          );
+        }}
+        ListEmptyComponent={
+          receivables.isPending ? (
+            <View className="overflow-hidden rounded-2xl border border-border">
+              <EntityRowSkeleton count={5} />
+            </View>
+          ) : receivables.isError ? (
+            <InlineError message={receivables.error?.message ?? 'Receivables not loaded'} onRetry={() => void receivables.refetch()} />
+          ) : (
+            <Text className="py-10 text-center text-sm text-muted-foreground">
+              {standing === 'all' && !term ? 'No customer owes money' : 'No customers match'}
+            </Text>
+          )
+        }
+        ListFooterComponent={
+          receivables.isFetchNextPageError ? (
+            <View className="pt-3">
+              <InlineError message="More not loaded" onRetry={() => void receivables.fetchNextPage()} />
+            </View>
+          ) : receivables.isFetchingNextPage ? (
+            <View className="pt-3">
+              <EntityRowSkeleton count={1} />
+            </View>
+          ) : null
+        }
+        onEndReachedThreshold={0.4}
+        onEndReached={() => {
+          if (receivables.hasNextPage && !receivables.isFetchingNextPage) void receivables.fetchNextPage();
+        }}
+        refreshControl={
+          <RefreshControl
+            refreshing={receivables.isRefetching && !receivables.isFetchingNextPage}
+            tintColor={colors.primary}
+            onRefresh={() =>
+              void (async () => {
+                if (cloudMode()) await refreshFromUser();
+                await receivables.refetch();
+              })()
+            }
+          />
+        }
       />
-      <StatRow
-        icon="alert-circle-outline"
-        tone="danger"
-        title="Overdue"
-        detail={`${summary.customersOverdue} customers`}
-        value={formatMoney(summary.totalOverdue)}
-      />
-      <StatRow
-        icon="warning-outline"
-        tone="warning"
-        title="At risk"
-        detail="Severe or critical"
-        value={`${summary.atRiskCount} customers`}
+      <FilterSheet
+        visible={sheet}
+        onClose={() => setSheet(false)}
+        title="Sort"
+        values={sort}
+        defaults={sortDefault}
+        onApply={(values) => setSort(values as typeof sortDefault)}
+        sections={[{ key: 'sort', title: 'Sort by', options: sortOptions }]}
       />
     </View>
   );
 }
-
-/**
- * Receivables: who owes money, worst first. Same data and standings as the PC
- * Receivables page, for the branch chosen in the header.
- */
-export function ReceivablesScreen() {
-  const { client, key, session } = useLookup(),
-    router = useRouter();
-  const [search, setSearch] = useState(''),
-    term = useDebouncedSearch(search),
-    [standing, setStanding] = useState<Standing>('all'),
-    [sortBy, setSortBy] = useState<ReceivableSort>('outstanding');
-  const filters = { search: term, tiers: tiersFor(standing), sortBy };
-  const receivables = useLookupPages(
-    key('receivables', filters),
-    (page) => getReceivablesPage(client, filters, page),
-    session.can('sell')
-  );
-  // Every page carries the totals; the first one is enough.
-  const summary = (receivables.data?.pages[0] as ReceivablesPage | undefined)?.summary;
-  return (
-    <LookupList<ReceivableItem>
-      title="Receivables"
-      query={receivables}
-      itemKey={(item) => `${item.branchId}:${item.customer.id}`}
-      empty={
-        standing === 'all' && !term ? 'No customer owes money.' : 'Try another search or filter.'
-      }
-      header={
-        <>
-          {session.mode === 'cloud' && <Text>Branch totals · all customers</Text>}
-          <FigureUpdated
-            at={
-              (receivables.data?.pages[0] as ReceivablesPage | undefined)?.cloudSnapshot?.updatedAt
-            }
-          />
-          {summary ? (
-            <Totals summary={summary} />
-          ) : session.mode === 'cloud' ? (
-            <Text>Waiting for the first figures from the shop PC</Text>
-          ) : null}
-          <SearchBar
-            label="Search customers"
-            placeholder="Name or phone"
-            value={search}
-            onChangeText={setSearch}
-          />
-          <View style={styles.filters}>
-            <View style={styles.filter}>
-              <SelectFilter
-                label="Standing"
-                value={standing}
-                options={standingOptions}
-                onChange={(value) => setStanding(value as Standing)}
-              />
-            </View>
-            <View style={styles.filter}>
-              <SelectFilter
-                label="Sort"
-                value={sortBy}
-                options={sortOptions}
-                onChange={(value) => setSortBy(value as ReceivableSort)}
-              />
-            </View>
-          </View>
-        </>
-      }
-      renderItem={(item) => (
-        <ListRow
-          title={item.customer.name}
-          subtitle={`${item.tierReason}${item.customer.phone ? `\n${item.customer.phone}` : ''}`}
-          trailing={
-            <View style={styles.trailing}>
-              <MoneyText value={item.outstanding} />
-              <TierBadge tier={item.tier} />
-            </View>
-          }
-          onPress={() =>
-            router.push({
-              pathname: '/(tabs)/sell/customer/[id]',
-              params: { id: item.customer.id },
-            })
-          }
-        />
-      )}
-    />
-  );
-}
-
-const styles = StyleSheet.create({
-  totals: { gap: theme.spacing.sm },
-  filters: { flexDirection: 'row', gap: theme.spacing.sm },
-  filter: { flex: 1 },
-  trailing: { alignItems: 'flex-end', gap: 4 },
-});

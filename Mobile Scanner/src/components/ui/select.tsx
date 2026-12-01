@@ -1,9 +1,10 @@
 import * as SelectPrimitive from '@rn-primitives/select';
 import { Check, ChevronDown, type LucideIcon } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cn } from '../../lib/utils';
+import { useColors } from '../../theme/ThemeProvider';
 import { Text } from './text';
 
 export type SelectOption = { value: string; label: string };
@@ -36,6 +37,7 @@ export function Select({
   disabled?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const colors = useColors();
   const selected = options.find((option) => option.value === value);
   return (
     <SelectPrimitive.Root
@@ -49,19 +51,19 @@ export function Select({
           accessibilityRole="combobox"
           accessibilityLabel={`${label}: ${selected?.label ?? placeholder}`}
           className={cn(
-            'h-12 flex-row items-center gap-2 rounded-lg border border-input bg-card px-3 active:bg-slate-50',
+            'h-12 flex-row items-center gap-2 rounded-xl bg-muted px-3.5 active:bg-slate-200',
             disabled && 'opacity-50',
             triggerClassName
           )}
         >
-          {Icon ? <Icon size={18} color="#155AA3" /> : null}
+          {Icon ? <Icon size={18} color={colors['brand-700']} /> : null}
           <Text
             numberOfLines={1}
             className={cn('flex-1 text-base', selected ? 'font-sans-semibold text-foreground' : 'text-muted-foreground')}
           >
             {selected?.label ?? placeholder}
           </Text>
-          <ChevronDown size={18} color="#66777F" />
+          <ChevronDown size={18} color={colors['muted-foreground']} />
         </Pressable>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
@@ -70,7 +72,7 @@ export function Select({
             position="popper"
             sideOffset={6}
             insets={{ top: insets.top + 8, bottom: insets.bottom + 8, left: 12, right: 12 }}
-            style={styles.content}
+            style={{ ...styles.content, backgroundColor: colors.popover, borderColor: colors.border }}
           >
             <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
               {options.map((option) => (
@@ -84,19 +86,27 @@ export function Select({
   );
 }
 
+/**
+ * On web the item is a Radix option that selects on touch "click"; a Pressable
+ * inside it swallows that event, so taps (touch browsers, DevTools device mode)
+ * never chose anything. Web renders a plain View and lets Radix handle the press.
+ */
+const ItemBody = Platform.OS === 'web' ? View : Pressable;
+
 function SelectItem({ option, selected }: { option: SelectOption; selected: boolean }) {
+  const colors = useColors();
   return (
     <SelectPrimitive.Item value={option.value} label={option.label} asChild>
-      <Pressable
+      <ItemBody
         accessibilityRole="menuitem"
         accessibilityState={{ selected }}
-        className={cn('min-h-12 flex-row items-center gap-3 rounded-lg px-3 active:bg-brand-50', selected && 'bg-brand-50')}
+        className={cn('min-h-12 flex-row items-center gap-3 rounded-lg px-3 active:bg-brand-50', selected && 'bg-accent')}
       >
-        <View className="w-5 items-center">{selected ? <Check size={18} color="#1A6FC9" /> : null}</View>
-        <Text className={cn('flex-1 text-base', selected && 'font-sans-semibold text-brand-700')} numberOfLines={2}>
+        <View className="w-5 items-center">{selected ? <Check size={18} color={colors.primary} /> : null}</View>
+        <Text className={cn('flex-1 text-base', selected && 'font-sans-semibold text-accent-foreground')} numberOfLines={2}>
           {option.label}
         </Text>
-      </Pressable>
+      </ItemBody>
     </SelectPrimitive.Item>
   );
 }
@@ -116,12 +126,12 @@ const styles = StyleSheet.create({
   content: {
     minWidth: 220,
     maxWidth: 360,
-    backgroundColor: '#ffffff',
+    
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#DCE7EC',
+    
     padding: 4,
-    shadowColor: '#1B3548',
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.16,
     shadowRadius: 24,

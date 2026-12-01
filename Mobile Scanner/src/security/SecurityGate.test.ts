@@ -29,16 +29,11 @@ vi.mock('./SecurityProvider', () => ({
     record: { biometric: false, lockedUntil: 0 },
   }),
 }));
-vi.mock('../ui/AuthLayout', () => ({
-  AuthLayout: ({ children, title }: { children: ReactNode; title: string }) =>
-    createElement('section', {}, title, children),
+vi.mock('./LockScreen', () => ({
+  PinForm: () => createElement('section', {}, 'PIN'),
+  BiometricOffer: () => createElement('section', {}, 'BIOMETRIC'),
+  LockMessage: () => createElement('section', {}, 'LOCKED'),
 }));
-vi.mock('../components/AppInput', () => ({ AppInput: () => null }));
-vi.mock('../components/AppButton', () => ({
-  AppButton: ({ label }: { label: string }) => createElement('button', {}, label),
-}));
-vi.mock('../components/StatusBanner', () => ({ StatusBanner: () => null }));
-vi.mock('../offline/expo-db', () => ({ openLocalDb: vi.fn() }));
 import { SecurityGate } from './SecurityGate';
 beforeEach(() => {
   state.mode = 'cloud';

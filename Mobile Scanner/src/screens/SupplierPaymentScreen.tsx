@@ -1,27 +1,41 @@
-import { theme } from '../theme';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
+import { useLocalSearchParams } from 'expo-router';
+import { Image, ScrollView, TextInput, View } from 'react-native';
+import { Camera, Check, ChevronDown, ClipboardCheck, Image as ImageIcon, RotateCcw, Search } from 'lucide-react-native';
+import { formatMoney } from '@shared/money-format';
 import { cloudMode } from '../offline/cloud-mode';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { supplierPaymentAction, supplierBillAction } from '../offline/action-payloads';
-import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../ui/Pressable';
 import { HcApiError } from '../api/hc-client';
 import { clientFrom } from '../api/products-api';
 import { PaymentMethod, recordSupplierPayment } from '../api/supplier-transactions-api';
 import { listSuppliers, SupplierSummary } from '../api/suppliers-api';
-import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
 import { selectedBranchHeaders } from '../branches/branch-selection';
 import { receiptQueue, uploadFailureMessage } from '../services/receipt-queue';
 import { prepareReceiptPhoto } from '../services/receipt-photo';
 import { ConnectionSettings } from '../types/scanner.types';
-import { FormScreen } from '../ui/FormScreen';
-import { PageTitle } from '../ui/ScreenHeader';
-import { IconTile } from '../ui/Stats';
+import { useColors } from '../theme/ThemeProvider';
+import { localDate } from '../lookup/filters';
+import {
+  Avatar,
+  BottomSheet,
+  ChoiceChip,
+  DockedBar,
+  EntityRow,
+  EntityRowSkeleton,
+  FormBlock,
+  InfoRows,
+  InlineError,
+  PrimaryButton,
+  RowGroup,
+  displayDate,
+} from '../kit';
 
 interface SupplierPaymentScreenProps {
   connection: ConnectionSettings;
@@ -268,258 +282,217 @@ export function SupplierPaymentScreen({
     setStep('PICK_SUPPLIER');
   };
 
-  return (
-    <FormScreen>
-      <PageTitle
-        title="Pay supplier"
-        subtitle={supplier && step !== 'PICK_SUPPLIER' ? supplier.name : undefined}
-      />
+  // Opened from a supplier (profile, long-press): start with that supplier.
+  const { supplierId } = useLocalSearchParams<{ supplierId?: string }>();
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || !supplierId || !suppliers) return;
+    prefilled.current = true;
+    const match = suppliers.find((row) => row.id === supplierId);
+    if (match) {
+      setSupplier(match);
+      setStep('DETAILS');
+    }
+  }, [supplierId, suppliers]);
+  const [picking, setPicking] = useState(false);
+  const colors = useColors();
+  const pickerOpen = picking || (step === 'PICK_SUPPLIER' && !(supplierId && !suppliers));
 
-      {banner && <StatusBanner tone={banner.tone} message={banner.message} />}
-
-      {step === 'PICK_SUPPLIER' && (
-        <View style={styles.section}>
-          <Text style={styles.step}>1 of 3 · Choose supplier</Text>
-          <AppInput
-            label="Search suppliers"
-            value={filter}
-            onChangeText={setFilter}
-            placeholder="Name or phone"
-          />
-          {!suppliers ? (
-            <ActivityIndicator color={theme.colors.brand} />
-          ) : filteredSuppliers.length === 0 ? (
-            <Text style={styles.empty}>No suppliers found</Text>
-          ) : (
-            filteredSuppliers.map((row) => (
-              <Pressable
-                key={row.id}
-                onPress={() => {
-                  setSupplier(row);
-                  setBanner(null);
-                  setStep('DETAILS');
-                }}
-                style={({ pressed }) => [styles.supplierRow, pressed && styles.pressed]}
-              >
-                <Text style={styles.rowTitle}>{row.name}</Text>
-                {row.phone ? <Text style={styles.rowMeta}>{row.phone}</Text> : null}
-              </Pressable>
-            ))
-          )}
-          <AppButton label="Cancel" variant="secondary" onPress={onDone} />
+  if (step === 'DONE')
+    return (
+      <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-4 px-4 pb-10 pt-8" contentContainerStyle={PAGE}>
+        <View className="items-center gap-2">
+          {!cloudId ? (
+            <View className="h-16 w-16 items-center justify-center rounded-full bg-emerald-100">
+              <Check size={32} color={colors['emerald-600']} />
+            </View>
+          ) : null}
+          <Text className="text-center font-sans-bold text-xl">{cloudId ? 'Saved. Waiting for the shop PC' : 'Payment recorded'}</Text>
+          {supplier ? (
+            <Text className="text-center text-sm text-muted-foreground" style={{ writingDirection: 'auto' }}>
+              {`${formatMoney(String(numericAmount), currency)} · ${supplier.name}`}
+            </Text>
+          ) : null}
         </View>
-      )}
+        {cloudId ? <OutboxStatus id={cloudId} /> : null}
+        {cloudId && pages.length > 0 ? (
+          <PrimaryButton label="Save remaining bill photos" loading={submitting} onPress={() => void submit()} />
+        ) : null}
+        {billMessage ? (
+          billMessage === 'Bill photo attached' ? (
+            <View className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+              <Text className="text-sm text-emerald-700">{billMessage}</Text>
+            </View>
+          ) : (
+            <InlineError message={billMessage} />
+          )
+        ) : null}
+        <View className="flex-row gap-3">
+          <PrimaryButton label="Another" icon={RotateCcw} variant="outline" disabled={Boolean(cloudId) && submitting} onPress={recordAnother} />
+          <PrimaryButton label="Done" disabled={Boolean(cloudId) && submitting} onPress={onDone} />
+        </View>
+      </ScrollView>
+    );
 
-      {step === 'DETAILS' && supplier && (
-        <View style={styles.section}>
-          <Text style={styles.step}>2 of 3 · Payment details</Text>
-          <Text style={styles.supplierName}>{supplier.name}</Text>
-          <AppInput
-            label="Amount"
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType="decimal-pad"
-            placeholder={currency === 'USD' ? '0.00' : '0'}
-          />
-          <Text style={styles.fieldLabel}>Currency</Text>
-          <View style={styles.segmentRow}>
-            {(['USD', 'LBP'] as Currency[]).map((value) => (
-              <Pressable
-                key={value}
-                onPress={() => chooseCurrency(value)}
-                style={[styles.segment, currency === value && styles.selected]}
-              >
-                <Text style={[styles.choiceText, currency === value && styles.selectedText]}>
-                  {value}
-                </Text>
-              </Pressable>
-            ))}
+  return (
+    <View className="flex-1 bg-background">
+      <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
+        {banner ? <InlineError message={banner.message} /> : null}
+        <Pressable
+          testID="supplier-picker"
+          accessibilityRole="button"
+          accessibilityLabel={supplier ? `Supplier ${supplier.name}, change` : 'Choose supplier'}
+          onPress={() => setPicking(true)}
+          className="min-h-16 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3 py-2 active:bg-muted"
+        >
+          {supplier ? <Avatar name={supplier.name} /> : null}
+          <View className="min-w-0 flex-1">
+            <Text className="text-xs text-muted-foreground">Paying</Text>
+            <Text numberOfLines={1} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+              {supplier?.name ?? 'Choose supplier'}
+            </Text>
           </View>
-          <Text style={styles.fieldLabel}>Payment method</Text>
-          <View style={styles.methodGrid}>
-            {methods.map((method) => (
-              <Pressable
-                key={method.value}
-                onPress={() => chooseMethod(method.value)}
-                style={[styles.method, paymentMethod === method.value && styles.selected]}
-              >
-                <Text
-                  style={[styles.choiceText, paymentMethod === method.value && styles.selectedText]}
-                >
-                  {method.label}
-                </Text>
-              </Pressable>
-            ))}
+          <ChevronDown size={20} color={colors['slate-500']} />
+        </Pressable>
+
+        {supplier ? (
+          <>
+            <FormBlock title="Amount">
+              <View className="flex-row items-center gap-3 rounded-2xl bg-muted px-4">
+                <Text className="font-sans-bold text-3xl text-muted-foreground">{currency === 'USD' ? '$' : 'LBP'}</Text>
+                <TextInput
+                  testID="supplier-payment-amount"
+                  accessibilityLabel={`Payment amount in ${currency}`}
+                  value={amount}
+                  onChangeText={setAmount}
+                  keyboardType="decimal-pad"
+                  placeholder={currency === 'USD' ? '0.00' : '0'}
+                  placeholderTextColor={colors['slate-400']}
+                  className="h-16 min-w-0 flex-1 font-sans-bold text-3xl text-foreground"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                />
+              </View>
+              <View className="flex-row gap-2">
+                {(['USD', 'LBP'] as Currency[]).map((value) => (
+                  <ChoiceChip key={value} label={value} selected={currency === value} onPress={() => chooseCurrency(value)} />
+                ))}
+              </View>
+            </FormBlock>
+
+            <FormBlock title="Paid by">
+              <View className="flex-row flex-wrap gap-2">
+                {methods.map((method) => (
+                  <ChoiceChip key={method.value} label={method.label} selected={paymentMethod === method.value} onPress={() => chooseMethod(method.value)} />
+                ))}
+              </View>
+              <AppInput label="Note (optional)" value={note} onChangeText={setNote} multiline maxLength={500} />
+            </FormBlock>
+
+            <FormBlock title="Bill photo" hint="Optional">
+              {pages.length ? (
+                <View className="flex-row flex-wrap gap-2">
+                  {pages.map((uri, index) => (
+                    <Pressable
+                      key={uri}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove bill page ${index + 1}`}
+                      onPress={() => setPages((items) => items.filter((item) => item !== uri))}
+                      className="items-center gap-1"
+                    >
+                      <Image source={{ uri }} style={{ width: 88, height: 116, borderRadius: 12 }} />
+                      <Text className="text-[11px] text-muted-foreground">{`Page ${index + 1} · remove`}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              <View className="flex-row gap-3">
+                <PrimaryButton label={pages.length ? 'Add page' : 'Take photo'} icon={Camera} variant="outline" onPress={() => void addPage('camera')} />
+                <PrimaryButton label="Gallery" icon={ImageIcon} variant="outline" onPress={() => void addPage('gallery')} />
+              </View>
+            </FormBlock>
+          </>
+        ) : null}
+      </ScrollView>
+
+      {supplier ? (
+        <DockedBar>
+          <PrimaryButton testID="supplier-payment-review" label="Review" icon={ClipboardCheck} onPress={review} />
+        </DockedBar>
+      ) : null}
+
+      <BottomSheet visible={pickerOpen} onClose={() => (supplier ? setPicking(false) : onDone())} title="Choose supplier">
+        <View className="gap-3">
+          <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
+            <Search size={18} color={colors['slate-500']} />
+            <TextInput
+              accessibilityLabel="Search suppliers"
+              value={filter}
+              onChangeText={setFilter}
+              placeholder="Name or phone"
+              placeholderTextColor={colors['slate-400']}
+              className="h-full flex-1 text-base text-foreground"
+            />
           </View>
-          <AppInput
-            label="Note (optional)"
-            value={note}
-            onChangeText={setNote}
-            multiline
-            maxLength={500}
-            style={styles.note}
-          />
-          <Text style={styles.fieldLabel}>Bill photo (optional)</Text>
-          {pages.length ? (
-            <View style={styles.pageRow}>
-              {pages.map((uri, index) => (
-                <Pressable
-                  key={uri}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove bill page ${index + 1}`}
-                  onPress={() => setPages((items) => items.filter((item) => item !== uri))}
-                >
-                  <Image source={{ uri }} style={styles.pageThumb} />
-                  <Text style={styles.rowMeta}>Page {index + 1} · tap to remove</Text>
-                </Pressable>
+          {!suppliers ? (
+            <RowGroup>
+              <EntityRowSkeleton count={3} />
+            </RowGroup>
+          ) : filteredSuppliers.length === 0 ? (
+            <Text className="py-6 text-center text-sm text-muted-foreground">No suppliers found</Text>
+          ) : (
+            <View className="overflow-hidden rounded-2xl border border-border">
+              {filteredSuppliers.map((row, index) => (
+                <View key={row.id} className={index ? 'border-t border-border' : undefined}>
+                  <EntityRow
+                    testID={`pick-supplier-${row.id}`}
+                    name={row.name}
+                    meta={row.phone ?? 'Supplier'}
+                    onPress={() => {
+                      setSupplier(row);
+                      setBanner(null);
+                      setStep('DETAILS');
+                      setPicking(false);
+                    }}
+                  />
+                </View>
               ))}
             </View>
-          ) : null}
-          <View style={styles.segmentRow}>
-            <View style={styles.flex}>
-              <AppButton
-                label={pages.length ? 'Add page' : 'Take photo'}
-                variant="secondary"
-                onPress={() => void addPage('camera')}
-              />
-            </View>
-            <View style={styles.flex}>
-              <AppButton
-                label="Gallery"
-                variant="secondary"
-                onPress={() => void addPage('gallery')}
-              />
-            </View>
-          </View>
-          <AppButton label="Review payment" onPress={review} />
-          <AppButton label="Back" variant="secondary" onPress={() => setStep('PICK_SUPPLIER')} />
-        </View>
-      )}
-
-      {step === 'REVIEW' && supplier && (
-        <View style={styles.section}>
-          <Text style={styles.step}>3 of 3 · Review</Text>
-          <View style={styles.summary}>
-            <Text style={styles.summaryLabel}>Supplier</Text>
-            <Text style={styles.summaryValue}>{supplier.name}</Text>
-            <Text style={styles.summaryLabel}>Amount</Text>
-            <Text style={styles.amount}>
-              {currency} {amount}
-            </Text>
-            <Text style={styles.summaryLabel}>Method</Text>
-            <Text style={styles.summaryValue}>{selectedMethod.label}</Text>
-            {note.trim() ? (
-              <>
-                <Text style={styles.summaryLabel}>Note</Text>
-                <Text style={styles.summaryValue}>{note.trim()}</Text>
-              </>
-            ) : null}
-            {pages.length ? (
-              <>
-                <Text style={styles.summaryLabel}>Bill photo</Text>
-                <Text style={styles.summaryValue}>
-                  {pages.length} page{pages.length === 1 ? '' : 's'}
-                </Text>
-              </>
-            ) : null}
-          </View>
-          <AppButton label="Record payment" onPress={() => void submit()} loading={submitting} />
-          <AppButton label="Edit details" variant="secondary" onPress={() => setStep('DETAILS')} />
-        </View>
-      )}
-
-      {step === 'DONE' && (
-        <View style={styles.done}>
-          {!cloudId && <IconTile icon="checkmark-circle" tone="success" size={64} />}
-          <Text style={styles.title}>
-            {cloudId ? 'Saved. Waiting for the shop PC' : 'Payment recorded'}
-          </Text>
-          {cloudId && <OutboxStatus id={cloudId} />}
-          {cloudId && pages.length > 0 && (
-            <AppButton
-              label="Save remaining bill photos"
-              loading={submitting}
-              onPress={() => void submit()}
-            />
           )}
-          {billMessage ? (
-            <StatusBanner
-              tone={billMessage === 'Bill photo attached' ? 'info' : 'warning'}
-              message={billMessage}
-            />
-          ) : null}
-          <AppButton
-            label="Record another"
-            disabled={Boolean(cloudId) && submitting}
-            onPress={recordAnother}
-          />
-          <AppButton
-            label="Done"
-            variant="secondary"
-            disabled={Boolean(cloudId) && submitting}
-            onPress={onDone}
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={step === 'REVIEW' && Boolean(supplier)}
+        onClose={() => setStep('DETAILS')}
+        title="Check the payment"
+        footer={
+          <>
+            <PrimaryButton label="Edit" variant="outline" onPress={() => setStep('DETAILS')} />
+            <PrimaryButton testID="supplier-payment-confirm" label="Confirm" tone="success" loading={submitting} onPress={() => void submit()} />
+          </>
+        }
+      >
+        <View className="gap-3">
+          {banner ? <InlineError message={banner.message} /> : null}
+          <View className="items-center gap-0.5 rounded-2xl bg-muted py-4">
+            <Text className="text-xs text-muted-foreground">{`Amount (${currency})`}</Text>
+            <Text className="font-sans-extrabold text-3xl" style={{ fontVariant: ['tabular-nums'] }}>
+              {validAmount ? formatMoney(String(numericAmount), currency) : amount}
+            </Text>
+          </View>
+          <InfoRows
+            rows={[
+              ['Supplier', supplier?.name],
+              ['Method', selectedMethod.label],
+              ['Date', displayDate(localDate())],
+              ['Note', note.trim() || null],
+              ['Bill photo', pages.length ? `${pages.length} page${pages.length === 1 ? '' : 's'}` : null],
+            ]}
           />
         </View>
-      )}
-    </FormScreen>
+      </BottomSheet>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  title: { ...theme.text.headline, color: theme.colors.text, textAlign: 'center' },
-  section: { gap: 12 },
-  step: { ...theme.text.label, color: theme.colors.brandStrong },
-  empty: { color: theme.colors.muted, textAlign: 'center', paddingVertical: 24 },
-  supplierRow: {
-    minHeight: 64,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceMuted,
-  },
-  pressed: { backgroundColor: theme.colors.brandSoft },
-  rowTitle: { color: theme.colors.text, fontSize: 16, fontWeight: '700' },
-  rowMeta: { color: theme.colors.muted, fontSize: 12, marginTop: 3 },
-  supplierName: { color: theme.colors.text, fontSize: 20, fontWeight: '800' },
-  fieldLabel: { color: theme.colors.muted, fontSize: 14, fontWeight: '700' },
-  segmentRow: { flexDirection: 'row', gap: 10 },
-  segment: {
-    flex: 1,
-    minHeight: 52,
-    justifyContent: 'center',
-    borderRadius: theme.radius.sm,
-    borderWidth: 1.5,
-    borderColor: theme.colors.fieldBorder,
-    backgroundColor: theme.colors.field,
-    alignItems: 'center',
-  },
-  selected: { backgroundColor: theme.colors.brand, borderColor: theme.colors.brand },
-  choiceText: { color: theme.colors.text, fontWeight: '800', textAlign: 'center' },
-  selectedText: { color: theme.colors.surface },
-  methodGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  method: {
-    width: '48%',
-    minHeight: 64,
-    padding: 10,
-    borderRadius: theme.radius.md,
-    borderWidth: 1.5,
-    borderColor: theme.colors.fieldBorder,
-    backgroundColor: theme.colors.field,
-    justifyContent: 'center',
-  },
-  note: { minHeight: 90, paddingTop: 12, textAlignVertical: 'top' },
-  summary: {
-    padding: 16,
-    gap: 5,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceMuted,
-  },
-  summaryLabel: { color: theme.colors.muted, fontSize: 12, fontWeight: '700', marginTop: 6 },
-  summaryValue: { color: theme.colors.text, fontSize: 16, fontWeight: '700' },
-  amount: { color: theme.colors.brand, fontSize: 25, fontWeight: '900' },
-  pageRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  pageThumb: { width: 96, height: 128, borderRadius: 10, backgroundColor: theme.colors.border },
-  flex: { flex: 1 },
-  done: { flex: 1, minHeight: 400, alignItems: 'center', justifyContent: 'center', gap: 12 },
-});
+const PAGE = { width: '100%', maxWidth: 640, alignSelf: 'center' } as const;
