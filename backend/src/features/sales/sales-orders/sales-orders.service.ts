@@ -734,6 +734,15 @@ export class SalesOrdersService {
       if (await SalesOrdersRepository.hasPostedReturn(id, tx)) {
         throw new SalesConflictError('Financial records used by a posted return cannot be unlinked');
       }
+      // Unlinking a live receivable lets create-debt bill the same order twice.
+      // Only a record that no longer claims money from the customer may be unlinked.
+      const debtLive = existing.debtId && existing.debt?.status !== DebtStatus.CANCELLED;
+      const planLive = existing.installmentPlanId && existing.installmentPlan?.status !== InstallmentPlanStatus.CANCELLED;
+      if (debtLive || planLive) {
+        throw new SalesConflictError(
+          'Cancel the linked debt or installment plan before unlinking it. / ألغِ الدين أو خطة التقسيط المرتبطة قبل فك الارتباط.'
+        );
+      }
       await requireAdminVerification(input, user, context, id, 'UNLINK_SALES_ORDER_FINANCIAL', tx);
       const beforeValues = { debtId: existing.debtId, installmentPlanId: existing.installmentPlanId, settlement: existing.settlement };
       const updated = await SalesOrdersRepository.update(id, {

@@ -260,3 +260,35 @@ describeDatabase('admin cancel restores stock and settles the linked debt (owner
     expect(await prisma.debt.count({ where: { customerId: fixture.customerId, status: { not: 'CANCELLED' } } })).toBe(1);
   }, 30_000);
 });
+
+describeDatabase('unlink then re-link never bills an order twice (finding #3)', () => {
+  afterEach(async () => {
+    for (const fixture of fixtures.splice(0)) await cleanupCancelFixture(fixture);
+  });
+  const activeDebts = (customerId: string) => prisma.debt.count({ where: { customerId, status: { not: 'CANCELLED' } } });
+
+  it('refuses to unlink a live debt, then unlink + create-debt leaves exactly one active receivable', async () => {
+    const fixture = await createCancelFixture({ withFulfillment: false });
+    await expect(SalesOrdersService.unlinkFinancial(fixture.orderId, action, admin(fixture), {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    await expect(SalesOrdersService.createDebt(fixture.orderId, { dueDate: todayInBusinessTimezone() }, admin(fixture), {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(await activeDebts(fixture.customerId)).toBe(1);
+
+    await DebtsService.cancelDebt(fixture.debtId!, action, admin(fixture));
+    await SalesOrdersService.unlinkFinancial(fixture.orderId, action, admin(fixture), {});
+    await SalesOrdersService.createDebt(fixture.orderId, { dueDate: todayInBusinessTimezone() }, admin(fixture), {});
+    expect(await activeDebts(fixture.customerId)).toBe(1);
+    const order = await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } });
+    expect(order.debtId).not.toBe(fixture.debtId);
+    expect((await prisma.debt.findUniqueOrThrow({ where: { id: order.debtId! } })).status).not.toBe('CANCELLED');
+  }, 30_000);
+
+  it('refuses to unlink a live installment plan', async () => {
+    const fixture = await createCancelFixture({ withDebt: false, withFulfillment: false });
+    await SalesOrdersService.createInstallmentPlan(fixture.orderId, { startDate: todayInBusinessTimezone(), installmentCount: 2, frequency: 'MONTHLY' }, admin(fixture), {});
+    await expect(SalesOrdersService.unlinkFinancial(fixture.orderId, action, admin(fixture), {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } })).installmentPlanId).not.toBeNull();
+  }, 30_000);
+});

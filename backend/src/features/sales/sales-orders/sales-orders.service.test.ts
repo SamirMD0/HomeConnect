@@ -21,7 +21,7 @@ const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayme
     create: vi.fn(), update: vi.fn(), findActor: vi.fn(), findById: vi.fn(),
     addItem: vi.fn(), updateItem: vi.fn(), removeItem: vi.fn(), findItemById: vi.fn(),
     hasActiveStockFulfillmentForItem: vi.fn(), hasActiveStockFulfillmentForOrder: vi.fn(),
-    findActiveStockFulfillments: vi.fn(), findDebtMoneyState: vi.fn(), findPlanMoneyState: vi.fn(),
+    findActiveStockFulfillments: vi.fn(), findDebtMoneyState: vi.fn(), findPlanMoneyState: vi.fn(), hasPostedReturn: vi.fn(),
   },
   debtService: { createDebt: vi.fn() },
   audit: vi.fn(),
@@ -162,6 +162,7 @@ describe('sales order service transaction boundary', () => {
     repository.findActiveStockFulfillments.mockResolvedValue([]);
     repository.findDebtMoneyState.mockResolvedValue(null);
     repository.findPlanMoneyState.mockResolvedValue(null);
+    repository.hasPostedReturn.mockResolvedValue(null);
     inventoryService.restoreAllActiveInTransaction.mockResolvedValue([]);
     tx.debt.updateMany.mockResolvedValue({ count: 1 });
     debtService.createDebt.mockResolvedValue({ id: '55555555-5555-4555-8555-555555555555' });
@@ -380,6 +381,18 @@ describe('sales order service transaction boundary', () => {
     await expect(SalesOrdersService.cancel(baseOrder.id, { reason: 'Cancel linked order', accountPassword: 'password' }, { ...user, role: 'ADMIN' }, {}))
       .rejects.toMatchObject({ statusCode: 409, code: 'CANCEL_DECISION_REQUIRED' });
     expect(verifyAdmin).not.toHaveBeenCalled();
+  });
+
+  it('refuses to unlink a live debt or plan, so create-debt cannot bill the order twice', async () => {
+    const admin = { ...user, role: 'ADMIN' };
+    repository.findById.mockResolvedValueOnce({ ...baseOrder, debtId: 'live-debt', debt: { id: 'live-debt', status: 'UNPAID' } });
+    await expect(SalesOrdersService.unlinkFinancial(baseOrder.id, { reason: 'Relink the order', accountPassword: 'password' }, admin, {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    repository.findById.mockResolvedValueOnce({ ...baseOrder, installmentPlanId: 'live-plan', installmentPlan: { id: 'live-plan', status: 'ACTIVE' } });
+    await expect(SalesOrdersService.unlinkFinancial(baseOrder.id, { reason: 'Relink the order', accountPassword: 'password' }, admin, {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(verifyAdmin).not.toHaveBeenCalled();
+    expect(repository.update).not.toHaveBeenCalled();
   });
 
   it('cancels an unpaid linked debt with the order only when the admin chose to', async () => {
