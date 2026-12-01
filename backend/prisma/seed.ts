@@ -43,7 +43,8 @@ async function main() {
       code: 'LB_STANDARD', name: 'Lebanon standard VAT', nameAr: 'ضريبة القيمة المضافة اللبنانية القياسية',
       ratePercent: '11.000', effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), createdById: admin.id,
     },
-    update: { name: 'Lebanon standard VAT', nameAr: 'ضريبة القيمة المضافة اللبنانية القياسية', ratePercent: '11.000', isActive: true },
+    // Create-only: re-running the seed must never change a rate an admin set.
+    update: {},
   });
   const zeroRate = await prisma.taxRate.upsert({
     where: { code: 'LB_ZERO' },
@@ -51,17 +52,18 @@ async function main() {
       code: 'LB_ZERO', name: 'Lebanon zero-rated VAT', nameAr: 'ضريبة القيمة المضافة اللبنانية بنسبة صفر',
       ratePercent: '0.000', effectiveFrom: new Date('2026-01-01T00:00:00.000Z'), createdById: admin.id,
     },
-    update: { name: 'Lebanon zero-rated VAT', nameAr: 'ضريبة القيمة المضافة اللبنانية بنسبة صفر', ratePercent: '0.000', isActive: true },
+    update: {},
   });
   await prisma.taxProfile.upsert({
     where: { code: 'LB_STANDARD' },
     create: { code: 'LB_STANDARD', name: 'Standard-rated', nameAr: 'خاضع للنسبة القياسية', taxRateId: standardRate.id, isDefault: true },
-    update: { name: 'Standard-rated', nameAr: 'خاضع للنسبة القياسية', taxRateId: standardRate.id, isDefault: true, isActive: true },
+    // Create-only as well: the admin may have chosen another default profile.
+    update: {},
   });
   await prisma.taxProfile.upsert({
     where: { code: 'LB_ZERO' },
     create: { code: 'LB_ZERO', name: 'Zero-rated', nameAr: 'خاضع لنسبة صفر', taxRateId: zeroRate.id },
-    update: { name: 'Zero-rated', nameAr: 'خاضع لنسبة صفر', taxRateId: zeroRate.id, isDefault: false, isActive: true },
+    update: {},
   });
   console.log('Seeded LB_STANDARD and LB_ZERO tax profiles');
 
