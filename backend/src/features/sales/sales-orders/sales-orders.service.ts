@@ -4,6 +4,9 @@ import {
   Currency,
   DebtStatus,
   DeliveryTaxTreatment,
+  FinancialCorrectionAction,
+  FinancialCorrectionRecordType,
+  FinancialCorrectionSourceScreen,
   InstallmentPlanStatus,
   Prisma,
   Role,
@@ -34,6 +37,7 @@ import { runFinancialTransaction } from '../../financial/infrastructure/transact
 import { DebtsService } from '../../financial/debts/debts.service';
 import { InstallmentPlansService } from '../../financial/installment-plans/installment-plans.service';
 import { InstallmentPlansRepository } from '../../financial/installment-plans/installment-plans.repository';
+import { writeFinancialCorrectionAudit } from '../../financial/corrections/correction-audit';
 import { SalesOrderInventoryService } from './sales-order-inventory.service';
 import { calculateVatLine } from '../../tax/domain/vat';
 import { TaxRepository } from '../../tax/tax.repository';
@@ -533,6 +537,28 @@ export class SalesOrdersService {
           await InstallmentPlansRepository.cancelPlan(tx, linked.id, { cancelledAt: now, cancelledById: user.userId, cancelReason });
         }
         cancelledFinancial = { type: linked.type, id: linked.id };
+        // The debt's or plan's own history must say why it was cancelled.
+        const actor = await SalesOrdersRepository.findActor(user.userId, tx);
+        if (!actor) throw new NotFoundError('User not found');
+        await writeFinancialCorrectionAudit({
+          recordType: linked.type === 'DEBT' ? FinancialCorrectionRecordType.DEBT : FinancialCorrectionRecordType.INSTALLMENT_PLAN,
+          recordId: linked.id,
+          customerId: existing.customerId,
+          action: FinancialCorrectionAction.CANCEL_RECORD,
+          correctedById: user.userId,
+          correctedByName: actor.fullName,
+          correctedByUsername: actor.username,
+          correctedAt: now,
+          reason: cancelReason,
+          beforeValues: { status: linked.status, amount: linked.amount, currency: linked.currency, cancelledAt: null },
+          afterValues: {
+            status: 'CANCELLED', cancelledAt: now.toISOString(), cancelledById: user.userId,
+            cancelledWithSalesOrderId: existing.id, cancelledWithSalesOrderNumber: existing.orderNumber,
+          },
+          sourceScreen: FinancialCorrectionSourceScreen.API,
+          requestId: context.requestId ?? null,
+          ipAddress: context.ipAddress ?? null,
+        }, tx);
       }
 
       const restoredStock = await SalesOrderInventoryService.restoreAllActiveInTransaction(

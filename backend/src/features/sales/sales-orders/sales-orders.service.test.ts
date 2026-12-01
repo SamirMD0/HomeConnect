@@ -10,8 +10,9 @@ import {
 } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayment, paymentRepository, tx, inventoryService, planRepository, priceFloors } = vi.hoisted(() => ({
+const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayment, paymentRepository, tx, inventoryService, planRepository, priceFloors, correctionAudit } = vi.hoisted(() => ({
   priceFloors: vi.fn(),
+  correctionAudit: vi.fn(),
   tx: { marker: 'transaction', debt: { updateMany: vi.fn(), update: vi.fn() }, installmentPlan: { update: vi.fn() } },
   inventoryService: { restoreAllActiveInTransaction: vi.fn() },
   planRepository: { cancelPlan: vi.fn() },
@@ -39,6 +40,7 @@ vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verifyA
 vi.mock('../../tax/tax.repository', () => ({ TaxRepository: taxRepository }));
 vi.mock('./sales-order-inventory.service', () => ({ SalesOrderInventoryService: inventoryService }));
 vi.mock('./sale-price-floor', () => ({ checkPriceFloors: priceFloors }));
+vi.mock('../../financial/corrections/correction-audit', () => ({ writeFinancialCorrectionAudit: correctionAudit }));
 vi.mock('../../financial/installment-plans/installment-plans.repository', () => ({ InstallmentPlansRepository: planRepository }));
 vi.mock('./sales-orders.repository', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sales-orders.repository')>();
@@ -432,6 +434,11 @@ describe('sales order service transaction boundary', () => {
       data: expect.objectContaining({ status: 'CANCELLED', cancelledById: user.userId }),
     }));
     expect(repository.update).toHaveBeenCalledWith(baseOrder.id, expect.objectContaining({ fulfillmentStatus: 'CANCELLED' }), tx);
+    expect(correctionAudit).toHaveBeenCalledWith(expect.objectContaining({
+      recordType: 'DEBT', recordId: '55555555-5555-4555-8555-555555555555', action: 'CANCEL_RECORD', sourceScreen: 'API',
+      reason: expect.stringContaining('Cancel linked order'),
+      beforeValues: expect.objectContaining({ status: 'UNPAID' }), afterValues: expect.objectContaining({ status: 'CANCELLED', cancelledWithSalesOrderId: baseOrder.id }),
+    }), tx);
   });
 
   it.each([

@@ -94,6 +94,7 @@ async function createCancelFixture(options: FixtureOptions = {}): Promise<Fixtur
 }
 
 async function cleanupCancelFixture(fixture: Fixture) {
+  await prisma.financialCorrectionAudit.deleteMany({ where: { customerId: fixture.customerId } });
   await prisma.salesAudit.deleteMany({ where: { salesOrderId: fixture.orderId } });
   await prisma.salesOrderStockFulfillment.deleteMany({ where: { salesOrderId: fixture.orderId } });
   await prisma.stockMovement.deleteMany({ where: { productId: fixture.productId } });
@@ -207,6 +208,12 @@ describeDatabase('admin cancel restores stock and settles the linked debt (owner
     const audits = await prisma.salesAudit.findMany({ where: { salesOrderId: fixture.orderId }, orderBy: { changedAt: 'asc' } });
     expect(audits.map((row) => row.action).sort()).toEqual(['CANCEL', 'RESTORE_STOCK']);
     expect(JSON.stringify(audits.find((row) => row.action === 'CANCEL')!.afterValues)).toContain(fixture.debtId!);
+    const debtHistory = await prisma.financialCorrectionAudit.findMany({ where: { recordId: fixture.debtId! } });
+    expect(debtHistory).toHaveLength(1);
+    expect(debtHistory[0]).toMatchObject({ recordType: 'DEBT', action: 'CANCEL_RECORD', sourceScreen: 'API', customerId: fixture.customerId, correctedById: fixture.userId });
+    expect(debtHistory[0].reason).toContain('Customer changed their mind');
+    expect(debtHistory[0].beforeValues).toMatchObject({ status: 'UNPAID', amount: '100.00' });
+    expect(debtHistory[0].afterValues).toMatchObject({ status: 'CANCELLED', cancelledWithSalesOrderId: fixture.orderId });
   }, 30_000);
 
   it('refuses when money was received on the debt and changes nothing', async () => {
@@ -230,6 +237,7 @@ describeDatabase('admin cancel restores stock and settles the linked debt (owner
     await SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {});
     expect((await prisma.installmentPlan.findUniqueOrThrow({ where: { id: planId } })).status).toBe('CANCELLED');
     expect(await prisma.installment.count({ where: { installmentPlanId: planId, status: { not: 'CANCELLED' } } })).toBe(0);
+    expect(await prisma.financialCorrectionAudit.findFirst({ where: { recordId: planId } })).toMatchObject({ recordType: 'INSTALLMENT_PLAN', action: 'CANCEL_RECORD' });
     expect(await stockOf(fixture.productId)).toBe(10);
   }, 30_000);
 
