@@ -518,7 +518,7 @@ describe('sales order service transaction boundary', () => {
     expect(repository.update).toHaveBeenCalledWith(baseOrder.id, expect.objectContaining({ fulfillmentStatus: 'DRAFT' }), tx);
   });
 
-  it('restores deducted stock as part of the cancel, but still blocks the legacy return', async () => {
+  it('restores deducted stock as part of the cancel', async () => {
     repository.findById.mockResolvedValue({ ...baseOrder, counterPayments: [] });
     await SalesOrdersService.cancel(baseOrder.id, {
       reason: 'Customer changed mind', accountPassword: 'password',
@@ -526,15 +526,10 @@ describe('sales order service transaction boundary', () => {
     expect(inventoryService.restoreAllActiveInTransaction).toHaveBeenCalledWith(
       baseOrder.id, expect.stringContaining('Customer changed mind'), expect.objectContaining({ role: 'ADMIN' }), {}, tx
     );
-    vi.clearAllMocks();
-    repository.hasActiveStockFulfillmentForOrder.mockResolvedValue({ id: 'active-fulfillment' });
+  });
 
-    repository.findById.mockResolvedValue({ ...baseOrder, fulfillmentStatus: SalesOrderFulfillmentStatus.DELIVERED });
-    await expect(SalesOrdersService.returnOrder(baseOrder.id, {
-      reason: 'Customer returned order', accountPassword: 'password',
-    }, { ...user, role: 'ADMIN' }, {})).rejects.toThrow('Restore it before cancelling or returning');
-    expect(verifyAdmin).not.toHaveBeenCalled();
-    expect(repository.update).not.toHaveBeenCalled();
+  it('has no legacy return path that would bypass return accounting', () => {
+    expect('returnOrder' in SalesOrdersService).toBe(false);
   });
 
   it('rejects edits to cancelled orders and sensitive edits without valid admin verification', async () => {

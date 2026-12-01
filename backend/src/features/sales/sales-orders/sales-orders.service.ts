@@ -572,47 +572,6 @@ export class SalesOrdersService {
     });
   }
 
-  static async returnOrder(id: string, input: SalesOrderActionInput, user: SalesMutationUser, context: SalesRequestContext) {
-    assertSalesAdmin(user);
-    return this.terminalMutation(id, input, user, context, SalesOrderFulfillmentStatus.RETURNED, SalesAuditAction.RETURN);
-  }
-
-  private static async terminalMutation(id: string, input: SalesOrderActionInput, user: SalesMutationUser, context: SalesRequestContext, status: SalesOrderFulfillmentStatus, action: SalesAuditAction) {
-    return runFinancialTransaction(async (tx) => {
-      const existing = await requiredOrder(id, tx);
-      if (existing.debtId || existing.installmentPlanId) {
-        throw new SalesConflictError('Unlink or cancel the financial record from the financial screen before changing this order');
-      }
-      if (await SalesOrdersRepository.hasActiveStockFulfillmentForOrder(id, tx)) {
-        throw new SalesConflictError(
-          'Stock is still deducted for this order. Restore it before cancelling or returning it. / لا يزال المخزون مخصومًا لهذا الطلب. أعد المخزون قبل إلغائه أو إرجاعه.'
-        );
-      }
-      if (status === SalesOrderFulfillmentStatus.RETURNED) {
-        if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DELIVERED) {
-          throw new SalesConflictError('Only delivered orders can be returned');
-        }
-      } else if (isTerminalSalesOrderStatus(existing.fulfillmentStatus)) {
-        throw new SalesConflictError('Sales order is already final');
-      }
-      await requireAdminVerification(input, user, context, id, action === SalesAuditAction.CANCEL ? 'CANCEL_SALES_ORDER' : 'RETURN_SALES_ORDER', tx);
-      const updated = await SalesOrdersRepository.update(id, {
-        fulfillmentStatus: status,
-        updatedById: user.userId,
-        ...(status === SalesOrderFulfillmentStatus.CANCELLED ? {
-          cancelledAt: new Date(), cancelledById: user.userId, cancelledReason: input.reason,
-        } : {}),
-      }, tx);
-      await auditMutation(updated, {
-        action,
-        reason: input.reason,
-        beforeValues: { fulfillmentStatus: existing.fulfillmentStatus },
-        afterValues: { fulfillmentStatus: status },
-      }, user, context, tx);
-      return serializeSalesOrder(updated);
-    });
-  }
-
   static async restore(id: string, input: RestoreSalesOrderInput, user: SalesMutationUser, context: SalesRequestContext) {
     assertSalesAdmin(user);
     return runFinancialTransaction(async (tx) => {
