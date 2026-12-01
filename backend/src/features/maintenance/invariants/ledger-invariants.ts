@@ -166,26 +166,39 @@ async function openRemaindersHaveSettlement(client: Client): Promise<InvariantCh
 
 /**
  * The order holds at most one link, and nothing else may bill it. A live debt
- * or plan described as a sales-order receivable but linked to no order is the
- * trace an unlink-then-relink leaves behind (finding #3).
+ * or plan created for a sale (sourceSalesOrderId) that its order no longer
+ * links to is the trace an unlink-then-relink leaves behind (finding #3).
+ * Rows from before the reference existed fall back to the description.
  */
 async function oneActiveReceivablePerOrder(client: Client): Promise<InvariantCheck> {
   const rows = await client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
-    SELECT 'BOTH_DEBT_AND_PLAN' AS "issue", o."orderNumber", o."id" AS "orderId", o."debtId" AS "recordId"
+    SELECT 'BOTH_DEBT_AND_PLAN' AS "issue", o."orderNumber", o."id" AS "orderId", o."debtId" AS "recordId", 'LINK' AS "matchedBy"
     FROM "sales_orders" o
     WHERE o."debtId" IS NOT NULL AND o."installmentPlanId" IS NOT NULL
     UNION ALL
-    SELECT 'UNLINKED_SALES_DEBT', NULL, NULL, d."id"
+    SELECT 'UNLINKED_SALES_DEBT', o."orderNumber", o."id", d."id", 'REFERENCE'
     FROM "debts" d
-    WHERE d."status" <> 'CANCELLED' AND d."kind" = 'STANDARD'
+    JOIN "sales_orders" o ON o."id" = d."sourceSalesOrderId"
+    WHERE d."status" <> 'CANCELLED' AND (o."debtId" IS DISTINCT FROM d."id")
+    UNION ALL
+    SELECT 'UNLINKED_SALES_PLAN', o."orderNumber", o."id", p."id", 'REFERENCE'
+    FROM "installment_plans" p
+    JOIN "sales_orders" o ON o."id" = p."sourceSalesOrderId"
+    WHERE p."status" <> 'CANCELLED' AND (o."installmentPlanId" IS DISTINCT FROM p."id")
+    UNION ALL
+    SELECT 'UNLINKED_SALES_DEBT', NULL, NULL, d."id", 'DESCRIPTION_FALLBACK'
+    FROM "debts" d
+    WHERE d."sourceSalesOrderId" IS NULL
+      AND d."status" <> 'CANCELLED' AND d."kind" = 'STANDARD'
       AND d."sourceCustomerImportId" IS NULL
       AND d."description" LIKE 'Sales order %'
       AND NOT EXISTS (SELECT 1 FROM "sales_orders" o WHERE o."debtId" = d."id")
       AND NOT EXISTS (SELECT 1 FROM "prepaid_purchases" pp WHERE pp."remainderDebtId" = d."id")
     UNION ALL
-    SELECT 'UNLINKED_SALES_PLAN', NULL, NULL, p."id"
+    SELECT 'UNLINKED_SALES_PLAN', NULL, NULL, p."id", 'DESCRIPTION_FALLBACK'
     FROM "installment_plans" p
-    WHERE p."status" <> 'CANCELLED'
+    WHERE p."sourceSalesOrderId" IS NULL
+      AND p."status" <> 'CANCELLED'
       AND p."description" LIKE 'Sales order %'
       AND NOT EXISTS (SELECT 1 FROM "sales_orders" o WHERE o."installmentPlanId" = p."id")
       AND NOT EXISTS (SELECT 1 FROM "prepaid_purchases" pp WHERE pp."remainderInstallmentPlanId" = p."id")

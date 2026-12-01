@@ -2,6 +2,8 @@ import { branchFixture } from '../../../test/branch-fixture';
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { PrismaClient, StockMovementType } from '@prisma/client';
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { LedgerInvariantsService, type InvariantKey, type LedgerInvariantReport } from './ledger-invariants';
@@ -27,6 +29,7 @@ const ids = {
   cleanFulfillment: randomUUID(),
   cleanSaleMovement: randomUUID(),
   orphanDebt: randomUUID(),
+  renamedOrphanDebt: randomUUID(),
   linkedDebt: randomUUID(),
   salesReturn: randomUUID(),
   customerCredit: randomUUID(),
@@ -86,6 +89,12 @@ describeDatabase('ledger invariant maintenance report', () => {
       { branchId, ...order(ids.deliveredOrder, { fulfillmentStatus: 'DELIVERED', remainingAmount: '0.00', baseRemainingAmount: '0.00', paidAmount: '50.00', basePaidAmount: '50.00', deliveredAt: today }) },
       { branchId, ...order(ids.cleanOrder, { fulfillmentStatus: 'DELIVERED', deliveredAt: today, debtId: ids.linkedDebt, settlement: 'DEBT' }) },
     ] });
+    await prisma.debt.update({ where: { id: ids.linkedDebt }, data: { sourceSalesOrderId: ids.cleanOrder } });
+    // Billed cleanOrder once, was unlinked, and its description was edited away.
+    await prisma.debt.create({ data: {
+      branchId, id: ids.renamedOrphanDebt, customerId: ids.customer, description: 'Fridge balance', sourceSalesOrderId: ids.cleanOrder,
+      originalAmount: '50.00', baseOriginalAmount: '50.00', dueDate: today, createdById: ids.user,
+    } });
     await prisma.salesOrderItem.createMany({ data: [
       item(ids.deliveredItem, ids.deliveredOrder, ids.trackedProduct),
       item(ids.cleanItem, ids.cleanOrder, ids.cleanProduct),
@@ -138,6 +147,9 @@ describeDatabase('ledger invariant maintenance report', () => {
 
     expect(has('ONE_ACTIVE_RECEIVABLE_PER_ORDER', 'recordId', ids.orphanDebt)).toBe(true);
     expect(has('ONE_ACTIVE_RECEIVABLE_PER_ORDER', 'recordId', ids.linkedDebt)).toBe(false);
+    const renamed = rowsOf(report, 'ONE_ACTIVE_RECEIVABLE_PER_ORDER').rows.find((row) => row.recordId === ids.renamedOrphanDebt);
+    expect(renamed).toMatchObject({ issue: 'UNLINKED_SALES_DEBT', orderId: ids.cleanOrder, matchedBy: 'REFERENCE' });
+    expect(rowsOf(report, 'ONE_ACTIVE_RECEIVABLE_PER_ORDER').rows.find((row) => row.recordId === ids.orphanDebt)).toMatchObject({ matchedBy: 'DESCRIPTION_FALLBACK' });
 
     expect(has('STORE_CREDIT_APPLIED_WITHIN_ISSUED', 'customerCreditId', ids.customerCredit)).toBe(true);
 
@@ -151,6 +163,16 @@ describeDatabase('ledger invariant maintenance report', () => {
     }
     expect(delivered.status).toBe('HAS_EXCEPTIONS');
     expect(JSON.parse(JSON.stringify(report))).toEqual(report);
+  }, 60_000);
+
+  it('backfills the sale reference from the live links, as the migration does', async () => {
+    await prisma.debt.update({ where: { id: ids.linkedDebt }, data: { sourceSalesOrderId: null } });
+    const sql = readFileSync(join(process.cwd(), 'backend/prisma/migrations/20261202090000_receivable_source_sales_order/migration.sql'), 'utf8');
+    for (const statement of sql.replace(/--.*$/gm, '').split(';').map((part) => part.trim()).filter((part) => part.startsWith('UPDATE'))) {
+      await prisma.$executeRawUnsafe(statement);
+    }
+    expect((await prisma.debt.findUniqueOrThrow({ where: { id: ids.linkedDebt } })).sourceSalesOrderId).toBe(ids.cleanOrder);
+    expect((await prisma.debt.findUniqueOrThrow({ where: { id: ids.orphanDebt } })).sourceSalesOrderId).toBeNull();
   }, 60_000);
 
   it('reports the customer balance check and clears an orphan once it is cancelled', async () => {

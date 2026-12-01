@@ -705,6 +705,11 @@ model Debt {
   prepaidRemainderFor PrepaidPurchase? @relation("PrepaidRemainderDebt")
   salesOrder          SalesOrder?      @relation("SalesOrderDebt")
 
+  /// The sales order this debt was created for. Unlike SalesOrder.debtId it
+  /// survives an unlink, so an orphaned sale receivable can be found.
+  sourceSalesOrderId String?     @db.Uuid
+  sourceSalesOrder   SalesOrder? @relation("DebtSourceSalesOrder", fields: [sourceSalesOrderId], references: [id], onDelete: SetNull)
+
   @@index([sourceCustomerImportId])
   @@index([customerId])
   @@index([dueDate])
@@ -713,6 +718,7 @@ model Debt {
   @@index([customerId, status])
   @@index([branchId])
   @@index([branchId, status])
+  @@index([sourceSalesOrderId])
   @@map("debts")
 }
 
@@ -789,11 +795,16 @@ model InstallmentPlan {
   salesOrder          SalesOrder?      @relation("SalesOrderInstallmentPlan")
   prepaidRemainderFor PrepaidPurchase? @relation("PrepaidRemainderPlan")
 
+  /// The sales order this plan was created for; survives an unlink.
+  sourceSalesOrderId String?     @db.Uuid
+  sourceSalesOrder   SalesOrder? @relation("InstallmentPlanSourceSalesOrder", fields: [sourceSalesOrderId], references: [id], onDelete: SetNull)
+
   @@index([customerId])
   @@index([status])
   @@index([startDate])
   @@index([branchId])
   @@index([branchId, status])
+  @@index([sourceSalesOrderId])
   @@map("installment_plans")
 }
 
@@ -1513,6 +1524,8 @@ model SalesOrder {
   returns            SalesReturn[]
   creditApplications CustomerCreditApplication[]
   counterPayments    Payment[]
+  sourcedDebts       Debt[]                       @relation("DebtSourceSalesOrder")
+  sourcedPlans       InstallmentPlan[]            @relation("InstallmentPlanSourceSalesOrder")
 
   @@unique([id, branchId])
   @@index([customerId])
@@ -2209,6 +2222,7 @@ model SyncWorkerState {
   lastSuccessAt         DateTime? @map("last_success_at") @db.Timestamptz(6)
   lastError             String?   @map("last_error")
   lastDateRefresh       DateTime? @map("last_date_refresh") @db.Date
+
   @@map("sync_worker_state")
 }
 
@@ -2218,5 +2232,6 @@ model SyncAppliedAction {
   status    String
   result    Json
   appliedAt DateTime @default(now()) @map("applied_at") @db.Timestamptz(6)
+
   @@map("sync_applied_actions")
 }

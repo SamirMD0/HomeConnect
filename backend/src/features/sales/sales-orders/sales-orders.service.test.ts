@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayment, paymentRepository, tx, inventoryService, planRepository, priceFloors } = vi.hoisted(() => ({
   priceFloors: vi.fn(),
-  tx: { marker: 'transaction', debt: { updateMany: vi.fn() } },
+  tx: { marker: 'transaction', debt: { updateMany: vi.fn(), update: vi.fn() }, installmentPlan: { update: vi.fn() } },
   inventoryService: { restoreAllActiveInTransaction: vi.fn() },
   planRepository: { cancelPlan: vi.fn() },
   counterPayment: vi.fn(),
@@ -198,6 +198,11 @@ describe('sales order service transaction boundary', () => {
       activeFulfillmentId: '88888888-8888-4888-8888-888888888888',
     });
     expect(serialized.items[0].product).not.toHaveProperty('stockMovements');
+  });
+
+  it('records which sale a new debt bills, so an unlink cannot hide it', async () => {
+    await SalesOrdersService.create(input, user, {}, phase3bScope);
+    expect(tx.debt.update).toHaveBeenCalledWith({ where: { id: '55555555-5555-4555-8555-555555555555' }, data: { sourceSalesOrderId: baseOrder.id } });
   });
 
   it('creates the debt for the remainder through the caller transaction and audits create plus debt link', async () => {

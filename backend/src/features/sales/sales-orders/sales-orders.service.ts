@@ -628,6 +628,7 @@ export class SalesOrdersService {
       notes: input.notes ?? null,
       ...creditOverrideInput(input),
     }, user, tx, existing.exchangeRate.toFixed(6));
+    await tx.debt.update({ where: { id: debt.id }, data: { sourceSalesOrderId: existing.id } });
     const updated = await SalesOrdersRepository.update(existing.id, {
       debtId: debt.id,
       settlement: SalesOrderSettlement.DEBT,
@@ -688,6 +689,7 @@ export class SalesOrdersService {
         frequency: input.frequency,
         notes: input.notes ?? null,
       }, user, tx);
+      await tx.installmentPlan.update({ where: { id: plan.id }, data: { sourceSalesOrderId: existing.id } });
       const updated = await SalesOrdersRepository.update(id, {
         installmentPlanId: plan.id,
         settlement: SalesOrderSettlement.INSTALLMENT,

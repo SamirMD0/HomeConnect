@@ -226,6 +226,7 @@ describeDatabase('admin cancel restores stock and settles the linked debt (owner
     const fixture = await createCancelFixture({ withDebt: false });
     await SalesOrdersService.createInstallmentPlan(fixture.orderId, { startDate: todayInBusinessTimezone(), installmentCount: 2, frequency: 'MONTHLY' }, admin(fixture), {});
     const planId = (await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } })).installmentPlanId!;
+    expect((await prisma.installmentPlan.findUniqueOrThrow({ where: { id: planId } })).sourceSalesOrderId).toBe(fixture.orderId);
     await SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {});
     expect((await prisma.installmentPlan.findUniqueOrThrow({ where: { id: planId } })).status).toBe('CANCELLED');
     expect(await prisma.installment.count({ where: { installmentPlanId: planId, status: { not: 'CANCELLED' } } })).toBe(0);
@@ -281,6 +282,7 @@ describeDatabase('unlink then re-link never bills an order twice (finding #3)', 
     expect(await activeDebts(fixture.customerId)).toBe(1);
     const order = await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } });
     expect(order.debtId).not.toBe(fixture.debtId);
+    expect((await prisma.debt.findUniqueOrThrow({ where: { id: order.debtId! } })).sourceSalesOrderId).toBe(fixture.orderId);
     expect((await prisma.debt.findUniqueOrThrow({ where: { id: order.debtId! } })).status).not.toBe('CANCELLED');
   }, 30_000);
 
