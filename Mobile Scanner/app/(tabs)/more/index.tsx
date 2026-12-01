@@ -79,13 +79,6 @@ export default function More() {
 
       <Group title="App">
         <AppUpdateRow />
-        {session.can('settings.admin') && (
-          <ListRow
-            title="Design preview"
-            icon="color-palette-outline"
-            onPress={() => router.push('/(tabs)/more/design')}
-          />
-        )}
       </Group>
 
       {session.mode === 'cloud' && <CloudDataSettings />}
