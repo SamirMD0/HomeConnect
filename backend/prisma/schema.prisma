@@ -13,6 +13,8 @@ datasource db {
 enum Role {
   ADMIN
   EMPLOYEE
+  /// Employee rights, plus posting sales returns within the admin's limits.
+  ACCOUNTANT
 }
 
 enum Currency {

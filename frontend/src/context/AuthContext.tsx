@@ -5,7 +5,7 @@ interface User {
   id: string;
   username: string;
   fullName: string;
-  role: 'ADMIN' | 'EMPLOYEE';
+  role: 'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT';
 }
 
 interface AuthContextType {

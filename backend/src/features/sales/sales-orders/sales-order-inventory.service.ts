@@ -304,7 +304,7 @@ async function restoreFulfillments(
 
 function assertDeductionRole(user: SalesMutationUser): void {
   if (!user?.userId) throw new AuthorizationError('User not authenticated');
-  if (user.role !== Role.ADMIN && user.role !== Role.EMPLOYEE) {
+  if (user.role !== Role.ADMIN && user.role !== Role.EMPLOYEE && user.role !== Role.ACCOUNTANT) {
     throw new AuthorizationError('You do not have permission to deduct sales-order stock');
   }
 }

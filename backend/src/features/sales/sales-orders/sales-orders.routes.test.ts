@@ -20,6 +20,7 @@ vi.mock('../../../lib/prisma', async () => ({ prisma: {
 const secret = process.env.JWT_SECRET!;
 const admin = jwt.sign({ userId: '11111111-1111-4111-8111-111111111111', role: 'ADMIN' }, secret);
 const employee = jwt.sign({ userId: '22222222-2222-4222-8222-222222222222', role: 'EMPLOYEE' }, secret);
+const accountant = jwt.sign({ userId: '33333333-3333-4333-8333-333333333333', role: 'ACCOUNTANT' }, secret);
 const unknownRole = jwt.sign({ userId: '77777777-7777-4777-8777-777777777777', role: 'VIEWER' }, secret);
 const orderId = '33333333-3333-4333-8333-333333333333';
 const itemId = '55555555-5555-4555-8555-555555555555';
@@ -76,7 +77,16 @@ describe('sales order routes', () => {
     expect((await request(app).post(`/api/v1/sales-orders/${orderId}/deduct-stock`).set('Authorization', `Bearer ${employee}`).send({ itemIds: [itemId] })).status).toBe(201);
     expect(inventoryService.deductStock.mock.calls[0][1]).toEqual({ itemIds: [itemId] });
     expect((await request(app).post(`/api/v1/sales-orders/${orderId}/deduct-stock`).set('Authorization', `Bearer ${admin}`).send({ itemIds: [itemId] })).status).toBe(201);
+    expect((await request(app).post(`/api/v1/sales-orders/${orderId}/deduct-stock`).set('Authorization', `Bearer ${accountant}`).send({ itemIds: [itemId] })).status).toBe(201);
     expect((await request(app).post(`/api/v1/sales-orders/${orderId}/deduct-stock`).set('Authorization', `Bearer ${unknownRole}`).send({ itemIds: [itemId] })).status).toBe(403);
+  });
+
+  it('gives an accountant employee rights: no cancel, no audit, no stock restore', async () => {
+    const action = { reason: 'Customer cancelled order', accountPassword: 'password' };
+    expect((await request(app).post(`/api/v1/sales-orders/${orderId}/cancel`).set('Authorization', `Bearer ${accountant}`).send(action)).status).toBe(403);
+    expect((await request(app).get(`/api/v1/sales-orders/${orderId}/cancel-preview`).set('Authorization', `Bearer ${accountant}`)).status).toBe(403);
+    expect((await request(app).get(`/api/v1/sales-orders/${orderId}/audit`).set('Authorization', `Bearer ${accountant}`)).status).toBe(403);
+    expect((await request(app).post(`/api/v1/sales-orders/${orderId}/restore-stock`).set('Authorization', `Bearer ${accountant}`).send({ fulfillmentIds: [itemId], reason: 'Wrong deduction' })).status).toBe(403);
   });
 
   it('keeps restoration admin-only, password-free, and reason-required', async () => {

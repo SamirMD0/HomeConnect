@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { BilingualText } from '../components/ui/BilingualLabel';
 
-export type NavigationRole = 'ADMIN' | 'EMPLOYEE';
+export type NavigationRole = 'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT';
 
 export interface NavigationItem {
   key: string;

@@ -5,6 +5,7 @@ import { AppError, ValidationError } from '../../../lib/errors';
 import { BranchesService } from '../../branches/branches.service';
 import { workerState, relayUrlSchema } from './worker-settings';
 import { decryptWorkerSecret } from './worker-secret';
+import { deviceRole } from '../device-role';
 import { RelayFailure, WorkerRelay } from './relay-client';
 
 // z.guid(): shop ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
@@ -31,9 +32,9 @@ export async function pairDevice(input: z.infer<typeof pairDeviceSchema>) {
   const { url, client } = await configuredRelay();
   const deviceId = randomUUID(), token = randomBytes(32).toString('base64url');
   await client.request('/devices', { id: deviceId, userId: user.id, userName: user.fullName,
-    role: user.role, branchIds: input.branchIds, name: input.name, tokenSha256: createHash('sha256').update(token).digest('hex') });
+    role: deviceRole(user.role), branchIds: input.branchIds, name: input.name, tokenSha256: createHash('sha256').update(token).digest('hex') });
   // Deliberately never save the token or payload in the PC database.
-  return { v: 1 as const, relay: url, deviceId, token, userId: user.id, userName: user.fullName, role: user.role, branchIds: input.branchIds };
+  return { v: 1 as const, relay: url, deviceId, token, userId: user.id, userName: user.fullName, role: deviceRole(user.role), branchIds: input.branchIds };
 }
 export async function pairedDevices() { return (await configuredRelay()).client.request('/devices'); }
 /** The relay's Neon usage estimate. Called only when the Settings panel opens (each call wakes Neon). */
@@ -59,3 +60,4 @@ export async function deleteDevice(id: string) {
     throw error;
   }
 }
+
