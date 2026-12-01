@@ -178,7 +178,9 @@ export async function requestJson<T>(
   url: string,
   init: RequestInit = {},
   skipRecovery = false,
-  onResponse?: (response: Response) => void
+  onResponse?: (response: Response) => void,
+  /** Return the whole `{ success, data, meta }` envelope (list totals), not just `data`. */
+  envelope = false
 ): Promise<T> {
   if (cloudMode()) return cloudRequest<T>(url, { ...init, headers: { ...selectedBranchHeaders(), ...init.headers } });
   const recovery = sessionRecovery;
@@ -232,7 +234,7 @@ export async function requestJson<T>(
       false
     );
     onResponse?.(response);
-    return result;
+    return envelope ? (parsed as T) : result;
   } catch (error) {
     const authorized = Boolean((init.headers as Record<string, string> | undefined)?.Authorization);
     if (
@@ -254,7 +256,8 @@ export async function requestJson<T>(
             url,
             { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } },
             true,
-            onResponse
+            onResponse,
+            envelope
           );
         } catch (retryError) {
           if (

@@ -41,6 +41,10 @@ export function CloudSyncRuntime() {
     ? JSON.stringify([pairing.relay, pairing.deviceId, pairing.token])
     : null;
   useEffect(() => {
+    // Restart only when the connection itself changes (connectionKey). The
+    // pairing is read from the latest render, the same value this effect saw
+    // before, so other pairing fields updating never restart sync.
+    const pairing = latest.current.cloudPairing;
     if (!pairing) return;
     const owner = generation;
     let currentPairing = pairing;

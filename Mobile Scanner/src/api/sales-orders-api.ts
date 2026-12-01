@@ -22,5 +22,18 @@ export async function listSalesOrders(client: AuthedClient, filters: OrderLookup
     page
   );
 }
+/** The PC's existing order summary (sales-orders.service.ts summary), scoped to the branch like the list. */
+export interface SalesOrderSummary {
+  /** For dateFrom–dateTo. */
+  periodSales: string;
+  periodNetSales: string;
+  periodOrders: number;
+  /** Backlog counts: every date, not just the range. */
+  pendingDelivery: number;
+  unpaidOrders: number;
+  partialPayments: number;
+}
+export const getSalesOrderSummary = (client: AuthedClient, range: { dateFrom: string; dateTo: string }) =>
+  lookupGet<SalesOrderSummary>(client, '/sales-orders/summary', range);
 export const getSalesOrder = (client: AuthedClient, id: string) =>
   lookupGet<SalesOrderRead>(client, `/sales-orders/${encodeURIComponent(id)}`);

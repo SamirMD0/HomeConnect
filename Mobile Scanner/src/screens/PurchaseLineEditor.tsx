@@ -1,23 +1,19 @@
-import { theme } from '../theme';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { TextInput, View } from 'react-native';
+import { ChevronDown, Package, Search, Trash2 } from 'lucide-react-native';
+import { formatMoney } from '@shared/money-format';
 import { HcApiError, AuthedClient } from '../api/hc-client';
 import {
   PurchaseCurrency,
   PurchaseProduct,
   searchPurchaseProducts,
 } from '../api/supplier-purchases-api';
-import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
+import { Pressable } from '../ui/Pressable';
+import { useColors } from '../theme/ThemeProvider';
+import { BottomSheet, ChoiceChip, EntityRow, EntityRowSkeleton, InlineError, RowGroup } from '../kit';
+import { CheckRow } from './CheckRow';
 import { lineIssue, lineSubtotal, moneyText, PurchaseLineDraft } from './supplier-purchase-form';
 
 interface PurchaseLineEditorProps {
@@ -85,165 +81,119 @@ export function PurchaseLineEditor({
     setPickerOpen(false);
   };
 
+  const colors = useColors();
   return (
-    <View style={styles.card}>
-      <Text style={styles.title}>Line {index + 1}</Text>
-      <View style={styles.choiceRow}>
-        <Pressable
-          style={[styles.choice, line.kind === 'EXISTING_PRODUCT' && styles.selected]}
-          onPress={() => update({ kind: 'EXISTING_PRODUCT', description: '', amount: '' })}
-        >
-          <Text style={styles.choiceText}>Existing product</Text>
-        </Pressable>
-        <Pressable
-          style={[styles.choice, line.kind === 'MANUAL' && styles.selected]}
-          onPress={() => update({ kind: 'MANUAL', product: null, unitPrice: '' })}
-        >
-          <Text style={styles.choiceText}>Description only</Text>
-        </Pressable>
+    <View className="gap-3 rounded-2xl border border-border bg-card p-3">
+      <View className="flex-row items-center justify-between">
+        <Text className="font-sans-bold text-sm">{`Line ${index + 1}`}</Text>
+        {canRemove ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Remove line ${index + 1}`}
+            onPress={onRemove}
+            className="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
+          >
+            <Trash2 size={18} color={colors['red-600']} />
+          </Pressable>
+        ) : null}
+      </View>
+      <View className="flex-row gap-2">
+        <ChoiceChip label="Product" selected={line.kind === 'EXISTING_PRODUCT'} onPress={() => update({ kind: 'EXISTING_PRODUCT', description: '', amount: '' })} />
+        <ChoiceChip label="Description only" selected={line.kind === 'MANUAL'} onPress={() => update({ kind: 'MANUAL', product: null, unitPrice: '' })} />
       </View>
 
       {line.kind === 'EXISTING_PRODUCT' ? (
         <>
-          <AppButton
-            label={line.product ? `${line.product.name} · ${line.product.sku}` : 'Choose product'}
-            variant="secondary"
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={line.product ? `${line.product.name}, change product` : 'Choose product'}
             onPress={() => setPickerOpen(true)}
-          />
-          {line.product ? (
-            <Text style={styles.hint}>Stock: {line.product.stockQuantity}</Text>
-          ) : null}
-          <AppInput
-            label="Quantity"
-            value={line.quantity}
-            onChangeText={(quantity) => update({ quantity })}
-            keyboardType="number-pad"
-          />
-          <AppInput
-            label={`Unit cost (${currency})`}
-            value={line.unitPrice}
-            onChangeText={(unitPrice) => update({ unitPrice })}
-            keyboardType="decimal-pad"
-          />
+            className="min-h-14 flex-row items-center gap-3 rounded-xl border border-border px-3 py-2 active:bg-muted"
+          >
+            <Package size={20} color={colors['slate-500']} />
+            <View className="min-w-0 flex-1">
+              <Text numberOfLines={2} className="font-sans-semibold text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                {line.product ? line.product.name : 'Choose product'}
+              </Text>
+              {line.product ? (
+                <Text className="text-xs text-muted-foreground">{`${line.product.sku} · stock ${line.product.stockQuantity}`}</Text>
+              ) : null}
+            </View>
+            <ChevronDown size={18} color={colors['slate-500']} />
+          </Pressable>
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <AppInput label="Quantity" value={line.quantity} onChangeText={(quantity) => update({ quantity })} keyboardType="number-pad" />
+            </View>
+            <View className="flex-1">
+              <AppInput label={`Unit cost (${currency})`} value={line.unitPrice} onChangeText={(unitPrice) => update({ unitPrice })} keyboardType="decimal-pad" />
+            </View>
+          </View>
         </>
       ) : (
         <>
-          <AppInput
-            label="Description"
-            value={line.description}
-            onChangeText={(description) => update({ description })}
-            maxLength={500}
-          />
-          <AppInput
-            label={`Amount (${currency})`}
-            value={line.amount}
-            onChangeText={(amount) => update({ amount })}
-            keyboardType="decimal-pad"
-          />
+          <AppInput label="Description" value={line.description} onChangeText={(description) => update({ description })} maxLength={500} />
+          <AppInput label={`Amount (${currency})`} value={line.amount} onChangeText={(amount) => update({ amount })} keyboardType="decimal-pad" />
         </>
       )}
 
-      <Pressable
-        style={styles.vatToggle}
-        onPress={() => update({ priceIncludesVat: !line.priceIncludesVat })}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: line.priceIncludesVat }}
-      >
-        <Text style={styles.toggleMark}>{line.priceIncludesVat ? '☑' : '□'}</Text>
-        <Text style={styles.vatLabel}>Price includes VAT</Text>
-      </Pressable>
-      <Text style={styles.subtotal}>
-        Quoted subtotal: {subtotal === null ? '—' : `${currency} ${moneyText(subtotal, currency)}`}
-      </Text>
-      {issue ? <StatusBanner tone="warning" message={issue} /> : null}
-      {canRemove ? <AppButton label="Remove line" variant="secondary" onPress={onRemove} /> : null}
-
-      <Modal visible={pickerOpen} animationType="slide" onRequestClose={() => setPickerOpen(false)}>
-        <View style={styles.picker}>
-          <Text style={styles.title}>Choose product</Text>
-          <AppInput
-            label="Search name, SKU or barcode"
-            value={search}
-            onChangeText={setSearch}
-            autoCorrect={false}
-          />
-          {searchError ? <StatusBanner tone="danger" message={searchError} /> : null}
-          {searchError ? (
-            <AppButton
-              label="Retry"
-              variant="secondary"
-              onPress={() => setSearchRetry((value) => value + 1)}
-            />
-          ) : null}
-          <ScrollView contentContainerStyle={styles.results} keyboardShouldPersistTaps="handled">
-            {!products && !searchError ? <ActivityIndicator color={theme.colors.brand} /> : null}
-            {products?.length === 0 ? <Text style={styles.hint}>No products found</Text> : null}
-            {products?.map((product) => {
-              const unavailable =
-                usedProductIds.has(product.id) ||
-                (product.priceCurrency ?? 'USD') !== currency ||
-                (receiveStock && (!product.trackStock || product.notInInventory));
-              return (
-                <Pressable
-                  key={product.id}
-                  disabled={unavailable}
-                  style={[styles.productRow, unavailable && styles.disabled]}
-                  onPress={() => select(product)}
-                >
-                  <Text style={styles.productName}>
-                    {product.name} · {product.model}
-                  </Text>
-                  <Text style={styles.hint}>
-                    {product.sku}
-                    {unavailable ? ' · Unavailable' : ''}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <AppButton label="Close" variant="secondary" onPress={() => setPickerOpen(false)} />
+      <View className="flex-row items-center justify-between gap-3">
+        <View className="flex-1">
+          <CheckRow checked={line.priceIncludesVat} label="Price includes VAT" onPress={() => update({ priceIncludesVat: !line.priceIncludesVat })} />
         </View>
-      </Modal>
+        <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>
+          {subtotal === null ? '—' : formatMoney(moneyText(subtotal, currency), currency)}
+        </Text>
+      </View>
+      {issue ? (
+        <View className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+          <Text className="text-xs text-amber-800">{issue}</Text>
+        </View>
+      ) : null}
+
+      <BottomSheet visible={pickerOpen} onClose={() => setPickerOpen(false)} title="Choose product">
+        <View className="gap-3">
+          <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
+            <Search size={18} color={colors['slate-500']} />
+            <TextInput
+              accessibilityLabel="Search name, SKU or barcode"
+              value={search}
+              onChangeText={setSearch}
+              autoCorrect={false}
+              placeholder="Name, SKU or barcode"
+              placeholderTextColor={colors['slate-400']}
+              className="h-full flex-1 text-base text-foreground"
+            />
+          </View>
+          {searchError ? <InlineError message={searchError} onRetry={() => setSearchRetry((value) => value + 1)} /> : null}
+          {!products && !searchError ? (
+            <RowGroup>
+              <EntityRowSkeleton count={3} />
+            </RowGroup>
+          ) : null}
+          {products?.length === 0 ? <Text className="py-6 text-center text-sm text-muted-foreground">No products found</Text> : null}
+          {products?.length ? (
+            <View className="overflow-hidden rounded-2xl border border-border">
+              {products.map((product, row) => {
+                const unavailable =
+                  usedProductIds.has(product.id) ||
+                  (product.priceCurrency ?? 'USD') !== currency ||
+                  (receiveStock && (!product.trackStock || product.notInInventory));
+                return (
+                  <View key={product.id} className={row ? 'border-t border-border' : undefined} style={{ opacity: unavailable ? 0.45 : 1 }}>
+                    <EntityRow
+                      icon={Package}
+                      name={product.model ? `${product.name} · ${product.model}` : product.name}
+                      meta={unavailable ? `${product.sku} · Unavailable` : product.sku}
+                      onPress={unavailable ? undefined : () => select(product)}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      </BottomSheet>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    padding: 14,
-    gap: 10,
-    backgroundColor: theme.colors.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  title: { color: theme.colors.text, fontSize: 17, fontWeight: '800' },
-  choiceRow: { flexDirection: 'row', gap: 8 },
-  choice: {
-    flex: 1,
-    minHeight: 54,
-    padding: 8,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 10,
-  },
-  selected: { backgroundColor: theme.colors.brandSoft, borderColor: theme.colors.brand },
-  choiceText: { color: theme.colors.text, fontSize: 12, fontWeight: '700', textAlign: 'center' },
-  hint: { color: theme.colors.muted, fontSize: 12 },
-  vatToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
-  toggleMark: { color: theme.colors.brand, fontSize: 22 },
-  vatLabel: { color: theme.colors.muted, fontSize: 13 },
-  subtotal: { color: theme.colors.text, fontSize: 13, fontWeight: '700' },
-  picker: { flex: 1, padding: 18, gap: 12, backgroundColor: theme.colors.background },
-  results: { gap: 8, paddingBottom: 12 },
-  productRow: {
-    padding: 13,
-    backgroundColor: theme.colors.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  productName: { color: theme.colors.text, fontSize: 14, fontWeight: '700' },
-  disabled: { opacity: 0.45 },
-});

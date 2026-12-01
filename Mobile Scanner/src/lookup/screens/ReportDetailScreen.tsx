@@ -1,136 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Alert, RefreshControl, ScrollView, Share, View } from 'react-native';
+import type { ScrollView as ScrollViewType } from 'react-native';
+import { CloudDownload, FileDown, Info, Share2, Upload } from 'lucide-react-native';
+import { reportColumns, summaryFor } from '@shared/report-columns';
+import { REPORT_CATALOG } from '@shared/report-catalog';
+import { formatDateTime } from '@shared/money-format';
 import { useOutbox } from '../../offline/useOutbox';
 import { OutboxStatus } from '../../offline/OutboxStatus';
 import { enqueueCloudReport } from '../../offline/outbox-runtime';
 import { FIRST_FIGURES, reportKey } from '../../offline/cloud-figures';
 import { FigureUpdated } from '../../offline/figure-ui';
-import { StatusBanner } from '../../components/StatusBanner';
-import { useQuery } from '@tanstack/react-query';
-import { Redirect, Stack, useLocalSearchParams } from 'expo-router';
-import { Alert, Text, View } from 'react-native';
-import { FileDown } from 'lucide-react-native';
-import { reportColumns, summaryFor } from '@shared/report-columns';
-import { Button } from '../../components/ui/button';
-import { Card as UiCard, CardContent } from '../../components/ui/card';
-import { Select } from '../../components/ui/select';
-import { Text as UiText } from '../../components/ui/text';
-import { ToggleGroup } from '../../components/ui/toggle-group';
-import { HeroCard } from '../../ui/Stats';
+import { Text } from '../../components/ui/text';
 import { ReportTable } from '../../reports/ReportTable';
+import { ReportChart } from '../../reports/ReportChart';
 import { exportReportPdf } from '../../reports/report-pdf';
-import { REPORT_CATALOG } from '@shared/report-catalog';
-import { formatBusinessDate, formatDateTime } from '@shared/money-format';
-import type { Currency } from '@shared/lookup-contracts';
+import { reportTitle } from '../../reports/reports-hub';
+import { chartFor, countLabel, drillTarget, orderColumns, periodPills, totalsRow } from '../../reports/report-detail-model';
 import { getReport, type ReportFilters } from '../../api/reports-api';
 import { useLookup } from '../useLookup';
-import { Card, Field, PagedRows, ReadScreen, ReadState, readStyles } from '../ReadUI';
-import { RangeFilter } from '../FilterControls';
 import { humanLabel, monthRange } from '../filters';
 import {
-  reportFieldCurrency,
-  reportMoneyField,
-  reportPercentageField,
-  visibleReportField,
-} from '../report-display';
+  BottomSheet,
+  ChoiceChip,
+  Collapsible,
+  DateField,
+  EntityRowSkeleton,
+  HeaderIcon,
+  InlineError,
+  PlainRows,
+  PrimaryButton,
+  RowGroup,
+  displayRange,
+} from '../../kit';
 
-function RecordFields({
-  data,
-  currency = 'USD',
-  context = '',
-  reportId = '',
-}: {
-  data: Record<string, unknown>;
-  currency?: Currency;
-  context?: string;
-  reportId?: string;
-}) {
-  return (
-    <View style={{ gap: 10 }}>
-      {Object.entries(data)
-        .filter(
-          ([key]) =>
-            visibleReportField(key) && !['cloudSnapshot', 'cloudMissing', 'tooLarge'].includes(key)
-        )
-        .map(([key, value]) => {
-          if (Array.isArray(value))
-            return (
-              <PagedRows
-                key={key}
-                title={humanLabel(key)}
-                rows={value}
-                rowKey={(row) => JSON.stringify(row)}
-                render={(row) =>
-                  typeof row === 'object' && row ? (
-                    <Card>
-                      <RecordFields
-                        data={row as Record<string, unknown>}
-                        currency={currency}
-                        reportId={reportId}
-                      />
-                    </Card>
-                  ) : (
-                    <Text style={readStyles.subtitle}>{String(row)}</Text>
-                  )
-                }
-              />
-            );
-          if (value && typeof value === 'object')
-            return (
-              <Card key={key} title={humanLabel(key)}>
-                <RecordFields
-                  data={value as Record<string, unknown>}
-                  currency={currency}
-                  context={key}
-                  reportId={reportId}
-                />
-              </Card>
-            );
-          const date = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-          const timestamp = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value);
-          return (
-            <Field
-              key={key}
-              label={humanLabel(key)}
-              value={
-                date
-                  ? formatBusinessDate(value)
-                  : timestamp
-                    ? formatDateTime(value)
-                    : reportPercentageField(key) && value !== null && value !== undefined
-                      ? `${value}%`
-                      : typeof value === 'boolean'
-                        ? value
-                          ? 'Yes'
-                          : 'No'
-                        : value
-              }
-              money={
-                reportMoneyField(key, value) ||
-                (['current', 'previous', 'change'].includes(key) &&
-                  reportMoneyField(context, value))
-              }
-              currency={reportFieldCurrency(reportId, key, currency)}
-            />
-          );
-        })}
-    </View>
-  );
-}
 type Period = ReportFilters['period'];
-const PERIODS: { value: Period; label: string }[] = [
-  { value: 'thisMonth', label: 'This month' },
-  { value: 'lastMonth', label: 'Last month' },
-  { value: 'thisWeek', label: 'This week' },
-  { value: 'today', label: 'Today' },
-  { value: 'custom', label: 'Dates' },
-];
 
-/** The last 12 months as dropdown options, newest first. */
+/** The last 12 months, newest first (the two older monthly reports). */
 function recentMonths(today = new Date()) {
   return Array.from({ length: 12 }, (_, index) => {
     const date = new Date(today.getFullYear(), today.getMonth() - index, 1);
     const value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-    return { value, label: date.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) };
+    return { value, label: date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) };
   });
 }
 
@@ -141,39 +53,44 @@ function sliceOf(definition: (typeof REPORT_CATALOG)[number]) {
   return 'slice' in definition ? String(definition.slice) : '';
 }
 
+const otherPeriods: Partial<Record<Period, string>> = { lastMonth: 'Last month' };
+
+/** "1 Sep–30 Nov": the range without spaces, so the pill fits at 360 dp. */
+const compactRange = (from: string, to: string) => displayRange(from, to).replace(' – ', '–');
+
 /**
- * One report: period, the PC's headline figures, then the PC's columns in a
- * table that scrolls sideways. Export makes a PDF of exactly what is shown.
- * The two older monthly reports load every page, so the table and the PDF
- * are complete.
+ * One report: sticky period pills, the PC's headline and up to 4 figures,
+ * one chart where the PC sends a series, then its table (sticky first
+ * column, sort, totals, tap a row to open it). PDF and Share in the header;
+ * the description sits behind (i). The two older monthly reports load every
+ * page, so the table and the PDF are complete.
  */
 export function ReportDetailScreen() {
   const { id = '', requestId } = useLocalSearchParams<{ id: string; requestId?: string }>(),
-    { client, key, session } = useLookup();
+    { client, key, session } = useLookup(),
+    router = useRouter();
   const definition = REPORT_CATALOG.find((report) => report.id === id);
   const months = recentMonths();
   const [range, setRange] = useState(monthRange),
     [period, setPeriod] = useState<Period>('thisMonth'),
     [month, setMonth] = useState(months[0]!.value),
-    [exporting, setExporting] = useState(false);
+    [exporting, setExporting] = useState(false),
+    [about, setAbout] = useState(false),
+    [rangeOpen, setRangeOpen] = useState(false),
+    [exportOpen, setExportOpen] = useState(false),
+    [draft, setDraft] = useState(range);
   const filters = { period, ...range, month };
   const outbox = useOutbox(false, session.mode === 'cloud');
   const [requested, setRequested] = useState<{ id: string; key: string } | undefined>(),
     [requesting, setRequesting] = useState(false),
     [requestError, setRequestError] = useState('');
   const restored = useRef('');
+  const pillRow = useRef<ScrollViewType>(null);
   const matching = outbox.data?.find((row) => {
-    if (
-      row.archived ||
-      row.type !== 'report.request' ||
-      row.branch_id !== session.branch.selected?.id
-    )
-      return false;
+    if (row.archived || row.type !== 'report.request' || row.branch_id !== session.branch.selected?.id) return false;
     try {
       const payload = JSON.parse(row.payload);
-      return (
-        payload.reportId && reportKey(payload.reportId, payload.filters) === reportKey(id, filters)
-      );
+      return payload.reportId && reportKey(payload.reportId, payload.filters) === reportKey(id, filters);
     } catch {
       return false;
     }
@@ -186,8 +103,7 @@ export function ReportDetailScreen() {
       const payload = JSON.parse(row.payload);
       setPeriod(payload.filters.period);
       if (payload.filters.month) setMonth(payload.filters.month);
-      if (payload.filters.from && payload.filters.to)
-        setRange({ from: payload.filters.from, to: payload.filters.to });
+      if (payload.filters.from && payload.filters.to) setRange({ from: payload.filters.from, to: payload.filters.to });
       restored.current = requestId;
     } catch {}
   }, [requestId, outbox.data]);
@@ -196,13 +112,7 @@ export function ReportDetailScreen() {
     queryKey: key('report', { id, ...filters }),
     queryFn: async () => {
       const first = await getReport(client, definition!, filters, 1);
-      if (
-        session.mode === 'cloud' ||
-        !legacy ||
-        !first.pagination ||
-        first.pagination.totalPages <= 1
-      )
-        return first;
+      if (session.mode === 'cloud' || !legacy || !first.pagination || first.pagination.totalPages <= 1) return first;
       // Older monthly reports are paged on the PC; gather every page (max 40).
       const items = [...((first.items ?? first.rows ?? []) as Record<string, unknown>[])];
       for (let page = 2; page <= Math.min(first.pagination.totalPages, 40); page++) {
@@ -213,26 +123,34 @@ export function ReportDetailScreen() {
     },
     enabled: Boolean(definition) && session.can('reports.read'),
   });
+  // refetch is stable across renders (the query object is not), so it is the dependency.
+  const { refetch: refetchReport } = report;
   useEffect(() => {
-    if (session.mode === 'cloud' && matching?.local_status === 'applied') void report.refetch();
-  }, [session.mode, matching?.local_status, matching?.id]);
+    if (session.mode === 'cloud' && matching?.local_status === 'applied') void refetchReport();
+  }, [session.mode, matching?.local_status, matching?.id, refetchReport]);
   if (!session.can('reports.read')) return <Redirect href="/(tabs)/more" />;
   if (!definition) return <Redirect href="/(tabs)/more/reports" />;
 
   const slice = sliceOf(definition);
-  const automaticSnapshot=(definition.kind==='rows'&&['today','thisMonth'].includes(period))||(legacy&&month===months[0]!.value);
-  const columns = reportColumns(slice);
+  const automaticSnapshot = (definition.kind === 'rows' && ['today', 'thisMonth'].includes(period)) || (legacy && month === months[0]!.value);
+  // Identity first, main figures next, references last (phone order; PC data unchanged).
+  const columns = orderColumns(slice, reportColumns(slice));
   const data = report.data;
   const rows = (data?.rows ?? data?.items) as Record<string, unknown>[] | undefined;
-  const figures = summaryFor(slice, data?.summary as Record<string, unknown> | undefined);
-  const hero = figures.find((figure) => figure.money);
-  const rest = figures.filter((figure) => figure !== hero);
+  const summary = data?.summary as Record<string, unknown> | undefined;
+  const figures = summaryFor(slice, summary);
+  const hero = figures.find((figure) => figure.money) ?? figures[0];
+  const tiles = figures.filter((figure) => figure !== hero).slice(0, 4);
+  const title = reportTitle(id);
   const periodLabel = legacy
     ? (months.find((item) => item.value === month)?.label ?? month)
     : period === 'custom'
-      ? `${formatBusinessDate(range.from)} – ${formatBusinessDate(range.to)}`
-      : (PERIODS.find((item) => item.value === period)?.label ?? '');
+      ? compactRange(range.from, range.to)
+      : (periodPills.find((item) => item.value === period)?.label ?? otherPeriods[period] ?? '');
   const tabular = columns.length > 0 && Array.isArray(rows);
+  const chart = data && !data.cloudMissing && !data.tooLarge ? chartFor(slice, rows, summary) : null;
+  const totals = tabular ? totalsRow(columns, summary) : null;
+  const cloud = session.mode === 'cloud';
 
   const exportPdf = async () => {
     if (!rows) return;
@@ -245,10 +163,7 @@ export function ReportDetailScreen() {
         summary: figures,
         columns,
         rows,
-        generatedAt:
-          session.mode === 'cloud' && data?.cloudSnapshot
-            ? new Date((data.cloudSnapshot as { updatedAt: string }).updatedAt)
-            : new Date(),
+        generatedAt: cloud && data?.cloudSnapshot ? new Date((data.cloudSnapshot as { updatedAt: string }).updatedAt) : new Date(),
       });
     } catch (error) {
       Alert.alert('Could not export', error instanceof Error ? error.message : 'Try again.');
@@ -256,131 +171,235 @@ export function ReportDetailScreen() {
       setExporting(false);
     }
   };
+  const share = () => {
+    void Share.share({
+      message: [title, `${periodLabel} · ${session.branch.selected?.name ?? ''}`, ...figures.map((figure) => `${figure.label}: ${figure.text}`)].join('\n'),
+    }).catch(() => undefined);
+  };
 
   return (
     <>
-      <Stack.Screen options={{ title: definition.title }} />
-      <ReadScreen refreshing={report.isRefetching} onRefresh={() => void report.refetch()}>
-        <View className="flex-row items-start gap-3">
-          <View className="flex-1 gap-1">
-            <UiText accessibilityRole="header" className="font-sans-extrabold text-2xl">
-              {definition.title}
-            </UiText>
-            <UiText className="text-sm text-slate-600">{periodLabel}</UiText>
-          </View>
-          {tabular ? (
-            <Button
-              variant="outline"
-              size="sm"
-              loading={exporting}
-              disabled={!rows?.length}
-              onPress={() => void exportPdf()}
-            >
-              <FileDown size={18} color="#1B2124" />
-              <UiText>PDF</UiText>
-            </Button>
-          ) : null}
+      <Stack.Screen
+        options={{
+          title,
+          headerRight: () => (
+            <>
+              <HeaderIcon label="About this report" icon={Info} onPress={() => setAbout(true)} />
+              <HeaderIcon label="Export" icon={Upload} onPress={() => setExportOpen(true)} busy={exporting} disabled={!figures.length && !rows?.length} />
+            </>
+          ),
+        }}
+      />
+      <View className="flex-1 bg-background">
+        {/* Sticky period pills */}
+        <View className="border-b border-border bg-background">
+          <ScrollView ref={pillRow} horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 px-4 py-2.5">
+            {legacy
+              ? months.map((item) => <ChoiceChip key={item.value} label={item.label} selected={month === item.value} onPress={() => setMonth(item.value)} />)
+              : [
+                  ...periodPills.map((item) => (
+                    <View
+                      key={item.value}
+                      onLayout={(event) => {
+                        // Keep the selected pill in view (Custom grows to show its dates).
+                        if (item.value === period) pillRow.current?.scrollTo({ x: Math.max(0, event.nativeEvent.layout.x - 16), animated: true });
+                      }}
+                    >
+                    <ChoiceChip
+                      label={item.value === 'custom' && period === 'custom' ? compactRange(range.from, range.to) : item.label}
+                      selected={period === item.value}
+                      onPress={() => {
+                        if (item.value === 'custom') {
+                          setDraft(range);
+                          setRangeOpen(true);
+                        } else setPeriod(item.value);
+                      }}
+                    />
+                    </View>
+                  )),
+                  ...(otherPeriods[period] ? [<ChoiceChip key={period} label={otherPeriods[period]!} selected />] : []),
+                ]}
+          </ScrollView>
         </View>
 
-        {legacy ? (
-          <Select label="Month" value={month} options={months} onChange={setMonth} />
-        ) : (
-          <>
-            <ToggleGroup label="Period" value={period} options={PERIODS} onChange={setPeriod} />
-            {period === 'custom' && <RangeFilter value={range} onChange={setRange} />}
-          </>
-        )}
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="gap-4 px-4 pb-10 pt-4"
+          contentContainerStyle={{ width: '100%', maxWidth: 900, alignSelf: 'center' }}
+          refreshControl={<RefreshControl refreshing={report.isRefetching} onRefresh={() => void report.refetch()} />}
+        >
+          <FigureUpdated at={(data?.cloudSnapshot as { updatedAt?: string } | undefined)?.updatedAt} />
+          {report.isError ? <InlineError message={report.error?.message ?? 'Report not loaded'} onRetry={() => void report.refetch()} /> : null}
+          {report.isPending ? (
+            <RowGroup>
+              <EntityRowSkeleton count={4} />
+            </RowGroup>
+          ) : null}
 
-        <ReadState query={report} />
-        <FigureUpdated
-          at={(data?.cloudSnapshot as { updatedAt?: string } | undefined)?.updatedAt}
-        />
-        {session.mode === 'cloud' && Boolean(data?.cloudMissing) && (
-          <Text>
-            {automaticSnapshot
-              ? FIRST_FIGURES
-              : 'Request this period from the shop PC.'}
-          </Text>
-        )}
-        {Boolean(data?.tooLarge) && (
-          <StatusBanner
-            tone="warning"
-            message="Open this report on the shop Wi-Fi or request it."
-          />
-        )}
-        {session.mode === 'cloud' && (Boolean(data?.cloudMissing) || Boolean(data?.tooLarge)) && (
-          <Button
-            loading={requesting}
-            disabled={Boolean(matching)}
+          {cloud && Boolean(data?.cloudMissing) ? (
+            <Text className="text-sm text-muted-foreground">{automaticSnapshot ? FIRST_FIGURES : 'Request this period from the shop PC'}</Text>
+          ) : null}
+          {data?.tooLarge ? <InlineError message="Open this report on the shop Wi-Fi or request it." /> : null}
+          {cloud && (Boolean(data?.cloudMissing) || Boolean(data?.tooLarge)) ? (
+            <View className="flex-row">
+              <PrimaryButton
+                label="Request from the shop PC"
+                icon={CloudDownload}
+                loading={requesting}
+                disabled={Boolean(matching)}
+                onPress={() => {
+                  setRequesting(true);
+                  setRequestError('');
+                  void enqueueCloudReport(id, filters)
+                    .then((row) => setRequested({ id: row.id, key: reportKey(id, filters) }))
+                    .catch((error) => setRequestError(error.message))
+                    .finally(() => setRequesting(false));
+                }}
+              />
+            </View>
+          ) : null}
+          {requestError ? <InlineError message={requestError} /> : null}
+          {cloud && (matching?.id || requested?.key === reportKey(id, filters)) ? <OutboxStatus id={matching?.id ?? requested!.id} /> : null}
+
+          {data && hero ? (
+            <View testID="report-headline" className="gap-3">
+              <View className="gap-0.5 rounded-3xl border border-border bg-card p-4">
+                <Text className="text-[13px] text-muted-foreground">{hero.label}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit className="font-sans-extrabold text-4xl" style={{ fontVariant: ['tabular-nums'], lineHeight: 44 }}>
+                  {hero.text}
+                </Text>
+                <Text className="text-xs text-muted-foreground">{[periodLabel, rows ? countLabel(slice, rows.length) : undefined].filter(Boolean).join(' · ')}</Text>
+              </View>
+              {tiles.length ? (
+                <View className="flex-row flex-wrap" style={{ marginHorizontal: -4 }}>
+                  {tiles.map((figure) => (
+                    <View key={figure.label} style={{ width: '50%', padding: 4 }}>
+                      <View className="min-h-16 justify-center gap-0.5 rounded-2xl border border-border bg-card px-3 py-2.5">
+                        <Text numberOfLines={1} adjustsFontSizeToFit className="font-sans-bold text-lg" style={{ fontVariant: ['tabular-nums'] }}>
+                          {figure.text}
+                        </Text>
+                        <Text numberOfLines={2} className="text-xs text-muted-foreground">
+                          {figure.label}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {chart ? <ReportChart chart={chart} /> : null}
+
+          {data && tabular ? (
+            rows!.length ? (
+              <ReportTable
+                columns={columns}
+                rows={rows!}
+                totals={totals}
+                canOpen={(row) => Boolean(drillTarget(columns, row))}
+                onRow={(row) => {
+                  const target = drillTarget(columns, row);
+                  if (target) router.push({ pathname: target.pathname, params: { id: target.id } });
+                }}
+              />
+            ) : (
+              <View className="items-center rounded-2xl border border-border bg-card p-6">
+                <Text className="text-sm text-muted-foreground">Nothing in this period</Text>
+              </View>
+            )
+          ) : null}
+
+          {/* Review and analysis reports have no table: the PC's figures, one section per block. */}
+          {data && !data.cloudMissing && !data.tooLarge && !tabular ? <FigureSections data={(summary ?? data) as Record<string, unknown>} /> : null}
+        </ScrollView>
+      </View>
+
+      <BottomSheet visible={exportOpen} onClose={() => setExportOpen(false)} title="Export">
+        <View className="flex-row gap-3">
+          <PrimaryButton
+            label="Share"
+            icon={Share2}
+            variant="outline"
+            disabled={!figures.length}
             onPress={() => {
-              setRequesting(true);
-              setRequestError('');
-              void enqueueCloudReport(id, filters)
-                .then((row) => setRequested({ id: row.id, key: reportKey(id, filters) }))
-                .catch((error) => setRequestError(error.message))
-                .finally(() => setRequesting(false));
+              setExportOpen(false);
+              share();
             }}
-          >
-            <UiText>Request from the shop PC</UiText>
-          </Button>
-        )}
-        {requestError && <StatusBanner tone="warning" message={requestError} />}
-        {session.mode === 'cloud' &&
-          (matching?.id || requested?.key === reportKey(id, filters)) && (
-            <OutboxStatus id={matching?.id ?? requested!.id} />
-          )}
-        {data && hero ? (
-          <HeroCard
-            label={hero.label}
-            value={hero.text}
-            caption={rows ? `${rows.length} rows` : undefined}
           />
-        ) : null}
-        {data && rest.length ? (
-          <View className="flex-row flex-wrap gap-2">
-            {rest.map((figure) => (
-              <UiCard key={figure.label} className="min-w-[46%] flex-1">
-                <CardContent className="gap-0.5 p-3">
-                  <UiText className="text-xs text-muted-foreground" numberOfLines={2}>
-                    {figure.label}
-                  </UiText>
-                  <UiText
-                    style={{ fontVariant: ['tabular-nums'] }}
-                    className="font-sans-bold text-lg"
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                  >
-                    {figure.text}
-                  </UiText>
-                </CardContent>
-              </UiCard>
-            ))}
-          </View>
-        ) : null}
+          {tabular ? (
+            <PrimaryButton
+              testID="export-pdf"
+              label="PDF"
+              icon={FileDown}
+              disabled={!rows?.length}
+              loading={exporting}
+              onPress={() => {
+                setExportOpen(false);
+                void exportPdf();
+              }}
+            />
+          ) : null}
+        </View>
+      </BottomSheet>
 
-        {data && tabular ? (
-          rows!.length ? (
-            <ReportTable columns={columns} rows={rows!} />
-          ) : (
-            <UiCard>
-              <CardContent className="items-center p-6">
-                <UiText className="text-muted-foreground">Nothing in this period.</UiText>
-              </CardContent>
-            </UiCard>
-          )
-        ) : null}
+      <BottomSheet visible={about} onClose={() => setAbout(false)} title={title}>
+        <Text className="text-sm leading-5">{definition.description}</Text>
+      </BottomSheet>
 
-        {/* Review and analysis reports have no table: their figures, formatted. */}
-        {data && !data.cloudMissing && !data.tooLarge && !tabular ? (
-          data.summary ? (
-            <Card title="Summary">
-              <RecordFields data={data.summary as Record<string, unknown>} reportId={id} />
-            </Card>
-          ) : (
-            <RecordFields data={data} reportId={id} />
-          )
-        ) : null}
-      </ReadScreen>
+      <BottomSheet
+        visible={rangeOpen}
+        onClose={() => setRangeOpen(false)}
+        title="Custom dates"
+        footer={
+          <PrimaryButton
+            label="Apply"
+            disabled={!draft.from || !draft.to || draft.from > draft.to}
+            onPress={() => {
+              setRange(draft);
+              setPeriod('custom');
+              setRangeOpen(false);
+            }}
+          />
+        }
+      >
+        <View className="flex-row flex-wrap gap-2">
+          <DateField label="From" value={draft.from} onChange={(from) => setDraft((current) => ({ ...current, from }))} />
+          <DateField label="To" value={draft.to} onChange={(to) => setDraft((current) => ({ ...current, to }))} />
+        </View>
+        {draft.from > draft.to ? <Text className="pt-2 text-xs text-red-700">From must be before To</Text> : null}
+      </BottomSheet>
     </>
+  );
+}
+
+const SKIP = new Set(['cloudSnapshot', 'cloudMissing', 'tooLarge', 'branchId', 'branchName', 'id']);
+const scalar = (value: unknown): string | null => {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) return formatDateTime(value);
+  if (typeof value === 'object') return null;
+  return String(value);
+};
+
+/** The PC's figures for reports without a table: one collapsible section per block, one level deep. */
+function FigureSections({ data }: { data: Record<string, unknown> }) {
+  const top = Object.entries(data).filter(([name, value]) => !SKIP.has(name) && scalar(value) !== null);
+  const blocks = Object.entries(data).filter(([name, value]) => !SKIP.has(name) && value && typeof value === 'object' && !Array.isArray(value));
+  const lists = Object.entries(data).filter(([name, value]) => !SKIP.has(name) && Array.isArray(value));
+  return (
+    <View className="gap-3">
+      {top.length ? <PlainRows rows={top.map(([name, value]) => [humanLabel(name), scalar(value)])} /> : null}
+      {blocks.map(([name, value], index) => (
+        <Collapsible key={name} title={humanLabel(name)} defaultOpen={index === 0}>
+          <PlainRows
+            rows={Object.entries(value as Record<string, unknown>)
+              .filter(([key]) => !SKIP.has(key))
+              .map(([key, inner]) => [humanLabel(key), scalar(inner) ?? (Array.isArray(inner) ? `${inner.length} items` : null)])}
+          />
+        </Collapsible>
+      ))}
+      {lists.length ? <PlainRows rows={lists.map(([name, value]) => [humanLabel(name), `${(value as unknown[]).length} items`])} /> : null}
+    </View>
   );
 }

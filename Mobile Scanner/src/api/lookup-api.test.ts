@@ -8,6 +8,7 @@ import {
   getCategories,
   listProducts,
   listMovements,
+  countProducts,
 } from './catalog-api';
 import {
   getCustomer,
@@ -165,6 +166,13 @@ describe('desktop lookup wire contracts through the LAN client', () => {
       sortOrder: 'asc',
     });
     fetchMock.mockClear();
+    // Hub: archived chip and the balance sort go to the PC.
+    await expectGet(
+      () => listSupplierLookup(client, '', 1, { isActive: 'false', sortBy: 'balance', sortOrder: 'desc' }),
+      '/suppliers',
+      { page: '1', pageSize: '25', sortBy: 'balance', sortOrder: 'desc', isActive: 'false' }
+    );
+    fetchMock.mockClear();
     await expectGet(() => listPurchases(client, 's', 2), '/suppliers/s/purchases', {
       page: '2',
       pageSize: '25',
@@ -262,5 +270,30 @@ describe('desktop lookup wire contracts through the LAN client', () => {
         headers: { Authorization: 'Bearer access', 'X-Branch-Scope': 'bill-branch' },
       })
     );
+  });
+});
+
+describe('stock list filters and counts', () => {
+  it('sends the PC stock-status filter and sort, defaults unchanged', async () => {
+    await expectGet(() => listProducts(client, { stockStatus: 'LOW_STOCK' }, 1, 'stock'), '/products', {
+      stockStatus: 'LOW_STOCK',
+      page: '1',
+      pageSize: '25',
+      sortBy: 'stock',
+      sortOrder: 'asc',
+    });
+  });
+  it('reads the PC list total for a count (one-row page), never counting rows', async () => {
+    fetchMock.mockResolvedValue({
+      status: 200,
+      json: async () => ({ success: true, data: [{ id: 'p' }], meta: { pagination: { page: 1, pageSize: 1, totalItems: 18, totalPages: 18 } } }),
+    });
+    await expect(countProducts(client, 'OUT_OF_STOCK')).resolves.toBe(18);
+    const parsed = new URL((fetchMock.mock.calls[0] as [string])[0]);
+    expect(Object.fromEntries(parsed.searchParams)).toEqual({ isActive: 'true', stockStatus: 'OUT_OF_STOCK', page: '1', pageSize: '1' });
+  });
+  it('fails clearly when the PC sends no total', async () => {
+    fetchMock.mockResolvedValue({ status: 200, json: async () => ({ success: true, data: [] }) });
+    await expect(countProducts(client, 'LOW_STOCK')).rejects.toThrow('no list total');
   });
 });

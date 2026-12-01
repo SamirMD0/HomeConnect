@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Animated, View, type ViewProps } from 'react-native';
+import { Animated, Platform, View, type ViewProps } from 'react-native';
 import { cn } from '../../lib/utils';
 
 type Props = ViewProps & { className?: string };
@@ -21,8 +21,8 @@ export function Skeleton({ className, ...props }: Props) {
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.5, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(opacity, { toValue: 0.5, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
       ])
     );
     loop.start();
@@ -30,7 +30,7 @@ export function Skeleton({ className, ...props }: Props) {
   }, [opacity]);
   return (
     <Animated.View style={{ opacity }}>
-      <View className={cn('rounded-lg bg-slate-200', className)} {...props} />
+      <View className={cn('rounded-xl bg-muted', className)} {...props} />
     </Animated.View>
   );
 }

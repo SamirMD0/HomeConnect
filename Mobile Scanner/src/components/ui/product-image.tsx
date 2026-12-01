@@ -14,36 +14,55 @@ export interface ProductImageSource {
 }
 
 /**
- * The product's photo from the PC: an uploaded photo (fetched with the login
- * token, cached per product and version) or an external link. Without a
- * photo, or when it fails, a quiet box icon keeps rows aligned.
+ * Where a product's photo stands: an uploaded PC photo (fetched with the
+ * login token, cached per product and version) or an external link. The
+ * cloud copy shows no photos. `ready` is true only once there is a photo to
+ * draw; `markFailed` is called by the <Image> when it cannot load, so a
+ * layout can fall back to its compact, no-photo form.
  */
-export function ProductImage({ product, size = 48, className }: { product: ProductImageSource; size?: number; className?: string }) {
+export function useProductPhoto(product: ProductImageSource) {
   const { client, key, session } = useLookup();
   const [failed, setFailed] = useState(false);
   const uploaded = Boolean(product.image);
+  const cloud = session.mode === 'cloud';
   const photo = useQuery({
     queryKey: key('product-image', { id: product.id, v: product.image?.updatedAt ?? '' }),
     queryFn: () => fetchAuthedImage(client, `/products/${encodeURIComponent(product.id)}/image`),
-    enabled: uploaded && session.mode !== 'cloud',
+    enabled: uploaded && !cloud,
     staleTime: Infinity,
     gcTime: 10 * 60_000,
     retry: 1,
   });
-  const uri = session.mode === 'cloud' ? undefined : uploaded ? photo.data : (product.imageUrl ?? undefined);
-  const frame = cn('items-center justify-center overflow-hidden rounded-lg border border-border bg-slate-50', className);
-  if (!uri || failed)
-    return (
-      <View style={{ width: size, height: size }} className={frame} accessibilityLabel={product.name ? `${product.name}, no photo` : undefined}>
-        <Package size={Math.round(size * 0.45)} color="#8FA3AD" />
-      </View>
-    );
+  const uri = cloud ? undefined : uploaded ? photo.data : (product.imageUrl ?? undefined);
+  return { uri: failed ? undefined : uri, ready: Boolean(uri) && !failed, markFailed: () => setFailed(true) };
+}
+
+/** The quiet box icon used when a product has no photo the phone can show. */
+export function NoPhoto({ width, height, className, label }: { width: number; height: number; className?: string; label?: string }) {
   return (
-    <View style={{ width: size, height: size }} className={cn(frame, 'bg-white')}>
+    <View
+      style={{ width, height }}
+      className={cn('items-center justify-center overflow-hidden rounded-lg border border-border bg-slate-50', className)}
+      accessibilityLabel={label ? `${label}, no photo` : undefined}
+    >
+      <Package size={Math.round(Math.min(width, height) * 0.45)} color="#8FA3AD" />
+    </View>
+  );
+}
+
+/**
+ * The product's photo from the PC as a square tile, or the box icon when
+ * there is none or it fails to load (rows stay aligned).
+ */
+export function ProductImage({ product, size = 48, className }: { product: ProductImageSource; size?: number; className?: string }) {
+  const { uri, markFailed } = useProductPhoto(product);
+  if (!uri) return <NoPhoto width={size} height={size} className={className} label={product.name} />;
+  return (
+    <View style={{ width: size, height: size }} className={cn('items-center justify-center overflow-hidden rounded-lg border border-border bg-white', className)}>
       <Image
         source={{ uri }}
         resizeMode="contain"
-        onError={() => setFailed(true)}
+        onError={markFailed}
         accessibilityLabel={product.name ? `Photo of ${product.name}` : 'Product photo'}
         style={{ width: size, height: size }}
       />

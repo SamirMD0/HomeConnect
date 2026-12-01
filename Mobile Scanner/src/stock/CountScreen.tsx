@@ -1,20 +1,26 @@
-import { useState } from 'react';
-import { Stack } from 'expo-router';
-import { Text } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { ScrollView, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
+import { Search, Trash2 } from 'lucide-react-native';
 import { HcApiError } from '../api/hc-client';
-import { AppButton } from '../components/AppButton';
+import { getProduct } from '../api/catalog-api';
 import { AppInput } from '../components/AppInput';
 import { EmptyState } from '../components/EmptyState';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
+import { Pressable } from '../ui/Pressable';
+import { useColors } from '../theme/ThemeProvider';
+import { cn } from '../lib/utils';
 import { useLookup } from '../lookup/useLookup';
-import { Card, readStyles } from '../lookup/ReadUI';
 import { queryKeys } from '../query/keys';
-import { FormPage } from '../sales/FormUI';
 import { ProductPicker } from '../sales/ProductPicker';
-import { theme } from '../theme';
+import { BottomSheet, InlineError, PrimaryButton, StatusPill } from '../kit';
+import type { KitTone } from '../kit/tone';
 import { ScanPanel } from './ScanPanel';
+import { BigChip } from './BigChip';
 import { QuantityStepper } from './QuantityStepper';
+import { SessionBar } from './SessionBar';
+import { sessionSummary, signed } from './stock-model';
 import { currentStock, postMovement, productForCode } from './stock-api';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { buildCloudMovementPayload } from './stock-logic';
@@ -56,18 +62,12 @@ export function CountScreen() {
   const [banner, setBanner] = useState<Banner>(null),
     [password, setPassword] = useState(''),
     [submitting, setSubmitting] = useState(false),
-    [searching, setSearching] = useState(false);
-
-  if (session.user?.role !== 'ADMIN')
-    return (
-      <>
-        <Stack.Screen options={{ title: 'Stock count' }} />
-        <EmptyState
-          title="Administrators only"
-          message="A stock count corrects stock totals, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
-        />
-      </>
-    );
+    [searching, setSearching] = useState(false),
+    [reviewing, setReviewing] = useState(false),
+    [lastId, setLastId] = useState<string | null>(null);
+  // Opened from a product page (?productId=): start with that product, once.
+  const { productId } = useLocalSearchParams<{ productId?: string }>();
+  const preselected = useRef(false);
 
   const store = draft.store,
     form = store?.current.form ?? null;
@@ -81,22 +81,53 @@ export function CountScreen() {
   const addProduct = async (product: Parameters<typeof addCountScan>[1]) => {
     try {
       await update((current) => addCountScan(current, product));
+      setLastId(product.id);
       setBanner({ tone: 'success', message: `Counted ${product.name}.` });
+      return true;
     } catch (error) {
       setBanner({ tone: 'danger', message: error instanceof Error ? error.message : 'Could not add it.' });
+      return false;
     }
   };
 
   const onCode = async (code: string) => {
     try {
-      await addProduct(await productForCode(client, code));
+      return await addProduct(await productForCode(client, code));
     } catch (error) {
       setBanner({
         tone: 'danger',
         message: englishMessage(error instanceof Error ? error.message : 'Lookup failed.'),
       });
+      return false;
     }
   };
+
+  useEffect(() => {
+    const form = store?.current.form;
+    if (!productId || preselected.current || !form || session.user?.role !== 'ADMIN') return;
+    preselected.current = true;
+    // Already in this count: just show it (never adds a second unit).
+    if (form.lines.some((line) => line.productId === productId)) {
+      setLastId(productId);
+      return;
+    }
+    void getProduct(client, productId)
+      .then((product) => addProduct(product))
+      .catch((error: Error) => setBanner({ tone: 'danger', message: englishMessage(error.message) }));
+    // Runs once the draft is loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId, store]);
+
+  if (session.user?.role !== 'ADMIN')
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Stock count' }} />
+        <EmptyState
+          title="Administrators only"
+          message="A stock count corrects stock totals, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
+        />
+      </>
+    );
 
   const submit = async () => {
     if (!store || !form) return;
@@ -188,19 +219,23 @@ export function CountScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Stock count' }} />
-        {draft.error ? <StatusBanner tone="danger" message={draft.error} /> : null}
+        {draft.error ? <InlineError message={draft.error} /> : null}
       </>
     );
 
   const summary = countSummary(form),
     toSend = linesToSubmit(form).length,
     finished = summary.total > 0 && toSend === 0 && summary.conflicts === 0;
+  const tally = sessionSummary(form.lines, (line) => line.counted);
+  const current = form.lines.find((line) => line.productId === lastId) ?? form.lines[0];
 
   if (searching)
     return (
       <>
         <Stack.Screen options={{ title: 'Add to count' }} />
-        <AppButton label="Back to count" variant="secondary" onPress={() => setSearching(false)} />
+        <View className="px-4 pt-3">
+          <PrimaryButton label="Back to count" variant="outline" onPress={() => setSearching(false)} />
+        </View>
         <ProductPicker
           onSelect={(product) => {
             setSearching(false);
@@ -213,122 +248,183 @@ export function CountScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Stock count' }} />
-      <FormPage title="Stock count">
-        {banner ? <StatusBanner tone={banner.tone} message={banner.message} /> : null}
-        <ScanPanel onCode={onCode} disabled={submitting} />
-        <AppButton label="Search products" variant="secondary" onPress={() => setSearching(true)} />
+      <View className="flex-1 bg-background">
+        <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
+          {banner ? <BannerLine banner={banner} /> : null}
+          {finished ? (
+            <View className="gap-3">
+              <View className="items-center gap-1 rounded-3xl border border-emerald-200 bg-emerald-50 px-4 py-6">
+                <Text className="font-sans-bold text-base text-emerald-700">Count saved</Text>
+                <Text className="text-sm text-emerald-700">{`${summary.submitted} of ${summary.total} sent`}</Text>
+              </View>
+              <PrimaryButton label="Start a new count" onPress={() => void draft.restart()} />
+            </View>
+          ) : (
+            <>
+              <ScanPanel onCode={onCode} disabled={submitting} hint="Each scan adds one" />
+              <View className="flex-row">
+                <BigChip label="Search products" icon={Search} onPress={() => setSearching(true)} />
+              </View>
+              {current ? (
+                <CountCard
+                  line={current}
+                  locked={submitting || current.status === 'done' || current.status === 'matched'}
+                  onCount={(value) =>
+                    void update((f) => setCounted(f, current.productId, value)).catch((e: Error) => setBanner({ tone: 'danger', message: e.message }))
+                  }
+                />
+              ) : (
+                <Text className="py-6 text-center text-sm text-muted-foreground">Scan the first product</Text>
+              )}
+            </>
+          )}
+        </ScrollView>
+        {!finished ? <SessionBar testID="count-review" items={tally.items} units={tally.units} onReview={() => setReviewing(true)} disabled={submitting} /> : null}
+      </View>
 
-        <Card title={`Counted products (${summary.total})`}>
-          <Text style={readStyles.subtitle}>
-            {summary.changed} to correct · {summary.matching} match · {summary.submitted} submitted
-          </Text>
-        </Card>
-
-        {form.lines.map((line) => (
-          <CountRow
-            key={line.productId}
-            line={line}
-            locked={submitting || line.status === 'done' || line.status === 'matched'}
-            onCount={(value) =>
-              void update((f) => setCounted(f, line.productId, value)).catch((e: Error) =>
-                setBanner({ tone: 'danger', message: e.message })
-              )
-            }
-            onRemove={() => void update((f) => removeCountLine(f, line.productId))}
-            onRebase={async () => {
-              const now = await currentStock(client, line.productId);
-              await update((f) => rebaseCountLine(f, line.productId, now));
-            }}
-          />
-        ))}
-
-        {finished ? (
-          <AppButton label="Start a new count" onPress={() => void draft.restart()} />
-        ) : (
+      <BottomSheet
+        visible={reviewing}
+        onClose={() => setReviewing(false)}
+        title={`Review count · ${summary.total}`}
+        footer={
           <>
-            <AppInput
-              label="Reason"
-              value={form.reason}
-              maxLength={1000}
-              onChangeText={(reason) => void update((f) => ({ ...f, reason }))}
-            />
-            <AppInput
-              label="Note (optional)"
-              value={form.note}
-              maxLength={2000}
-              onChangeText={(note) => void update((f) => ({ ...f, note }))}
-            />
-            {!cloud && (
-              <AppInput
-                label="Your account password"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
+            {summary.total > 0 && summary.submitted === 0 ? (
+              <PrimaryButton
+                label="Discard"
+                variant="outline"
+                disabled={submitting}
+                onPress={() => {
+                  setReviewing(false);
+                  void draft.restart();
+                }}
               />
-            )}
-            <AppButton
-              label={toSend ? `Submit ${toSend} correction${toSend === 1 ? '' : 's'}` : 'Nothing to submit'}
+            ) : null}
+            <PrimaryButton
+              testID="count-submit"
+              label={toSend ? `Submit ${toSend}` : 'Nothing to send'}
               loading={submitting}
               disabled={!toSend || (!cloud && !password) || !form.reason.trim()}
               onPress={() => void submit()}
             />
-            {summary.total > 0 && summary.submitted === 0 && (
-              <AppButton
-                label="Discard count"
-                variant="secondary"
-                disabled={submitting}
-                onPress={() => void draft.restart()}
-              />
-            )}
           </>
-        )}
-      </FormPage>
+        }
+      >
+        <View className="gap-3">
+          <Text className="text-[13px] text-muted-foreground">{`${summary.changed} to correct · ${summary.matching} match · ${summary.submitted} sent`}</Text>
+          <View className="overflow-hidden rounded-2xl border border-border">
+            {form.lines.map((line, index) => (
+              <ReviewRow
+                key={line.productId}
+                first={index === 0}
+                line={line}
+                locked={submitting || line.status === 'done' || line.status === 'matched'}
+                onCount={(value) =>
+                  void update((f) => setCounted(f, line.productId, value)).catch((e: Error) => setBanner({ tone: 'danger', message: e.message }))
+                }
+                onRemove={() => void update((f) => removeCountLine(f, line.productId))}
+                onRebase={async () => {
+                  const now = await currentStock(client, line.productId);
+                  await update((f) => rebaseCountLine(f, line.productId, now));
+                }}
+              />
+            ))}
+          </View>
+          <AppInput label="Reason" value={form.reason} maxLength={1000} onChangeText={(reason) => void update((f) => ({ ...f, reason }))} />
+          <AppInput label="Note (optional)" value={form.note} maxLength={2000} onChangeText={(note) => void update((f) => ({ ...f, note }))} />
+          {!cloud ? (
+            <AppInput label="Your account password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} />
+          ) : null}
+        </View>
+      </BottomSheet>
     </>
   );
 }
 
-function CountRow({
+function BannerLine({ banner }: { banner: NonNullable<Banner> }) {
+  if (banner.tone === 'danger' || banner.tone === 'warning') return <InlineError message={banner.message} />;
+  return (
+    <View className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+      <Text className="text-sm text-emerald-700">{banner.message}</Text>
+    </View>
+  );
+}
+
+const statusTone: Record<CountLine['status'], KitTone> = {
+  pending: 'neutral',
+  done: 'success',
+  matched: 'success',
+  conflict: 'danger',
+  error: 'danger',
+};
+
+/** The product just scanned: PC stock, the big counted stepper, the difference. */
+function CountCard({ line, locked, onCount }: { line: CountLine; locked: boolean; onCount: (value: number) => void }) {
+  const difference = countDifference(line);
+  return (
+    <View testID="count-current" className="gap-3 rounded-3xl border border-border bg-card p-4">
+      <View className="gap-0.5">
+        <Text numberOfLines={2} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+          {line.name}
+        </Text>
+        <Text className="text-[13px] text-muted-foreground">{line.sku}</Text>
+      </View>
+      <View className="flex-row items-center justify-between">
+        <Text className="text-sm text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>{`PC stock ${line.expected}`}</Text>
+        <StatusPill label={difference === 0 ? 'Matches' : signed(difference)} tone={difference === 0 ? 'success' : 'warning'} />
+      </View>
+      {locked ? (
+        <StatusPill label={statusText[line.status]} tone={statusTone[line.status]} />
+      ) : (
+        <View className="items-center">
+          <QuantityStepper value={line.counted} min={0} label={`Counted quantity for ${line.name}`} onChange={onCount} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** One line in the review sheet: PC → counted, difference, status, edit or remove. */
+function ReviewRow({
   line,
   locked,
+  first,
   onCount,
   onRemove,
   onRebase,
 }: {
   line: CountLine;
   locked: boolean;
+  first: boolean;
   onCount: (value: number) => void;
   onRemove: () => void;
   onRebase: () => Promise<void>;
 }) {
+  const colors = useColors();
   const difference = countDifference(line);
-  const tone =
-    line.status === 'conflict' || line.status === 'error'
-      ? theme.colors.danger
-      : difference === 0
-        ? theme.colors.success
-        : theme.colors.warning;
   return (
-    <Card title={line.name}>
-      <Text style={readStyles.subtitle}>{line.sku}</Text>
-      <Text style={{ color: theme.colors.text, fontSize: 15 }}>
-        PC stock {line.expected} · Counted {line.counted} ·{' '}
-        <Text style={{ color: tone, fontWeight: '700' }}>
-          {difference > 0 ? `+${difference}` : difference}
-        </Text>
-      </Text>
-      <Text style={{ color: tone, fontSize: 14, fontWeight: '600' }}>{statusText[line.status]}</Text>
-      {line.message ? <Text style={{ color: theme.colors.danger }}>{line.message}</Text> : null}
-      {!locked && (
-        <QuantityStepper value={line.counted} min={0} label={`Counted quantity for ${line.name}`} onChange={onCount} />
-      )}
-      {line.status === 'conflict' && (
-        <AppButton label="Use the PC's current stock as the start" variant="secondary" onPress={() => void onRebase()} />
-      )}
-      {!locked && line.status !== 'conflict' && (
-        <AppButton label="Remove from count" variant="secondary" onPress={onRemove} />
-      )}
-    </Card>
+    <View className={cn('gap-2 bg-card px-3 py-3', !first && 'border-t border-border')}>
+      <View className="flex-row items-start gap-2">
+        <View className="min-w-0 flex-1">
+          <Text numberOfLines={2} className="font-sans-semibold text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+            {line.name}
+          </Text>
+          <Text className="text-xs text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>{`PC ${line.expected} → ${line.counted}`}</Text>
+        </View>
+        <StatusPill label={difference === 0 ? '0' : signed(difference)} tone={difference === 0 ? 'success' : 'warning'} />
+      </View>
+      {line.status !== 'pending' ? <StatusPill label={statusText[line.status]} tone={statusTone[line.status]} /> : null}
+      {line.message ? <Text className="text-xs text-red-700">{line.message}</Text> : null}
+      {!locked ? (
+        <View className="flex-row items-center justify-between">
+          <QuantityStepper size="compact" value={line.counted} min={0} label={`Counted quantity for ${line.name}`} onChange={onCount} />
+          {line.status !== 'conflict' ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${line.name}`} onPress={onRemove} className="h-11 w-11 items-center justify-center rounded-full active:bg-muted">
+              <Trash2 size={18} color={colors['red-600']} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      {line.status === 'conflict' ? <PrimaryButton label="Use PC stock as start" variant="outline" onPress={() => void onRebase()} /> : null}
+    </View>
   );
 }

@@ -1,19 +1,24 @@
 import { useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, ClipboardCheck } from 'lucide-react-native';
 import { getInventory, getProduct } from '../api/catalog-api';
 import { HcApiError } from '../api/hc-client';
-import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
+import { ProductImage } from '../components/ui/product-image';
+import { useColors } from '../theme/ThemeProvider';
 import { useLookup } from '../lookup/useLookup';
-import { Card, Field, ReadState, readStyles } from '../lookup/ReadUI';
+import { ReadState } from '../lookup/ReadUI';
 import { queryKeys } from '../query/keys';
-import { FormPage } from '../sales/FormUI';
+import { BottomSheet, DockedBar, InfoRows, InlineError, PrimaryButton, StatusPill } from '../kit';
 import { postMovement } from './stock-api';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
+import { BigChip } from './BigChip';
+import { QuantityStepper } from './QuantityStepper';
+import { signed } from './stock-model';
 import {
   buildCloudMovementPayload,
   buildMovementPayload,
@@ -28,10 +33,20 @@ import {
 
 type Banner = { tone: 'success' | 'warning' | 'danger'; message: string } | null;
 
+/** Quick reasons per change; a tap fills the Reason field, which stays editable. */
+const QUICK_REASONS: Record<MovementType, string[]> = {
+  MANUAL_ADD: ['Found in store', 'Opening stock', 'Correction'],
+  RETURN_TO_STOCK: ['Customer return', 'Display back', 'Correction'],
+  MANUAL_REMOVE: ['Used in shop', 'Sent to branch', 'Correction'],
+  STOCK_COUNT: ['Shelf count', 'Recount'],
+  DAMAGE_LOSS: ['Damaged', 'Lost', 'Expired'],
+} as Record<MovementType, string[]>;
+
 /** One stock movement for one product, as on the desktop StockMovementDialog. */
 export function AdjustScreen() {
   const { id = '' } = useLocalSearchParams<{ id: string }>(),
-    router = useRouter();
+    router = useRouter(),
+    colors = useColors();
   const { client, key, scope, session } = useLookup();
   const queryClient = useQueryClient();
   const product = useQuery({
@@ -51,6 +66,7 @@ export function AdjustScreen() {
     [note, setNote] = useState(''),
     [password, setPassword] = useState(''),
     [saving, setSaving] = useState(false),
+    [reviewing, setReviewing] = useState(false),
     [banner, setBanner] = useState<Banner>(null),
     [queued, setQueued] = useState<string | null>(null);
   const cloud = session.mode === 'cloud';
@@ -59,7 +75,11 @@ export function AdjustScreen() {
   // Over the cloud an admin phone's PIN confirms guarded changes.
   const guarded = guardedMovementTypes.includes(type) && !cloud;
   const parsed = /^\d+$/.test(quantity.trim()) ? Number(quantity) : null;
+  // The PC payload only carries the expected stock and the quantity, so the
+  // "after" figure is the phone's existing preview (movementAfter), as before.
   const after = before !== undefined && parsed !== null ? movementAfter(type, before, parsed) : null;
+  const difference = before !== undefined && after !== null ? after - before : null;
+  const ready = !((!cloud && before === undefined) || !quantity || !reason.trim() || (guarded && !password));
 
   const save = async () => {
     if (!cloud && before === undefined) return;
@@ -80,6 +100,7 @@ export function AdjustScreen() {
         setBanner({ tone: 'danger', message: error instanceof Error ? error.message : 'Could not save.' });
       } finally {
         setSaving(false);
+        setReviewing(false);
       }
       return;
     }
@@ -105,70 +126,154 @@ export function AdjustScreen() {
       } else setBanner({ tone: 'danger', message });
     } finally {
       setSaving(false);
+      setReviewing(false);
       await queryClient.invalidateQueries({ queryKey: queryKeys.scope(scope) });
     }
   };
 
   const tracked = inventory.data?.product.trackStock;
+  const name = product.data?.name ?? 'Adjust stock';
   return (
     <>
       <Stack.Screen options={{ title: 'Adjust stock' }} />
-      <FormPage title={product.data?.name ?? 'Adjust stock'}>
-        <ReadState query={product} />
-        <ReadState query={inventory} />
-        {before !== undefined && (
-          <Card title="Shared stock · all branches">
-            <Field label={cloud ? "On the PC at last sync" : "Now on the PC"} value={before} />
-            {after !== null && <Field label="After this change" value={after} />}
-          </Card>
-        )}
-        {banner ? <StatusBanner tone={banner.tone} message={banner.message} /> : null}
-        {queued ? <OutboxStatus id={queued} /> : null}
-        {tracked === false ? (
-          <StatusBanner tone="warning" message="This product does not track stock." />
-        ) : (
-          <>
-            <Text accessibilityRole="header" style={readStyles.section}>
-              Change
-            </Text>
-            <View style={{ gap: 8 }}>
-              {types.map((option) => (
-                <AppButton
-                  key={option}
-                  label={`${type === option ? '● ' : ''}${movementLabels[option]}`}
-                  variant={type === option ? 'primary' : 'secondary'}
-                  onPress={() => setType(option)}
-                />
-              ))}
+      <View className="flex-1 bg-background">
+        <ScrollView
+          className="flex-1"
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-4 px-4 pb-8 pt-4"
+          contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}
+        >
+          <ReadState query={product} />
+          <ReadState query={inventory} />
+          {product.data ? (
+            <View className="flex-row items-center gap-3">
+              <ProductImage product={product.data} size={56} />
+              <View className="min-w-0 flex-1">
+                <Text numberOfLines={2} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                  {name}
+                </Text>
+                <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
+                  {product.data.sku}
+                </Text>
+              </View>
             </View>
-            <AppInput
-              label={type === 'STOCK_COUNT' ? 'Counted total' : 'Quantity'}
-              value={quantity}
-              onChangeText={setQuantity}
-              keyboardType="number-pad"
-            />
-            <AppInput label="Reason" value={reason} onChangeText={setReason} maxLength={1000} />
-            <AppInput label="Note (optional)" value={note} onChangeText={setNote} maxLength={2000} />
-            {guarded && (
-              <AppInput
-                label="Your account password"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            )}
-            <AppButton
-              label={queued ? 'Save another change' : 'Save change'}
-              loading={saving}
-              disabled={(!cloud && before === undefined) || !quantity || !reason.trim() || (guarded && !password)}
-              onPress={() => void save()}
-            />
+          ) : null}
+
+          {before !== undefined ? (
+            <View testID="adjust-preview" className="gap-2 rounded-3xl border border-border bg-card p-4">
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="items-center">
+                  <Text className="text-xs text-muted-foreground">{cloud ? 'At last sync' : 'Now'}</Text>
+                  <Text className="font-sans-extrabold text-3xl" style={{ fontVariant: ['tabular-nums'] }}>
+                    {before}
+                  </Text>
+                </View>
+                <ArrowRight size={22} color={colors['slate-400']} />
+                <View className="items-center">
+                  <Text className="text-xs text-muted-foreground">After</Text>
+                  <Text className="font-sans-extrabold text-3xl" style={{ fontVariant: ['tabular-nums'] }}>
+                    {after ?? '—'}
+                  </Text>
+                </View>
+                <StatusPill
+                  label={difference === null ? '±0' : signed(difference)}
+                  tone={difference === null || difference === 0 ? 'neutral' : difference > 0 ? 'success' : 'danger'}
+                  className="px-2.5 py-1"
+                />
+              </View>
+              <Text className="text-xs text-muted-foreground">Shared stock · all branches</Text>
+            </View>
+          ) : null}
+
+          {banner ? (
+            banner.tone === 'success' ? (
+              <View className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                <Text className="text-sm text-emerald-700">{banner.message}</Text>
+              </View>
+            ) : (
+              <InlineError message={banner.message} />
+            )
+          ) : null}
+          {queued ? <OutboxStatus id={queued} /> : null}
+
+          {tracked === false ? (
+            <InlineError message="This product does not track stock." />
+          ) : (
+            <>
+              <View className="gap-2">
+                <Text className="font-sans-semibold text-sm text-muted-foreground">Change</Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {types.map((option) => (
+                    <BigChip
+                      key={option}
+                      testID={`adjust-type-${option}`}
+                      label={movementLabels[option]}
+                      selected={type === option}
+                      onPress={() => {
+                        setType(option);
+                        setReason('');
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
+              <View className="items-center gap-2">
+                <Text className="font-sans-semibold text-sm text-muted-foreground">{type === 'STOCK_COUNT' ? 'Counted total' : 'Quantity'}</Text>
+                <QuantityStepper
+                  value={parsed ?? 0}
+                  min={0}
+                  label={type === 'STOCK_COUNT' ? 'Counted total' : 'Quantity'}
+                  onChange={(value) => setQuantity(String(value))}
+                />
+              </View>
+              <View className="gap-2">
+                <Text className="font-sans-semibold text-sm text-muted-foreground">Reason</Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {(QUICK_REASONS[type] ?? []).map((option) => (
+                    <BigChip key={option} label={option} selected={reason === option} onPress={() => setReason(option)} />
+                  ))}
+                </View>
+                <AppInput label="Reason" value={reason} onChangeText={setReason} maxLength={1000} />
+              </View>
+              <AppInput label="Note (optional)" value={note} onChangeText={setNote} maxLength={2000} />
+              {guarded ? (
+                <AppInput label="Your account password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} />
+              ) : null}
+            </>
+          )}
+          <PrimaryButton label="Done" variant="outline" onPress={() => router.back()} />
+        </ScrollView>
+        {tracked !== false ? (
+          <DockedBar>
+            <View className="flex-1">
+              <PrimaryButton testID="adjust-review" label={queued ? 'Review another' : 'Review change'} icon={ClipboardCheck} disabled={!ready} onPress={() => setReviewing(true)} />
+            </View>
+          </DockedBar>
+        ) : null}
+      </View>
+
+      <BottomSheet
+        visible={reviewing}
+        onClose={() => setReviewing(false)}
+        title="Confirm change"
+        footer={
+          <>
+            <PrimaryButton label="Back" variant="outline" disabled={saving} onPress={() => setReviewing(false)} />
+            <PrimaryButton testID="adjust-confirm" label="Confirm" loading={saving} disabled={!ready} onPress={() => void save()} />
           </>
-        )}
-        <AppButton label="Done" variant="secondary" onPress={() => router.back()} />
-      </FormPage>
+        }
+      >
+        <InfoRows
+          rows={[
+            ['Product', name],
+            ['Change', movementLabels[type]],
+            [type === 'STOCK_COUNT' ? 'Counted total' : 'Quantity', quantity || '—'],
+            ['Stock', before !== undefined ? `${before} → ${after ?? '—'}${difference !== null ? ` (${signed(difference)})` : ''}` : null],
+            ['Reason', reason || '—'],
+            ['Note', note.trim() || null],
+          ]}
+        />
+      </BottomSheet>
     </>
   );
 }

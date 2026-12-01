@@ -1,31 +1,46 @@
 import { useState } from 'react';
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatBusinessDate } from '@shared/money-format';
-import { AppButton } from '../components/AppButton';
+import { PackageCheck, Repeat } from 'lucide-react-native';
+import { formatMoney } from '@shared/money-format';
 import { AppInput } from '../components/AppInput';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
 import { useLookup } from '../lookup/useLookup';
-import { Card, Field, ReadState, readStyles } from '../lookup/ReadUI';
-import { humanLabel, localDate } from '../lookup/filters';
+import { DateField } from '../kit/DateField';
+import { humanLabel } from '../lookup/filters';
 import { queryKeys } from '../query/keys';
-import { FormPage } from '../sales/FormUI';
 import {
-  buildConvertPayload,
-  buildDeliverPayload,
-  convertPrepaid,
-  deliverPrepaid,
-  getPrepaid,
-  statusLabels,
-} from './prepaid';
+  BottomSheet,
+  ChoiceChip,
+  DockedBar,
+  EntityRowSkeleton,
+  HeroChips,
+  InfoRows,
+  InlineError,
+  MoneyHero,
+  PrimaryButton,
+  ProfileHeader,
+  SectionHeader,
+  Timeline,
+  displayDate,
+  progressOf,
+} from '../kit';
+import { ProgressBar } from './PrepaidProgress';
+import { buildConvertPayload, buildDeliverPayload, convertPrepaid, deliverPrepaid, getPrepaid, statusLabels } from './prepaid';
+import { prepaidTone } from './prepaid-view';
 
 type Action = 'none' | 'deliver' | 'convert';
 
-/** One prepaid item with its payments. Administrators can deliver or convert it. */
+/**
+ * One prepaid item: customer, the price hero with the deposit paid as a bar,
+ * its payments as a timeline. Administrators deliver it, or deliver and
+ * convert the remainder, from sheets opened by the docked buttons.
+ */
 export function PrepaidDetailScreen() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
   const { client, key, scope, session } = useLookup();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const item = useQuery({ queryKey: key('prepaid-item', { id }), queryFn: () => getPrepaid(client, id), enabled: Boolean(id) });
   const [action, setAction] = useState<Action>('none'),
@@ -61,57 +76,90 @@ export function PrepaidDetailScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Prepaid item' }} />
-      <FormPage title={data?.itemName ?? 'Prepaid item'}>
-        <ReadState query={item} />
-        {banner ? <StatusBanner tone={banner.tone} message={banner.text} /> : null}
-        {data && (
-          <>
-            <Card title={data.customer.name}>
-              <Field label="Status" value={statusLabels[data.status]} />
-              <Field label="Full price" value={data.fullAmount} money />
-              <Field label="Paid" value={data.amountPaid} money />
-              <Field label="Still to collect" value={data.remainingToCollect} money />
-              {data.deliveredAt && <Field label="Delivered" value={formatBusinessDate(data.deliveredAt.slice(0, 10))} />}
-              {data.notes ? <Text style={readStyles.subtitle}>{data.notes}</Text> : null}
-              {data.deliveryNotes ? <Text style={readStyles.subtitle}>Delivery: {data.deliveryNotes}</Text> : null}
-            </Card>
-            <Card title={`Payments (${data.payments.length})`}>
-              {data.payments.map((payment) => (
-                <Field
-                  key={payment.id}
-                  label={`${formatBusinessDate(payment.paymentDate.slice(0, 10))} · ${humanLabel(payment.paymentMethod)}${payment.isVoided ? ' · voided' : ''}`}
-                  value={payment.amount}
-                  money
-                />
-              ))}
-            </Card>
-
-            {admin && data.status === 'PENDING' && action === 'none' && (
-              <View style={{ gap: 8 }}>
-                <AppButton label="Mark as delivered" onPress={() => setAction('deliver')} />
-                {!data.isFullyPaid && (
-                  <AppButton
-                    label="Deliver and convert the remainder"
-                    variant="secondary"
-                    onPress={() => setAction('convert')}
-                  />
-                )}
+      <View className="flex-1 bg-background">
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="gap-4 px-4 pb-8 pt-4"
+          contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}
+          refreshControl={<RefreshControl refreshing={item.isRefetching} onRefresh={() => void item.refetch()} />}
+        >
+          {item.isError ? <InlineError message={item.error?.message ?? 'Item not loaded'} onRetry={() => void item.refetch()} /> : null}
+          {banner ? (
+            banner.tone === 'danger' ? (
+              <InlineError message={banner.text} />
+            ) : (
+              <View className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                <Text className="text-sm text-emerald-700">{banner.text}</Text>
               </View>
-            )}
+            )
+          ) : null}
+          {!data && !item.isError ? (
+            <View className="overflow-hidden rounded-2xl border border-border">
+              <EntityRowSkeleton count={3} />
+            </View>
+          ) : null}
+          {data ? (
+            <>
+              <ProfileHeader
+                name={data.customer.name}
+                meta={data.itemName}
+                chips={[{ label: statusLabels[data.status], tone: prepaidTone(data.status) }]}
+              />
+              <MoneyHero label="Item price" value={formatMoney(data.fullAmount)} onPress={() => router.push({ pathname: '/(tabs)/sell/customer/[id]', params: { id: data.customer.id } })}>
+                <ProgressBar progress={progressOf(data.amountPaid, data.fullAmount)} tone={data.isFullyPaid ? 'success' : 'warning'} />
+                <HeroChips
+                  chips={[
+                    { label: `Paid ${formatMoney(data.amountPaid)}`, tone: 'success' },
+                    ...(data.isFullyPaid ? [] : [{ label: `Left ${formatMoney(data.remainingToCollect)}`, tone: 'warning' as const }]),
+                  ]}
+                />
+              </MoneyHero>
 
-            {action === 'deliver' && (
-              <Card title="Mark as delivered">
-                {!data.isFullyPaid && (
-                  <AppInput
-                    label="Due date for the unpaid remainder (YYYY-MM-DD)"
-                    value={dueDate}
-                    onChangeText={setDueDate}
-                    placeholder={localDate()}
-                  />
-                )}
-                <AppInput label="Delivery notes (optional)" value={notes} onChangeText={setNotes} maxLength={1000} />
-                <AppButton
-                  label="Confirm delivery"
+              <SectionHeader title={`Payments · ${data.payments.length}`} />
+              <Timeline
+                empty="No payments yet"
+                entries={data.payments.map((payment) => ({
+                  id: payment.id,
+                  date: payment.paymentDate.slice(0, 10),
+                  title: payment.isVoided ? 'Voided payment' : 'Deposit',
+                  meta: [humanLabel(payment.paymentMethod), payment.reference].filter(Boolean).join(' · '),
+                  amount: formatMoney(payment.amount),
+                  direction: payment.isVoided ? 'none' : 'in',
+                }))}
+              />
+
+              <InfoRows
+                rows={[
+                  ['Created', displayDate(data.createdAt)],
+                  ['Delivered', data.deliveredAt ? displayDate(data.deliveredAt) : null],
+                  ['Notes', data.notes],
+                  ['Delivery notes', data.deliveryNotes],
+                ]}
+              />
+              {data.status === 'DELIVERED' ? <Text className="text-[13px] text-muted-foreground">Undo a delivery on the PC</Text> : null}
+            </>
+          ) : null}
+        </ScrollView>
+
+        {data && admin && data.status === 'PENDING' ? (
+          <DockedBar>
+            {!data.isFullyPaid ? <PrimaryButton label="Convert" icon={Repeat} variant="outline" onPress={() => setAction('convert')} /> : null}
+            <PrimaryButton label="Deliver" icon={PackageCheck} onPress={() => setAction('deliver')} />
+          </DockedBar>
+        ) : null}
+      </View>
+
+      {data ? (
+        <>
+          <BottomSheet
+            visible={action === 'deliver'}
+            onClose={() => setAction('none')}
+            title="Mark as delivered"
+            footer={
+              <>
+                <PrimaryButton label="Cancel" variant="outline" onPress={() => setAction('none')} />
+                <PrimaryButton
+                  label="Confirm"
                   loading={saving}
                   onPress={() => {
                     try {
@@ -119,47 +167,31 @@ export function PrepaidDetailScreen() {
                       void run(() => deliverPrepaid(client, data, payload), 'Marked as delivered.');
                     } catch (error) {
                       setBanner({ tone: 'danger', text: (error as Error).message });
+                      setAction('none');
                     }
                   }}
                 />
-                <AppButton label="Cancel" variant="secondary" onPress={() => setAction('none')} />
-              </Card>
-            )}
-
-            {action === 'convert' && (
-              <Card title="Deliver and convert the remainder">
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <AppButton label="Debt" variant={mode === 'DEBT' ? 'primary' : 'secondary'} onPress={() => setMode('DEBT')} />
-                  <AppButton
-                    label="Installments"
-                    variant={mode === 'INSTALLMENT' ? 'primary' : 'secondary'}
-                    onPress={() => setMode('INSTALLMENT')}
-                  />
+              </>
+            }
+          >
+            <View className="gap-3">
+              {!data.isFullyPaid ? (
+                <View className="flex-row">
+                  <DateField label="Remainder due" value={dueDate} onChange={setDueDate} optional quick="future" />
                 </View>
-                <AppInput
-                  label={mode === 'DEBT' ? 'Due date (YYYY-MM-DD)' : 'First installment date (YYYY-MM-DD)'}
-                  value={dueDate}
-                  onChangeText={setDueDate}
-                  placeholder={localDate()}
-                />
-                {mode === 'INSTALLMENT' && (
-                  <>
-                    <AppInput label="Number of installments" value={count} onChangeText={setCount} keyboardType="number-pad" />
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <AppButton
-                        label="Monthly"
-                        variant={frequency === 'MONTHLY' ? 'primary' : 'secondary'}
-                        onPress={() => setFrequency('MONTHLY')}
-                      />
-                      <AppButton
-                        label="Weekly"
-                        variant={frequency === 'WEEKLY' ? 'primary' : 'secondary'}
-                        onPress={() => setFrequency('WEEKLY')}
-                      />
-                    </View>
-                  </>
-                )}
-                <AppButton
+              ) : null}
+              <AppInput label="Delivery notes (optional)" value={notes} onChangeText={setNotes} maxLength={1000} />
+            </View>
+          </BottomSheet>
+
+          <BottomSheet
+            visible={action === 'convert'}
+            onClose={() => setAction('none')}
+            title="Deliver and convert"
+            footer={
+              <>
+                <PrimaryButton label="Cancel" variant="outline" onPress={() => setAction('none')} />
+                <PrimaryButton
                   label="Confirm"
                   loading={saving}
                   onPress={() => {
@@ -168,18 +200,35 @@ export function PrepaidDetailScreen() {
                       void run(() => convertPrepaid(client, data, payload), 'Delivered, and the remainder was converted.');
                     } catch (error) {
                       setBanner({ tone: 'danger', text: (error as Error).message });
+                      setAction('none');
                     }
                   }}
                 />
-                <AppButton label="Cancel" variant="secondary" onPress={() => setAction('none')} />
-              </Card>
-            )}
-            {data.status === 'DELIVERED' && (
-              <Text style={readStyles.subtitle}>Reverting a delivery is done on the shop PC.</Text>
-            )}
-          </>
-        )}
-      </FormPage>
+              </>
+            }
+          >
+            <View className="gap-3">
+              <Text className="text-[13px] text-muted-foreground">{`Remainder ${formatMoney(data.remainingToCollect)} becomes`}</Text>
+              <View className="flex-row gap-2">
+                <ChoiceChip label="A debt" selected={mode === 'DEBT'} onPress={() => setMode('DEBT')} />
+                <ChoiceChip label="Installments" selected={mode === 'INSTALLMENT'} onPress={() => setMode('INSTALLMENT')} />
+              </View>
+              <View className="flex-row">
+                <DateField label={mode === 'DEBT' ? 'Due date' : 'First installment'} value={dueDate} onChange={setDueDate} quick="future" />
+              </View>
+              {mode === 'INSTALLMENT' ? (
+                <>
+                  <AppInput label="Number of installments" value={count} onChangeText={setCount} keyboardType="number-pad" />
+                  <View className="flex-row gap-2">
+                    <ChoiceChip label="Monthly" selected={frequency === 'MONTHLY'} onPress={() => setFrequency('MONTHLY')} />
+                    <ChoiceChip label="Weekly" selected={frequency === 'WEEKLY'} onPress={() => setFrequency('WEEKLY')} />
+                  </View>
+                </>
+              ) : null}
+            </View>
+          </BottomSheet>
+        </>
+      ) : null}
     </>
   );
 }

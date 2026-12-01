@@ -1,6 +1,7 @@
+import type React from 'react';
 import { Stack } from 'expo-router';
 import { ScreenHeader } from '../ui/ScreenHeader';
-import { theme } from '../theme';
+import { useColors } from '../theme/ThemeProvider';
 const titles: Record<string, string> = {
   bill: 'Supplier bill',
   'pending-bills': 'Pending bills',
@@ -13,6 +14,7 @@ const titles: Record<string, string> = {
   design: 'Design preview',
 };
 export function TabStack() {
+  const colors = useColors();
   return (
     <Stack
       screenOptions={({ route }) => ({
@@ -24,10 +26,12 @@ export function TabStack() {
               typeof options.title === 'string' ? options.title : (titles[route.name] ?? route.name)
             }
             onBack={back ? navigation.goBack : undefined}
+            // Screens add header icons (PDF, Share) with Stack.Screen options.headerRight.
+            right={options.headerRight?.({ canGoBack: Boolean(back) }) as React.ReactNode}
             topInset={false}
           />
         ),
-        contentStyle: { backgroundColor: theme.colors.background },
+        contentStyle: { backgroundColor: colors.background },
       })}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />

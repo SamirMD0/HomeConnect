@@ -1,23 +1,21 @@
 import { useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { Stack, useRouter } from 'expo-router';
-import { Alert, Text, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Camera, FileText, Link2, Trash2 } from 'lucide-react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatBusinessDate, formatDateTime, formatMoney } from '@shared/money-format';
+import { formatMoney } from '@shared/money-format';
 import type { Currency } from '@shared/lookup-contracts';
 import { listPurchases } from '../api/supplier-lookup-api';
 import { replaceBillPage, uploadReceipt } from '../api/receipts-api';
-import { AppButton } from '../components/AppButton';
-import { EmptyState } from '../components/EmptyState';
-import { ListRow } from '../components/ListRow';
-import { Sheet } from '../components/Sheet';
-import { StatusBanner } from '../components/StatusBanner';
 import { useLookup } from '../lookup/useLookup';
-import { ReadScreen, ReadState, readStyles } from '../lookup/ReadUI';
 import { queryKeys } from '../query/keys';
 import { prepareReceiptPhoto } from '../services/receipt-photo';
-import { BillPreview } from './BillPreview';
-import { QuickGrid, type QuickAction } from '../ui/Stats';
+import { Text } from '../components/ui/text';
+import { ActionRow, EntityRow, EntityRowSkeleton, InlineError, PrimaryButton, RowGroup, displayDate, type RowAction } from '../kit';
+import { BillTile } from './SupplierTabs';
+import { BillViewer } from './BillViewer';
+import { billStatus } from './supplier-model';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import {
   billPages,
@@ -50,6 +48,7 @@ export function BillsInboxScreen() {
   const { client, key, scope, session } = useLookup(),
     router = useRouter();
   const queryClient = useQueryClient();
+  const { width } = useWindowDimensions();
   const [selected, setSelected] = useState<InboxBill | null>(null),
     [mode, setMode] = useState<Mode>('menu'),
     [pageIndex, setPageIndex] = useState(0),
@@ -182,12 +181,12 @@ export function BillsInboxScreen() {
     );
   };
 
-  /** One bill, four icons: purchase, link, page, delete (decided 2026-11-23). */
-  const billActions = (bill: InboxBill): QuickAction[] => [
+  /** One bill, four actions: purchase, link, page, delete (decided 2026-11-23). */
+  const billActions = (bill: InboxBill): RowAction[] => [
     ...(session.can('supplierInvoices.write')
       ? [{
           label: 'Purchase',
-          icon: 'document-text-outline' as const,
+          icon: FileText,
           onPress: () => {
             close();
             router.push({
@@ -199,7 +198,8 @@ export function BillsInboxScreen() {
       : []),
     {
       label: 'Link',
-      icon: 'link-outline',
+      icon: Link2,
+      tone: 'neutral' as const,
       onPress: () =>
         Alert.alert('Link this bill to', undefined, [
           { text: 'Cancel', style: 'cancel' },
@@ -209,7 +209,8 @@ export function BillsInboxScreen() {
     },
     {
       label: 'Page',
-      icon: 'camera-outline',
+      icon: Camera,
+      tone: 'neutral' as const,
       onPress: () =>
         Alert.alert('Bill pages', 'Photograph a new page, or retake the page shown.', [
           { text: 'Cancel', style: 'cancel' },
@@ -218,125 +219,190 @@ export function BillsInboxScreen() {
         ]),
     },
     ...(canDeleteBill(bill, session.user)
-      ? [{ label: 'Delete', icon: 'trash-outline' as const, tone: 'danger' as const, onPress: confirmDelete }]
+      ? [{ label: 'Delete', icon: Trash2, tone: 'danger' as const, onPress: confirmDelete }]
       : []),
   ];
+
+  // The inbox only holds unmatched bills, so the grid is grouped by supplier.
+  const groups = groupBySupplier(bills.data ?? []);
+  const columns = width >= 600 ? 4 : 3;
+  const tile = Math.floor((Math.min(width, 760) - 32 - 8 * (columns - 1)) / columns);
 
   return (
     <>
       <Stack.Screen options={{ title: 'Bills inbox' }} />
-      <ReadScreen refreshing={bills.isRefetching} onRefresh={() => void bills.refetch()}>
-        <Text accessibilityRole="header" style={readStyles.title}>
-          Bills inbox
-        </Text>
-        {message ? <StatusBanner tone={message.tone} message={message.text} /> : null}
-        <ReadState query={bills} />
-        {bills.data && bills.data.length === 0 ? (
-          <EmptyState title="All bills are linked" message="New bills saved without a purchase or payment appear here." />
+      <ScrollView
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 px-4 pb-10 pt-4"
+        contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}
+        refreshControl={<RefreshControl refreshing={bills.isRefetching} onRefresh={() => void bills.refetch()} />}
+      >
+        {message ? (
+          message.tone === 'success' ? (
+            <View className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+              <Text className="text-sm text-emerald-700">{message.text}</Text>
+            </View>
+          ) : (
+            <InlineError message={message.text} />
+          )
         ) : null}
-        {bills.data?.map((bill) => {
-          const count = billPages(bill).length;
-          return (
-            <ListRow
-              key={bill.id}
-              title={bill.supplierName}
-              subtitle={`${formatDateTime(bill.capturedAt)}${count > 1 ? ` · ${count} pages` : ''}${bill.note ? ` · ${bill.note}` : ''}`}
-              onPress={() => {
-                setMessage(null);
-                setSelected(bill);
-              }}
-            />
-          );
-        })}
-      </ReadScreen>
-
-      <Sheet title={selected ? `Bill · ${selected.supplierName}` : 'Bill'} visible={Boolean(selected)} onClose={close}>
-        {selected && page ? (
-          <View style={{ padding: 16, gap: 12 }}>
-            <BillPreview key={page.id} bill={page} compact />
-            {pages.length > 1 ? (
-              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-                <View style={{ flex: 1 }}>
-                  <AppButton label="Previous" variant="secondary" disabled={pageIndex === 0} onPress={() => setPageIndex((index) => index - 1)} />
-                </View>
-                <Text style={readStyles.subtitle}>
-                  Page {pageIndex + 1} of {pages.length}
-                </Text>
-                <View style={{ flex: 1 }}>
-                  <AppButton label="Next" variant="secondary" disabled={pageIndex >= pages.length - 1} onPress={() => setPageIndex((index) => index + 1)} />
-                </View>
-              </View>
-            ) : null}
-            {selected.note ? <Text style={readStyles.subtitle}>{selected.note}</Text> : null}
-            {sheetError ? <StatusBanner tone="danger" message={sheetError} /> : null}
-
-            {mode === 'menu' ? (
-              <>
-                <QuickGrid actions={billActions(selected)} />
-                {saving ? <Text style={readStyles.subtitle}>Working…</Text> : null}
-              </>
-            ) : mode === 'purchase' ? (
-              <>
-                <Text style={readStyles.section}>Recent purchases</Text>
-                <ReadState query={purchases} />
-                {purchases.data && purchases.data.filter((row) => row.status !== 'REMOVED').length === 0 ? (
-                  <Text style={readStyles.subtitle}>No purchases yet.</Text>
-                ) : null}
-                {purchases.data
-                  ?.filter((purchase) => purchase.status !== 'REMOVED')
-                  .map((purchase) => (
-                    <ListRow
-                      key={purchase.id}
-                      title={purchase.receiptNumber ? `Invoice ${purchase.receiptNumber}` : purchase.description}
-                      subtitle={`${formatBusinessDate(purchase.transactionDate)} · ${formatMoney(purchase.amount, purchase.currency)}${saving === purchase.id ? ' · Linking…' : ''}`}
-                      onPress={
-                        saving
-                          ? undefined
-                          : () =>
-                              void act(
-                                purchase.id,
-                                () => cloud
-                                  ? queue(selected, 'supplier_bill.link', { billId: selected.id, transactionId: purchase.id }, 'Link bill to purchase')
-                                  : linkBillToPurchase(client, selected, purchase),
-                                cloud ? sent : `Bill from ${selected.supplierName} linked to the purchase.`
-                              )
-                      }
-                    />
-                  ))}
-                <AppButton label="Back" variant="secondary" onPress={() => setMode('menu')} />
-              </>
-            ) : (
-              <>
-                <Text style={readStyles.section}>Recent payments</Text>
-                <ReadState query={payments} />
-                {payments.data && payments.data.length === 0 ? (
-                  <Text style={readStyles.subtitle}>No payments yet.</Text>
-                ) : null}
-                {payments.data?.map((payment) => (
-                  <ListRow
-                    key={payment.id}
-                    title={formatMoney(payment.amount, payment.currency as Currency | undefined)}
-                    subtitle={`${formatBusinessDate(payment.transactionDate)} · ${payment.description}${saving === payment.id ? ' · Linking…' : ''}`}
-                    onPress={
-                      saving
-                        ? undefined
-                        : () =>
-                            void act(
-                              payment.id,
-                              () => cloud
-                                ? queue(selected, 'supplier_bill.link', { billId: selected.id, transactionId: payment.id }, 'Link bill to payment')
-                                : linkBillToEntry(client, selected, payment.id),
-                              cloud ? sent : `Bill from ${selected.supplierName} linked to the payment.`
-                            )
-                    }
+        {bills.isPending ? (
+          <View className="flex-row flex-wrap gap-2">
+            {[0, 1, 2].map((index) => (
+              <View key={index} className="rounded-2xl bg-muted" style={{ width: tile, height: tile * 1.5 }} />
+            ))}
+          </View>
+        ) : bills.isError ? (
+          <InlineError message={bills.error?.message ?? 'Bills not loaded'} onRetry={() => void bills.refetch()} />
+        ) : !groups.length ? (
+          <View className="items-center gap-1 py-12">
+            <Text className="font-sans-bold text-base">All bills are matched</Text>
+            <Text className="text-center text-sm text-muted-foreground">New unmatched bills appear here</Text>
+          </View>
+        ) : (
+          groups.map((group) => (
+            <View key={group.supplierId} className="gap-2">
+              <Text numberOfLines={1} className="font-sans-semibold text-sm text-muted-foreground" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                {`${group.name} · ${group.bills.length}`}
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {group.bills.map((bill) => (
+                  <BillTile
+                    key={bill.id}
+                    bill={bill}
+                    width={tile}
+                    onPress={() => {
+                      setMessage(null);
+                      setSelected(bill);
+                    }}
                   />
                 ))}
-                <AppButton label="Back" variant="secondary" onPress={() => setMode('menu')} />
-              </>
-            )}
+              </View>
+            </View>
+          ))
+        )}
+      </ScrollView>
+
+      <BillViewer
+        visible={Boolean(selected)}
+        title={selected?.supplierName ?? 'Bill'}
+        meta={selected ? [displayDate(selected.capturedAt), selected.note].filter(Boolean).join(' · ') : undefined}
+        status={selected ? billStatus(selected) : undefined}
+        page={page}
+        pageIndex={pageIndex}
+        pageCount={pages.length}
+        onPage={setPageIndex}
+        onClose={close}
+        error={sheetError}
+      >
+        {selected && mode === 'menu' ? (
+          <View className="gap-2">
+            <ActionRow actions={billActions(selected).map((action) => ({ ...action, disabled: Boolean(saving) }))} />
+            {saving ? <Text className="text-center text-xs text-muted-foreground">Working…</Text> : null}
           </View>
+        ) : selected && mode === 'purchase' ? (
+          <PickList
+            title="Link to a purchase"
+            loading={purchases.isPending}
+            error={purchases.isError ? (purchases.error?.message ?? 'Purchases not loaded') : undefined}
+            empty="No purchases yet"
+            onBack={() => setMode('menu')}
+            rows={(purchases.data ?? [])
+              .filter((purchase) => purchase.status !== 'REMOVED')
+              .map((purchase) => ({
+                id: purchase.id,
+                title: purchase.receiptNumber ? `Invoice ${purchase.receiptNumber}` : purchase.description,
+                meta: `${displayDate(purchase.transactionDate)}${saving === purchase.id ? ' · Linking…' : ''}`,
+                amount: formatMoney(purchase.amount, purchase.currency),
+                onPress: saving
+                  ? undefined
+                  : () =>
+                      void act(
+                        purchase.id,
+                        () => cloud
+                          ? queue(selected, 'supplier_bill.link', { billId: selected.id, transactionId: purchase.id }, 'Link bill to purchase')
+                          : linkBillToPurchase(client, selected, purchase),
+                        cloud ? sent : `Bill from ${selected.supplierName} linked to the purchase.`
+                      ),
+              }))}
+          />
+        ) : selected ? (
+          <PickList
+            title="Link to a payment"
+            loading={payments.isPending}
+            error={payments.isError ? (payments.error?.message ?? 'Payments not loaded') : undefined}
+            empty="No payments yet"
+            onBack={() => setMode('menu')}
+            rows={(payments.data ?? []).map((payment) => ({
+              id: payment.id,
+              title: formatMoney(payment.amount, payment.currency as Currency | undefined),
+              meta: `${displayDate(payment.transactionDate)} · ${payment.description}${saving === payment.id ? ' · Linking…' : ''}`,
+              onPress: saving
+                ? undefined
+                : () =>
+                    void act(
+                      payment.id,
+                      () => cloud
+                        ? queue(selected, 'supplier_bill.link', { billId: selected.id, transactionId: payment.id }, 'Link bill to payment')
+                        : linkBillToEntry(client, selected, payment.id),
+                      cloud ? sent : `Bill from ${selected.supplierName} linked to the payment.`
+                    ),
+            }))}
+          />
         ) : null}
-      </Sheet>
+      </BillViewer>
     </>
+  );
+}
+
+function groupBySupplier(bills: InboxBill[]) {
+  const groups: { supplierId: string; name: string; bills: InboxBill[] }[] = [];
+  for (const bill of bills) {
+    const group = groups.find((item) => item.supplierId === bill.supplierId);
+    if (group) group.bills.push(bill);
+    else groups.push({ supplierId: bill.supplierId, name: bill.supplierName, bills: [bill] });
+  }
+  return groups;
+}
+
+/** A short pick list docked under the bill photo (link to a purchase or payment). */
+function PickList({
+  title,
+  rows,
+  loading,
+  error,
+  empty,
+  onBack,
+}: {
+  title: string;
+  rows: { id: string; title: string; meta: string; amount?: string; onPress?: () => void }[];
+  loading: boolean;
+  error?: string;
+  empty: string;
+  onBack: () => void;
+}) {
+  return (
+    <View className="gap-2" style={{ maxHeight: 360 }}>
+      <Text className="font-sans-bold text-base">{title}</Text>
+      {error ? <InlineError message={error} /> : null}
+      {loading ? (
+        <RowGroup>
+          <EntityRowSkeleton count={2} />
+        </RowGroup>
+      ) : !rows.length ? (
+        <Text className="py-3 text-sm text-muted-foreground">{empty}</Text>
+      ) : (
+        <ScrollView className="rounded-2xl border border-border">
+          {rows.map((row, index) => (
+            <View key={row.id} className={index ? 'border-t border-border' : undefined}>
+              <EntityRow icon={FileText} name={row.title} meta={row.meta} amount={row.amount} onPress={row.onPress} />
+            </View>
+          ))}
+        </ScrollView>
+      )}
+      <View className="flex-row">
+        <PrimaryButton label="Back" variant="outline" onPress={onBack} />
+      </View>
+    </View>
   );
 }

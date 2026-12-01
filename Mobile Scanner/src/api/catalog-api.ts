@@ -5,7 +5,7 @@ import type {
   BrandRead,
   CategoryRead,
 } from '@shared/lookup-contracts';
-import { lookupGet } from './lookup-http';
+import { lookupCount, lookupGet } from './lookup-http';
 import type { AuthedClient } from './hc-client';
 import { serverPage, LOOKUP_PAGE_SIZE } from '../lookup/pagination';
 /** Same reads as products.api.ts, inventory.api.ts and categories.ts on desktop. */
@@ -14,19 +14,27 @@ export interface ProductLookupFilters {
   brand?: string;
   categoryId?: string;
   isActive?: boolean;
+  /** PC list filter (products.validator.ts productListQuerySchema), applied before paging. */
+  stockStatus?: ProductStockFilter;
 }
-export async function listProducts(client: AuthedClient, filters: ProductLookupFilters, page = 1) {
+export type ProductStockFilter = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NOT_TRACKED';
+export type ProductSort = 'name' | 'price' | 'stock' | 'updatedAt';
+export async function listProducts(client: AuthedClient, filters: ProductLookupFilters, page = 1, sortBy: ProductSort = 'name') {
   return serverPage(
     await lookupGet<ProductRead[]>(client, '/products', {
       ...filters,
       page,
       pageSize: LOOKUP_PAGE_SIZE,
-      sortBy: 'name',
-      sortOrder: 'asc',
+      sortBy,
+      // Names A-Z, stock lowest first; price and recently changed highest/newest first.
+      sortOrder: sortBy === 'name' || sortBy === 'stock' ? 'asc' : 'desc',
     }),
     page
   );
 }
+/** The PC's count of active products with this stock status (list total). Shop Wi-Fi only. */
+export const countProducts = (client: AuthedClient, stockStatus: ProductStockFilter) =>
+  lookupCount(client, '/products', { isActive: true, stockStatus });
 export const getProduct = (client: AuthedClient, id: string) =>
   lookupGet<ProductRead>(client, `/products/${encodeURIComponent(id)}`);
 export const getInventory = (client: AuthedClient, id: string) =>
