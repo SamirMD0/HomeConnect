@@ -157,7 +157,8 @@ export const globalRouteGroups = [
   "GET /api/v1/admin/maintenance",
   "POST /api/v1/admin/maintenance/apply",
   "POST /api/v1/admin/maintenance/migrations/resolve",
-  "GET /api/v1/admin/maintenance/thermal-reconcile-notes"
+  "GET /api/v1/admin/maintenance/thermal-reconcile-notes",
+  "GET /api/v1/admin/maintenance/ledger-invariants"
 ] },
   { group: "system", reason: "Desktop process status.", routes: [
   "GET /api/v1/system/local-status",
