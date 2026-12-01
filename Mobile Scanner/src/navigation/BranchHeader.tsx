@@ -18,6 +18,7 @@ import { Text } from '../components/ui/text';
 import { useSession } from '../session/SessionProvider';
 import { ActionBell } from '../ui/ActionBell';
 import { SyncLine } from '../offline/SyncLine';
+import { useColors } from '../theme/ThemeProvider';
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -34,6 +35,7 @@ export function BranchHeader({ menu = true }: { menu?: boolean }) {
   const router = useRouter();
   const network = useNetInfo();
   const insets = useSafeAreaInsets();
+  const colors = useColors();
   const branches = session.branch.branches;
   const name = session.user?.fullName || session.user?.username || 'Account';
   const admin = session.user?.role === 'ADMIN';
@@ -54,9 +56,9 @@ export function BranchHeader({ menu = true }: { menu?: boolean }) {
   ];
 
   return (
-    <GlassPanel style={{ paddingTop: insets.top, borderBottomWidth: 1 }}>
-      <View className="min-h-16 flex-row items-center gap-2 px-3 py-1">
-        <View accessible accessibilityLabel="Home Connect" className="h-10 w-10 items-center justify-center rounded-xl bg-primary">
+    <GlassPanel className="bg-background" style={{ paddingTop: insets.top }}>
+      <View className="min-h-14 flex-row items-center gap-2 px-4 py-1.5">
+        <View accessible accessibilityLabel="Home Connect" className="h-10 w-10 items-center justify-center rounded-2xl bg-primary">
           <Store size={22} color="#ffffff" />
         </View>
         <View className="min-w-0 flex-1">
@@ -70,11 +72,11 @@ export function BranchHeader({ menu = true }: { menu?: boolean }) {
                 const branch = branches.find((item) => item.id === id);
                 if (branch && branch.id !== session.branch.selected?.id) void session.branch.choose(branch);
               }}
-              triggerClassName="h-11 border-white/70 bg-white/70"
+              triggerClassName="h-10 rounded-full"
             />
           ) : (
             <View className="h-11 flex-row items-center gap-2 px-1">
-              <Building2 size={18} color="#155AA3" />
+              <Building2 size={18} color={colors['brand-700']} />
               <Text numberOfLines={1} className="flex-1 font-sans-semibold text-base">
                 {session.branch.selected?.name ?? ''}
               </Text>
@@ -98,9 +100,9 @@ export function BranchHeader({ menu = true }: { menu?: boolean }) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Account menu, ${name}`}
-                className="h-11 w-11 items-center justify-center rounded-full border border-white/80 bg-brand-50 active:bg-brand-100"
+                className="h-10 w-10 items-center justify-center rounded-full bg-accent active:opacity-80"
               >
-                <Text className="font-sans-bold text-sm text-brand-700">{initials(name)}</Text>
+                <Text className="font-sans-bold text-sm text-accent-foreground">{initials(name)}</Text>
               </Pressable>
             }
           />

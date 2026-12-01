@@ -3,8 +3,8 @@ import { View, type ViewProps } from 'react-native';
 import { cn } from '../../lib/utils';
 import { Text, TextClassContext } from './text';
 
-/** shadcn Badge in the PC's status colours. Always pair colour with words. */
-const badgeVariants = cva('flex-row items-center self-start rounded-full px-2.5 py-0.5', {
+/** Redesign badge: a small tinted pill. Always pair colour with words. */
+const badgeVariants = cva('flex-row items-center gap-1 self-start rounded-full px-2.5 py-1', {
   variants: {
     variant: {
       default: 'bg-brand-50',
@@ -12,7 +12,8 @@ const badgeVariants = cva('flex-row items-center self-start rounded-full px-2.5 
       warning: 'bg-amber-50',
       destructive: 'bg-red-50',
       outline: 'border border-border',
-      secondary: 'bg-slate-100',
+      secondary: 'bg-muted',
+      solid: 'bg-card',
     },
   },
   defaultVariants: { variant: 'default' },
@@ -22,10 +23,11 @@ const badgeText = cva('font-sans-semibold text-xs', {
     variant: {
       default: 'text-brand-700',
       success: 'text-emerald-700',
-      warning: 'text-amber-800',
+      warning: 'text-amber-700',
       destructive: 'text-red-700',
       outline: 'text-foreground',
       secondary: 'text-slate-700',
+      solid: 'text-red-700',
     },
   },
   defaultVariants: { variant: 'default' },

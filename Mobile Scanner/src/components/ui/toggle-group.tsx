@@ -19,7 +19,7 @@ export function ToggleGroup<T extends string>({
 }) {
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel={label}>
-      <View accessibilityRole="tablist" className="flex-row gap-1 rounded-full border border-white/70 bg-white/60 p-1">
+      <View accessibilityRole="tablist" className="flex-row gap-1 rounded-full bg-muted p-1">
         {options.map((option) => {
           const selected = option.value === value;
           return (
@@ -28,9 +28,9 @@ export function ToggleGroup<T extends string>({
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               onPress={() => onChange(option.value)}
-              className={cn('h-10 justify-center rounded-full px-4', selected ? 'bg-primary' : 'active:bg-brand-50')}
+              className={cn('h-9 justify-center rounded-full px-4', selected ? 'bg-card shadow-sm shadow-black/10' : 'active:bg-slate-200')}
             >
-              <Text className={cn('text-sm', selected ? 'font-sans-semibold text-white' : 'font-sans-medium text-slate-700')}>
+              <Text className={cn('text-sm', selected ? 'font-sans-semibold text-foreground' : 'font-sans-medium text-muted-foreground')}>
                 {option.label}
               </Text>
             </Pressable>

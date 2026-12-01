@@ -10,6 +10,13 @@ vi.mock('react-native', () => ({
   ActivityIndicator: () => null,
 }));
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
+// The redesigned buttons read colours from ThemeProvider, which loads
+// expo-secure-store (native). These tests check the cloud-write policy, not colours.
+vi.mock('@rn-primitives/slot', () => ({ Text: ({ children }: { children: ReactNode }) => createElement('span', {}, children) }));
+vi.mock('../theme/ThemeProvider', () => ({
+  useColors: () => new Proxy({}, { get: () => '#000000' }),
+  useTheme: () => ({ colors: new Proxy({}, { get: () => '#000000' }), name: 'light' }),
+}));
 import { AppButton } from './AppButton';
 import { ListRow } from './ListRow';
 import { QuickGrid } from '../ui/Stats';

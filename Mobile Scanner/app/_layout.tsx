@@ -15,6 +15,8 @@ import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { StatusBar } from 'expo-status-bar';
+import { ThemeProvider, useTheme } from '../src/theme/ThemeProvider';
+import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } from '@react-navigation/native';
 import { SessionProvider, useSession } from '../src/session/SessionProvider';
 import { QueryProvider } from '../src/query/QueryProvider';
 import { ErrorState } from '../src/components/ErrorState';
@@ -30,6 +32,7 @@ import {SecurityProvider} from '../src/security/SecurityProvider';
 import {SecurityGate} from '../src/security/SecurityGate';
 function Navigation() {
   const session = useSession();
+  const appTheme = useTheme();
   const [detailsOpen, setDetailsOpen] = useState(false);
   if (session.phase === 'restoring')
     return (
@@ -76,7 +79,14 @@ function Navigation() {
         )}
       </SafeAreaView>
     );
+  const base = appTheme.name === 'dark' ? DarkTheme : DefaultTheme;
+  // Screens stay see-through so the themed page colour shows; bars use the app colours.
+  const navigationTheme = {
+    ...base,
+    colors: { ...base.colors, background: 'transparent', card: appTheme.colors.card!, border: appTheme.colors.border!, text: appTheme.colors.foreground!, primary: appTheme.colors.primary! },
+  };
   return (
+    <NavigationThemeProvider value={navigationTheme}>
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
       <Stack.Screen name="index" />
       <Stack.Protected guard={session.phase === 'setup' || session.phase === 'login'}>
@@ -102,7 +112,11 @@ function Navigation() {
         />
       </Stack.Protected>
     </Stack>
+    </NavigationThemeProvider>
   );
+}
+function ThemedStatusBar() {
+  return <StatusBar style={useTheme().name === 'dark' ? 'light' : 'dark'} />;
 }
 export default function RootLayout() {
   // The PC's typeface. Until it loads (a few ms from the APK) the splash stays.
@@ -117,6 +131,7 @@ export default function RootLayout() {
   if (!fontsLoaded && !fontError) return null;
   return (
     <SafeAreaProvider>
+      <ThemeProvider>
       <KeyboardProvider>
         <QueryProvider>
           <SessionProvider>
@@ -127,7 +142,7 @@ export default function RootLayout() {
               <Navigation />
             </GlassBackdrop>
             <UpdateAlerts />
-            <StatusBar style="dark" />
+            <ThemedStatusBar />
             <PortalHost />
             </SecurityGate>
             {/* Above the lock: it shows no shop data, and a locked phone must still be told to restart. */}
@@ -136,6 +151,7 @@ export default function RootLayout() {
           </SessionProvider>
         </QueryProvider>
       </KeyboardProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

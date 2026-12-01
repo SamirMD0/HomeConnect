@@ -1,9 +1,10 @@
-import { theme } from '../theme';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { Image, Modal, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Camera, Check, ChevronDown, FileText, Image as ImageIcon, Search, Trash2, Upload, X } from 'lucide-react-native';
 import { HcApiError } from '../api/hc-client';
 import { clientFrom } from '../api/products-api';
 import {
@@ -13,19 +14,29 @@ import {
   SupplierSummary,
 } from '../api/suppliers-api';
 import { selectedBranchHeaders } from '../branches/branch-selection';
-import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
+import { Pressable } from '../ui/Pressable';
+import { useColors } from '../theme/ThemeProvider';
 import { receiptQueue, uploadFailureMessage } from '../services/receipt-queue';
 import { prepareReceiptPhoto } from '../services/receipt-photo';
 import { ConnectionSettings } from '../types/scanner.types';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { PageTitle } from '../ui/ScreenHeader';
 import { randomUUID } from 'expo-crypto';
 import { cloudMode } from '../offline/cloud-mode';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { supplierBillAction } from '../offline/action-payloads';
+import {
+  Avatar,
+  BottomSheet,
+  DockedBar,
+  EntityRow,
+  EntityRowSkeleton,
+  InlineError,
+  PrimaryButton,
+  RowGroup,
+  displayDate,
+} from '../kit';
 
 interface Props {
   connection: ConnectionSettings;
@@ -188,156 +199,227 @@ export function ReceiptCaptureScreen({ connection, token, onDone, onSessionInval
       );
       setStep('done');
     });
-  return (
-    <SafeAreaView style={styles.screen}>
-      <KeyboardAwareScrollView
-        bottomOffset={24}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-      >
-        <PageTitle title="Supplier bill" />
-        {message && <StatusBanner tone={step === 'done' ? 'info' : 'warning'} message={message} />}
+  // Opened from a supplier (profile, long-press): start with that supplier.
+  const { supplierId } = useLocalSearchParams<{ supplierId?: string }>();
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || !supplierId || !suppliers.length) return;
+    prefilled.current = true;
+    const match = suppliers.find((row) => row.id === supplierId);
+    if (match) {
+      setSupplier(match);
+      setStep(cloudMode() ? 'pages' : 'purchase');
+    }
+  }, [supplierId, suppliers]);
+  const colors = useColors();
+  // The page just taken, shown big before the next one.
+  const [preview, setPreview] = useState<string | null>(null);
+  const lastCount = useRef(0);
+  useEffect(() => {
+    if (pages.length > lastCount.current && !camera) setPreview(pages[pages.length - 1] ?? null);
+    lastCount.current = pages.length;
+  }, [pages, camera]);
+  const openCamera = () =>
+    void run(async () => {
+      if (!permission?.granted && !(await requestPermission()).granted) throw new Error('Allow camera access, or choose from gallery.');
+      setReady(false);
+      setPreview(null);
+      setCamera(true);
+    });
+  const purchaseLabel = purchase ? `Ref # ${purchase.referenceNumber ?? purchase.id.slice(0, 8)}` : 'No purchase yet';
+  const term = filter.toLowerCase();
+  const waitingForPrefill = Boolean(supplierId) && !suppliers.length && !message;
+
+  if (step === 'done')
+    return (
+      <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-4 px-4 pb-10 pt-8" contentContainerStyle={PAGE}>
+        <View className="items-center gap-2">
+          <View className="h-16 w-16 items-center justify-center rounded-full bg-emerald-100">
+            <Check size={32} color={colors['emerald-600']} />
+          </View>
+          <Text className="text-center font-sans-bold text-xl">{cloudIds.length ? 'Saved' : 'Bill saved'}</Text>
+          {message ? <Text className="text-center text-sm text-muted-foreground">{message}</Text> : null}
+        </View>
         {cloudIds.map((id) => (
           <OutboxStatus key={id} id={id} />
         ))}
-        {busy && <ActivityIndicator accessibilityLabel="Working" />}
-        {step === 'supplier' && (
+        <PrimaryButton label="Done" onPress={onDone} />
+      </ScrollView>
+    );
+
+  return (
+    <View className="flex-1 bg-background">
+      <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
+        {message ? <InlineError message={message} /> : null}
+        <View className="overflow-hidden rounded-2xl border border-border bg-card">
+          <PickRow
+            testID="bill-supplier"
+            label="Supplier"
+            value={supplier?.name ?? 'Choose supplier'}
+            avatar={supplier?.name}
+            disabled={busy}
+            onPress={() => setStep('supplier')}
+          />
+          {!cloudMode() && supplier ? (
+            <View className="border-t border-border">
+              <PickRow label="Purchase" value={purchaseLabel} disabled={busy} onPress={() => setStep('purchase')} />
+            </View>
+          ) : null}
+        </View>
+
+        {supplier ? (
           <>
-            <AppInput
-              label="Choose supplier"
-              placeholder="Supplier name or phone"
+            {pages.length ? (
+              <View className="gap-2">
+                <Text className="font-sans-semibold text-sm text-muted-foreground">{`${pages.length} page${pages.length === 1 ? '' : 's'}`}</Text>
+                <View className="flex-row flex-wrap gap-2">
+                  {pages.map((uri, index) => (
+                    <Pressable
+                      key={uri}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Bill page ${index + 1}, open`}
+                      onPress={() => setPreview(uri)}
+                      className="overflow-hidden rounded-2xl border border-border bg-card"
+                    >
+                      <Image source={{ uri }} style={{ width: 96, height: 128 }} resizeMode="cover" />
+                      <Text className="px-2 py-1 text-[11px] text-muted-foreground">{`Page ${index + 1}`}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                testID="bill-take-photo"
+                accessibilityRole="button"
+                onPress={openCamera}
+                disabled={busy}
+                className="h-44 items-center justify-center gap-2 rounded-3xl bg-slate-900 active:opacity-90"
+              >
+                <Camera size={32} color="#FFFFFF" />
+                <Text className="font-sans-bold text-base" style={{ color: '#FFFFFF' }}>
+                  Photograph the bill
+                </Text>
+              </Pressable>
+            )}
+            <View className="flex-row gap-3">
+              {pages.length ? <PrimaryButton label="Add page" icon={Camera} variant="outline" disabled={busy} onPress={openCamera} /> : null}
+              <PrimaryButton label="Gallery" icon={ImageIcon} variant="outline" disabled={busy} onPress={() => void gallery()} />
+            </View>
+            <AppInput label="Note (optional)" value={note} onChangeText={setNote} maxLength={2000} multiline editable={!busy} />
+          </>
+        ) : null}
+      </ScrollView>
+
+      {supplier && pages.length ? (
+        <DockedBar>
+          <PrimaryButton
+            testID="bill-upload"
+            label={`Save ${pages.length} page${pages.length === 1 ? '' : 's'}`}
+            icon={Upload}
+            loading={busy}
+            onPress={() => void upload()}
+          />
+        </DockedBar>
+      ) : null}
+
+      <BottomSheet visible={step === 'supplier' && !waitingForPrefill} onClose={() => (supplier ? setStep(cloudMode() ? 'pages' : 'purchase') : onDone())} title="Choose supplier">
+        <View className="gap-3">
+          <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
+            <Search size={18} color={colors['slate-500']} />
+            <TextInput
+              accessibilityLabel="Search suppliers"
               value={filter}
               onChangeText={setFilter}
+              placeholder="Supplier name or phone"
+              placeholderTextColor={colors['slate-400']}
+              className="h-full flex-1 text-base text-foreground"
             />
-            {suppliers
-              .filter((item) =>
-                `${item.name} ${item.phone}`.toLowerCase().includes(filter.toLowerCase())
-              )
-              .map((item) => (
-                <AppButton
-                  key={item.id}
-                  label={item.name}
-                  variant="secondary"
-                  onPress={() => {
-                    setSupplier(item);
-                    setStep(cloudMode() ? 'pages' : 'purchase');
-                    setMessage(null);
-                  }}
-                />
-              ))}
-          </>
-        )}
-        {step === 'purchase' && (
-          <>
-            <Text style={styles.subtitle}>{supplier?.name} — choose a purchase (optional)</Text>
-            <AppButton
-              label="No purchase yet"
+          </View>
+          {!suppliers.length ? (
+            <RowGroup>
+              <EntityRowSkeleton count={3} />
+            </RowGroup>
+          ) : (
+            <View className="overflow-hidden rounded-2xl border border-border">
+              {suppliers
+                .filter((item) => `${item.name} ${item.phone}`.toLowerCase().includes(term))
+                .map((item, index) => (
+                  <View key={item.id} className={index ? 'border-t border-border' : undefined}>
+                    <EntityRow
+                      name={item.name}
+                      meta={item.phone ?? 'Supplier'}
+                      onPress={() => {
+                        setSupplier(item);
+                        setStep(cloudMode() ? 'pages' : 'purchase');
+                        setMessage(null);
+                      }}
+                    />
+                  </View>
+                ))}
+            </View>
+          )}
+        </View>
+      </BottomSheet>
+
+      <BottomSheet visible={step === 'purchase'} onClose={() => setStep('pages')} title="Which purchase?">
+        <View className="gap-3">
+          <Text className="text-[13px] text-muted-foreground">Optional · you can link it later</Text>
+          <View className="overflow-hidden rounded-2xl border border-border">
+            <EntityRow
+              icon={FileText}
+              name="No purchase yet"
+              meta="Link it later in the Bills inbox"
               onPress={() => {
                 setPurchase(null);
                 setStep('pages');
               }}
             />
+            {busy && !purchases.length ? <EntityRowSkeleton count={2} /> : null}
             {purchases.map((item) => (
-              <View key={item.id} style={styles.card}>
-                <AppButton
-                  label={`Ref # ${item.referenceNumber ?? item.id.slice(0, 8)}`}
-                  variant="secondary"
+              <View key={item.id} className="border-t border-border">
+                <EntityRow
+                  icon={FileText}
+                  name={`Ref # ${item.referenceNumber ?? item.id.slice(0, 8)}`}
+                  meta={[displayDate(item.receivedOn), item.supplierReceivingId ? null : 'No stock · PC 2.3.0+'].filter(Boolean).join(' · ')}
                   onPress={() => {
                     setPurchase(item);
                     setStep('pages');
                   }}
                 />
-                {!item.supplierReceivingId && (
-                  <Text>No stock received. Needs PC 2.3.0 or later.</Text>
-                )}
               </View>
             ))}
-            <AppButton
-              label="Back to suppliers"
-              variant="secondary"
-              onPress={() => setStep('supplier')}
-            />
-          </>
-        )}
-        {step === 'pages' && (
+          </View>
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={Boolean(preview) && !camera}
+        onClose={() => setPreview(null)}
+        title={preview ? `Page ${pages.indexOf(preview) + 1}` : 'Page'}
+        footer={
           <>
-            <Text style={styles.subtitle}>
-              {supplier?.name} · {purchase?.referenceNumber ?? 'No purchase yet'}
-            </Text>
-            <Text>{pages.length} page(s) ready</Text>
-            {pages.map((uri, index) => (
-              <View key={uri} style={styles.card}>
-                <Image
-                  source={{ uri }}
-                  style={styles.thumbnail}
-                  accessibilityLabel={`Bill page ${index + 1}`}
-                />
-                <AppButton
-                  label={`Remove page ${index + 1}`}
-                  variant="secondary"
-                  disabled={busy}
-                  onPress={() => setPages((items) => items.filter((item) => item !== uri))}
-                />
-              </View>
-            ))}
-            <AppButton
-              label="Take photo"
+            <PrimaryButton
+              label="Remove"
+              icon={Trash2}
+              variant="outline"
               disabled={busy}
-              onPress={() =>
-                void run(async () => {
-                  if (!permission?.granted && !(await requestPermission()).granted)
-                    throw new Error('Allow camera access, or choose from gallery.');
-                  setReady(false);
-                  setCamera(true);
-                })
-              }
+              onPress={() => {
+                setPages((items) => items.filter((item) => item !== preview));
+                setPreview(null);
+              }}
             />
-            <AppButton
-              label="Choose from gallery"
-              variant="secondary"
-              disabled={busy}
-              onPress={() => void gallery()}
-            />
-            <AppInput
-              label="Note (optional)"
-              value={note}
-              onChangeText={setNote}
-              maxLength={2000}
-              multiline
-              editable={!busy}
-            />
-            <AppButton
-              label={`Upload ${pages.length} page(s)`}
-              disabled={!pages.length}
-              loading={busy}
-              onPress={() => void upload()}
-            />
-            <AppButton
-              label={cloudMode() ? 'Change supplier' : 'Change purchase'}
-              variant="secondary"
-              disabled={busy}
-              onPress={() => setStep(cloudMode() ? 'supplier' : 'purchase')}
-            />
+            <PrimaryButton label="Keep" icon={Check} onPress={() => setPreview(null)} />
           </>
-        )}
-        <AppButton
-          label={step === 'done' ? 'Done' : 'Cancel'}
-          variant="secondary"
-          disabled={busy}
-          onPress={onDone}
-        />
-      </KeyboardAwareScrollView>
-      <Modal
-        visible={camera}
-        animationType="slide"
-        onRequestClose={() => {
-          if (!busy) setCamera(false);
-        }}
+        }
       >
-        <SafeAreaView style={styles.screen}>
+        {preview ? <Image accessibilityLabel="Bill page preview" source={{ uri: preview }} style={{ width: '100%', height: 420, borderRadius: 16 }} resizeMode="contain" /> : null}
+      </BottomSheet>
+
+      <Modal visible={camera} animationType="slide" onRequestClose={() => (!busy ? setCamera(false) : undefined)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#000000' }}>
           <CameraView
             ref={cameraRef}
-            style={styles.camera}
+            style={{ flex: 1, minHeight: 200 }}
             facing="back"
             onCameraReady={() => setReady(true)}
             onMountError={({ message: error }) => {
@@ -345,31 +427,72 @@ export function ReceiptCaptureScreen({ connection, token, onDone, onSessionInval
               setCamera(false);
             }}
           />
-          <View style={styles.content}>
-            <AppButton
-              label="Capture page"
-              disabled={!ready}
-              loading={busy}
-              onPress={() => void take()}
-            />
-            <AppButton
-              label="Close camera"
-              variant="secondary"
+          <View className="flex-row items-center justify-between px-8 py-6">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close camera"
               disabled={busy}
               onPress={() => setCamera(false)}
-            />
+              className="h-14 w-14 items-center justify-center rounded-full bg-white/15 active:bg-white/25"
+            >
+              <X size={24} color="#FFFFFF" />
+            </Pressable>
+            <Pressable
+              testID="bill-shutter"
+              accessibilityRole="button"
+              accessibilityLabel="Capture page"
+              disabled={!ready || busy}
+              onPress={() => void take()}
+              className="h-20 w-20 items-center justify-center rounded-full border-4 border-white"
+              style={{ opacity: !ready || busy ? 0.5 : 1 }}
+            >
+              <View className="h-16 w-16 rounded-full bg-white" />
+            </Pressable>
+            <Text className="w-14 text-center text-xs" style={{ color: '#FFFFFF' }}>
+              {pages.length ? `${pages.length}` : ''}
+            </Text>
           </View>
         </SafeAreaView>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.colors.background },
-  content: { padding: 16, paddingBottom: 112, gap: 12 },
-  title: { fontSize: 24, fontWeight: '800', color: theme.colors.text },
-  subtitle: { fontSize: 16, color: theme.colors.muted },
-  card: { padding: 12, gap: 8, backgroundColor: theme.colors.surface, borderRadius: 12 },
-  thumbnail: { width: '100%', height: 180, resizeMode: 'contain' },
-  camera: { flex: 1, minHeight: 200 },
-});
+
+const PAGE = { width: '100%', maxWidth: 640, alignSelf: 'center' } as const;
+
+function PickRow({
+  label,
+  value,
+  avatar,
+  disabled,
+  onPress,
+  testID,
+}: {
+  label: string;
+  value: string;
+  avatar?: string;
+  disabled?: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  const colors = useColors();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}, change`}
+      disabled={disabled}
+      onPress={onPress}
+      className="min-h-16 flex-row items-center gap-3 px-3 py-2 active:bg-muted"
+    >
+      {avatar ? <Avatar name={avatar} /> : null}
+      <View className="min-w-0 flex-1">
+        <Text className="text-xs text-muted-foreground">{label}</Text>
+        <Text numberOfLines={1} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+          {value}
+        </Text>
+      </View>
+      <ChevronDown size={20} color={colors['slate-500']} />
+    </Pressable>
+  );
+}

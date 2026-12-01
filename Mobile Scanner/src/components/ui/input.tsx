@@ -2,6 +2,7 @@ import { forwardRef, useState } from 'react';
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import { Eye, EyeOff, type LucideIcon } from 'lucide-react-native';
 import { cn } from '../../lib/utils';
+import { useColors } from '../../theme/ThemeProvider';
 import { Text } from './text';
 
 export type InputProps = TextInputProps & {
@@ -23,32 +24,33 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
 ) {
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
+  const colors = useColors();
   return (
     <View className="gap-1.5">
       {label ? (
-        <Text className="font-sans-semibold text-sm text-slate-700">
+        <Text className="font-sans-semibold text-sm text-muted-foreground">
           {label}
           {required ? <Text className="text-danger"> *</Text> : null}
         </Text>
       ) : null}
       <View
         className={cn(
-          'h-12 flex-row items-center gap-2.5 rounded-lg border bg-card px-3',
-          focused ? 'border-ring' : 'border-input',
+          'h-12 flex-row items-center gap-2.5 rounded-xl border bg-muted px-3.5',
+          focused ? 'border-ring bg-card' : 'border-transparent',
           error && 'border-danger',
-          !editable && 'bg-slate-50 opacity-70',
+          !editable && 'opacity-60',
           className
         )}
       >
-        {Icon ? <Icon size={18} color="#66777F" /> : null}
+        {Icon ? <Icon size={18} color={colors['muted-foreground']} /> : null}
         <TextInput
           ref={ref}
           editable={editable}
           secureTextEntry={Boolean(secureTextEntry) && !revealed}
           accessibilityLabel={label ? `${label}${required ? ', required' : ''}` : props.placeholder}
-          placeholderTextColor="#8FA3AD"
-          selectionColor="#1A6FC9"
-          cursorColor="#1A6FC9"
+          placeholderTextColor={colors['slate-400']}
+          selectionColor={colors.primary}
+          cursorColor={colors.primary}
           className="h-full flex-1 font-sans text-base text-foreground"
           onFocus={(event) => {
             setFocused(true);
@@ -67,7 +69,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
             hitSlop={10}
             onPress={() => setRevealed((value) => !value)}
           >
-            {revealed ? <EyeOff size={20} color="#66777F" /> : <Eye size={20} color="#66777F" />}
+            {revealed ? <EyeOff size={20} color={colors['muted-foreground']} /> : <Eye size={20} color={colors['muted-foreground']} />}
           </Pressable>
         ) : null}
       </View>

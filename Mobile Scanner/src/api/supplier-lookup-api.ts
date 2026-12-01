@@ -11,14 +11,21 @@ import { authedHeaders, HcApiError, prepareApiSession, refreshApiSession } from 
 import { lookupGet } from './lookup-http';
 import { serverPage, LOOKUP_PAGE_SIZE } from '../lookup/pagination';
 /** Desktop suppliers.api.ts, supplier-purchases.api.ts, supplier-bills.api.ts and customer-statements.api.ts. */
-export async function listSupplierLookup(client: AuthedClient, search = '', page = 1) {
+/** The PC filters suppliers by archived state only; sorts by name, balance or created date. */
+export type SupplierListOptions = {
+  isActive?: 'true' | 'false';
+  sortBy?: 'name' | 'balance' | 'createdAt';
+  sortOrder?: 'asc' | 'desc';
+};
+export async function listSupplierLookup(client: AuthedClient, search = '', page = 1, options: SupplierListOptions = {}) {
   return serverPage(
     await lookupGet<SupplierRead[]>(client, '/suppliers', {
       search,
       page,
       pageSize: LOOKUP_PAGE_SIZE,
-      sortBy: 'name',
-      sortOrder: 'asc',
+      sortBy: options.sortBy ?? 'name',
+      sortOrder: options.sortOrder ?? 'asc',
+      ...(options.isActive ? { isActive: options.isActive } : {}),
     }),
     page
   );

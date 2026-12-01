@@ -2,14 +2,17 @@ import { cloudMode } from '../offline/cloud-mode';
 import { CLOUD_WRITE_NOTE } from '../offline/cloud-policy';
 import type { ReactNode } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { Pressable } from './Pressable';
-import { theme } from '../theme';
-import { toneColors, type Tone } from './Badge';
+import { cn } from '../lib/utils';
+import { Text } from '../components/ui/text';
+import { Caption } from '../components/ui/card';
+import { useColors } from '../theme/ThemeProvider';
+import { useToneColors, type Tone } from './Badge';
 
 /**
- * Blue hero card: the one number a screen is about (Total owed, Today's
- * sales). One per screen. `trend` sits in a white pill on the right.
+ * Hero card: the one number a screen is about (Total owed, Today's sales).
+ * Big figure on a raised surface, chips under it. One per screen.
  */
 export function HeroCard({
   label,
@@ -18,6 +21,7 @@ export function HeroCard({
   trend,
   onPress,
   accessibilityLabel,
+  children,
 }: {
   label: string;
   value: string;
@@ -25,47 +29,72 @@ export function HeroCard({
   trend?: ReactNode;
   onPress?: () => void;
   accessibilityLabel?: string;
+  /** Optional row under the figure (e.g. three small figures). */
+  children?: ReactNode;
 }) {
+  const colors = useColors();
   const body = (
     <>
-      <View style={styles.heroCopy}>
-        <Text style={styles.heroLabel}>{label}</Text>
-        <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-          {value}
-        </Text>
-        {caption ? <Text style={styles.heroCaption}>{caption}</Text> : null}
-      </View>
-      <View style={styles.heroEnd}>
-        {trend ? <View style={styles.heroTrend}>{trend}</View> : null}
+      <View className="flex-row items-start gap-3">
+        <View className="flex-1 gap-1">
+          <Caption>{label}</Caption>
+          <Text className="font-sans-extrabold text-[34px] leading-[40px]" numberOfLines={1} adjustsFontSizeToFit>
+            {value}
+          </Text>
+        </View>
         {onPress ? (
-          <Ionicons
-            name="chevron-forward"
-            size={22}
-            color={theme.colors.onBrand}
-            accessible={false}
-          />
+          <View className="h-9 w-9 items-center justify-center rounded-full bg-muted">
+            <Ionicons name="chevron-forward" size={18} color={colors.foreground} accessible={false} />
+          </View>
         ) : null}
       </View>
+      {trend || caption ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          {trend}
+          {caption ? <Text className="text-sm text-muted-foreground">{caption}</Text> : null}
+        </View>
+      ) : null}
+      {children}
     </>
   );
+  const box = 'gap-3 rounded-3xl border border-border bg-card p-5';
   return onPress ? (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        accessibilityLabel ?? `${label}, ${value}${caption ? `. ${caption}` : ''}`
-      }
+      accessibilityLabel={accessibilityLabel ?? `${label}, ${value}${caption ? `. ${caption}` : ''}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.hero, pressed && styles.heroPressed]}
+      className={cn(box, 'active:opacity-90')}
     >
       {body}
     </Pressable>
   ) : (
-    <View
-      accessible
-      accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`}
-      style={styles.hero}
-    >
+    <View accessible accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} className={box}>
       {body}
+    </View>
+  );
+}
+
+/** Small figure inside a group (hero card or a stat strip): icon, caption, value. */
+export function MiniStat({
+  icon,
+  tone = 'brand',
+  label,
+  value,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  tone?: Tone;
+  label: string;
+  value: string;
+}) {
+  return (
+    <View accessible accessibilityLabel={`${label}, ${value}`} className="flex-1 items-center gap-1.5">
+      <IconTile icon={icon} tone={tone} size={32} />
+      <Caption className="text-[10px]" numberOfLines={1}>
+        {label}
+      </Caption>
+      <Text className="font-sans-bold text-sm" numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -74,15 +103,18 @@ export function HeroCard({
 export function IconTile({
   icon,
   tone = 'brand',
-  size = 48,
+  size = 44,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   tone?: Tone;
   size?: number;
 }) {
-  const colors = toneColors[tone];
+  const colors = useToneColors()[tone];
   return (
-    <View style={[styles.tile, { width: size, height: size, backgroundColor: colors.bg }]}>
+    <View
+      className="items-center justify-center"
+      style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: colors.bg }}
+    >
       <Ionicons name={icon} size={Math.round(size * 0.5)} color={colors.fg} accessible={false} />
     </View>
   );
@@ -90,7 +122,7 @@ export function IconTile({
 
 /**
  * One figure in a list: tile, title, small detail, amount on the right with
- * an optional chip under it (Opening cash · Today · $95,499 · ▲15.3%).
+ * an optional chip under it.
  */
 export function StatRow({
   icon,
@@ -115,17 +147,17 @@ export function StatRow({
       accessibilityLabel={`${title}${detail ? `, ${detail}` : ''}, ${value}`}
       disabled={!onPress}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      className="min-h-[60px] flex-row items-center gap-3 rounded-2xl px-3 py-2.5 active:bg-muted"
     >
-      <IconTile icon={icon} tone={tone} />
-      <View style={styles.rowCopy}>
-        <Text style={styles.rowTitle} numberOfLines={1}>
+      <IconTile icon={icon} tone={tone} size={40} />
+      <View className="flex-1 gap-0.5">
+        <Text className="font-sans-semibold text-[15px]" numberOfLines={1}>
           {title}
         </Text>
-        {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
+        {detail ? <Text className="text-xs text-muted-foreground">{detail}</Text> : null}
       </View>
-      <View style={styles.rowEnd}>
-        <Text style={styles.rowValue}>{value}</Text>
+      <View className="items-end gap-1">
+        <Text className="font-sans-bold text-[15px]">{value}</Text>
         {chip}
       </View>
     </Pressable>
@@ -142,105 +174,96 @@ export interface QuickAction {
   cloudWrite?: boolean;
 }
 
-/** Four-column grid of icon tiles with short labels. */
+/** Round icon buttons with one-word labels, four per row. */
 export function QuickGrid({ actions, columns = 4 }: { actions: QuickAction[]; columns?: number }) {
+  const colors = useColors();
+  const tones = useToneColors();
   return (
-    <View style={styles.grid}>
-      {actions.map((action) => (
-        <Pressable
-          key={action.label}
-          accessibilityRole="button"
-          accessibilityLabel={`${action.label}${action.badge ? `, ${action.badge} waiting` : ''}`}
-          onPress={action.onPress}
-          disabled={cloudMode() && Boolean(action.cloudWrite)}
-          accessibilityState={{ disabled: cloudMode() && Boolean(action.cloudWrite) }}
-          accessibilityHint={cloudMode() && action.cloudWrite ? CLOUD_WRITE_NOTE : undefined}
-          style={({ pressed }) => [
-            styles.cell,
-            cloudMode() && action.cloudWrite && { opacity: 0.45 },
-            { width: `${100 / columns}%` },
-            pressed && styles.cellPressed,
-          ]}
-        >
-          <View>
-            <IconTile icon={action.icon} tone={action.tone} size={52} />
-            {action.badge ? (
-              <View style={styles.count}>
-                <Text style={styles.countText}>{action.badge > 99 ? '99+' : action.badge}</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text style={styles.cellLabel} numberOfLines={2}>
-            {action.label}
-          </Text>
-        </Pressable>
-      ))}
-      {cloudMode() && actions.some(action => action.cloudWrite) && <Text style={{ width: '100%', color: theme.colors.muted, fontSize: 12 }}>{CLOUD_WRITE_NOTE}</Text>}
+    <View className="flex-row flex-wrap" style={{ rowGap: 14 }}>
+      {actions.map((action) => {
+        const blocked = cloudMode() && Boolean(action.cloudWrite);
+        const tone = tones[action.tone ?? 'neutral'];
+        return (
+          <Pressable
+            key={action.label}
+            accessibilityRole="button"
+            accessibilityLabel={`${action.label}${action.badge ? `, ${action.badge} waiting` : ''}`}
+            onPress={action.onPress}
+            disabled={blocked}
+            accessibilityState={{ disabled: blocked }}
+            accessibilityHint={blocked ? CLOUD_WRITE_NOTE : undefined}
+            className={cn('items-center gap-1.5', blocked && 'opacity-40')}
+            style={{ width: `${100 / columns}%` }}
+          >
+            {({ pressed }) => (
+              <>
+                <View
+                  className="h-14 w-14 items-center justify-center rounded-full"
+                  style={{ backgroundColor: pressed ? colors['slate-200'] : action.tone ? tone.bg : colors.card, borderWidth: 1, borderColor: colors.border }}
+                >
+                  <Ionicons name={action.icon} size={22} color={action.tone ? tone.fg : colors.foreground} accessible={false} />
+                  {action.badge ? (
+                    <View
+                      className="absolute -right-1 -top-1 h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1"
+                      style={{ borderWidth: 2, borderColor: colors.background }}
+                    >
+                      <Text className="font-sans-bold text-[10px] text-white">{action.badge > 99 ? '99+' : action.badge}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text className="text-center font-sans-medium text-xs" numberOfLines={1}>
+                  {action.label}
+                </Text>
+              </>
+            )}
+          </Pressable>
+        );
+      })}
+      {cloudMode() && actions.some((action) => action.cloudWrite) ? (
+        <Text className="w-full text-xs text-muted-foreground">{CLOUD_WRITE_NOTE}</Text>
+      ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  hero: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.md,
-    padding: theme.spacing.lg + 4,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.brand,
-    ...theme.elevation.card,
-  },
-  heroPressed: { backgroundColor: theme.colors.brandStrong },
-  heroCopy: { flex: 1, gap: 2 },
-  heroLabel: { ...theme.text.label, color: theme.colors.onBrand },
-  heroValue: { ...theme.text.display, color: theme.colors.onBrand, fontVariant: ['tabular-nums'] },
-  heroCaption: { ...theme.text.label, fontWeight: '400', color: theme.colors.onBrand },
-  heroEnd: { alignItems: 'flex-end', gap: theme.spacing.sm },
-  heroTrend: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.pill, padding: 2 },
-  tile: { borderRadius: theme.radius.md, alignItems: 'center', justifyContent: 'center' },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.md,
-    minHeight: 72,
-    padding: theme.spacing.md,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceMuted,
-  },
-  rowPressed: { backgroundColor: theme.colors.brandSoft },
-  rowCopy: { flex: 1, gap: 2 },
-  rowTitle: { ...theme.text.bodyStrong, color: theme.colors.text },
-  rowDetail: { ...theme.text.caption, color: theme.colors.muted },
-  rowEnd: { alignItems: 'flex-end', gap: 4 },
-  rowValue: {
-    ...theme.text.bodyStrong,
-    fontWeight: '700',
-    color: theme.colors.text,
-    fontVariant: ['tabular-nums'],
-  },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 },
-  cell: {
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: 4,
-    borderRadius: theme.radius.md,
-  },
-  cellPressed: { backgroundColor: theme.colors.brandSoft },
-  cellLabel: { ...theme.text.caption, color: theme.colors.text, textAlign: 'center' },
-  count: {
-    position: 'absolute',
-    top: -4,
-    right: -6,
-    minWidth: 20,
-    height: 20,
-    paddingHorizontal: 5,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.danger,
-    borderWidth: 2,
-    borderColor: theme.colors.surface,
-  },
-  countText: { fontSize: 11, fontWeight: '800', color: theme.colors.white },
-});
+
+/**
+ * A figure tile for a two-column grid: tinted icon, value, label. Tap opens
+ * the detail when `onPress` is set.
+ */
+export function StatTile({
+  icon,
+  tone = 'brand',
+  label,
+  value,
+  detail,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  tone?: Tone;
+  label: string;
+  value: string;
+  detail?: string;
+  onPress?: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`${label}${detail ? `, ${detail}` : ''}, ${value}`}
+      disabled={!onPress}
+      onPress={onPress}
+      className="flex-1 gap-2.5 rounded-2xl border border-border bg-card p-3.5 active:bg-muted"
+    >
+      <IconTile icon={icon} tone={tone} size={34} />
+      <View className="gap-0.5">
+        <Text className="font-sans-bold text-lg" numberOfLines={1} adjustsFontSizeToFit>
+          {value}
+        </Text>
+        <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+          {label}
+          {detail ? ` · ${detail}` : ''}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}

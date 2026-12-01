@@ -1,10 +1,10 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { theme } from '../theme';
+import { Pressable, View } from 'react-native';
+import { cn } from '../lib/utils';
+import { Text } from '../components/ui/text';
 
 /**
- * Pill filter row (Today · Yesterday · Week). The selected pill is filled
- * blue; the rest sit on a light-blue track. 2–4 options; more belong in a
- * picker.
+ * Segmented pills (Today · Week · Month): a soft track, the selected pill is
+ * a raised surface. 2–4 options; more belong in a picker.
  */
 export function Segmented<T extends string>({
   options,
@@ -19,7 +19,7 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={styles.track}>
+    <View accessibilityRole="tablist" accessibilityLabel={label} className="flex-row gap-1 rounded-full bg-muted p-1">
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -28,9 +28,15 @@ export function Segmented<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             onPress={() => onChange(option.value)}
-            style={[styles.pill, selected && styles.selected]}
+            className={cn(
+              'h-10 flex-1 items-center justify-center rounded-full px-3',
+              selected ? 'bg-card shadow-sm shadow-black/10' : 'active:bg-slate-200'
+            )}
           >
-            <Text style={[styles.text, selected && styles.selectedText]} numberOfLines={1}>
+            <Text
+              numberOfLines={1}
+              className={cn('text-sm', selected ? 'font-sans-semibold text-foreground' : 'font-sans-medium text-muted-foreground')}
+            >
               {option.label}
             </Text>
           </Pressable>
@@ -39,24 +45,3 @@ export function Segmented<T extends string>({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  track: {
-    flexDirection: 'row',
-    padding: 4,
-    gap: 4,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.field,
-  },
-  pill: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-    borderRadius: theme.radius.pill,
-  },
-  selected: { backgroundColor: theme.colors.brand },
-  text: { ...theme.text.label, color: theme.colors.brandStrong },
-  selectedText: { color: theme.colors.onBrand, fontWeight: '700' },
-});

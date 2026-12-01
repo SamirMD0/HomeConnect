@@ -1,21 +1,27 @@
-import { useState } from 'react';
-import { Stack } from 'expo-router';
-import { Text } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { ScrollView, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Building2, ChevronRight, Search, Trash2 } from 'lucide-react-native';
 import { listSuppliers } from '../api/suppliers-api';
 import { HcApiError } from '../api/hc-client';
-import { AppButton } from '../components/AppButton';
+import { getProduct } from '../api/catalog-api';
 import { AppInput } from '../components/AppInput';
-import { ListRow } from '../components/ListRow';
-import { StatusBanner } from '../components/StatusBanner';
+import { Text } from '../components/ui/text';
+import { Pressable } from '../ui/Pressable';
+import { useColors } from '../theme/ThemeProvider';
+import { cn } from '../lib/utils';
 import { useLookup } from '../lookup/useLookup';
-import { Card, readStyles } from '../lookup/ReadUI';
 import { localDate } from '../lookup/filters';
 import { queryKeys } from '../query/keys';
-import { DraftNotice, FormPage } from '../sales/FormUI';
 import { ProductPicker } from '../sales/ProductPicker';
+import { BottomSheet, InlineError, PrimaryButton } from '../kit';
 import { ScanPanel } from './ScanPanel';
+import { BigChip } from './BigChip';
 import { QuantityStepper } from './QuantityStepper';
+import { SessionBar } from './SessionBar';
+import { DateField } from '../kit/DateField';
+import { sessionSummary } from './stock-model';
 import { createReceiving, productForCode, receivingDuplicateCheck } from './stock-api';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
@@ -37,21 +43,30 @@ const queuedId = (result: unknown) =>
 
 type Banner = { tone: 'success' | 'warning' | 'danger'; message: string } | null;
 
+const PAGE = { width: '100%', maxWidth: 640, alignSelf: 'center' } as const;
+
 /**
  * Receive goods into shared stock, as the desktop New receiving page does:
- * optional supplier and reference, a date, and scanned products. The form and
- * its idempotency key are saved on the phone, so a retry after a lost response
- * returns the same receiving instead of adding the stock twice.
+ * scan products (each scan adds one), set quantities, then review supplier,
+ * reference and date before saving. The form and its idempotency key are
+ * saved on the phone, so a retry after a lost response returns the same
+ * receiving instead of adding the stock twice.
  */
 export function ReceiveScreen() {
   const { client, key, scope, session } = useLookup();
+  const colors = useColors();
   const cloud = session.mode === 'cloud';
   const queryClient = useQueryClient();
   const draft = useStockDraft<ReceiveStore>(scope, 'receive');
   const [banner, setBanner] = useState<Banner>(null),
     [mode, setMode] = useState<'form' | 'products' | 'suppliers'>('form'),
     [supplierSearch, setSupplierSearch] = useState(''),
-    [submitting, setSubmitting] = useState(false);
+    [submitting, setSubmitting] = useState(false),
+    [reviewing, setReviewing] = useState(false),
+    [lastId, setLastId] = useState<string | null>(null);
+  // Opened from a product page (?productId=): start with that product, once.
+  const { productId } = useLocalSearchParams<{ productId?: string }>();
+  const preselected = useRef(false);
   const store = draft.store,
     record = store?.current,
     form = record?.form ?? null;
@@ -71,26 +86,49 @@ export function ReceiveScreen() {
 
   const update = async (change: (current: ReceiveForm) => ReceiveForm) => {
     const latest = store?.current.form;
-    if (!store || !latest) return;
+    if (!store || !latest) return false;
     try {
       await store.edit(change(latest));
+      return true;
     } catch (error) {
       setBanner({ tone: 'danger', message: error instanceof Error ? error.message : 'Could not update.' });
+      return false;
     }
   };
 
-  const addProduct = (product: Parameters<typeof addReceiveScan>[1]) =>
-    update((current) => addReceiveScan(current, product)).then(() =>
-      setBanner({ tone: 'success', message: `Added ${product.name}.` })
-    );
+  const addProduct = async (product: Parameters<typeof addReceiveScan>[1]) => {
+    const ok = await update((current) => addReceiveScan(current, product));
+    if (ok) {
+      setLastId(product.id);
+      setBanner({ tone: 'success', message: `Added ${product.name}.` });
+    }
+    return ok;
+  };
 
   const onCode = async (code: string) => {
     try {
-      await addProduct(await productForCode(client, code));
+      return await addProduct(await productForCode(client, code));
     } catch (error) {
       setBanner({ tone: 'danger', message: englishMessage(error instanceof Error ? error.message : 'Lookup failed.') });
+      return false;
     }
   };
+
+  useEffect(() => {
+    const latest = store?.current;
+    if (!productId || preselected.current || !latest || latest.phase !== 'editing') return;
+    preselected.current = true;
+    // Already on this receiving: just show it (never adds a second unit).
+    if (latest.form?.lines.some((line) => line.productId === productId)) {
+      setLastId(productId);
+      return;
+    }
+    void getProduct(client, productId)
+      .then((product) => addProduct(product))
+      .catch((error: Error) => setBanner({ tone: 'danger', message: englishMessage(error.message) }));
+    // Runs once the draft is loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productId, store]);
 
   const submit = async () => {
     if (!store) return;
@@ -111,10 +149,12 @@ export function ReceiveScreen() {
           return { queuedActionId: action.id } as unknown as Awaited<ReturnType<typeof createReceiving>>;
         }
       );
+      setReviewing(false);
       void queryClient.invalidateQueries({ queryKey: queryKeys.scope(scope) });
     } catch (error) {
       const message = englishMessage(error instanceof Error ? error.message : 'Could not save.');
       setBanner({ tone: 'danger', message });
+      setReviewing(false);
       // A validation answer is a definite "not saved": unlock the form to fix it.
       if (error instanceof HcApiError && [400, 404, 422].includes(error.status ?? 0))
         await store.editRejected().catch(() => undefined);
@@ -127,7 +167,7 @@ export function ReceiveScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Receive goods' }} />
-        {draft.error ? <StatusBanner tone="danger" message={draft.error} /> : null}
+        {draft.error ? <InlineError message={draft.error} /> : null}
       </>
     );
 
@@ -135,17 +175,19 @@ export function ReceiveScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Receive goods' }} />
-        <FormPage title={queuedId(record.result) ? 'Receiving saved' : 'Goods received'}>
+        <ScrollView contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
           {queuedId(record.result) ? (
             <OutboxStatus id={queuedId(record.result)!} />
           ) : (
-            <StatusBanner
-              tone="success"
-              message={`Saved on the PC${record.result.referenceNumber ? ` · Ref ${record.result.referenceNumber}` : ''}. Shared stock has been increased.`}
-            />
+            <View className="items-center gap-1 rounded-3xl border border-emerald-200 bg-emerald-50 px-4 py-6">
+              <Text className="font-sans-bold text-base text-emerald-700">Goods received</Text>
+              <Text className="text-center text-sm text-emerald-700">
+                {`Saved on the PC${record.result.referenceNumber ? ` · Ref ${record.result.referenceNumber}` : ''}`}
+              </Text>
+            </View>
           )}
-          <AppButton label="Receive more goods" onPress={() => void draft.restart()} />
-        </FormPage>
+          <PrimaryButton label="Receive more goods" onPress={() => void draft.restart()} />
+        </ScrollView>
       </>
     );
 
@@ -153,7 +195,9 @@ export function ReceiveScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Add products' }} />
-        <AppButton label="Back to receiving" variant="secondary" onPress={() => setMode('form')} />
+        <View className="px-4 pt-3">
+          <PrimaryButton label="Back to receiving" variant="outline" onPress={() => setMode('form')} />
+        </View>
         <ProductPicker
           onSelect={(product) => {
             setMode('form');
@@ -166,109 +210,206 @@ export function ReceiveScreen() {
   if (mode === 'suppliers') {
     const term = supplierSearch.trim().toLocaleLowerCase();
     const rows = (suppliers.data ?? []).filter((s) => !term || s.name.toLocaleLowerCase().includes(term));
+    const pick = (supplierId: string, supplierName: string) => {
+      void update((f) => ({ ...f, supplierId, supplierName }));
+      setMode('form');
+      setReviewing(true);
+    };
     return (
       <>
         <Stack.Screen options={{ title: 'Choose supplier' }} />
-        <FormPage title="Supplier">
-          <AppInput label="Search suppliers" value={supplierSearch} onChangeText={setSupplierSearch} />
-          {suppliers.isError ? <StatusBanner tone="danger" message="Could not load suppliers." /> : null}
-          <ListRow
-            title="No supplier"
-            onPress={() => {
-              void update((f) => ({ ...f, supplierId: '', supplierName: '' }));
-              setMode('form');
-            }}
-          />
-          {rows.slice(0, 50).map((supplier) => (
-            <ListRow
-              key={supplier.id}
-              title={supplier.name}
-              subtitle={supplier.phone ?? undefined}
-              onPress={() => {
-                void update((f) => ({ ...f, supplierId: supplier.id, supplierName: supplier.name }));
-                setMode('form');
-              }}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
+          <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
+            <Search size={18} color={colors['slate-500']} />
+            <TextInput
+              value={supplierSearch}
+              onChangeText={setSupplierSearch}
+              placeholder="Search suppliers"
+              placeholderTextColor={colors['slate-400']}
+              className="h-full flex-1 text-base text-foreground"
             />
-          ))}
-        </FormPage>
+          </View>
+          {suppliers.isError ? <InlineError message="Could not load suppliers." /> : null}
+          <View className="overflow-hidden rounded-2xl border border-border bg-card">
+            <SupplierRow first name="No supplier" onPress={() => pick('', '')} />
+            {rows.slice(0, 50).map((supplier) => (
+              <SupplierRow key={supplier.id} name={supplier.name} phone={supplier.phone ?? undefined} onPress={() => pick(supplier.id, supplier.name)} />
+            ))}
+          </View>
+        </ScrollView>
       </>
     );
   }
 
   const locked = record.phase === 'submitted';
-  const current = form;
+  const current = form!;
+  const tally = sessionSummary(current.lines, (line) => line.quantity);
+  const last = current.lines.find((line) => line.productId === lastId) ?? current.lines[current.lines.length - 1];
+
   return (
     <>
       <Stack.Screen options={{ title: 'Receive goods' }} />
-      <FormPage title="Receive goods">
-        <DraftNotice locked={locked} error="" onDiscard={() => void draft.restart()} />
-        {banner ? <StatusBanner tone={banner.tone} message={banner.message} /> : null}
-        {locked ? (
-          <AppButton label="Retry saving" loading={submitting} onPress={() => void submit()} />
-        ) : current ? (
+      <View className="flex-1 bg-background">
+        <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
+          {banner ? <BannerLine banner={banner} /> : null}
+          {locked ? (
+            <View className="gap-3">
+              <InlineError message="Not confirmed yet. Retry to finish." />
+              <PrimaryButton label="Retry saving" loading={submitting} onPress={() => void submit()} />
+            </View>
+          ) : (
+            <>
+              <ScanPanel onCode={onCode} disabled={submitting} hint="Each scan adds one" />
+              <View className="flex-row">
+                <BigChip label="Search products" icon={Search} onPress={() => setMode('products')} />
+              </View>
+              {last ? (
+                <View testID="receive-current" className="gap-3 rounded-3xl border border-border bg-card p-4">
+                  <View className="gap-0.5">
+                    <Text numberOfLines={2} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                      {last.name}
+                    </Text>
+                    <Text className="text-[13px] text-muted-foreground">{last.sku}</Text>
+                  </View>
+                  <View className="items-center">
+                    <QuantityStepper
+                      value={last.quantity}
+                      min={1}
+                      label={`Quantity received for ${last.name}`}
+                      onChange={(quantity) => void update((f) => setReceiveQuantity(f, last.productId, quantity))}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <Text className="py-6 text-center text-sm text-muted-foreground">Scan the first product</Text>
+              )}
+            </>
+          )}
+        </ScrollView>
+        {!locked ? <SessionBar testID="receive-review" items={tally.items} units={tally.units} onReview={() => setReviewing(true)} disabled={submitting} /> : null}
+      </View>
+
+      <BottomSheet
+        visible={reviewing && !locked}
+        onClose={() => setReviewing(false)}
+        title="Review receiving"
+        footer={
           <>
-            <ListRow
-              title={current.supplierName || 'No supplier'}
-              subtitle="Supplier"
-              icon="business-outline"
-              onPress={() => setMode('suppliers')}
+            <PrimaryButton
+              label="Discard"
+              variant="outline"
+              disabled={submitting}
+              onPress={() => {
+                setReviewing(false);
+                void draft.restart();
+              }}
             />
-            <AppInput
-              label="Reference number (optional)"
-              value={current.referenceNumber}
-              maxLength={200}
-              onChangeText={(referenceNumber) => void update((f) => ({ ...f, referenceNumber }))}
-            />
-            {duplicate.data?.duplicate ? (
-              <StatusBanner
-                tone="warning"
-                message="A receiving with this supplier and reference may already exist. You can still save after checking it on the PC."
-              />
-            ) : null}
-            <AppInput
-              label="Received on (YYYY-MM-DD)"
-              value={current.receivedOn}
-              maxLength={10}
-              onChangeText={(receivedOn) => void update((f) => ({ ...f, receivedOn }))}
-            />
-            <AppInput
-              label="Note (optional)"
-              value={current.note}
-              maxLength={2000}
-              onChangeText={(note) => void update((f) => ({ ...f, note }))}
-            />
-            <ScanPanel onCode={onCode} disabled={submitting} />
-            <AppButton label="Search products" variant="secondary" onPress={() => setMode('products')} />
-            <Text accessibilityRole="header" style={readStyles.section}>
-              Products ({current.lines.length})
-            </Text>
-            {current.lines.map((line) => (
-              <Card key={line.productId} title={line.name}>
-                <Text style={readStyles.subtitle}>
-                  {line.sku}
-                </Text>
-                <QuantityStepper
-                  value={line.quantity}
-                  min={1}
-                  label={`Quantity received for ${line.name}`}
-                  onChange={(quantity) => void update((f) => setReceiveQuantity(f, line.productId, quantity))}
-                />
-                <AppButton
-                  label="Remove"
-                  variant="secondary"
-                  onPress={() => void update((f) => removeReceiveLine(f, line.productId))}
-                />
-              </Card>
-            ))}
-            <AppButton
-              label="Save receiving"
+            <PrimaryButton
+              testID="receive-submit"
+              label="Save"
               loading={submitting}
               disabled={!current.lines.length}
               onPress={() => void submit()}
             />
           </>
-        ) : null}
-      </FormPage>
+        }
+      >
+        <View className="gap-3">
+          <View className="overflow-hidden rounded-2xl border border-border">
+            {current.lines.map((line, index) => (
+              <View key={line.productId} className={cn('gap-2 bg-card px-3 py-3', index > 0 && 'border-t border-border')}>
+                <View className="flex-row items-start gap-2">
+                  <View className="min-w-0 flex-1">
+                    <Text numberOfLines={2} className="font-sans-semibold text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                      {line.name}
+                    </Text>
+                    <Text className="text-xs text-muted-foreground">{line.sku}</Text>
+                  </View>
+                </View>
+                <View className="flex-row items-center justify-between">
+                  <QuantityStepper
+                    size="compact"
+                    value={line.quantity}
+                    min={1}
+                    label={`Quantity received for ${line.name}`}
+                    onChange={(quantity) => void update((f) => setReceiveQuantity(f, line.productId, quantity))}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${line.name}`}
+                    onPress={() => void update((f) => removeReceiveLine(f, line.productId))}
+                    className="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
+                  >
+                    <Trash2 size={18} color={colors['red-600']} />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setReviewing(false);
+              setMode('suppliers');
+            }}
+            className="min-h-14 flex-row items-center gap-3 rounded-2xl border border-border bg-card px-3 active:bg-muted"
+          >
+            <Building2 size={20} color={colors['slate-500']} />
+            <View className="min-w-0 flex-1">
+              <Text className="text-xs text-muted-foreground">Supplier</Text>
+              <Text numberOfLines={1} className="font-sans-semibold text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                {current.supplierName || 'No supplier'}
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors['slate-400']} />
+          </Pressable>
+          <AppInput
+            label="Reference number (optional)"
+            value={current.referenceNumber}
+            maxLength={200}
+            onChangeText={(referenceNumber) => void update((f) => ({ ...f, referenceNumber }))}
+          />
+          {duplicate.data?.duplicate ? (
+            <View className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2">
+              <Text className="text-sm text-amber-800">
+                A receiving with this supplier and reference may already exist. You can still save after checking it on the PC.
+              </Text>
+            </View>
+          ) : null}
+          <View className="flex-row">
+            <DateField testID="receive-date" label="Received" value={current.receivedOn} onChange={(receivedOn) => void update((f) => ({ ...f, receivedOn }))} />
+          </View>
+          <AppInput label="Note (optional)" value={current.note} maxLength={2000} onChangeText={(note) => void update((f) => ({ ...f, note }))} />
+        </View>
+      </BottomSheet>
     </>
+  );
+}
+
+function SupplierRow({ name, phone, first, onPress }: { name: string; phone?: string; first?: boolean; onPress: () => void }) {
+  const colors = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      className={cn('min-h-14 flex-row items-center gap-3 px-3 py-2 active:bg-muted', !first && 'border-t border-border')}
+    >
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1} className="text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+          {name}
+        </Text>
+        {phone ? <Text className="text-xs text-muted-foreground">{phone}</Text> : null}
+      </View>
+      <ChevronRight size={18} color={colors['slate-400']} />
+    </Pressable>
+  );
+}
+
+function BannerLine({ banner }: { banner: NonNullable<Banner> }) {
+  if (banner.tone !== 'success') return <InlineError message={banner.message} />;
+  return (
+    <View className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+      <Text className="text-sm text-emerald-700">{banner.message}</Text>
+    </View>
   );
 }

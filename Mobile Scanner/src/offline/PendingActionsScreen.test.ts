@@ -12,6 +12,14 @@ vi.mock('react-native', () => ({
   ActivityIndicator: () => null,
 }));
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
+// AppButton and StatusBanner now render through the NativeWind UI kit (which
+// loads expo-modules-core); these tests only read their text, so stand them in.
+vi.mock('../components/AppButton', () => ({
+  AppButton: ({ label }: { label: string }) => createElement('button', {}, label),
+}));
+vi.mock('../components/StatusBanner', () => ({
+  StatusBanner: ({ message }: { message: string }) => createElement('div', {}, message),
+}));
 vi.mock('../ui/ScreenHeader', () => ({
   PageTitle: ({ title }: { title: string }) => createElement('h1', {}, title),
 }));
