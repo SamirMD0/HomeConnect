@@ -107,7 +107,7 @@ export class SalesOrdersService {
           if (rateOverride && !input.overrideReason) {
             throw new ValidationError('A reason is required for a custom exchange rate / يلزم ذكر سبب لسعر الصرف الخاص');
           }
-          const belowFloor = await checkPriceFloors(input.items, user, input.overrideReason, tx);
+          const belowFloor = await checkPriceFloors(input.items, user, input.overrideReason, businessDateToPrisma(input.orderDate), tx);
           const base = (amount: string | Prisma.Decimal) => toBaseAmount(amount, currency, rate, Prisma.Decimal.ROUND_HALF_UP);
           if (input.customerId) {
             const customer = await SalesOrdersRepository.findActiveCustomer(input.customerId, tx);
@@ -317,7 +317,7 @@ export class SalesOrdersService {
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
         await requireAdminVerification(input, user, context, id, 'ADD_SALES_ORDER_ITEM', tx);
       }
-      const belowFloor = await checkPriceFloors([input], user, input.reason, tx);
+      const belowFloor = await checkPriceFloors([input], user, input.reason, existing.orderDate, tx);
       const prepared = (await prepareItems([input], existing.orderDate, tx, existing.currency, existing.exchangeRate))[0];
       const item = await SalesOrdersRepository.addItem({ salesOrderId: id, ...prepared }, tx);
       const updated = await this.recalculateOrder(id, input.debtDueDate, user, context, tx, input);
@@ -359,7 +359,7 @@ export class SalesOrdersService {
         priceIncludesVat: input.priceIncludesVat ?? item.product?.priceIncludesVat ?? true,
         notes: input.notes === undefined ? item.notes : input.notes,
       };
-      const belowFloor = await checkPriceFloors([merged], user, input.reason, tx);
+      const belowFloor = await checkPriceFloors([merged], user, input.reason, existing.orderDate, tx);
       const prepared = (await prepareItems([merged], existing.orderDate, tx, existing.currency, existing.exchangeRate))[0];
       const changedItem = await SalesOrdersRepository.updateItem(itemId, prepared, tx);
       const updated = await this.recalculateOrder(orderId, input.debtDueDate, user, context, tx, input);

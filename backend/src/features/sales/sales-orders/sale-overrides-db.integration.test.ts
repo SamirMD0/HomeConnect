@@ -71,6 +71,30 @@ describeDb('admin-only price and exchange-rate overrides (finding #8)', () => {
     await expect(SalesOrdersService.create(input, employee(), {}, await scope())).rejects.toMatchObject({ statusCode: 403 });
   }, 30_000);
 
+  it('compares a VAT-inclusive price without VAT against the ex-VAT cost', async () => {
+    const rate11 = randomUUID(); const profile11 = randomUUID(); const inclusive = randomUUID();
+    await db.taxRate.create({ data: { id: rate11, code: `OVR11_${rate11}`, name: 'Override 11%', nameAr: 'اختبار', ratePercent: '11.000', effectiveFrom: new Date('2020-01-01'), createdById: adminId } });
+    await db.taxProfile.create({ data: { id: profile11, code: `OVR11_${profile11}`, name: 'Override 11%', nameAr: 'اختبار', taxRateId: rate11 } });
+    await db.product.create({ data: { id: inclusive, sku: `OVR-I-${inclusive}`, name: 'Inclusive TV', model: 'OVR-2', costPrice: '370.00', priceIncludesVat: true, taxProfileId: profile11, createdById: adminId } });
+    try {
+      const at = (unitPrice: string) => sale(unitPrice, { items: [{ productId: inclusive, quantity: 1, unitPrice }] });
+      // $400 with VAT is $360.36 without: below the $370 cost.
+      await expect(SalesOrdersService.create(at('400.00'), employee(), {}, await scope())).rejects.toMatchObject({ statusCode: 403 });
+      // $411 with VAT is $370.27 without.
+      expect((await SalesOrdersService.create(at('411.00'), employee(), {}, await scope())).fulfillmentStatus).toBe('DELIVERED');
+    } finally {
+      const users = [adminId, employeeId];
+      await db.salesAudit.deleteMany({ where: { changedById: { in: users } } });
+      await db.paymentAllocation.deleteMany({ where: { payment: { createdById: { in: users } } } });
+      await db.payment.deleteMany({ where: { createdById: { in: users } } });
+      await db.salesOrderItem.deleteMany({ where: { productId: inclusive } });
+      await db.salesOrder.deleteMany({ where: { createdById: { in: users } } });
+      await db.product.deleteMany({ where: { id: inclusive } });
+      await db.taxProfile.deleteMany({ where: { id: profile11 } });
+      await db.taxRate.deleteMany({ where: { id: rate11 } });
+    }
+  }, 30_000);
+
   it('refuses an employee exchange rate', async () => {
     await expect(SalesOrdersService.create(sale('400.00', { exchangeRate: '1.000000' }), employee(), {}, await scope()))
       .rejects.toMatchObject({ statusCode: 403 });
@@ -83,7 +107,7 @@ describeDb('admin-only price and exchange-rate overrides (finding #8)', () => {
     expect(audit.afterValues).toMatchObject({
       adminOverrides: {
         reason: 'Display unit with a scratch', exchangeRate: null,
-        belowFloorLines: [{ productId, effectiveUnitPrice: '360.00', floor: '370.00', floorSource: 'COST_PRICE' }],
+        belowFloorLines: [{ productId, effectiveUnitPrice: '360.00', effectiveUnitPriceExVat: '360.00', floorExVat: '370.00', floorSource: 'COST_PRICE' }],
       },
     });
   }, 30_000);

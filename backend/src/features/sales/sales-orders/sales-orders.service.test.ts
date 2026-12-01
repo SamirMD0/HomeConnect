@@ -398,13 +398,13 @@ describe('sales order service transaction boundary', () => {
   });
 
   it('audits an admin price override with its reason', async () => {
-    priceFloors.mockResolvedValueOnce([{ productId: 'p1', productName: 'Fan', effectiveUnitPrice: '80.00', floor: '90.00', floorSource: 'COST_PRICE' }]);
+    priceFloors.mockResolvedValueOnce([{ productId: 'p1', productName: 'Fan', effectiveUnitPrice: '80.00', effectiveUnitPriceExVat: '80.00', floorExVat: '90.00', floorSource: 'COST_PRICE', priceIncludesVat: false }]);
     await SalesOrdersService.create({ ...input, overrideReason: 'Loyal customer discount' }, { ...user, role: 'ADMIN' }, {}, phase3bScope);
-    expect(priceFloors).toHaveBeenCalledWith(input.items, expect.objectContaining({ role: 'ADMIN' }), 'Loyal customer discount', tx);
+    expect(priceFloors).toHaveBeenCalledWith(input.items, expect.objectContaining({ role: 'ADMIN' }), 'Loyal customer discount', expect.any(Date), tx);
     const createAudit = audit.mock.calls.find(([row]) => row.action === 'CREATE')![0];
     expect(createAudit.afterValues.adminOverrides).toMatchObject({
       reason: 'Loyal customer discount', exchangeRate: null,
-      belowFloorLines: [{ productId: 'p1', floor: '90.00', floorSource: 'COST_PRICE' }],
+      belowFloorLines: [{ productId: 'p1', floorExVat: '90.00', floorSource: 'COST_PRICE' }],
     });
   });
 
