@@ -591,10 +591,13 @@ export class SalesOrdersService {
       const assessment = await assessCancellation(order, tx);
       if (isTerminalSalesOrderStatus(order.fulfillmentStatus)) {
         assessment.blockers.unshift(order.fulfillmentStatus === SalesOrderFulfillmentStatus.DELIVERED
-          ? 'A delivered sale cannot be cancelled. Post a sales return instead.'
-          : 'Sales order is already final.');
+          ? 'A delivered sale cannot be cancelled. Post a sales return instead. / لا يمكن إلغاء بيع مسلَّم. سجّل مرتجع مبيعات بدلاً من ذلك.'
+          : 'Sales order is already final. / الطلب نهائي.');
       }
-      return { orderNumber: order.orderNumber, canCancel: assessment.blockers.length === 0, ...assessment };
+      // A delivered sale is undone by a sales return; the dialog offers it.
+      const suggestReturn = order.fulfillmentStatus === SalesOrderFulfillmentStatus.DELIVERED
+        || order.fulfillmentStatus === SalesOrderFulfillmentStatus.PARTIALLY_RETURNED;
+      return { orderNumber: order.orderNumber, canCancel: assessment.blockers.length === 0, suggestReturn, ...assessment };
     });
   }
 

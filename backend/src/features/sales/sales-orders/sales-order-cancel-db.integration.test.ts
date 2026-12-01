@@ -184,7 +184,7 @@ describeDatabase('admin cancel restores stock and settles the linked debt (owner
     const fixture = await createCancelFixture();
     const preview = await SalesOrdersService.cancelPreview(fixture.orderId);
     expect(preview).toMatchObject({
-      canCancel: true, decisionRequired: true, blockers: [],
+      canCancel: true, suggestReturn: false, decisionRequired: true, blockers: [],
       stockToRestore: [{ fulfillmentId: fixture.fulfillmentId, quantity: 2, productName: 'Cancel Test Product' }],
       linkedFinancial: { type: 'DEBT', id: fixture.debtId, amount: '100.00', moneyReceived: false, alreadyCancelled: false },
     });
@@ -256,6 +256,7 @@ describeDatabase('admin cancel restores stock and settles the linked debt (owner
     await expect(SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {}))
       .rejects.toThrow('Post a sales return instead');
     expect(await stockOf(fixture.productId)).toBe(8);
+    expect(await SalesOrdersService.cancelPreview(fixture.orderId)).toMatchObject({ canCancel: false, suggestReturn: true });
   }, 30_000);
 
   it('restores a cancelled sale only as a draft once its debt went with it', async () => {

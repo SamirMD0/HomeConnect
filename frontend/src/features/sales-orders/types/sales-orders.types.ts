@@ -136,6 +136,7 @@ export type UpdateSalesOrderInput = Partial<Omit<CreateSalesOrderInput, 'items' 
 export interface SalesOrderCancelPreview {
   orderNumber: string;
   canCancel: boolean;
+  suggestReturn: boolean;
   decisionRequired: boolean;
   blockers: string[];
   activeCounterReceipts: number;
