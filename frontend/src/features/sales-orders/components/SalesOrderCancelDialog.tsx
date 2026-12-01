@@ -1,0 +1,84 @@
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import toast from 'react-hot-toast';
+import { Button, FormField, Input, Modal, SkeletonText, Textarea } from '../../../components/ui';
+import { formatMoney } from '../../customer-financial/utils/financial-format';
+import { salesOrdersApi } from '../api/sales-orders.api';
+import { useSalesOrderAction } from '../hooks/useSalesOrders';
+import type { SalesOrderCancelPreview } from '../types/sales-orders.types';
+
+/**
+ * Admin-only cancel. Before asking for the password it shows what the cancel
+ * will do: which deducted stock comes back, and what happens to the linked
+ * debt or installment plan. When money was already received the cancel is
+ * refused and the admin is told to post a sales return instead.
+ */
+export function SalesOrderCancelDialog({ orderId, onClose }: { orderId: string; onClose: () => void }) {
+  const preview = useQuery({ queryKey: ['sales-orders', orderId, 'cancel-preview'], queryFn: () => salesOrdersApi.cancelPreview(orderId) });
+  const cancelMutation = useSalesOrderAction(salesOrdersApi.cancel, orderId);
+  const [reason, setReason] = useState('');
+  const [password, setPassword] = useState('');
+  const [cancelLinked, setCancelLinked] = useState(false);
+  const data = preview.data;
+  const needsDecision = Boolean(data?.decisionRequired);
+  const canConfirm = Boolean(data?.canCancel) && (!needsDecision || cancelLinked);
+
+  const run = async () => {
+    try {
+      await cancelMutation.mutateAsync({
+        reason,
+        accountPassword: password,
+        ...(needsDecision && cancelLinked ? { linkedFinancialAction: 'CANCEL_WITH_ORDER' as const } : {}),
+      });
+      toast.success('Sales order cancelled');
+      onClose();
+    } catch {
+      toast.error('Unable to cancel the sales order');
+    }
+  };
+
+  return <Modal isOpen onClose={onClose} title="Cancel sale / إلغاء البيع" footer={<><Button variant="secondary" onClick={onClose}>Close</Button><Button variant="danger" disabled={!canConfirm} isLoading={cancelMutation.isPending} onClick={run}>Cancel sale</Button></>}>
+    {preview.isLoading || !data ? <SkeletonText lines={4} /> : <div className="space-y-4">
+      <StockSection preview={data} />
+      <FinancialSection preview={data} cancelLinked={cancelLinked} setCancelLinked={setCancelLinked} />
+      {data.blockers.length > 0 && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <p className="font-semibold">This sale cannot be cancelled / لا يمكن إلغاء هذا البيع</p>
+        <ul className="mt-1 list-disc ps-5">{data.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul>
+      </div>}
+      {data.canCancel && <>
+        <FormField label="Reason / السبب" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
+        <FormField label="Account password / كلمة مرور الحساب" required>{(field) => <Input {...field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />}</FormField>
+      </>}
+    </div>}
+  </Modal>;
+}
+
+export function StockSection({ preview }: { preview: SalesOrderCancelPreview }) {
+  if (!preview.stockToRestore.length) {
+    return <p className="text-sm text-slate-600">No stock was deducted for this sale. / لم يُخصم مخزون لهذا البيع.</p>;
+  }
+  return <div>
+    <p className="text-sm font-semibold text-slate-800">Stock that will be put back / المخزون الذي سيُعاد</p>
+    <ul className="mt-1 space-y-1 text-sm">{preview.stockToRestore.map((line) =>
+      <li key={line.fulfillmentId} className="flex justify-between gap-4"><span className="user-text" dir="auto">{line.productName}</span><span className="tabular-nums">+{line.quantity}</span></li>)}
+    </ul>
+  </div>;
+}
+
+export function FinancialSection({ preview, cancelLinked, setCancelLinked }: { preview: SalesOrderCancelPreview; cancelLinked: boolean; setCancelLinked: (value: boolean) => void }) {
+  const linked = preview.linkedFinancial;
+  if (!linked) return null;
+  const label = linked.type === 'DEBT' ? 'debt / دين' : 'installment plan / خطة تقسيط';
+  if (linked.alreadyCancelled) {
+    return <p className="text-sm text-slate-600">The linked {label} is already cancelled. / السجل المالي المرتبط ملغى مسبقاً.</p>;
+  }
+  return <div className="rounded-md border border-slate-200 p-3 text-sm">
+    <p className="font-semibold text-slate-800">Linked {label}: {formatMoney(linked.amount, linked.currency)}</p>
+    {linked.moneyReceived
+      ? <p className="mt-1 text-red-700">Money was already received on it, so the sale cannot be cancelled. Post a sales return instead. / تم استلام مبلغ عليه، لذلك لا يمكن الإلغاء. سجّل مرتجع مبيعات بدلاً من ذلك.</p>
+      : <label className="mt-2 flex items-start gap-2">
+        <input type="checkbox" className="mt-1" checked={cancelLinked} onChange={(event) => setCancelLinked(event.target.checked)} />
+        <span>Nothing was paid on it. Cancel the {label} together with the sale. / لم يُدفع شيء عليه. ألغِه مع البيع.</span>
+      </label>}
+  </div>;
+}

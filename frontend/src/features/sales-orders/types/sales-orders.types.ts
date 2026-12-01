@@ -131,3 +131,21 @@ export interface CreateSalesOrderInput extends CreditLimitOverride {
   items: SalesOrderLineInput[];
 }
 export type UpdateSalesOrderInput = Partial<Omit<CreateSalesOrderInput, 'items' | 'paidAmount' | 'fulfillmentStatus'>> & { reason?: string; accountPassword?: string };
+
+export interface SalesOrderCancelPreview {
+  orderNumber: string;
+  canCancel: boolean;
+  decisionRequired: boolean;
+  blockers: string[];
+  activeCounterReceipts: number;
+  stockToRestore: Array<{ fulfillmentId: string; itemId: string; productName: string; quantity: number }>;
+  linkedFinancial: null | {
+    type: 'DEBT' | 'INSTALLMENT_PLAN';
+    id: string;
+    amount: string;
+    currency: 'USD' | 'LBP';
+    status: string;
+    alreadyCancelled: boolean;
+    moneyReceived: boolean;
+  };
+}

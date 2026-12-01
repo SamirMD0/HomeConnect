@@ -6,6 +6,8 @@ import { randomUUID } from 'crypto';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { SalesOrdersService } from './sales-orders.service';
+import { DebtsService } from '../../financial/debts/debts.service';
+import { InventoryService } from '../../inventory/inventory.service';
 
 const describeDatabase = process.env.RUN_SALES_FULFILLMENT_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL)
   ? describe
@@ -108,6 +110,8 @@ async function cleanupCancelFixture(fixture: Fixture) {
   await prisma.user.deleteMany({ where: { id: { in: [fixture.userId, fixture.employeeId] } } });
 }
 
+afterAll(() => prisma.$disconnect());
+
 const admin = (fixture: Fixture) => ({ userId: fixture.userId, role: 'ADMIN' });
 const action = { reason: 'Customer changed their mind', accountPassword: PASSWORD };
 
@@ -119,7 +123,6 @@ describeDatabase('sales-order status route cannot bypass cancel safeguards (find
   afterEach(async () => {
     for (const fixture of fixtures.splice(0)) await cleanupCancelFixture(fixture);
   });
-  afterAll(() => prisma.$disconnect());
 
   it('returns 409 for CANCELLED through the status route on a confirmed sale with a debt and a deduction', async () => {
     const fixture = await createCancelFixture();
@@ -167,5 +170,93 @@ describeDatabase('sales-order status route cannot bypass cancel safeguards (find
     await expect(SalesOrdersService.changeStatus(fixture.orderId, { status: 'CANCELLED', ...action }, { userId: fixture.employeeId, role: 'EMPLOYEE' }, {}))
       .rejects.toMatchObject({ statusCode: 409 });
     expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } })).fulfillmentStatus).toBe('CONFIRMED');
+  }, 30_000);
+});
+
+describeDatabase('admin cancel restores stock and settles the linked debt (owner decision on #2)', () => {
+  afterEach(async () => {
+    for (const fixture of fixtures.splice(0)) await cleanupCancelFixture(fixture);
+  });
+  const scope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(prisma)] });
+
+  it('previews, then cancels the sale, the unpaid debt and the deduction in one step', async () => {
+    const fixture = await createCancelFixture();
+    const preview = await SalesOrdersService.cancelPreview(fixture.orderId);
+    expect(preview).toMatchObject({
+      canCancel: true, decisionRequired: true, blockers: [],
+      stockToRestore: [{ fulfillmentId: fixture.fulfillmentId, quantity: 2, productName: 'Cancel Test Product' }],
+      linkedFinancial: { type: 'DEBT', id: fixture.debtId, amount: '100.00', moneyReceived: false, alreadyCancelled: false },
+    });
+
+    await expect(SalesOrdersService.cancel(fixture.orderId, action, admin(fixture), {}))
+      .rejects.toMatchObject({ statusCode: 409, code: 'CANCEL_DECISION_REQUIRED' });
+    expect(await stockOf(fixture.productId)).toBe(8);
+
+    const cancelled = await SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {});
+    expect(cancelled.fulfillmentStatus).toBe('CANCELLED');
+    const order = await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } });
+    expect(order.cancelledAt).not.toBeNull();
+    expect(order.cancelledById).toBe(fixture.userId);
+    expect((await prisma.debt.findUniqueOrThrow({ where: { id: fixture.debtId! } })).status).toBe('CANCELLED');
+    expect(await stockOf(fixture.productId)).toBe(10);
+    const fulfillment = await prisma.salesOrderStockFulfillment.findUniqueOrThrow({ where: { id: fixture.fulfillmentId! } });
+    expect(fulfillment.status).toBe('REVERSED');
+    expect(await prisma.stockMovement.count({ where: { productId: fixture.productId, movementType: StockMovementType.SALE_CANCEL_RESTORE } })).toBe(1);
+    const integrity = await InventoryService.getStockIntegrity();
+    expect(integrity.items.find((item) => item.productId === fixture.productId)).toBeUndefined();
+    const audits = await prisma.salesAudit.findMany({ where: { salesOrderId: fixture.orderId }, orderBy: { changedAt: 'asc' } });
+    expect(audits.map((row) => row.action).sort()).toEqual(['CANCEL', 'RESTORE_STOCK']);
+    expect(JSON.stringify(audits.find((row) => row.action === 'CANCEL')!.afterValues)).toContain(fixture.debtId!);
+  }, 30_000);
+
+  it('refuses when money was received on the debt and changes nothing', async () => {
+    const fixture = await createCancelFixture();
+    await DebtsService.recordDebtPayment(fixture.debtId!, { amount: '10.00', paymentDate: todayInBusinessTimezone() }, admin(fixture), await scope());
+    const preview = await SalesOrdersService.cancelPreview(fixture.orderId);
+    expect(preview.canCancel).toBe(false);
+    expect(preview.linkedFinancial?.moneyReceived).toBe(true);
+    await expect(SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } })).fulfillmentStatus).toBe('CONFIRMED');
+    expect((await prisma.debt.findUniqueOrThrow({ where: { id: fixture.debtId! } })).status).not.toBe('CANCELLED');
+    expect(await stockOf(fixture.productId)).toBe(8);
+  }, 30_000);
+
+  it('cancels an unpaid installment plan with the sale', async () => {
+    const fixture = await createCancelFixture({ withDebt: false });
+    await SalesOrdersService.createInstallmentPlan(fixture.orderId, { startDate: todayInBusinessTimezone(), installmentCount: 2, frequency: 'MONTHLY' }, admin(fixture), {});
+    const planId = (await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } })).installmentPlanId!;
+    await SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {});
+    expect((await prisma.installmentPlan.findUniqueOrThrow({ where: { id: planId } })).status).toBe('CANCELLED');
+    expect(await prisma.installment.count({ where: { installmentPlanId: planId, status: { not: 'CANCELLED' } } })).toBe(0);
+    expect(await stockOf(fixture.productId)).toBe(10);
+  }, 30_000);
+
+  it('rolls back the stock restore when the cancel fails at the end', async () => {
+    const fixture = await createCancelFixture();
+    await expect(SalesOrdersService.cancel(fixture.orderId, { ...action, accountPassword: 'wrong-password', linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {}))
+      .rejects.toBeTruthy();
+    expect(await stockOf(fixture.productId)).toBe(8);
+    expect((await prisma.debt.findUniqueOrThrow({ where: { id: fixture.debtId! } })).status).toBe('UNPAID');
+  }, 30_000);
+
+  it('never lets an employee cancel, and sends delivered sales to a return', async () => {
+    const fixture = await createCancelFixture({ status: SalesOrderFulfillmentStatus.DELIVERED });
+    await expect(SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, { userId: fixture.employeeId, role: 'EMPLOYEE' }, {}))
+      .rejects.toMatchObject({ statusCode: 403 });
+    await expect(SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {}))
+      .rejects.toThrow('Post a sales return instead');
+    expect(await stockOf(fixture.productId)).toBe(8);
+  }, 30_000);
+
+  it('restores a cancelled sale only as a draft once its debt went with it', async () => {
+    const fixture = await createCancelFixture({ withFulfillment: false });
+    await SalesOrdersService.cancel(fixture.orderId, { ...action, linkedFinancialAction: 'CANCEL_WITH_ORDER' }, admin(fixture), {});
+    await expect(SalesOrdersService.restore(fixture.orderId, { ...action, status: 'CONFIRMED' }, admin(fixture), {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    const restored = await SalesOrdersService.restore(fixture.orderId, { ...action, status: 'DRAFT' }, admin(fixture), {});
+    expect(restored).toMatchObject({ fulfillmentStatus: 'DRAFT', debtId: null, settlement: 'NONE' });
+    await SalesOrdersService.createDebt(fixture.orderId, { dueDate: todayInBusinessTimezone() }, admin(fixture), {});
+    expect(await prisma.debt.count({ where: { customerId: fixture.customerId, status: { not: 'CANCELLED' } } })).toBe(1);
   }, 30_000);
 });

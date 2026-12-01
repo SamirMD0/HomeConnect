@@ -10,8 +10,10 @@ import {
 } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayment, paymentRepository, tx } = vi.hoisted(() => ({
-  tx: { marker: 'transaction' },
+const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayment, paymentRepository, tx, inventoryService, planRepository } = vi.hoisted(() => ({
+  tx: { marker: 'transaction', debt: { updateMany: vi.fn() } },
+  inventoryService: { restoreAllActiveInTransaction: vi.fn() },
+  planRepository: { cancelPlan: vi.fn() },
   counterPayment: vi.fn(),
   paymentRepository: { findByIdempotencyKey: vi.fn() },
   repository: {
@@ -19,6 +21,7 @@ const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayme
     create: vi.fn(), update: vi.fn(), findActor: vi.fn(), findById: vi.fn(),
     addItem: vi.fn(), updateItem: vi.fn(), removeItem: vi.fn(), findItemById: vi.fn(),
     hasActiveStockFulfillmentForItem: vi.fn(), hasActiveStockFulfillmentForOrder: vi.fn(),
+    findActiveStockFulfillments: vi.fn(), findDebtMoneyState: vi.fn(), findPlanMoneyState: vi.fn(),
   },
   debtService: { createDebt: vi.fn() },
   audit: vi.fn(),
@@ -33,6 +36,8 @@ vi.mock('../../financial/debts/debts.service', () => ({ DebtsService: debtServic
 vi.mock('../audit/sales-audit', () => ({ writeSalesAudit: audit }));
 vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verifyAdmin }));
 vi.mock('../../tax/tax.repository', () => ({ TaxRepository: taxRepository }));
+vi.mock('./sales-order-inventory.service', () => ({ SalesOrderInventoryService: inventoryService }));
+vi.mock('../../financial/installment-plans/installment-plans.repository', () => ({ InstallmentPlansRepository: planRepository }));
 vi.mock('./sales-orders.repository', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sales-orders.repository')>();
   return { ...actual, SalesOrdersRepository: repository };
@@ -107,6 +112,13 @@ function orderAfterAddingBalance(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function debtState(counts: Partial<Record<'paymentAllocations' | 'returnAllocations' | 'creditApplications', number>> = {}) {
+  return {
+    id: '55555555-5555-4555-8555-555555555555', status: 'UNPAID', originalAmount: new Prisma.Decimal('80.00'), currency: Currency.USD,
+    _count: { paymentAllocations: 0, returnAllocations: 0, creditApplications: 0, ...counts },
+  };
+}
+
 function withTaxableDelivery(order: Record<string, unknown>, fee = '200.00') {
   return {
     ...order,
@@ -147,6 +159,11 @@ describe('sales order service transaction boundary', () => {
     repository.findItemById.mockResolvedValue(baseOrder.items[0]);
     repository.hasActiveStockFulfillmentForItem.mockResolvedValue(null);
     repository.hasActiveStockFulfillmentForOrder.mockResolvedValue(null);
+    repository.findActiveStockFulfillments.mockResolvedValue([]);
+    repository.findDebtMoneyState.mockResolvedValue(null);
+    repository.findPlanMoneyState.mockResolvedValue(null);
+    inventoryService.restoreAllActiveInTransaction.mockResolvedValue([]);
+    tx.debt.updateMany.mockResolvedValue({ count: 1 });
     debtService.createDebt.mockResolvedValue({ id: '55555555-5555-4555-8555-555555555555' });
     verifyAdmin.mockResolvedValue(undefined);
     taxRepository.requireEffectiveProfile.mockResolvedValue({ code: 'LB_ZERO', taxRate: { ratePercent: '0.000' } });
@@ -359,7 +376,52 @@ describe('sales order service transaction boundary', () => {
     repository.findById.mockResolvedValueOnce({ ...baseOrder, debtId: '55555555-5555-4555-8555-555555555555' });
     await expect(SalesOrdersService.createDebt(baseOrder.id, { dueDate: '2026-08-10' }, user, {})).rejects.toMatchObject({ statusCode: 409 });
     repository.findById.mockResolvedValueOnce({ ...baseOrder, debtId: '55555555-5555-4555-8555-555555555555' });
-    await expect(SalesOrdersService.cancel(baseOrder.id, { reason: 'Cancel linked order', accountPassword: 'password' }, { ...user, role: 'ADMIN' }, {})).rejects.toMatchObject({ statusCode: 409 });
+    repository.findDebtMoneyState.mockResolvedValueOnce(debtState());
+    await expect(SalesOrdersService.cancel(baseOrder.id, { reason: 'Cancel linked order', accountPassword: 'password' }, { ...user, role: 'ADMIN' }, {}))
+      .rejects.toMatchObject({ statusCode: 409, code: 'CANCEL_DECISION_REQUIRED' });
+    expect(verifyAdmin).not.toHaveBeenCalled();
+  });
+
+  it('cancels an unpaid linked debt with the order only when the admin chose to', async () => {
+    const linked = { ...baseOrder, debtId: '55555555-5555-4555-8555-555555555555', counterPayments: [] };
+    repository.findById.mockResolvedValue(linked);
+    repository.findDebtMoneyState.mockResolvedValue(debtState());
+    await SalesOrdersService.cancel(baseOrder.id, {
+      reason: 'Cancel linked order', accountPassword: 'password', linkedFinancialAction: 'CANCEL_WITH_ORDER',
+    }, { ...user, role: 'ADMIN' }, {});
+    expect(tx.debt.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: '55555555-5555-4555-8555-555555555555', status: { not: 'CANCELLED' } },
+      data: expect.objectContaining({ status: 'CANCELLED', cancelledById: user.userId }),
+    }));
+    expect(repository.update).toHaveBeenCalledWith(baseOrder.id, expect.objectContaining({ fulfillmentStatus: 'CANCELLED' }), tx);
+  });
+
+  it.each([
+    ['a payment allocation', { paymentAllocations: 1 }],
+    ['a return credit', { returnAllocations: 1 }],
+    ['a store-credit application', { creditApplications: 1 }],
+  ])('refuses to cancel when the linked debt has %s and sends the admin to a return', async (_label, counts) => {
+    repository.findById.mockResolvedValue({ ...baseOrder, debtId: '55555555-5555-4555-8555-555555555555', counterPayments: [] });
+    repository.findDebtMoneyState.mockResolvedValue(debtState(counts));
+    await expect(SalesOrdersService.cancel(baseOrder.id, {
+      reason: 'Cancel linked order', accountPassword: 'password', linkedFinancialAction: 'CANCEL_WITH_ORDER',
+    }, { ...user, role: 'ADMIN' }, {})).rejects.toThrow('Post a sales return instead');
+    expect(tx.debt.updateMany).not.toHaveBeenCalled();
+    expect(inventoryService.restoreAllActiveInTransaction).not.toHaveBeenCalled();
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to cancel a sale with an active counter receipt', async () => {
+    repository.findById.mockResolvedValue({ ...baseOrder, counterPayments: [{ id: 'receipt', voidedAt: null }] });
+    await expect(SalesOrdersService.cancel(baseOrder.id, { reason: 'Cancel paid order', accountPassword: 'password' }, { ...user, role: 'ADMIN' }, {}))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('never lets an employee cancel', async () => {
+    await expect(SalesOrdersService.cancel(baseOrder.id, { reason: 'Employee cancel', accountPassword: 'password' }, user, {}))
+      .rejects.toMatchObject({ statusCode: 403 });
+    expect(repository.findById).not.toHaveBeenCalled();
   });
 
   it('blocks editing and removing a line while its stock fulfillment is active', async () => {
@@ -423,11 +485,16 @@ describe('sales order service transaction boundary', () => {
     expect(repository.update).toHaveBeenCalledWith(baseOrder.id, expect.objectContaining({ fulfillmentStatus: 'DRAFT' }), tx);
   });
 
-  it('blocks cancellation and return while any stock fulfillment is active', async () => {
-    repository.hasActiveStockFulfillmentForOrder.mockResolvedValue({ id: 'active-fulfillment' });
-    await expect(SalesOrdersService.cancel(baseOrder.id, {
+  it('restores deducted stock as part of the cancel, but still blocks the legacy return', async () => {
+    repository.findById.mockResolvedValue({ ...baseOrder, counterPayments: [] });
+    await SalesOrdersService.cancel(baseOrder.id, {
       reason: 'Customer changed mind', accountPassword: 'password',
-    }, { ...user, role: 'ADMIN' }, {})).rejects.toThrow('Restore it before cancelling or returning');
+    }, { ...user, role: 'ADMIN' }, {});
+    expect(inventoryService.restoreAllActiveInTransaction).toHaveBeenCalledWith(
+      baseOrder.id, expect.stringContaining('Customer changed mind'), expect.objectContaining({ role: 'ADMIN' }), {}, tx
+    );
+    vi.clearAllMocks();
+    repository.hasActiveStockFulfillmentForOrder.mockResolvedValue({ id: 'active-fulfillment' });
 
     repository.findById.mockResolvedValue({ ...baseOrder, fulfillmentStatus: SalesOrderFulfillmentStatus.DELIVERED });
     await expect(SalesOrdersService.returnOrder(baseOrder.id, {
@@ -459,7 +526,7 @@ describe('sales order service transaction boundary', () => {
       action: 'CANCEL',
       reason: 'Customer changed mind',
       beforeValues: { fulfillmentStatus: 'CONFIRMED' },
-      afterValues: { fulfillmentStatus: 'CANCELLED' },
+      afterValues: { fulfillmentStatus: 'CANCELLED', cancelledFinancial: null, restoredStock: [] },
     });
   });
 

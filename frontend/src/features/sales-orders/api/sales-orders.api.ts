@@ -3,7 +3,7 @@ import { api } from '../../../services/api';
 import type {
   CreateSalesOrderInput, DeductSalesOrderStockInput, RestoreSalesOrderStockInput, SalesAudit, SalesOrder,
   SalesOrderFilters, SalesOrderPagination, SalesOrderStockActionResult, SalesOrderSummary,
-  ReturnSalesOrderInput, SalesReturn, UpdateSalesOrderInput,
+  ReturnSalesOrderInput, SalesOrderCancelPreview, SalesReturn, UpdateSalesOrderInput,
 } from '../types/sales-orders.types';
 
 export function salesOrderParams(filters: SalesOrderFilters = {}) {
@@ -36,7 +36,8 @@ export const salesOrdersApi = {
     (await api.post(`/sales-orders/${id}/restore-stock`, input)).data.data,
   status: async (id: string, input: { status: string; reason?: string; accountPassword?: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/fulfillment-status`, input)).data.data,
   payment: async (id: string, input: CreditLimitOverride & { idempotencyKey?: string; paidAmount: string; debtDueDate?: string | null; reason: string; accountPassword: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/payment`, input)).data.data,
-  cancel: async (id: string, input: { reason: string; accountPassword: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/cancel`, input)).data.data,
+  cancelPreview: async (id: string): Promise<SalesOrderCancelPreview> => (await api.get(`/sales-orders/${id}/cancel-preview`)).data.data,
+  cancel: async (id: string, input: { reason: string; accountPassword: string; linkedFinancialAction?: 'CANCEL_WITH_ORDER' }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/cancel`, input)).data.data,
   restore: async (id: string, input: { status: string; reason: string; accountPassword: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/restore`, input)).data.data,
   returnOrder: async (id: string, input: ReturnSalesOrderInput): Promise<SalesReturn> => (await api.post(`/sales-orders/${id}/return`, input)).data.data,
   createDebt: async (id: string, input: CreditLimitOverride & { dueDate: string; description?: string; notes?: string | null }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/create-debt`, input)).data.data,

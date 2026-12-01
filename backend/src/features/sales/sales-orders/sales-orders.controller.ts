@@ -5,6 +5,7 @@ import { SalesOrderInventoryService } from './sales-order-inventory.service';
 import { SalesReturnsService } from '../returns/sales-returns.service';
 import type {
   AddSalesOrderItemInput,
+  CancelSalesOrderInput,
   ChangeSalesOrderPaymentInput,
   ChangeSalesOrderStatusInput,
   CreateSalesOrderDebtInput,
@@ -78,7 +79,10 @@ export class SalesOrdersController {
   static async payment(req: Request<SalesOrderParamsInput, unknown, ChangeSalesOrderPaymentInput>, res: Response, next: NextFunction) {
     try { res.json({ success: true, data: await SalesOrdersService.changePayment(req.params.salesOrderId, req.body, req.user!, contextFrom(req), req.branchScope!) }); } catch (error) { next(error); }
   }
-  static async cancel(req: Request<SalesOrderParamsInput, unknown, SalesOrderActionInput>, res: Response, next: NextFunction) {
+  static async cancelPreview(req: Request<SalesOrderParamsInput>, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await SalesOrdersService.cancelPreview(req.params.salesOrderId) }); } catch (error) { next(error); }
+  }
+  static async cancel(req: Request<SalesOrderParamsInput, unknown, CancelSalesOrderInput>, res: Response, next: NextFunction) {
     try { res.json({ success: true, data: await SalesOrdersService.cancel(req.params.salesOrderId, req.body, req.user!, contextFrom(req)) }); } catch (error) { next(error); }
   }
   static async restore(req: Request<SalesOrderParamsInput, unknown, RestoreSalesOrderInput>, res: Response, next: NextFunction) {

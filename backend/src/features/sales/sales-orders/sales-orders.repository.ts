@@ -96,6 +96,35 @@ export class SalesOrdersRepository {
     });
   }
 
+  static findActiveStockFulfillments(id: string, tx: Prisma.TransactionClient) {
+    return tx.salesOrderStockFulfillment.findMany({
+      where: { salesOrderId: id, status: SalesOrderStockFulfillmentStatus.ACTIVE },
+      select: { id: true, salesOrderItemId: true, productId: true, quantity: true },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  /** Counts that tell whether any money touched a debt. Voided allocations do not count. */
+  static findDebtMoneyState(id: string, tx: Prisma.TransactionClient) {
+    return tx.debt.findUnique({
+      where: { id },
+      select: {
+        id: true, status: true, originalAmount: true, currency: true,
+        _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true } },
+      },
+    });
+  }
+
+  static findPlanMoneyState(id: string, tx: Prisma.TransactionClient) {
+    return tx.installmentPlan.findUnique({
+      where: { id },
+      select: {
+        id: true, status: true, totalAmount: true, currency: true,
+        installments: { select: { _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true } } } },
+      },
+    });
+  }
+
   static hasPostedReturn(id: string, tx: Prisma.TransactionClient) {
     return tx.salesReturn.findFirst({ where: { salesOrderId: id }, select: { id: true } });
   }

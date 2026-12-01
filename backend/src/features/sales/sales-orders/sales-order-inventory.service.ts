@@ -178,76 +178,9 @@ export class SalesOrderInventoryService {
         if (!fulfillment || fulfillment.salesOrderId !== order.id) {
           throw new NotFoundError('Sales order stock fulfillment not found');
         }
-        if (fulfillment.status !== SalesOrderStockFulfillmentStatus.ACTIVE) {
-          throw new SalesConflictError(ALREADY_RESTORED);
-        }
-        if ((fulfillment.returnItems ?? []).length > 0) {
-          throw new SalesConflictError(
-            'This fulfillment is managed by posted sales returns and cannot use legacy stock restoration / هذا السجل مرتبط بمرتجع مبيعات ولا يمكن إعادته بالطريقة القديمة'
-          );
-        }
         return fulfillment;
-      }).sort((left, right) => left.productId.localeCompare(right.productId) || left.id.localeCompare(right.id));
-
-      const runningBalances = new Map<string, number>();
-      for (const fulfillment of fulfillments) {
-        const product = await InventoryRepository.findProduct(fulfillment.productId, tx);
-        if (!product) throw new NotFoundError('Product not found');
-        const before = runningBalances.get(fulfillment.productId) ?? product.stockQuantity;
-        const after = before + fulfillment.quantity;
-        assertStockCeiling(after);
-        runningBalances.set(fulfillment.productId, after);
-      }
-
-      const results: Array<{
-        fulfillmentId: string;
-        itemId: string;
-        productId: string;
-        quantity: number;
-        quantityBefore: number;
-        quantityAfter: number;
-        originalMovementId: string;
-        reversalMovementId: string;
-      }> = [];
-      for (const fulfillment of fulfillments) {
-        const product = await InventoryRepository.findProduct(fulfillment.productId, tx);
-        if (!product) throw new NotFoundError('Product not found');
-        const before = product.stockQuantity;
-        const after = before + fulfillment.quantity;
-        assertStockCeiling(after);
-        const updated = await InventoryRepository.compareAndSetQuantity(fulfillment.productId, before, after, tx);
-        if (updated.count !== 1) throw staleStock(before);
-        const movement = await InventoryRepository.createMovement({
-          productId: fulfillment.productId,
-          movementType: StockMovementType.SALE_CANCEL_RESTORE,
-          quantityChange: fulfillment.quantity,
-          quantityBefore: before,
-          quantityAfter: after,
-          reason,
-          note,
-          referenceType: 'SALES_ORDER_ITEM',
-          referenceId: fulfillment.salesOrderItemId,
-          createdById: user.userId,
-        }, tx);
-        const reversed = await SalesOrderInventoryRepository.reverseFulfillment(fulfillment.id, {
-          reversalStockMovementId: movement.id,
-          reversedAt: new Date(),
-          reversedById: user.userId,
-          reversalReason: reason,
-        }, tx);
-        if (reversed.count !== 1) throw new SalesConflictError(ALREADY_RESTORED);
-        results.push({
-          fulfillmentId: fulfillment.id,
-          itemId: fulfillment.salesOrderItemId,
-          productId: fulfillment.productId,
-          quantity: fulfillment.quantity,
-          quantityBefore: before,
-          quantityAfter: after,
-          originalMovementId: fulfillment.stockMovementId,
-          reversalMovementId: movement.id,
-        });
-      }
-
+      });
+      const results = await restoreFulfillments(fulfillments, reason, note, user, tx);
       await audit(
         order.id,
         SalesAuditAction.RESTORE_STOCK,
@@ -263,6 +196,110 @@ export class SalesOrderInventoryService {
       };
     });
   }
+
+  /**
+   * Reverses every active fulfillment of an order inside the caller's
+   * transaction. Used by the admin cancel, which has already verified the
+   * admin password; the stock comes back with the same append-only reversal
+   * movements as a manual restore.
+   */
+  static async restoreAllActiveInTransaction(
+    orderId: string,
+    reasonText: string,
+    user: SalesMutationUser,
+    context: SalesRequestContext,
+    tx: Prisma.TransactionClient
+  ) {
+    assertRestorationRole(user);
+    const reason = normalizeRequiredReason(reasonText);
+    const fulfillments = await SalesOrderInventoryRepository.findActiveFulfillmentsForOrder(orderId, tx);
+    if (!fulfillments.length) return [];
+    const results = await restoreFulfillments(fulfillments, reason, null, user, tx);
+    await audit(orderId, SalesAuditAction.RESTORE_STOCK, `Stock restored by cancellation: ${reason}`, results, user, context, tx);
+    return results;
+  }
+}
+
+export type RestoredFulfillment = {
+  fulfillmentId: string;
+  itemId: string;
+  productId: string;
+  quantity: number;
+  quantityBefore: number;
+  quantityAfter: number;
+  originalMovementId: string;
+  reversalMovementId: string;
+};
+
+async function restoreFulfillments(
+  candidates: Awaited<ReturnType<typeof SalesOrderInventoryRepository.findFulfillments>>,
+  reason: string,
+  note: string | null,
+  user: SalesMutationUser,
+  tx: Prisma.TransactionClient
+): Promise<RestoredFulfillment[]> {
+  const fulfillments = candidates.map((fulfillment) => {
+    if (fulfillment.status !== SalesOrderStockFulfillmentStatus.ACTIVE) {
+      throw new SalesConflictError(ALREADY_RESTORED);
+    }
+    if ((fulfillment.returnItems ?? []).length > 0) {
+      throw new SalesConflictError(
+        'This fulfillment is managed by posted sales returns and cannot use legacy stock restoration / هذا السجل مرتبط بمرتجع مبيعات ولا يمكن إعادته بالطريقة القديمة'
+      );
+    }
+    return fulfillment;
+  }).sort((left, right) => left.productId.localeCompare(right.productId) || left.id.localeCompare(right.id));
+
+  const runningBalances = new Map<string, number>();
+  for (const fulfillment of fulfillments) {
+    const product = await InventoryRepository.findProduct(fulfillment.productId, tx);
+    if (!product) throw new NotFoundError('Product not found');
+    const before = runningBalances.get(fulfillment.productId) ?? product.stockQuantity;
+    const after = before + fulfillment.quantity;
+    assertStockCeiling(after);
+    runningBalances.set(fulfillment.productId, after);
+  }
+
+  const results: RestoredFulfillment[] = [];
+  for (const fulfillment of fulfillments) {
+    const product = await InventoryRepository.findProduct(fulfillment.productId, tx);
+    if (!product) throw new NotFoundError('Product not found');
+    const before = product.stockQuantity;
+    const after = before + fulfillment.quantity;
+    assertStockCeiling(after);
+    const updated = await InventoryRepository.compareAndSetQuantity(fulfillment.productId, before, after, tx);
+    if (updated.count !== 1) throw staleStock(before);
+    const movement = await InventoryRepository.createMovement({
+      productId: fulfillment.productId,
+      movementType: StockMovementType.SALE_CANCEL_RESTORE,
+      quantityChange: fulfillment.quantity,
+      quantityBefore: before,
+      quantityAfter: after,
+      reason,
+      note,
+      referenceType: 'SALES_ORDER_ITEM',
+      referenceId: fulfillment.salesOrderItemId,
+      createdById: user.userId,
+    }, tx);
+    const reversed = await SalesOrderInventoryRepository.reverseFulfillment(fulfillment.id, {
+      reversalStockMovementId: movement.id,
+      reversedAt: new Date(),
+      reversedById: user.userId,
+      reversalReason: reason,
+    }, tx);
+    if (reversed.count !== 1) throw new SalesConflictError(ALREADY_RESTORED);
+    results.push({
+      fulfillmentId: fulfillment.id,
+      itemId: fulfillment.salesOrderItemId,
+      productId: fulfillment.productId,
+      quantity: fulfillment.quantity,
+      quantityBefore: before,
+      quantityAfter: after,
+      originalMovementId: fulfillment.stockMovementId,
+      reversalMovementId: movement.id,
+    });
+  }
+  return results;
 }
 
 function assertDeductionRole(user: SalesMutationUser): void {

@@ -2,7 +2,9 @@ import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
   Currency,
+  DebtStatus,
   DeliveryTaxTreatment,
+  InstallmentPlanStatus,
   Prisma,
   Role,
   SalesAuditAction,
@@ -30,6 +32,8 @@ import { PaymentsRepository } from '../../financial/payments/payments.repository
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { DebtsService } from '../../financial/debts/debts.service';
 import { InstallmentPlansService } from '../../financial/installment-plans/installment-plans.service';
+import { InstallmentPlansRepository } from '../../financial/installment-plans/installment-plans.repository';
+import { SalesOrderInventoryService } from './sales-order-inventory.service';
 import { calculateVatLine } from '../../tax/domain/vat';
 import { TaxRepository } from '../../tax/tax.repository';
 import { assertSalesAdmin, containsSensitiveSalesOrderFields } from '../authorization/sales-policy';
@@ -46,6 +50,7 @@ import { deriveSalesOrderPaymentStatus } from '../domain/sales-order-totals';
 import { SalesOrderRecord, SalesOrdersRepository } from './sales-orders.repository';
 import type {
   AddSalesOrderItemInput,
+  CancelSalesOrderInput,
   ChangeSalesOrderPaymentInput,
   ChangeSalesOrderStatusInput,
   CreateSalesOrderDebtInput,
@@ -470,9 +475,83 @@ export class SalesOrdersService {
     });
   }
 
-  static async cancel(id: string, input: SalesOrderActionInput, user: SalesMutationUser, context: SalesRequestContext) {
+  /**
+   * Admin-only cancel of an open order. In one transaction it puts back every
+   * active stock deduction and, when the admin chose to, cancels the linked
+   * debt or installment plan. Money already received is never unwound here:
+   * the cancel is refused and the admin must post a sales return instead.
+   */
+  static async cancel(id: string, input: CancelSalesOrderInput, user: SalesMutationUser, context: SalesRequestContext) {
     assertSalesAdmin(user);
-    return this.terminalMutation(id, input, user, context, SalesOrderFulfillmentStatus.CANCELLED, SalesAuditAction.CANCEL);
+    return runFinancialTransaction(async (tx) => {
+      const existing = await requiredOrder(id, tx);
+      if (isTerminalSalesOrderStatus(existing.fulfillmentStatus)) {
+        throw new SalesConflictError(existing.fulfillmentStatus === SalesOrderFulfillmentStatus.DELIVERED
+          ? 'A delivered sale cannot be cancelled. Post a sales return instead. / لا يمكن إلغاء بيع مسلَّم. سجّل مرتجع مبيعات.'
+          : 'Sales order is already final');
+      }
+      const assessment = await assessCancellation(existing, tx);
+      if (assessment.blockers.length) throw new SalesConflictError(assessment.blockers.join(' '), { code: 'CANCEL_BLOCKED', ...assessment });
+      if (assessment.decisionRequired && input.linkedFinancialAction !== 'CANCEL_WITH_ORDER') {
+        throw new AppError(
+          'This sale has a linked debt or installment plan. Choose to cancel it together with the sale. / لهذا البيع دين أو خطة تقسيط مرتبطة. اختر إلغاءها مع البيع.',
+          409, 'CANCEL_DECISION_REQUIRED', assessment
+        );
+      }
+      await requireAdminVerification(input, user, context, id, 'CANCEL_SALES_ORDER', tx);
+
+      const now = new Date();
+      let cancelledFinancial: { type: 'DEBT' | 'INSTALLMENT_PLAN'; id: string } | null = null;
+      if (assessment.decisionRequired && assessment.linkedFinancial) {
+        const linked = assessment.linkedFinancial;
+        const cancelReason = `Cancelled with sales order ${existing.orderNumber}: ${input.reason}`;
+        if (linked.type === 'DEBT') {
+          const changed = await tx.debt.updateMany({
+            where: { id: linked.id, status: { not: DebtStatus.CANCELLED } },
+            data: { status: DebtStatus.CANCELLED, cancelledAt: now, cancelledById: user.userId, cancelReason },
+          });
+          if (changed.count !== 1) throw new SalesConflictError('The linked debt changed; refresh and retry');
+        } else {
+          await InstallmentPlansRepository.cancelPlan(tx, linked.id, { cancelledAt: now, cancelledById: user.userId, cancelReason });
+        }
+        cancelledFinancial = { type: linked.type, id: linked.id };
+      }
+
+      const restoredStock = await SalesOrderInventoryService.restoreAllActiveInTransaction(
+        id, `Sales order ${existing.orderNumber} cancelled: ${input.reason}`, user, context, tx
+      );
+
+      const updated = await SalesOrdersRepository.update(id, {
+        fulfillmentStatus: SalesOrderFulfillmentStatus.CANCELLED,
+        updatedById: user.userId,
+        cancelledAt: now, cancelledById: user.userId, cancelledReason: input.reason,
+      }, tx);
+      await auditMutation(updated, {
+        action: SalesAuditAction.CANCEL,
+        reason: input.reason,
+        beforeValues: { fulfillmentStatus: existing.fulfillmentStatus, debtStatus: existing.debt?.status ?? null, installmentPlanStatus: existing.installmentPlan?.status ?? null },
+        afterValues: {
+          fulfillmentStatus: SalesOrderFulfillmentStatus.CANCELLED,
+          cancelledFinancial,
+          restoredStock: restoredStock.map((line) => ({ fulfillmentId: line.fulfillmentId, productId: line.productId, quantity: line.quantity, reversalMovementId: line.reversalMovementId })),
+        } as Prisma.InputJsonObject,
+      }, user, context, tx);
+      return serializeSalesOrder(updated);
+    });
+  }
+
+  /** What an admin cancel would do, for the confirmation dialog. Writes nothing. */
+  static async cancelPreview(id: string) {
+    return runFinancialTransaction(async (tx) => {
+      const order = await requiredOrder(id, tx);
+      const assessment = await assessCancellation(order, tx);
+      if (isTerminalSalesOrderStatus(order.fulfillmentStatus)) {
+        assessment.blockers.unshift(order.fulfillmentStatus === SalesOrderFulfillmentStatus.DELIVERED
+          ? 'A delivered sale cannot be cancelled. Post a sales return instead.'
+          : 'Sales order is already final.');
+      }
+      return { orderNumber: order.orderNumber, canCancel: assessment.blockers.length === 0, ...assessment };
+    });
   }
 
   static async returnOrder(id: string, input: SalesOrderActionInput, user: SalesMutationUser, context: SalesRequestContext) {
@@ -524,9 +603,19 @@ export class SalesOrdersService {
       if (await SalesOrdersRepository.hasPostedReturn(id, tx)) {
         throw new SalesConflictError('Orders with posted returns require a dedicated return reversal and cannot be restored');
       }
+      // A debt or plan cancelled together with the order no longer bills it.
+      // Restoring drops that dead link; an unpaid remainder then needs a new
+      // debt, which only a draft may wait for.
+      const debtCancelled = existing.debtId && existing.debt?.status === DebtStatus.CANCELLED;
+      const planCancelled = existing.installmentPlanId && existing.installmentPlan?.status === InstallmentPlanStatus.CANCELLED;
+      const dropLink = Boolean(debtCancelled || planCancelled);
+      if (dropLink && input.status !== SalesOrderFulfillmentStatus.DRAFT && compareMoney(existing.remainingAmount, '0.00') > 0) {
+        throw new SalesConflictError('Its debt was cancelled with the order. Restore it as a draft, then create a new debt or plan. / أُلغي دينه مع الطلب. أعده كمسودة ثم أنشئ ديناً جديداً.');
+      }
       await requireAdminVerification(input, user, context, id, 'RESTORE_SALES_ORDER', tx);
       const updated = await SalesOrdersRepository.update(id, {
         fulfillmentStatus: input.status,
+        ...(dropLink ? { debtId: null, installmentPlanId: null, settlement: SalesOrderSettlement.NONE } : {}),
         cancelledAt: null,
         cancelledById: null,
         cancelledReason: null,
@@ -536,8 +625,8 @@ export class SalesOrdersService {
       await auditMutation(updated, {
         action: SalesAuditAction.RESTORE,
         reason: input.reason,
-        beforeValues: { fulfillmentStatus: existing.fulfillmentStatus },
-        afterValues: { fulfillmentStatus: input.status },
+        beforeValues: { fulfillmentStatus: existing.fulfillmentStatus, debtId: existing.debtId, installmentPlanId: existing.installmentPlanId },
+        afterValues: { fulfillmentStatus: input.status, debtId: updated.debtId, installmentPlanId: updated.installmentPlanId },
       }, user, context, tx);
       return serializeSalesOrder(updated);
     });
@@ -704,6 +793,73 @@ async function assertCanReturnToDraft(order: SalesOrderRecord, tx: Prisma.Transa
   if ((order.counterPayments ?? []).some((payment) => !payment.voidedAt)) {
     throw new SalesConflictError('This order has a counter receipt and cannot go back to draft. / لهذا الطلب إيصال صندوق ولا يمكن إرجاعه إلى مسودة.');
   }
+}
+
+type CancelAssessment = {
+  decisionRequired: boolean;
+  blockers: string[];
+  activeCounterReceipts: number;
+  stockToRestore: Array<{ fulfillmentId: string; itemId: string; productName: string; quantity: number }>;
+  linkedFinancial: null | {
+    type: 'DEBT' | 'INSTALLMENT_PLAN';
+    id: string;
+    amount: string;
+    currency: Currency;
+    status: string;
+    alreadyCancelled: boolean;
+    moneyReceived: boolean;
+  };
+};
+
+/**
+ * Reads everything an admin cancel depends on. A linked debt or plan with any
+ * active payment allocation, return credit or store-credit application, or an
+ * active counter receipt on the order, means money was received.
+ */
+async function assessCancellation(order: SalesOrderRecord, tx: Prisma.TransactionClient): Promise<CancelAssessment> {
+  const blockers: string[] = [];
+  const activeCounterReceipts = (order.counterPayments ?? []).filter((payment) => !payment.voidedAt).length;
+  if (activeCounterReceipts > 0) {
+    blockers.push('Money was received at the counter for this sale. Post a sales return, or void the receipt first. / تم استلام مبلغ على هذا البيع. سجّل مرتجعاً أو ألغِ الإيصال أولاً.');
+  }
+  let linkedFinancial: CancelAssessment['linkedFinancial'] = null;
+  if (order.debtId) {
+    const debt = await SalesOrdersRepository.findDebtMoneyState(order.debtId, tx);
+    if (debt) {
+      const moneyReceived = debt._count.paymentAllocations + debt._count.returnAllocations + debt._count.creditApplications > 0;
+      linkedFinancial = {
+        type: 'DEBT', id: debt.id, amount: moneyToApiString(debt.originalAmount, debt.currency), currency: debt.currency,
+        status: debt.status, alreadyCancelled: debt.status === DebtStatus.CANCELLED, moneyReceived,
+      };
+    }
+  } else if (order.installmentPlanId) {
+    const plan = await SalesOrdersRepository.findPlanMoneyState(order.installmentPlanId, tx);
+    if (plan) {
+      const moneyReceived = plan.installments.some((installment) =>
+        installment._count.paymentAllocations + installment._count.returnAllocations + installment._count.creditApplications > 0);
+      linkedFinancial = {
+        type: 'INSTALLMENT_PLAN', id: plan.id, amount: moneyToApiString(plan.totalAmount, plan.currency), currency: plan.currency,
+        status: plan.status, alreadyCancelled: plan.status === InstallmentPlanStatus.CANCELLED, moneyReceived,
+      };
+    }
+  }
+  if (linkedFinancial && !linkedFinancial.alreadyCancelled && linkedFinancial.moneyReceived) {
+    blockers.push(`Money was received on the linked ${linkedFinancial.type === 'DEBT' ? 'debt' : 'installment plan'}. Post a sales return instead. / تم استلام مبلغ على السجل المالي المرتبط. سجّل مرتجع مبيعات بدلاً من الإلغاء.`);
+  }
+  const fulfillments = await SalesOrdersRepository.findActiveStockFulfillments(order.id, tx);
+  const names = new Map(order.items.map((item) => [item.id, item.productNameSnapshot]));
+  return {
+    decisionRequired: Boolean(linkedFinancial && !linkedFinancial.alreadyCancelled),
+    blockers,
+    activeCounterReceipts,
+    stockToRestore: fulfillments.map((fulfillment) => ({
+      fulfillmentId: fulfillment.id,
+      itemId: fulfillment.salesOrderItemId,
+      productName: names.get(fulfillment.salesOrderItemId) ?? 'Product',
+      quantity: fulfillment.quantity,
+    })),
+    linkedFinancial,
+  };
 }
 
 function activeStockLineConflict(): SalesConflictError {

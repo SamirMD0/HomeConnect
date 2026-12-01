@@ -6,6 +6,7 @@ import { requireSalesAdmin } from '../authorization/sales-policy';
 import { SalesOrdersController } from './sales-orders.controller';
 import {
   addSalesOrderItemSchema,
+  cancelSalesOrderSchema,
   changeSalesOrderPaymentSchema,
   changeSalesOrderStatusSchema,
   createSalesOrderDebtSchema,
@@ -36,7 +37,8 @@ salesOrdersRoutes.post('/', validate(createSalesOrderSchema), SalesOrdersControl
 salesOrdersRoutes.get('/:salesOrderId/audit', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(salesAuditQuerySchema, 'query'), SalesOrdersController.audit);
 salesOrdersRoutes.post('/:salesOrderId/fulfillment-status', validate(salesOrderParamsSchema, 'params'), validate(changeSalesOrderStatusSchema), SalesOrdersController.status);
 salesOrdersRoutes.post('/:salesOrderId/payment', validate(salesOrderParamsSchema, 'params'), validate(changeSalesOrderPaymentSchema), SalesOrdersController.payment);
-salesOrdersRoutes.post('/:salesOrderId/cancel', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(salesOrderActionSchema), SalesOrdersController.cancel);
+salesOrdersRoutes.get('/:salesOrderId/cancel-preview', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), SalesOrdersController.cancelPreview);
+salesOrdersRoutes.post('/:salesOrderId/cancel', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(cancelSalesOrderSchema), SalesOrdersController.cancel);
 salesOrdersRoutes.post('/:salesOrderId/restore', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(restoreSalesOrderSchema), SalesOrdersController.restore);
 salesOrdersRoutes.post('/:salesOrderId/return', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(returnSalesOrderSchema), SalesOrdersController.returnOrder);
 salesOrdersRoutes.post('/:salesOrderId/create-debt', validate(salesOrderParamsSchema, 'params'), validate(createSalesOrderDebtSchema), SalesOrdersController.createDebt);
