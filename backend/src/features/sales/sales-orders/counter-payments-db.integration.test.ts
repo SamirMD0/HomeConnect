@@ -31,6 +31,8 @@ const summaryQuery = () => customerFinancialSummaryQuerySchema.parse({ includePa
 const command = (overrides: Record<string, unknown> = {}) => createSalesOrderSchema.parse({
   idempotencyKey: randomUUID(), salesChannel: 'SHOP_DIRECT', orderDate: today, fulfillmentStatus: 'DELIVERED',
   currency: 'USD', exchangeRate: '1.000000', paidAmount: '100.00',
+  // A rate typed by the admin is an audited override when no daily rate matches.
+  overrideReason: 'Rate agreed at the counter',
   items: [{ manualProductName: 'Counter appliance', quantity: 1, unitPrice: '100.00', taxProfileId, priceIncludesVat: true }],
   ...overrides,
 });

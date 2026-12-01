@@ -122,6 +122,7 @@ export interface SalesOrderLineInput {
 export interface CreateSalesOrderInput extends CreditLimitOverride {
   idempotencyKey?: string;
   currency?: 'USD' | 'LBP';
+  overrideReason?: string;
   exchangeRate?: string;
   customerId?: string | null; salesChannel: SalesChannel; orderDate: string;
   fulfillmentStatus?: 'DRAFT' | 'CONFIRMED' | 'DELIVERED'; deliveryDate?: string | null;

@@ -50,6 +50,8 @@ const createOrderObject = z.object({
   idempotencyKey: z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
   currency: z.nativeEnum(Currency).optional(),
   exchangeRate: z.string().trim().regex(/^[0-9]+(?:\.[0-9]{1,6})?$/).optional(),
+  /** Admin only: why a custom exchange rate or a below-minimum price is used. */
+  overrideReason: reasonSchema.optional(),
   customerId: uuidSchema.optional().nullable(),
   salesChannel: z.nativeEnum(SalesChannel),
   orderDate: dateSchema,

@@ -15,7 +15,8 @@ import {
   SalesOrderStockFulfillmentStatus,
 } from '@prisma/client';
 import { verifyAdminPassword } from '../../../lib/admin-verification';
-import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
+import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../../lib/errors';
+import { checkPriceFloors, type BelowFloorLine } from './sale-price-floor';
 import {
   businessDateToPrisma,
   compareBusinessDates,
@@ -77,6 +78,9 @@ const INVENTORY_DEDUCTIBLE_STATUSES = new Set<SalesOrderFulfillmentStatus>([
 export class SalesOrdersService {
   static async create(input: CreateSalesOrderInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
     writeBranch(scope);
+    if (input.exchangeRate && user.role !== Role.ADMIN) {
+      throw new AuthorizationError('Only an admin may set a custom exchange rate / فقط المسؤول يمكنه تحديد سعر صرف خاص');
+    }
     validateOrderDates(input.orderDate, input.deliveryDate);
     const currency = input.currency ?? Currency.USD;
     const key = normalizeIdempotencyKey(input.idempotencyKey);
@@ -94,7 +98,16 @@ export class SalesOrdersService {
               return serializeSalesOrder(replay);
             }
           }
-          const rate = input.exchangeRate ? parseExchangeRate(input.exchangeRate) : await ExchangeRatesService.snapshotFor(currency, businessDateToPrisma(input.orderDate), tx);
+          const dailyRate = await ExchangeRatesService.snapshotFor(currency, businessDateToPrisma(input.orderDate), tx)
+            .catch((error: unknown) => { if (input.exchangeRate) return null; throw error; });
+          const rate = input.exchangeRate ? parseExchangeRate(input.exchangeRate) : dailyRate!;
+          const rateOverride = input.exchangeRate && (!dailyRate || !dailyRate.equals(rate))
+            ? { exchangeRate: rate.toFixed(6), dailyRate: dailyRate?.toFixed(6) ?? null }
+            : null;
+          if (rateOverride && !input.overrideReason) {
+            throw new ValidationError('A reason is required for a custom exchange rate / يلزم ذكر سبب لسعر الصرف الخاص');
+          }
+          const belowFloor = await checkPriceFloors(input.items, user, input.overrideReason, tx);
           const base = (amount: string | Prisma.Decimal) => toBaseAmount(amount, currency, rate, Prisma.Decimal.ROUND_HALF_UP);
           if (input.customerId) {
             const customer = await SalesOrdersRepository.findActiveCustomer(input.customerId, tx);
@@ -163,7 +176,10 @@ export class SalesOrdersService {
             action: SalesAuditAction.CREATE,
             reason: 'Sales order created',
             beforeValues: {},
-            afterValues: { ...orderSnapshot(finalOrder), counterPaymentId: payment?.id ?? null },
+            afterValues: {
+              ...orderSnapshot(finalOrder), counterPaymentId: payment?.id ?? null,
+              adminOverrides: overridesSnapshot(input.overrideReason, rateOverride, belowFloor),
+            },
           }, user, context, tx);
           return serializeSalesOrder(finalOrder);
         });
@@ -301,6 +317,7 @@ export class SalesOrdersService {
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
         await requireAdminVerification(input, user, context, id, 'ADD_SALES_ORDER_ITEM', tx);
       }
+      const belowFloor = await checkPriceFloors([input], user, input.reason, tx);
       const prepared = (await prepareItems([input], existing.orderDate, tx, existing.currency, existing.exchangeRate))[0];
       const item = await SalesOrdersRepository.addItem({ salesOrderId: id, ...prepared }, tx);
       const updated = await this.recalculateOrder(id, input.debtDueDate, user, context, tx, input);
@@ -310,7 +327,7 @@ export class SalesOrdersService {
         action: SalesAuditAction.ADD_ITEM,
         reason: input.reason ?? 'Sales order item added',
         beforeValues: {},
-        afterValues: itemSnapshot(item, existing.currency),
+        afterValues: { ...itemSnapshot(item, existing.currency), adminOverrides: overridesSnapshot(input.reason, null, belowFloor) },
       }, user, context, tx);
       return serializeSalesOrder(updated);
     });
@@ -342,6 +359,7 @@ export class SalesOrdersService {
         priceIncludesVat: input.priceIncludesVat ?? item.product?.priceIncludesVat ?? true,
         notes: input.notes === undefined ? item.notes : input.notes,
       };
+      const belowFloor = await checkPriceFloors([merged], user, input.reason, tx);
       const prepared = (await prepareItems([merged], existing.orderDate, tx, existing.currency, existing.exchangeRate))[0];
       const changedItem = await SalesOrdersRepository.updateItem(itemId, prepared, tx);
       const updated = await this.recalculateOrder(orderId, input.debtDueDate, user, context, tx, input);
@@ -351,7 +369,7 @@ export class SalesOrdersService {
         action: SalesAuditAction.UPDATE_ITEM,
         reason: input.reason ?? 'Sales order item updated',
         beforeValues: itemSnapshot(item, existing.currency),
-        afterValues: itemSnapshot(changedItem, existing.currency),
+        afterValues: { ...itemSnapshot(changedItem, existing.currency), adminOverrides: overridesSnapshot(input.reason, null, belowFloor) },
       }, user, context, tx);
       return serializeSalesOrder(updated);
     });
@@ -1255,6 +1273,20 @@ function itemSnapshot(item: {
     vatAmount: moneyToApiString(item.vatAmount ?? ZERO_MONEY, currency),
     lineTotalIncVat: moneyToApiString(item.lineTotalIncVat ?? item.lineTotal, currency),
     notes: item.notes,
+  };
+}
+
+/** Admin price and rate overrides, kept on the audit row with the admin's reason. */
+function overridesSnapshot(
+  reason: string | null | undefined,
+  rateOverride: { exchangeRate: string; dailyRate: string | null } | null,
+  belowFloor: BelowFloorLine[]
+): Prisma.InputJsonObject | null {
+  if (!rateOverride && !belowFloor.length) return null;
+  return {
+    reason: reason ?? null,
+    exchangeRate: rateOverride,
+    belowFloorLines: belowFloor.map((line) => ({ ...line })),
   };
 }
 
