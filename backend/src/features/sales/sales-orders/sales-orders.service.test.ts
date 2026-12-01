@@ -389,6 +389,40 @@ describe('sales order service transaction boundary', () => {
     expect(repository.findItemById).not.toHaveBeenCalled();
   });
 
+  it('refuses CANCELLED on the status route with 409 and writes nothing', async () => {
+    repository.findById.mockResolvedValue({ ...baseOrder, debtId: 'linked-debt' });
+    await expect(SalesOrdersService.changeStatus(baseOrder.id, {
+      status: SalesOrderFulfillmentStatus.CANCELLED, reason: 'Customer changed mind', accountPassword: 'password',
+    }, { ...user, role: 'ADMIN' }, {})).rejects.toMatchObject({ statusCode: 409 });
+    expect(verifyAdmin).not.toHaveBeenCalled();
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a linked debt', { debtId: 'linked-debt' }, null],
+    ['a linked installment plan', { installmentPlanId: 'linked-plan' }, null],
+    ['an active counter receipt', { counterPayments: [{ id: 'receipt', voidedAt: null }] }, null],
+    ['an active stock fulfillment', {}, { id: 'active-fulfillment' }],
+  ])('refuses CONFIRMED to DRAFT on a shop-direct order with %s', async (_label, overrides, activeFulfillment) => {
+    repository.findById.mockResolvedValue({ ...baseOrder, counterPayments: [], ...overrides });
+    repository.hasActiveStockFulfillmentForOrder.mockResolvedValue(activeFulfillment);
+    await expect(SalesOrdersService.changeStatus(baseOrder.id, {
+      status: SalesOrderFulfillmentStatus.DRAFT, reason: 'Back to draft', accountPassword: 'password',
+    }, { ...user, role: 'ADMIN' }, {})).rejects.toMatchObject({ statusCode: 409 });
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('still lets an admin move an untouched order back to draft', async () => {
+    const draftable = { ...baseOrder, counterPayments: [{ id: 'voided-receipt', voidedAt: new Date() }] };
+    repository.findById.mockResolvedValue(draftable);
+    repository.hasActiveStockFulfillmentForOrder.mockResolvedValue(null);
+    repository.update.mockResolvedValue({ ...draftable, fulfillmentStatus: SalesOrderFulfillmentStatus.DRAFT });
+    await SalesOrdersService.changeStatus(baseOrder.id, {
+      status: SalesOrderFulfillmentStatus.DRAFT, reason: 'Back to draft', accountPassword: 'password',
+    }, { ...user, role: 'ADMIN' }, {});
+    expect(repository.update).toHaveBeenCalledWith(baseOrder.id, expect.objectContaining({ fulfillmentStatus: 'DRAFT' }), tx);
+  });
+
   it('blocks cancellation and return while any stock fulfillment is active', async () => {
     repository.hasActiveStockFulfillmentForOrder.mockResolvedValue({ id: 'active-fulfillment' });
     await expect(SalesOrdersService.cancel(baseOrder.id, {

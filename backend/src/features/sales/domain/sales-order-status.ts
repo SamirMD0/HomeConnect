@@ -54,7 +54,11 @@ export function assertSalesOrderStatusTransitionAllowed(
     throw new InvalidSalesTransitionError('Use the return action to return an order');
   }
 
-  if (target === SalesOrderFulfillmentStatus.CANCELLED) return;
+  if (target === SalesOrderFulfillmentStatus.CANCELLED) {
+    // Cancelling has its own action: it restores stock and settles the linked
+    // debt in one transaction. The status route must never reach CANCELLED.
+    throw new InvalidSalesTransitionError('Use the cancel action to cancel an order');
+  }
 
   if (channel === SalesChannel.SHOP_DIRECT) {
     const allowed =

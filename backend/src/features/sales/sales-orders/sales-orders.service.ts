@@ -383,7 +383,11 @@ export class SalesOrdersService {
   static async changeStatus(id: string, input: ChangeSalesOrderStatusInput, user: SalesMutationUser, context: SalesRequestContext) {
     return runFinancialTransaction(async (tx) => {
       const existing = await requiredOrder(id, tx);
+      if (input.status === SalesOrderFulfillmentStatus.CANCELLED) {
+        throw new SalesConflictError('Use the cancel action to cancel an order. / استخدم إجراء الإلغاء لإلغاء الطلب.');
+      }
       assertSalesOrderStatusTransitionAllowed(existing.salesChannel, existing.fulfillmentStatus, input.status);
+      if (input.status === SalesOrderFulfillmentStatus.DRAFT) await assertCanReturnToDraft(existing, tx);
       const sensitive = !isRoutineForwardSalesOrderTransition(existing.fulfillmentStatus, input.status);
       if (sensitive) await requireAdminVerification(input, user, context, id, 'CHANGE_SALES_ORDER_STATUS', tx);
       if (input.status === SalesOrderFulfillmentStatus.CONFIRMED && compareMoney(existing.remainingAmount, '0.00') > 0 && !existing.debtId && !existing.installmentPlanId) {
@@ -683,6 +687,23 @@ function assertNoFinancialLink(order: SalesOrderRecord): void {
     throw new SalesConflictError('Unlink the financial record before changing order money or identity');
   }
   if (order.counterPayments?.length) throw new SalesConflictError('Receipted sale money/identity cannot be rewritten; a coherent correction workflow is required');
+}
+
+/**
+ * A draft has no money or stock effect. Moving an order back to DRAFT is only
+ * safe while nothing has been posted against it; otherwise the order would drop
+ * out of sales reports while its debt, stock deduction or receipt stay live.
+ */
+async function assertCanReturnToDraft(order: SalesOrderRecord, tx: Prisma.TransactionClient): Promise<void> {
+  if (order.debtId || order.installmentPlanId) {
+    throw new SalesConflictError('This order has a linked debt or installment plan and cannot go back to draft. / لهذا الطلب دين أو خطة تقسيط ولا يمكن إرجاعه إلى مسودة.');
+  }
+  if (await SalesOrdersRepository.hasActiveStockFulfillmentForOrder(order.id, tx)) {
+    throw new SalesConflictError('Stock is deducted for this order; it cannot go back to draft. / المخزون مخصوم لهذا الطلب ولا يمكن إرجاعه إلى مسودة.');
+  }
+  if ((order.counterPayments ?? []).some((payment) => !payment.voidedAt)) {
+    throw new SalesConflictError('This order has a counter receipt and cannot go back to draft. / لهذا الطلب إيصال صندوق ولا يمكن إرجاعه إلى مسودة.');
+  }
 }
 
 function activeStockLineConflict(): SalesConflictError {

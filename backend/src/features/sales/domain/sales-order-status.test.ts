@@ -46,6 +46,15 @@ describe('sales order fulfillment status', () => {
     )).toThrow();
   });
 
+  it('never lets the status route cancel an order, for any channel or stage', () => {
+    for (const channel of [SalesChannel.SHOP_DIRECT, SalesChannel.SHOP_DELIVERY, SalesChannel.PHONE_ORDER]) {
+      for (const current of [SalesOrderFulfillmentStatus.DRAFT, SalesOrderFulfillmentStatus.CONFIRMED]) {
+        expect(() => assertSalesOrderStatusTransitionAllowed(channel, current, SalesOrderFulfillmentStatus.CANCELLED))
+          .toThrow('Use the cancel action');
+      }
+    }
+  });
+
   it('classifies terminal and routine transitions', () => {
     expect(isTerminalSalesOrderStatus(SalesOrderFulfillmentStatus.CANCELLED)).toBe(true);
     expect(isTerminalSalesOrderStatus(SalesOrderFulfillmentStatus.CONFIRMED)).toBe(false);
