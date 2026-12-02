@@ -13,7 +13,7 @@ const FIELD_LABELS: Record<string, string> = {
   stockQuantity: 'Stock', movementSum: 'Sum of movements', reportedOutstanding: 'Shown balance', independentOutstanding: 'Balance from documents',
   difference: 'Difference', issues: 'Why', status: 'Status', remainingAmount: 'Remaining', currency: 'Currency', settlement: 'Settlement',
   issue: 'Problem', matchedBy: 'Found by', issuedAmount: 'Credit issued', appliedAmount: 'Credit used', deliveredAt: 'Delivered',
-  productName: 'Product', quantity: 'Quantity', name: 'Product', updatedAt: 'Last change',
+  productName: 'Product', quantity: 'Quantity', updatedAt: 'Last change',
 };
 
 /** Settings → Maintenance, admin only. Runs when asked, and changes nothing. */
