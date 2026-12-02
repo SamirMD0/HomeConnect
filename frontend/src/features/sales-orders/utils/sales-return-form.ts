@@ -16,10 +16,10 @@ export function returnLineBlocker(item: SalesOrderItem): string | null {
   return null;
 }
 
-/** The window is open through orderDate + windowDays, matching the server's business-date comparison. */
-export function isReturnWindowExpired(orderDate: string, windowDays: number | undefined, today = todayString()): boolean {
+/** Open through the delivery date (or the order date, when there is none) + windowDays, as on the server. */
+export function isReturnWindowExpired(order: { orderDate: string; deliveredAt: string | null }, windowDays: number | undefined, today = todayString()): boolean {
   if (windowDays === undefined) return false;
-  return today > shiftDays(orderDate.slice(0, 10), windowDays);
+  return today > shiftDays((order.deliveredAt ?? order.orderDate).slice(0, 10), windowDays);
 }
 
 export function returnSubmitProblem(form: {

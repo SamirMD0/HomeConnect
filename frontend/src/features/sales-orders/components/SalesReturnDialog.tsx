@@ -34,7 +34,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
   const idempotencyKey = useMemo(() => `sales-return-${crypto.randomUUID()}`, []);
   const settings = useBusinessSettings();
   useBusyLock('sales-return-in-progress', true, 'Sales return in progress');
-  const windowExpired = isReturnWindowExpired(order.orderDate, settings.data?.returnWindowDays);
+  const windowExpired = isReturnWindowExpired(order, settings.data?.returnWindowDays);
   const overrideActive = isAdmin && windowExpired && override;
   const selectedItems = order.items.filter((item) => lines[item.id].quantity > 0 && !returnLineBlocker(item));
   const submitProblem = returnSubmitProblem({

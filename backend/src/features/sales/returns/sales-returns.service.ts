@@ -149,7 +149,7 @@ export async function prepareReturn(
   options: { enforceWindow: boolean },
   tx: Prisma.TransactionClient
 ) {
-const [order, actor, settings] = await Promise.all([
+  const [order, actor, settings] = await Promise.all([
     SalesReturnsRepository.loadOrder(salesOrderId, tx),
     SalesReturnsRepository.findActor(user.userId, tx),
     SalesReturnsRepository.findSettings(tx),
@@ -166,8 +166,10 @@ const [order, actor, settings] = await Promise.all([
 
   const processedAt = new Date();
   const returnDate = todayInBusinessTimezone(undefined, processedAt);
-  const orderDate = prismaDateToBusinessDate(order.orderDate);
-  const deadline = addDays(orderDate, settings.returnWindowDays);
+  // The customer's days start when they receive the item. Older sales without a
+  // delivery date fall back to the order date.
+  const windowStart = prismaDateToBusinessDate(order.deliveredAt ?? order.orderDate);
+  const deadline = addDays(windowStart, settings.returnWindowDays);
   const expired = compareBusinessDates(returnDate, deadline) > 0;
   if (expired && options.enforceWindow && (!input.overrideReturnWindow || !input.windowOverrideReason)) {
     throw new SalesConflictError(`Return window expired on ${deadline}; an admin override reason is required`);

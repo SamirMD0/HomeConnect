@@ -1,7 +1,7 @@
 import { Currency, PrismaClient, SalesReturnStockDisposition } from '@prisma/client';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isIsolatedTestDatabase } from '../../../test/database';
-import { FIXTURE_PASSWORD, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
+import { daysAgo, FIXTURE_PASSWORD, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
 import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { SalesReturnRequestsService } from './sales-return-requests.service';
 
@@ -136,6 +136,44 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
     expect(await list(fx.accountant)).toHaveLength(0);
     expect(await list(fx.admin, ['00000000-0000-4000-8000-000000000000'])).toHaveLength(0);
   }, 30_000);
+
+  describe('return window counts from the delivery date', () => {
+    const deadlineOf = async (orderId: string) => (await db.salesReturn.findFirstOrThrow({ where: { salesOrderId: orderId }, orderBy: { sequence: 'desc' } })).returnDeadlineSnapshot;
+
+    it('accepts a late-delivered sale inside the window although the order is old', async () => {
+      const sale = await fx.sale({ orderedDaysAgo: 30, deliveredDaysAgo: 14 });
+      expect((await submit(sale, fx.admin)).outcome).toBe('POSTED');
+      expect(await deadlineOf(sale.orderId)).toEqual(daysAgo(0));
+      const recent = await fx.sale({ orderedDaysAgo: 30, deliveredDaysAgo: 1 });
+      expect((await submit(recent, fx.accountant)).outcome).toBe('POSTED');
+    }, 30_000);
+
+    it('refuses the day after the window without an override, and posts with one', async () => {
+      const sale = await fx.sale({ orderedDaysAgo: 30, deliveredDaysAgo: 15 });
+      await expect(submit(sale, fx.admin)).rejects.toThrow('Return window expired');
+      expect((await submit(sale, fx.admin, { overrideReturnWindow: true, windowOverrideReason: 'Agreed with the owner' })).outcome).toBe('POSTED');
+    }, 30_000);
+
+    it('falls back to the order date when there is no delivery date', async () => {
+      expect((await submit(await fx.sale({ orderedDaysAgo: 14, deliveredDaysAgo: null }), fx.admin)).outcome).toBe('POSTED');
+      const old = await fx.sale({ orderedDaysAgo: 15, deliveredDaysAgo: null });
+      await expect(submit(old, fx.admin)).rejects.toThrow('Return window expired');
+    }, 30_000);
+
+    it('uses the delivery date for the rest of a partly returned sale, and leaves the posted deadline alone', async () => {
+      const sale = await fx.sale({ quantity: 2, orderedDaysAgo: 40, deliveredDaysAgo: 10 });
+      await submit(sale, fx.admin);
+      const oldDeadline = daysAgo(26);
+      await db.salesReturn.updateMany({ where: { salesOrderId: sale.orderId }, data: { returnDeadlineSnapshot: oldDeadline } });
+      expect((await submit(sale, fx.admin)).outcome).toBe('POSTED');
+      const posted = await db.salesReturn.findMany({ where: { salesOrderId: sale.orderId }, orderBy: { sequence: 'asc' } });
+      expect(posted.map((row) => row.returnDeadlineSnapshot)).toEqual([oldDeadline, daysAgo(-4)]);
+
+      const late = await fx.sale({ quantity: 2, orderedDaysAgo: 40, deliveredDaysAgo: 20 });
+      await submit(late, fx.admin, { overrideReturnWindow: true, windowOverrideReason: 'First unit was agreed' });
+      await expect(submit(late, fx.admin)).rejects.toThrow('Return window expired');
+    }, 30_000);
+  });
 
   it('never lets an employee or an accountant cancel a sale', async () => {
     const sale = await fx.sale();

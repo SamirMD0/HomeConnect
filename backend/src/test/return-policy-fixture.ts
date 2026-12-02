@@ -40,10 +40,11 @@ export class ReturnPolicyFixture {
 
   /** A delivered sale of `quantity` units; debt > 0 leaves that part unpaid. */
   async sale(options: {
-    quantity?: number; unitPrice?: number; debt?: number; deliveredDaysAgo?: number;
+    quantity?: number; unitPrice?: number; debt?: number; deliveredDaysAgo?: number | null; orderedDaysAgo?: number;
     stockAfterSale?: number; currency?: Currency; rate?: number;
   } = {}) {
     const { quantity = 1, unitPrice = 100, debt = 0, deliveredDaysAgo = 0, stockAfterSale = 0, currency = Currency.USD, rate = 1 } = options;
+    const orderedDaysAgo = options.orderedDaysAgo ?? deliveredDaysAgo ?? 0;
     const branchId = await branchFixture(this.db);
     const orderId = randomUUID(); const itemId = randomUUID(); const productId = randomUUID(); const movementId = randomUUID();
     const debtId = debt ? randomUUID() : null;
@@ -63,7 +64,7 @@ export class ReturnPolicyFixture {
     }
     await this.db.salesOrder.create({ data: {
       branchId, id: orderId, orderNumber: `SO-RP-${orderId}`, customerId: this.customerId, salesChannel: 'SHOP_DIRECT',
-      orderDate: daysAgo(deliveredDaysAgo), deliveredAt: daysAgo(deliveredDaysAgo), fulfillmentStatus: 'DELIVERED',
+      orderDate: daysAgo(orderedDaysAgo), deliveredAt: deliveredDaysAgo === null ? null : daysAgo(deliveredDaysAgo), fulfillmentStatus: 'DELIVERED',
       paymentStatus: debt === 0 ? 'PAID' : debt === total ? 'UNPAID' : 'PARTIALLY_PAID', settlement: debtId ? 'DEBT' : 'NONE', debtId,
       itemsSubtotal: String(total), deliveryTaxTreatment: 'STANDARD', deliveryTaxRateSnapshot: '0.000', deliveryVatAmount: '0.00',
       totalAmount: String(total), paidAmount: String(total - debt), remainingAmount: String(debt), currency, exchangeRate: String(rate),
