@@ -56,6 +56,7 @@ export const salesReturnsApi = {
     (await api.post(`/sales-returns/requests/${id}/approve`, input)).data.data,
   reject: async (id: string, input: { accountPassword: string; reason: string }): Promise<unknown> => (await api.post(`/sales-returns/requests/${id}/reject`, input)).data.data,
   reviewList: async (status?: ReviewedSalesReturn['reviewStatus']): Promise<ReviewedSalesReturn[]> => (await api.get('/sales-returns/review', { params: status ? { status } : {} })).data.data,
+  counts: async (): Promise<{ pendingRequests: number; awaitingReview: number; total: number }> => (await api.get('/sales-returns/counts')).data.data,
   markReviewed: async (id: string): Promise<unknown> => (await api.post(`/sales-returns/${id}/review`)).data.data,
   reverse: async (id: string, input: { accountPassword: string; reason: string; cashRefundRecovered?: boolean; cashRefundNote?: string }): Promise<SalesReturn> =>
     (await api.post(`/sales-returns/${id}/reverse`, input)).data.data,

@@ -34,7 +34,7 @@ export function ReturnApprovalsPage() {
   const review = useQuery({ queryKey: ['sales-returns', 'review', pendingOnly], queryFn: () => salesReturnsApi.reviewList(pendingOnly ? 'PENDING_REVIEW' : undefined), enabled: isAdmin });
   const markReviewed = useMutation({
     mutationFn: salesReturnsApi.markReviewed,
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['sales-returns'] }); toast.success('Marked as reviewed / تمت المراجعة'); },
+    onSuccess: async () => { await Promise.all([client.invalidateQueries({ queryKey: ['sales-returns'] }), client.invalidateQueries({ queryKey: ['dashboard'] })]); toast.success('Marked as reviewed / تمت المراجعة'); },
     onError: (error) => toast.error(apiMessage(error, 'Unable to mark it / تعذر التنفيذ')),
   });
   const close = () => setAction(null);

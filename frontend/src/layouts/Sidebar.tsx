@@ -5,6 +5,7 @@ import { cn } from '../lib/cn';
 import { useAuth } from '../hooks/useAuth';
 import { NAVIGATION, isItemVisible, isPathActive, type NavigationItem } from './navigation';
 import { UpdateChip } from '../features/updates/UpdateChip';
+import { useReturnsWaitingCount } from '../features/sales-orders/hooks/useReturnsWaitingCount';
 import { useUnlinkedBillsCount } from '../features/suppliers/hooks/useUnlinkedBillsCount';
 
 export interface SidebarProps {
@@ -25,6 +26,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
   const location = useLocation();
   const role = user?.role;
   const unlinkedBills = useUnlinkedBillsCount();
+  const returnsWaiting = useReturnsWaitingCount();
+  const badges: Partial<Record<string, { count: number; label: string }>> = {
+    suppliers: { count: unlinkedBills, label: `unlinked bill${unlinkedBills === 1 ? '' : 's'}` },
+    returns: { count: returnsWaiting, label: `return${returnsWaiting === 1 ? '' : 's'} waiting` },
+  };
   const toggleLabel = collapsed ? 'Expand navigation' : 'Collapse navigation';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
@@ -93,7 +99,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
                     item={item}
                     active={isPathActive(item.path, location.pathname)}
                     collapsed={collapsed}
-                    badge={item.key === 'suppliers' ? unlinkedBills : 0}
+                    badge={badges[item.key]}
                   />
                 ))}
               </ul>
@@ -113,13 +119,14 @@ interface SidebarNavItemProps {
   active: boolean;
   collapsed: boolean;
   /** Items waiting for attention, e.g. unlinked supplier bills. */
-  badge?: number;
+  badge?: { count: number; label: string };
 }
 
-const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, active, collapsed, badge = 0 }) => {
+const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, active, collapsed, badge }) => {
   const Icon = item.icon;
-  const badgeText = badge > 0 ? `${badge > 99 ? '99+' : badge}` : '';
-  const accessibleName = `${item.label.en} / ${item.label.ar}${badge > 0 ? `, ${badge} unlinked bill${badge === 1 ? '' : 's'}` : ''}`;
+  const badgeCount = badge?.count ?? 0;
+  const badgeText = badgeCount > 0 ? `${badgeCount > 99 ? '99+' : badgeCount}` : '';
+  const accessibleName = `${item.label.en} / ${item.label.ar}${badgeCount > 0 ? `, ${badgeCount} ${badge!.label}` : ''}`;
   return (
     <li>
       <Link

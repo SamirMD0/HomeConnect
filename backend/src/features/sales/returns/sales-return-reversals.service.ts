@@ -23,6 +23,7 @@ import { writeSalesAudit } from '../audit/sales-audit';
 import { assertSalesAdmin } from '../authorization/sales-policy';
 import { SalesConflictError } from '../domain/sales-errors';
 import type { SalesMutationUser, SalesRequestContext } from '../domain/sales-types';
+import { refreshReturnAlerts } from './sales-return-counts';
 import { SalesReturnsRepository, type SalesReturnRecord } from './sales-returns.repository';
 import { assertPostedReturn, serializeSalesReturn, updateFinancialStatuses } from './sales-returns.service';
 
@@ -65,7 +66,7 @@ export class SalesReturnReversalsService {
 
   static async markReviewed(id: string, user: SalesMutationUser, scope: BranchScope) {
     assertSalesAdmin(user);
-    return runFinancialTransaction(async (tx) => {
+    const reviewed = await runFinancialTransaction(async (tx) => {
       await assertRecordInScope('salesReturn', id, scope, tx);
       const actor = await SalesReturnsRepository.findActor(user.userId, tx);
       if (!actor) throw new NotFoundError('User not found');
@@ -74,6 +75,8 @@ export class SalesReturnReversalsService {
       if (!saved) throw new NotFoundError('Sales return not found');
       return serializeSalesReturn(saved);
     });
+    refreshReturnAlerts();
+    return reviewed;
   }
 
   /**
@@ -86,7 +89,7 @@ export class SalesReturnReversalsService {
     assertSalesAdmin(user);
     writeBranch(scope);
     try {
-      return await runFinancialTransaction(async (tx) => {
+      const reversed = await runFinancialTransaction(async (tx) => {
         const original = await SalesReturnsRepository.findById(id, tx);
         if (!original) throw new NotFoundError('Sales return not found');
         await assertRecordInScope('salesReturn', id, scope, tx);
@@ -191,6 +194,8 @@ export class SalesReturnReversalsService {
         assertPostedReturn(saved);
         return serializeSalesReturn(saved);
       });
+      refreshReturnAlerts();
+      return reversed;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw alreadyReversed();
       throw error;

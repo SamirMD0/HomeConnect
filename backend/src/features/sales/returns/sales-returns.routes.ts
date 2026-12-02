@@ -8,6 +8,7 @@ import { userTextSchema } from '../../../validators/user-text';
 import { documentBranch } from '../../documents/document-branch';
 import { requireSalesAdmin } from '../authorization/sales-policy';
 import { SalesReturnRequestsService } from './sales-return-requests.service';
+import { returnsWaitingForAdmin } from './sales-return-counts';
 import { SalesReturnReversalsService } from './sales-return-reversals.service';
 import { SalesReturnsService } from './sales-returns.service';
 
@@ -62,6 +63,11 @@ salesReturnsRoutes.post('/requests/:requestId/reject', requireSalesAdmin, valida
   } catch (error) { next(error); }
 });
 
+salesReturnsRoutes.get('/counts', requireSalesAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await returnsWaitingForAdmin(req.branchScope!) });
+  } catch (error) { next(error); }
+});
 salesReturnsRoutes.get('/review', requireSalesAdmin, validate(reviewListSchema, 'query'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { status } = req.query as z.infer<typeof reviewListSchema>;

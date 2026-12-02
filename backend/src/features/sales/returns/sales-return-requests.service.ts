@@ -18,6 +18,7 @@ import { assertSalesAdmin } from '../authorization/sales-policy';
 import { SalesConflictError } from '../domain/sales-errors';
 import type { SalesMutationUser, SalesRequestContext } from '../domain/sales-types';
 import { returnSalesOrderSchema, type ReturnSalesOrderInput } from '../sales-orders/sales-orders.validator';
+import { refreshReturnAlerts } from './sales-return-counts';
 import { returnApprovalReasons } from './return-policy';
 import { SalesReturnsRepository } from './sales-returns.repository';
 import {
@@ -80,7 +81,7 @@ export class SalesReturnRequestsService {
     };
 
     try {
-      return await runFinancialTransaction(async (tx) => {
+      return await refreshAfter(runFinancialTransaction(async (tx): Promise<SubmittedReturn> => {
         // Re-read the role: the token may be older than a role change.
         await verifyAdminPassword(user.userId, input.accountPassword, {
           action: 'SUBMIT_SALES_RETURN', recordType: 'SALES_ORDER', recordId: salesOrderId,
@@ -125,7 +126,7 @@ export class SalesReturnRequestsService {
           include: requestInclude,
         });
         return { outcome: 'REQUESTED', request: serializeRequest(request) };
-      });
+      }));
     } catch (error) {
       if (isIdempotencyCollision(error)) {
         const previous = await runFinancialTransaction(replay);
@@ -160,7 +161,7 @@ export class SalesReturnRequestsService {
   ) {
     assertSalesAdmin(user);
     writeBranch(scope);
-    return runFinancialTransaction(async (tx) => {
+    return refreshAfter(runFinancialTransaction(async (tx) => {
       const request = await requirePending(id, scope, tx);
       await verify(user, input.accountPassword, 'APPROVE_SALES_RETURN_REQUEST', id, context, tx);
       const idempotencyKey = `return-request:${id}`;
@@ -178,7 +179,7 @@ export class SalesReturnRequestsService {
       }, tx);
       await decide(id, SalesReturnRequestStatus.APPROVED, input.reason ?? null, prepared.actor.fullName, user.userId, salesReturn.id, tx);
       return { request: await reload(id, tx), salesReturn };
-    });
+    }));
   }
 
   static async reject(
@@ -190,15 +191,22 @@ export class SalesReturnRequestsService {
   ) {
     assertSalesAdmin(user);
     writeBranch(scope);
-    return runFinancialTransaction(async (tx) => {
+    return refreshAfter(runFinancialTransaction(async (tx) => {
       await requirePending(id, scope, tx);
       await verify(user, input.accountPassword, 'REJECT_SALES_RETURN_REQUEST', id, context, tx);
       const actor = await SalesReturnsRepository.findActor(user.userId, tx);
       if (!actor) throw new NotFoundError('User not found');
       await decide(id, SalesReturnRequestStatus.REJECTED, input.reason, actor.fullName, user.userId, null, tx);
       return reload(id, tx);
-    });
+    }));
   }
+}
+
+/** Runs once the transaction has committed. */
+async function refreshAfter<T>(work: Promise<T>): Promise<T> {
+  const result = await work;
+  refreshReturnAlerts();
+  return result;
 }
 
 async function approvalReasons(prepared: PreparedReturn, userId: string, tx: Prisma.TransactionClient) {
