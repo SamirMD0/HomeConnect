@@ -524,7 +524,7 @@ function prepareLines(order: LoadedOrder, input: ReturnSalesOrderInput, currency
 
 function prepareDelivery(order: LoadedOrder, requested: boolean) {
   if (!requested) return zeroComponents();
-  if (order.returns.some((record) => record.deliveryReturned)) {
+  if (order.returns.some((record) => record.deliveryReturned && !record.reversesReturnId && !record.reversal)) {
     throw new SalesConflictError('The delivery fee has already been returned');
   }
   if (order.deliveryFeeIncVat === null || order.deliveryFeeExVat === null) {
@@ -612,7 +612,7 @@ function allocateReceivableRelief(
   return results;
 }
 
-async function updateFinancialStatuses(
+export async function updateFinancialStatuses(
   order: LoadedOrder,
   allocations: PreparedAllocation[],
   businessDate: string,
@@ -706,7 +706,7 @@ export function returnFingerprint(salesOrderId: string, input: ReturnSalesOrderI
   });
 }
 
-function assertPostedReturn(record: SalesReturnRecord) {
+export function assertPostedReturn(record: SalesReturnRecord) {
   const itemTotal = sumMoney(record.items.map((item) => item.totalIncVat), record.currency);
   const deliveryTotal = record.deliveryFeeIncVat ?? ZERO_MONEY;
   if (compareMoney(sumMoney([itemTotal, deliveryTotal], record.currency), record.totalIncVat, record.currency) !== 0 ||

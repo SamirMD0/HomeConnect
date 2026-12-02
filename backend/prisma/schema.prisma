@@ -261,6 +261,7 @@ enum SalesAuditAction {
   RETURN
   DEDUCT_STOCK
   RESTORE_STOCK
+  REVERSE_RETURN
 }
 
 enum SalesOrderStockFulfillmentStatus {
@@ -312,6 +313,8 @@ enum StockMovementType {
   /// movement history, filters, or the integrity report. Reserved: no user can
   /// choose it, only the void path writes it.
   PURCHASE_RECEIPT_REVERSAL
+  /// Units taken back out when an admin reverses a posted sales return.
+  SALE_RETURN_REVERSAL
 }
 
 /// A posted receiving is never edited or deleted. Voiding it writes compensating
@@ -460,6 +463,7 @@ model User {
   businessSettingsUpdates        BusinessSettings[]           @relation("BusinessSettingsUpdatedBy")
   salesReturnsProcessed          SalesReturn[]                @relation("SalesReturnProcessedBy")
   salesReturnsReviewed           SalesReturn[]                @relation("SalesReturnReviewedBy")
+  customerCreditsCancelled       CustomerCredit[]             @relation("CustomerCreditCancelledBy")
   salesReturnRequests            SalesReturnRequest[]         @relation("SalesReturnRequestedBy")
   salesReturnDecisions           SalesReturnRequest[]         @relation("SalesReturnRequestDecidedBy")
   cashRefundsProcessed           CashRefund[]                 @relation("CashRefundProcessedBy")
@@ -1689,6 +1693,13 @@ model SalesReturn {
   reviewedByName String?
   reviewedAt     DateTime?
 
+  /// Set on a reversal: the return it mirrors with negative amounts.
+  reversesReturnId    String?      @unique @db.Uuid
+  reversesReturn      SalesReturn? @relation("SalesReturnReversal", fields: [reversesReturnId], references: [id], onDelete: Restrict)
+  reversal            SalesReturn? @relation("SalesReturnReversal")
+  cashRefundRecovered Boolean?
+  cashRefundNote      String?      @db.Text
+
   request               SalesReturnRequest?
   items                 SalesReturnItem[]
   receivableAllocations SalesReturnReceivableAllocation[]
@@ -1863,6 +1874,12 @@ model CustomerCredit {
   issuedByName     String
   issuedByUsername String
   reason           String      @db.Text
+
+  /// Cancelled by a return reversal; a trigger refuses to spend it.
+  cancelledAt   DateTime?
+  cancelledById String?   @db.Uuid
+  cancelledBy   User?     @relation("CustomerCreditCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelReason  String?   @db.Text
 
   applications CustomerCreditApplication[]
 

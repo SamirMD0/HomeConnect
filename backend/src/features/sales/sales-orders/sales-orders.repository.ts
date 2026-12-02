@@ -63,7 +63,7 @@ export const salesOrderInclude = {
   updatedBy: { select: { id: true, fullName: true, username: true } },
   cancelledBy: { select: { id: true, fullName: true, username: true } },
   returns: {
-    select: { id: true, returnNumber: true, returnDate: true, totalIncVat: true, refundMethod: true, deliveryReturned: true },
+    select: { id: true, returnNumber: true, returnDate: true, totalIncVat: true, refundMethod: true, deliveryReturned: true, reversesReturnId: true, reversal: { select: { id: true, returnNumber: true } } },
     orderBy: { sequence: 'asc' },
   },
 } satisfies Prisma.SalesOrderInclude;

@@ -1,4 +1,4 @@
-import { SalesReturnRefundMethod, SalesReturnRequestStatus } from '@prisma/client';
+import { SalesReturnRefundMethod, SalesReturnRequestStatus, SalesReturnReviewStatus } from '@prisma/client';
 import { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
@@ -8,6 +8,7 @@ import { userTextSchema } from '../../../validators/user-text';
 import { documentBranch } from '../../documents/document-branch';
 import { requireSalesAdmin } from '../authorization/sales-policy';
 import { SalesReturnRequestsService } from './sales-return-requests.service';
+import { SalesReturnReversalsService } from './sales-return-reversals.service';
 import { SalesReturnsService } from './sales-returns.service';
 
 const paramsSchema = z.object({ salesReturnId: databaseUuidSchema() });
@@ -20,6 +21,13 @@ const approveSchema = z.object({
   reason: reason.optional(),
   windowOverrideReason: reason.optional(),
   refundMethod: z.nativeEnum(SalesReturnRefundMethod).optional(),
+}).strict();
+const reviewListSchema = z.object({ status: z.nativeEnum(SalesReturnReviewStatus).optional() });
+const reverseSchema = z.object({
+  accountPassword,
+  reason,
+  cashRefundRecovered: z.boolean().optional(),
+  cashRefundNote: userTextSchema({ field: 'Cash note', max: 1000 }).optional(),
 }).strict();
 const rejectSchema = z.object({ accountPassword, reason }).strict();
 
@@ -51,6 +59,27 @@ salesReturnsRoutes.post('/requests/:requestId/reject', requireSalesAdmin, valida
 ) => {
   try {
     res.json({ success: true, data: await SalesReturnRequestsService.reject(req.params.requestId, req.body, req.user!, context(req), req.branchScope!) });
+  } catch (error) { next(error); }
+});
+
+salesReturnsRoutes.get('/review', requireSalesAdmin, validate(reviewListSchema, 'query'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { status } = req.query as z.infer<typeof reviewListSchema>;
+    res.json({ success: true, data: await SalesReturnReversalsService.reviewList(status, req.branchScope!) });
+  } catch (error) { next(error); }
+});
+salesReturnsRoutes.post('/:salesReturnId/review', requireSalesAdmin, validate(paramsSchema, 'params'), async (
+  req: Request<Params>, res: Response, next: NextFunction
+) => {
+  try {
+    res.json({ success: true, data: await SalesReturnReversalsService.markReviewed(req.params.salesReturnId, req.user!, req.branchScope!) });
+  } catch (error) { next(error); }
+});
+salesReturnsRoutes.post('/:salesReturnId/reverse', requireSalesAdmin, validate(paramsSchema, 'params'), validate(reverseSchema), async (
+  req: Request<Params, unknown, z.infer<typeof reverseSchema>>, res: Response, next: NextFunction
+) => {
+  try {
+    res.status(201).json({ success: true, data: await SalesReturnReversalsService.reverse(req.params.salesReturnId, req.body, req.user!, context(req), req.branchScope!) });
   } catch (error) { next(error); }
 });
 
