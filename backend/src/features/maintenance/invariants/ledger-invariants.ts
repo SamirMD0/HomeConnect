@@ -172,21 +172,21 @@ async function openRemaindersHaveSettlement(client: Client): Promise<InvariantCh
  */
 async function oneActiveReceivablePerOrder(client: Client): Promise<InvariantCheck> {
   const rows = await client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
-    SELECT 'BOTH_DEBT_AND_PLAN' AS "issue", o."orderNumber", o."id" AS "orderId", o."debtId" AS "recordId", 'LINK' AS "matchedBy"
+    SELECT 'BOTH_DEBT_AND_PLAN' AS "issue", o."orderNumber", o."id" AS "orderId", o."debtId" AS "recordId", 'LINK' AS "matchedBy", o."customerId"
     FROM "sales_orders" o
     WHERE o."debtId" IS NOT NULL AND o."installmentPlanId" IS NOT NULL
     UNION ALL
-    SELECT 'UNLINKED_SALES_DEBT', o."orderNumber", o."id", d."id", 'REFERENCE'
+    SELECT 'UNLINKED_SALES_DEBT', o."orderNumber", o."id", d."id", 'REFERENCE', d."customerId"
     FROM "debts" d
     JOIN "sales_orders" o ON o."id" = d."sourceSalesOrderId"
     WHERE d."status" <> 'CANCELLED' AND (o."debtId" IS DISTINCT FROM d."id")
     UNION ALL
-    SELECT 'UNLINKED_SALES_PLAN', o."orderNumber", o."id", p."id", 'REFERENCE'
+    SELECT 'UNLINKED_SALES_PLAN', o."orderNumber", o."id", p."id", 'REFERENCE', p."customerId"
     FROM "installment_plans" p
     JOIN "sales_orders" o ON o."id" = p."sourceSalesOrderId"
     WHERE p."status" <> 'CANCELLED' AND (o."installmentPlanId" IS DISTINCT FROM p."id")
     UNION ALL
-    SELECT 'UNLINKED_SALES_DEBT', NULL, NULL, d."id", 'DESCRIPTION_FALLBACK'
+    SELECT 'UNLINKED_SALES_DEBT', NULL, NULL, d."id", 'DESCRIPTION_FALLBACK', d."customerId"
     FROM "debts" d
     WHERE d."sourceSalesOrderId" IS NULL
       AND d."status" <> 'CANCELLED' AND d."kind" = 'STANDARD'
@@ -195,7 +195,7 @@ async function oneActiveReceivablePerOrder(client: Client): Promise<InvariantChe
       AND NOT EXISTS (SELECT 1 FROM "sales_orders" o WHERE o."debtId" = d."id")
       AND NOT EXISTS (SELECT 1 FROM "prepaid_purchases" pp WHERE pp."remainderDebtId" = d."id")
     UNION ALL
-    SELECT 'UNLINKED_SALES_PLAN', NULL, NULL, p."id", 'DESCRIPTION_FALLBACK'
+    SELECT 'UNLINKED_SALES_PLAN', NULL, NULL, p."id", 'DESCRIPTION_FALLBACK', p."customerId"
     FROM "installment_plans" p
     WHERE p."sourceSalesOrderId" IS NULL
       AND p."status" <> 'CANCELLED'

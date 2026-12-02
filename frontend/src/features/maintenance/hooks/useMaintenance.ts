@@ -20,6 +20,11 @@ export function usePreflightReport(enabled: boolean) {
   return useQuery({ queryKey: maintenanceKeys.preflight(), queryFn: maintenanceApi.preflight, enabled });
 }
 
+/** On demand only: the checks read every order, payment and movement. */
+export function useLedgerInvariants() {
+  return useQuery({ queryKey: [...maintenanceKeys.all, 'ledger-invariants'], queryFn: maintenanceApi.ledgerInvariants, enabled: false, retry: false, gcTime: 0 });
+}
+
 export function useApplyRepairs() {
   const queryClient = useQueryClient();
   return useMutation({

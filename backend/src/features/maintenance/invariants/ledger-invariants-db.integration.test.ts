@@ -149,7 +149,7 @@ describeDatabase('ledger invariant maintenance report', () => {
     expect(has('ONE_ACTIVE_RECEIVABLE_PER_ORDER', 'recordId', ids.linkedDebt)).toBe(false);
     const renamed = rowsOf(report, 'ONE_ACTIVE_RECEIVABLE_PER_ORDER').rows.find((row) => row.recordId === ids.renamedOrphanDebt);
     expect(renamed).toMatchObject({ issue: 'UNLINKED_SALES_DEBT', orderId: ids.cleanOrder, matchedBy: 'REFERENCE' });
-    expect(rowsOf(report, 'ONE_ACTIVE_RECEIVABLE_PER_ORDER').rows.find((row) => row.recordId === ids.orphanDebt)).toMatchObject({ matchedBy: 'DESCRIPTION_FALLBACK' });
+    expect(rowsOf(report, 'ONE_ACTIVE_RECEIVABLE_PER_ORDER').rows.find((row) => row.recordId === ids.orphanDebt)).toMatchObject({ matchedBy: 'DESCRIPTION_FALLBACK', customerId: ids.customer });
 
     expect(has('STORE_CREDIT_APPLIED_WITHIN_ISSUED', 'customerCreditId', ids.customerCredit)).toBe(true);
 
