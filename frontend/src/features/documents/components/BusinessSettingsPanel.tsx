@@ -21,6 +21,8 @@ export function BusinessSettingsForm({ settings }: { settings: BusinessSettings 
     logoUrl: settings.logoUrl,
     email: settings.email,
     returnWindowDays: settings.returnWindowDays,
+    accountantReturnMaxUsd: settings.accountantReturnMaxUsd,
+    accountantDailyReturnMaxUsd: settings.accountantDailyReturnMaxUsd,
   }));
   const set = (field: keyof UpdateBusinessSettingsInput) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((current) => ({ ...current, [field]: event.target.value || null }));
@@ -49,6 +51,8 @@ export function BusinessSettingsForm({ settings }: { settings: BusinessSettings 
         <FormField className="sm:col-span-2" label="Address">{(field) => <Textarea {...field} userText value={form.address ?? ''} onChange={set('address')} />}</FormField>
         <FormField className="sm:col-span-2" label="Logo URL or image data URL">{(field) => <Input {...field} value={form.logoUrl ?? ''} onChange={set('logoUrl')} placeholder="https://…/logo.png" />}</FormField>
         <FormField label="Return window (days)">{(field) => <Input {...field} type="number" min={1} max={365} value={form.returnWindowDays} onChange={(event) => setForm((current) => ({ ...current, returnWindowDays: Number(event.target.value) }))} />}</FormField>
+        <FormField label="Accountant: most per return (USD)" hint="A bigger return waits for an admin.">{(field) => <Input {...field} numeric value={form.accountantReturnMaxUsd} onChange={(event) => setForm((current) => ({ ...current, accountantReturnMaxUsd: event.target.value }))} />}</FormField>
+        <FormField label="Accountant: most per day (USD)" hint="All returns one accountant posts in a day.">{(field) => <Input {...field} numeric value={form.accountantDailyReturnMaxUsd} onChange={(event) => setForm((current) => ({ ...current, accountantDailyReturnMaxUsd: event.target.value }))} />}</FormField>
         <div className="sm:col-span-2"><Button type="submit" isLoading={update.isPending}>Save business details</Button></div>
       </form>
     </section>

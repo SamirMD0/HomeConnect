@@ -5,7 +5,7 @@ import type { BusinessSettings } from '../types/document.types';
 import { invoiceTotalsFromOrder, SalesInvoiceDocument } from './SalesInvoiceDocument';
 
 const business: BusinessSettings = {
-  returnWindowDays: 14,
+  returnWindowDays: 14, accountantReturnMaxUsd: '200.00', accountantDailyReturnMaxUsd: '500.00',
   id: 'primary',
   shopName: 'Home Connect هوم كونكت',
   address: 'Beirut / بيروت',

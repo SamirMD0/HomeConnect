@@ -12,6 +12,7 @@ import {
   Calculator,
   ScanLine,
   ShoppingCart,
+  RotateCcw,
   Warehouse,
   LayoutTemplate,
   Receipt,
@@ -55,6 +56,7 @@ export const NAVIGATION: readonly NavigationSection[] = [
     heading: { en: 'Sales', ar: 'المبيعات' },
     items: [
       { key: 'sales-orders', label: { en: 'Sales Orders', ar: 'طلبات البيع' }, path: '/sales-orders', icon: ShoppingCart },
+      { key: 'returns', label: { en: 'Returns', ar: 'المرتجعات' }, path: '/sales-returns', icon: RotateCcw },
       { key: 'scanner', label: { en: 'Barcode Scanner', ar: 'الماسح' }, path: '/scanner', icon: ScanLine },
     ],
   },

@@ -4,7 +4,7 @@ import type { BusinessSettings, PaymentReceipt } from '../types/document.types';
 import { PaymentReceiptDocument } from './PaymentReceiptDocument';
 
 const business: BusinessSettings = {
-  returnWindowDays: 14,
+  returnWindowDays: 14, accountantReturnMaxUsd: '200.00', accountantDailyReturnMaxUsd: '500.00',
   id: 'primary',
   shopName: 'Home Connect هوم كونكت',
   address: 'Beirut / بيروت',
