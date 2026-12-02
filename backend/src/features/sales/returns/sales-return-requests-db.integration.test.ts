@@ -1,0 +1,148 @@
+import { Currency, PrismaClient, SalesReturnStockDisposition } from '@prisma/client';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isIsolatedTestDatabase } from '../../../test/database';
+import { FIXTURE_PASSWORD, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
+import { SalesOrdersService } from '../sales-orders/sales-orders.service';
+import { SalesReturnRequestsService } from './sales-return-requests.service';
+
+const describeDb = process.env.RUN_SALES_RETURN_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL) ? describe : describe.skip;
+const db = new PrismaClient();
+let fx: ReturnPolicyFixture;
+
+const submit = async (sale: { orderId: string; itemId: string }, user: { userId: string; role: string }, overrides: Parameters<ReturnPolicyFixture['input']>[1] = {}) =>
+  SalesReturnRequestsService.submit(sale.orderId, fx.input(sale.itemId, overrides), user, {}, await fx.scope());
+const stock = async (productId: string) => (await db.product.findUniqueOrThrow({ where: { id: productId } })).stockQuantity;
+const returns = (orderId: string) => db.salesReturn.count({ where: { salesOrderId: orderId } });
+
+describeDb('returns policy: requests, limits and approval (section 12)', () => {
+  beforeEach(async () => { fx = new ReturnPolicyFixture(db); await fx.setup(); });
+  afterEach(async () => fx.cleanup(), 30_000);
+  afterAll(() => db.$disconnect());
+
+  async function expectRequestOnly(result: Awaited<ReturnType<typeof submit>>, sale: { orderId: string; productId: string; debtId: string | null }, reasons: string[]) {
+    expect(result.outcome).toBe('REQUESTED');
+    if (result.outcome === 'REQUESTED') expect(result.request.approvalReasons).toEqual(reasons);
+    expect(await returns(sale.orderId)).toBe(0);
+    expect(await stock(sale.productId)).toBe(0);
+    expect((await db.salesOrder.findUniqueOrThrow({ where: { id: sale.orderId } })).fulfillmentStatus).toBe('DELIVERED');
+    expect(await db.cashRefund.count({ where: { salesReturn: { salesOrderId: sale.orderId } } })).toBe(0);
+    if (sale.debtId) expect(await db.salesReturnReceivableAllocation.count({ where: { debtId: sale.debtId } })).toBe(0);
+  }
+
+  it('posts an accountant return on day 2 within the limits and puts it on the review list', async () => {
+    const sale = await fx.sale({ deliveredDaysAgo: 2 });
+    expect((await submit(sale, fx.accountant)).outcome).toBe('POSTED');
+    expect(await stock(sale.productId)).toBe(1);
+    expect(await db.salesReturn.findFirstOrThrow({ where: { salesOrderId: sale.orderId } })).toMatchObject({
+      reviewStatus: 'PENDING_REVIEW', processedByRole: 'ACCOUNTANT', processedById: fx.accountant.userId,
+    });
+  }, 30_000);
+
+  it('stores day 3, a damaged item and an over-limit return as requests with no effect', async () => {
+    const late = await fx.sale({ deliveredDaysAgo: 3, debt: 50 });
+    await expectRequestOnly(await submit(late, fx.accountant), late, ['AFTER_TWO_DAYS']);
+    const damaged = await fx.sale();
+    await expectRequestOnly(await submit(damaged, fx.accountant, { stockDisposition: SalesReturnStockDisposition.DAMAGED }), damaged, ['DAMAGED_OR_QUARANTINE']);
+    const large = await fx.sale({ unitPrice: 201 });
+    await expectRequestOnly(await submit(large, fx.accountant), large, ['OVER_RETURN_LIMIT']);
+  }, 30_000);
+
+  it('counts the daily limit across sales', async () => {
+    for (const unitPrice of [200, 200]) expect((await submit(await fx.sale({ unitPrice }), fx.accountant)).outcome).toBe('POSTED');
+    const third = await fx.sale({ unitPrice: 101 });
+    await expectRequestOnly(await submit(third, fx.accountant), third, ['OVER_DAILY_LIMIT']);
+  }, 30_000);
+
+  it('does not let two simultaneous returns both slip under the daily limit', async () => {
+    await fx.cleanup(); fx = new ReturnPolicyFixture(db); await fx.setup({ daily: '300' });
+    const sales = [await fx.sale({ unitPrice: 200 }), await fx.sale({ unitPrice: 200 })];
+    const outcomes = await Promise.all(sales.map((sale) => submit(sale, fx.accountant)));
+    expect(outcomes.map((result) => result.outcome).sort()).toEqual(['POSTED', 'REQUESTED']);
+  }, 30_000);
+
+  it('checks an LBP return in USD at the sale rate', async () => {
+    const within = await fx.sale({ currency: Currency.LBP, rate: 89500, unitPrice: 17_900_000 });
+    expect((await submit(within, fx.accountant)).outcome).toBe('POSTED');
+    const above = await fx.sale({ currency: Currency.LBP, rate: 89500, unitPrice: 18_000_000 });
+    await expectRequestOnly(await submit(above, fx.accountant), above, ['OVER_RETURN_LIMIT']);
+  }, 30_000);
+
+  it('turns every employee return into a request, replays it, and allows one pending request per sale', async () => {
+    const sale = await fx.sale({ debt: 40 });
+    const input = fx.input(sale.itemId);
+    const first = await SalesReturnRequestsService.submit(sale.orderId, input, fx.employee, {}, await fx.scope());
+    await expectRequestOnly(first, sale, ['EMPLOYEE']);
+    expect(await SalesReturnRequestsService.submit(sale.orderId, input, fx.employee, {}, await fx.scope())).toEqual(first);
+    await expect(submit(sale, fx.employee)).rejects.toMatchObject({ statusCode: 409 });
+    expect(JSON.stringify(await db.salesReturnRequest.findMany({ where: { salesOrderId: sale.orderId } }))).not.toContain(FIXTURE_PASSWORD);
+  }, 30_000);
+
+  it('asks staff for their own password and refuses a window override', async () => {
+    const sale = await fx.sale();
+    await expect(submit(sale, fx.accountant, { accountPassword: 'wrong-password' })).rejects.toMatchObject({ statusCode: 401 });
+    await expect(submit(sale, fx.employee, { overrideReturnWindow: true, windowOverrideReason: 'Please allow it' })).rejects.toMatchObject({ statusCode: 403 });
+    // A token that still says ADMIN is not enough: the stored role is checked.
+    await expect(submit(sale, { userId: fx.accountant.userId, role: 'ADMIN' })).rejects.toMatchObject({ statusCode: 403 });
+    expect(await returns(sale.orderId)).toBe(0);
+  }, 30_000);
+
+  it('lets an admin approve: the return posts once with its stock, debt and cash effects', async () => {
+    const sale = await fx.sale({ quantity: 2, unitPrice: 100, debt: 150 });
+    const requested = await submit(sale, fx.employee, { quantity: 2 });
+    if (requested.outcome !== 'REQUESTED') throw new Error('expected a request');
+    const id = requested.request.id;
+    const approve = async (user: { userId: string; role: string }, extra: object = {}) =>
+      SalesReturnRequestsService.approve(id, { accountPassword: FIXTURE_PASSWORD, ...extra }, user, {}, await fx.scope());
+    await expect(approve(fx.accountant)).rejects.toMatchObject({ statusCode: 403 });
+    const approved = await approve(fx.admin, { reason: 'Checked the unit' });
+    expect(approved.request).toMatchObject({ status: 'APPROVED', decisionReason: 'Checked the unit', salesReturn: { id: approved.salesReturn.id } });
+    expect(approved.salesReturn).toMatchObject({ receivableReliefAmount: '150.00', refundableAmount: '50.00', reviewStatus: 'NOT_REQUIRED', processedByRole: 'ADMIN' });
+    expect(await stock(sale.productId)).toBe(2);
+    expect((await db.debt.findUniqueOrThrow({ where: { id: sale.debtId! } })).status).toBe('PAID');
+    await expect(approve(fx.admin)).rejects.toMatchObject({ statusCode: 409 });
+    expect(await returns(sale.orderId)).toBe(1);
+  }, 30_000);
+
+  it('asks the admin for an override reason when the window has expired', async () => {
+    const sale = await fx.sale({ deliveredDaysAgo: 20 });
+    const requested = await submit(sale, fx.accountant);
+    if (requested.outcome !== 'REQUESTED') throw new Error('expected a request');
+    expect(requested.request.approvalReasons).toEqual(['AFTER_TWO_DAYS', 'WINDOW_EXPIRED']);
+    const id = requested.request.id;
+    const approve = async (extra: object) => SalesReturnRequestsService.approve(id, { accountPassword: FIXTURE_PASSWORD, ...extra }, fx.admin, {}, await fx.scope());
+    await expect(approve({})).rejects.toMatchObject({ statusCode: 409 });
+    expect((await db.salesReturnRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
+    expect((await approve({ windowOverrideReason: 'Long-standing customer' })).salesReturn.windowOverrideReason).toBe('Long-standing customer');
+  }, 30_000);
+
+  it('rejects with a reason and no effect, after which a new request is possible', async () => {
+    const sale = await fx.sale();
+    const requested = await submit(sale, fx.employee);
+    if (requested.outcome !== 'REQUESTED') throw new Error('expected a request');
+    const rejected = await SalesReturnRequestsService.reject(requested.request.id, { accountPassword: FIXTURE_PASSWORD, reason: 'Item was used' }, fx.admin, {}, await fx.scope());
+    expect(rejected).toMatchObject({ status: 'REJECTED', decisionReason: 'Item was used', salesReturn: null });
+    expect(await returns(sale.orderId)).toBe(0);
+    expect(await stock(sale.productId)).toBe(0);
+    expect((await submit(sale, fx.employee)).outcome).toBe('REQUESTED');
+  }, 30_000);
+
+  it('shows staff only their own requests and hides other branches', async () => {
+    await submit(await fx.sale(), fx.employee);
+    const list = async (user: { userId: string; role: string }, branchIds?: string[]) =>
+      (await SalesReturnRequestsService.list('PENDING', user, { mode: 'all', branchIds: branchIds ?? (await fx.scope()).branchIds }))
+        .filter((row) => row.requestedById === fx.employee.userId);
+    expect(await list(fx.admin)).toHaveLength(1);
+    expect(await list(fx.employee)).toHaveLength(1);
+    expect(await list(fx.accountant)).toHaveLength(0);
+    expect(await list(fx.admin, ['00000000-0000-4000-8000-000000000000'])).toHaveLength(0);
+  }, 30_000);
+
+  it('never lets an employee or an accountant cancel a sale', async () => {
+    const sale = await fx.sale();
+    const action = { reason: 'Trying to cancel', accountPassword: FIXTURE_PASSWORD };
+    for (const user of [fx.employee, fx.accountant]) {
+      await expect(SalesOrdersService.cancel(sale.orderId, action, user, {})).rejects.toMatchObject({ statusCode: 403 });
+      await expect(SalesOrdersService.changeStatus(sale.orderId, { status: 'CANCELLED', ...action }, user, {})).rejects.toMatchObject({ statusCode: 409 });
+    }
+  }, 30_000);
+});

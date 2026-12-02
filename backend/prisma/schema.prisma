@@ -459,6 +459,9 @@ model User {
   supplierReceivingAudits        SupplierReceivingAudit[]     @relation("SupplierReceivingAuditChangedBy")
   businessSettingsUpdates        BusinessSettings[]           @relation("BusinessSettingsUpdatedBy")
   salesReturnsProcessed          SalesReturn[]                @relation("SalesReturnProcessedBy")
+  salesReturnsReviewed           SalesReturn[]                @relation("SalesReturnReviewedBy")
+  salesReturnRequests            SalesReturnRequest[]         @relation("SalesReturnRequestedBy")
+  salesReturnDecisions           SalesReturnRequest[]         @relation("SalesReturnRequestDecidedBy")
   cashRefundsProcessed           CashRefund[]                 @relation("CashRefundProcessedBy")
   customerCreditsIssued          CustomerCredit[]             @relation("CustomerCreditIssuedBy")
   customerCreditApplications     CustomerCreditApplication[]  @relation("CustomerCreditApplicationAppliedBy")
@@ -537,6 +540,10 @@ model BusinessSettings {
   logoUrl          String? @db.Text
   email            String?
   returnWindowDays Int     @default(14)
+
+  /// Returns policy: an accountant's return above either USD limit needs approval.
+  accountantReturnMaxUsd      Decimal @default(200) @db.Decimal(12, 2)
+  accountantDailyReturnMaxUsd Decimal @default(500) @db.Decimal(12, 2)
 
   updatedById String?  @db.Uuid
   updatedBy   User?    @relation("BusinessSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
@@ -1526,6 +1533,7 @@ model SalesOrder {
   returns            SalesReturn[]
   creditApplications CustomerCreditApplication[]
   counterPayments    Payment[]
+  returnRequests     SalesReturnRequest[]
   sourcedDebts       Debt[]                       @relation("DebtSourceSalesOrder")
   sourcedPlans       InstallmentPlan[]            @relation("InstallmentPlanSourceSalesOrder")
 
@@ -1671,8 +1679,17 @@ model SalesReturn {
   processedBy         User     @relation("SalesReturnProcessedBy", fields: [processedById], references: [id], onDelete: Restrict)
   processedByName     String
   processedByUsername String
+  processedByRole     Role?
   createdAt           DateTime @default(now())
 
+  /// Returns posted by an accountant wait on the admin review list.
+  reviewStatus   SalesReturnReviewStatus @default(NOT_REQUIRED)
+  reviewedById   String?                 @db.Uuid
+  reviewedBy     User?                   @relation("SalesReturnReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedByName String?
+  reviewedAt     DateTime?
+
+  request               SalesReturnRequest?
   items                 SalesReturnItem[]
   receivableAllocations SalesReturnReceivableAllocation[]
   cashRefund            CashRefund?
@@ -1684,7 +1701,62 @@ model SalesReturn {
   @@index([customerId, returnDate])
   @@index([processedAt])
   @@index([branchId])
+  @@index([reviewStatus, processedAt])
+  @@index([processedById, returnDate])
   @@map("sales_returns")
+}
+
+enum SalesReturnRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum SalesReturnReviewStatus {
+  NOT_REQUIRED
+  PENDING_REVIEW
+  REVIEWED
+}
+
+/// A return waiting for an admin. It has no stock, debt or cash effect; the
+/// branch is the sales order's. One pending request per order (partial unique
+/// index in SQL).
+model SalesReturnRequest {
+  id           String                   @id @default(uuid()) @db.Uuid
+  salesOrderId String                   @db.Uuid
+  salesOrder   SalesOrder               @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  status       SalesReturnRequestStatus @default(PENDING)
+
+  /// The submitted return, replayed on approval. Never holds a password.
+  payload         Json
+  lineSummary     Json
+  approvalReasons String[]
+  reason          String   @db.Text
+  currency        Currency
+  totalIncVat     Decimal  @db.Decimal(12, 2)
+  baseTotalIncVat Decimal  @db.Decimal(12, 2)
+
+  idempotencyKey     String @unique
+  requestFingerprint String
+
+  requestedById   String   @db.Uuid
+  requestedBy     User     @relation("SalesReturnRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  requestedByName String
+  requestedByRole Role
+  requestedAt     DateTime @default(now())
+
+  decidedById    String?      @db.Uuid
+  decidedBy      User?        @relation("SalesReturnRequestDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  decidedByName  String?
+  decidedAt      DateTime?
+  decisionReason String?      @db.Text
+  salesReturnId  String?      @unique @db.Uuid
+  salesReturn    SalesReturn? @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
+
+  @@index([salesOrderId])
+  @@index([status, requestedAt])
+  @@index([requestedById])
+  @@map("sales_return_requests")
 }
 
 model SalesReturnItem {

@@ -12,6 +12,8 @@ export interface AdminPasswordContext {
   recordId?: string;
   ipAddress?: string | null;
   domainLabel?: string;
+  /** Defaults to administrators only. Staff flows list the roles they accept. */
+  allowedRoles?: readonly Role[];
 }
 
 export interface AdminVerificationAttempt {
@@ -55,7 +57,7 @@ export async function verifyAdminPassword(
     throw new AuthenticationError('Account password could not be verified');
   }
 
-  if (user.role !== Role.ADMIN) {
+  if (!(context.allowedRoles ?? [Role.ADMIN]).includes(user.role)) {
     await recordFailure(userId, now, context, tx);
     throw new AuthorizationError(
       `Only administrators can perform ${context.domainLabel ?? 'financial corrections'}`

@@ -40,7 +40,8 @@ salesOrdersRoutes.post('/:salesOrderId/payment', validate(salesOrderParamsSchema
 salesOrdersRoutes.get('/:salesOrderId/cancel-preview', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), SalesOrdersController.cancelPreview);
 salesOrdersRoutes.post('/:salesOrderId/cancel', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(cancelSalesOrderSchema), SalesOrdersController.cancel);
 salesOrdersRoutes.post('/:salesOrderId/restore', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(restoreSalesOrderSchema), SalesOrdersController.restore);
-salesOrdersRoutes.post('/:salesOrderId/return', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(returnSalesOrderSchema), SalesOrdersController.returnOrder);
+// Every role: the service posts, or stores a request for admin approval (returns policy).
+salesOrdersRoutes.post('/:salesOrderId/return', validate(salesOrderParamsSchema, 'params'), validate(returnSalesOrderSchema), SalesOrdersController.returnOrder);
 salesOrdersRoutes.post('/:salesOrderId/create-debt', validate(salesOrderParamsSchema, 'params'), validate(createSalesOrderDebtSchema), SalesOrdersController.createDebt);
 salesOrdersRoutes.post('/:salesOrderId/create-installment-plan', validate(salesOrderParamsSchema, 'params'), validate(createSalesOrderInstallmentPlanSchema), SalesOrdersController.createInstallmentPlan);
 salesOrdersRoutes.post('/:salesOrderId/unlink-financial', requireSalesAdmin, validate(salesOrderParamsSchema, 'params'), validate(salesOrderActionSchema), SalesOrdersController.unlinkFinancial);

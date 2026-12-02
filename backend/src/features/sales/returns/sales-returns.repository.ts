@@ -65,7 +65,7 @@ export class SalesReturnsRepository {
   }
 
   static findActor(id: string, tx: Prisma.TransactionClient) {
-    return tx.user.findUnique({ where: { id }, select: { id: true, fullName: true, username: true } });
+    return tx.user.findUnique({ where: { id }, select: { id: true, fullName: true, username: true, role: true } });
   }
 
   static async createHeader(data: Omit<Prisma.SalesReturnUncheckedCreateInput, 'branchId'>, tx: Prisma.TransactionClient) {

@@ -19,6 +19,8 @@ const nullableLogoUrl = z.string().trim().max(90_000).nullable().superRefine((va
   context.addIssue({ code: 'custom', message: 'Logo must be an http(s) URL or an image data URL' });
 }).transform((value) => value || null);
 
+const usdLimit = z.string().trim().regex(/^(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?$/, 'Limit must be a USD amount of zero or more');
+
 export const updateBusinessSettingsSchema = z.object({
   shopName: nullableText('Shop name', 160),
   address: nullableText('Address', 1000),
@@ -27,6 +29,8 @@ export const updateBusinessSettingsSchema = z.object({
   logoUrl: nullableLogoUrl,
   email: nullableEmail,
   returnWindowDays: z.coerce.number().int().min(1).max(365).optional(),
+  accountantReturnMaxUsd: usdLimit.optional(),
+  accountantDailyReturnMaxUsd: usdLimit.optional(),
 }).strict();
 
 export type UpdateBusinessSettingsInput = z.infer<typeof updateBusinessSettingsSchema>;

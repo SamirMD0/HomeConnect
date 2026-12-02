@@ -32,7 +32,7 @@ describeDatabase('accountant role (migration 20261202100000_accountant_role)', (
     const admin = await UsersService.createUser({ username: `demote-${randomUUID()}`, passwordString: 'Admin-pass-1', fullName: 'Demoted Admin', role: 'ADMIN' });
     created.push(admin.id);
     expect(await prisma.userBranchAccess.count({ where: { userId: admin.id } })).toBe(0);
-    await UsersService.updateUser(admin.id, { role: 'ACCOUNTANT' });
+    await UsersService.updateUser(admin.id, { role: 'ACCOUNTANT' }, created[0]);
     expect(await prisma.userBranchAccess.count({ where: { userId: admin.id } })).toBe(1);
   }, 30_000);
 });

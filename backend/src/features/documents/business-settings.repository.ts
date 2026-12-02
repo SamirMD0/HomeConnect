@@ -15,6 +15,8 @@ export class BusinessSettingsRepository {
     logoUrl: string | null;
     email: string | null;
     returnWindowDays?: number;
+    accountantReturnMaxUsd?: string;
+    accountantDailyReturnMaxUsd?: string;
     updatedById: string;
   }) {
     return prisma.businessSettings.upsert({
