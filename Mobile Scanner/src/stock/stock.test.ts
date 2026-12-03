@@ -23,6 +23,8 @@ import {
   setReceiveQuantity,
 } from './stock-logic';
 
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'stock-test-key' }));
+
 const drill = { id: 'p1', name: 'Fixture drill', sku: 'QA-1', stockQuantity: 12, trackStock: true };
 const saw = { id: 'p2', name: 'Fixture saw', sku: 'QA-2', stockQuantity: 3, trackStock: true };
 
@@ -43,11 +45,11 @@ describe('movement rules mirror the desktop', () => {
     const add = buildMovementPayload({
       type: 'MANUAL_ADD', quantity: '5', expectedBefore: 12, reason: ' Delivery ', note: '',
     });
-    expect(add).toEqual({ movementType: 'MANUAL_ADD', quantity: 5, expectedBefore: 12, reason: 'Delivery', note: null });
+    expect(add).toEqual({ stockScope: 'BRANCH', movementType: 'MANUAL_ADD', quantity: 5, expectedBefore: 12, reason: 'Delivery', note: null });
     const remove = buildMovementPayload({
       type: 'MANUAL_REMOVE', quantity: '2', expectedBefore: 12, reason: 'Broken', note: 'shelf 3',
     });
-    expect(remove).toEqual({ movementType: 'MANUAL_REMOVE', quantity: 2, expectedBefore: 12, reason: 'Broken', note: 'shelf 3' });
+    expect(remove).toEqual({ stockScope: 'BRANCH', movementType: 'MANUAL_REMOVE', quantity: 2, expectedBefore: 12, reason: 'Broken', note: 'shelf 3' });
   });
 
   it('rejects bad input before it reaches the PC', () => {
@@ -91,7 +93,7 @@ describe('stock count', () => {
     expect(linesToSubmit(form).map((line) => line.productId)).toEqual(['p1']);
     expect(countSummary(form)).toMatchObject({ total: 2, changed: 1, matching: 1, submitted: 0 });
     expect(countPayload(form, form.lines.find((l) => l.productId === 'p1')!)).toEqual({
-      movementType: 'STOCK_COUNT', quantity: 10, expectedBefore: 12, reason: 'Stock count', note: null,
+      stockScope: 'BRANCH', movementType: 'STOCK_COUNT', quantity: 10, expectedBefore: 12, reason: 'Stock count', note: null,
     });
   });
 
@@ -167,7 +169,7 @@ describe('stock routes through the LAN gateway', () => {
     vi.unstubAllGlobals();
   });
 
-  const guarded = { movementType: 'STOCK_COUNT' as const, quantity: 10, expectedBefore: 12, reason: 'Count', note: null };
+  const guarded = { stockScope: 'BRANCH' as const, movementType: 'STOCK_COUNT' as const, quantity: 10, expectedBefore: 12, reason: 'Count', note: null };
 
   it('posts to the desktop stock-movements route with the branch header', async () => {
     fetchMock.mockResolvedValue(reply(201, { success: true, data: { changed: true, product: { id: 'p1', stockQuantity: 10 }, movement: null } }));
@@ -176,6 +178,17 @@ describe('stock routes through the LAN gateway', () => {
     expect(url).toBe('http://shop-pc:3011/api/v1/products/p1/stock-movements');
     expect(JSON.parse(init.body)).toEqual(guarded);
     expect(init.headers['X-Branch-Scope']).toBe('branch-a');
+  });
+
+  it('keeps the action branch and idempotency key when the selected branch changes', async () => {
+    fetchMock.mockResolvedValue(reply(201, { success: true, data: { changed: true } }));
+    const payload = buildMovementPayload({ type: 'MANUAL_ADD', quantity: '1', expectedBefore: 1, reason: 'Shelf', note: '' });
+    const sending = postMovement(client, 'p1', payload, 'branch-a');
+    setSelectedBranch('branch-b');
+    await sending;
+    await postMovement(client, 'p1', payload, 'branch-a');
+    expect(fetchMock.mock.calls.map(call => call[1].headers['X-Branch-Scope'])).toEqual(['branch-a', 'branch-a']);
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).idempotencyKey).toBe(JSON.parse(fetchMock.mock.calls[1]![1].body).idempotencyKey);
   });
 
   it('an older PC that still wants a password asks for an update, without signing out', async () => {

@@ -17,6 +17,7 @@ const client = { baseUrl: 'https://relay.example', token: 'cloud-local-session' 
 const money = '9007199254740993.25';
 const product = { id: 'product', name: 'Desk fan', model: 'F1', sku: 'FAN-001', barcode: '0012345678901', brand: 'Cedar', categoryId: 'child', isActive: true,
   price: money, netPrice: money, priceCurrency: 'USD', stockQuantity: 3, stockStatus: 'IN_STOCK', trackStock: true,
+  branchQuantities: [{ branchId: 'a', quantity: 3, openedAt: '2026-01-01' }],
   pricing: { cashPrice: money, cashPriceIncVat: money, monthlyPayment: '450359962737049.66' },
   inventory: { product: { stockQuantity: 3, trackStock: true, stockStatus: 'IN_STOCK', lowStockThreshold: 1 }, onboardingStatus: 'ONBOARDED', recentMovements: [] } };
 const financialSummary = { customer: { id: 'customer', name: 'Mira', phone: '12345678' }, summary: { totalOutstanding: money, totalPaid: '1.01', nextDueAmount: '4.99' }, debts: [{ id: 'debt', originalAmount: money, remainingBalance: money }], installmentPlans: [] };
@@ -88,4 +89,16 @@ describe('existing screen APIs backed by phone SQLite', () => {
     expect(await getCustomer({ baseUrl: 'http://pc:3011', token: 'lan-access' }, 'customer')).toEqual(customer);
     expect(fetch).toHaveBeenCalledWith('http://pc:3011/api/v1/customers/customer', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer lan-access' }) }));
   });
+});
+
+it('uses the selected branch without mutating the cached master total', async () => {
+  const record = { ...product, stockQuantity: 14, branchQuantities: [{ branchId: 'a', quantity: 1, openedAt: '2026-01-01' }, { branchId: 'b', quantity: 13, openedAt: null }] };
+  await applyRecords(db, 'records', [{ entity: 'product', id: product.id, branchId: null, rev: '3', op: 'upsert', data: record }]);
+  const both = new CloudDataSource(db, ['a', 'b'], 'ADMIN');
+  expect((await both.read('https://relay.example/api/v1/products/product', { headers: { 'X-Branch-Scope': 'a' } })).stockQuantity).toBe(1);
+  const other = await both.read('https://relay.example/api/v1/products/product', { headers: { 'X-Branch-Scope': 'b' } });
+  expect(other.stockQuantity).toBe(13); expect(other.inventory.onboardingStatus).toBe('PENDING_ONBOARDING');
+  expect((await both.read('https://relay.example/api/v1/products/product')).stockQuantity).toBe(14);
+  const restricted = await source.read('https://relay.example/api/v1/products/product');
+  expect(restricted.stockQuantity).toBe(1); expect(restricted.branchQuantities).toHaveLength(1);
 });

@@ -1,3 +1,4 @@
+import { BranchStockNote } from './BranchStockNote';
 import { useEffect, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, View } from 'react-native';
@@ -120,9 +121,10 @@ export function CountScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Stock count' }} />
+      <BranchStockNote />
         <EmptyState
           title="Administrators only"
-          message="A stock count corrects stock totals, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
+          message="A stock count corrects this branch’s stock, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
         />
       </>
     );
@@ -142,6 +144,7 @@ export function CountScreen() {
           });
           await enqueueCloudAction({
             type: 'stock_movement.create',
+            branchId: scope.branchId,
             submissionKey: (await import('expo-crypto')).randomUUID(),
             payload,
             summary: `Stock count · ${line.name} → ${line.counted}`,
@@ -163,7 +166,7 @@ export function CountScreen() {
         const current = latest.lines.find((row) => row.productId === line.productId);
         if (!current) continue;
         try {
-          const result = await postMovement(client, line.productId, countPayload(latest, current));
+          const result = await postMovement(client, line.productId, countPayload(latest, current), scope.branchId);
           await update((f) =>
             markLine(f, line.productId, { status: result.changed ? 'done' : 'matched', message: null })
           );
@@ -216,6 +219,7 @@ export function CountScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Stock count' }} />
+      <BranchStockNote />
         {draft.error ? <InlineError message={draft.error} /> : null}
       </>
     );
@@ -245,6 +249,7 @@ export function CountScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Stock count' }} />
+      <BranchStockNote />
       <View className="flex-1 bg-background">
         <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
           {banner ? <BannerLine banner={banner} /> : null}

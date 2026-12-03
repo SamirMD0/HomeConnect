@@ -27,11 +27,13 @@ export interface ReceivingResult {
 
 export const OLD_PC_MESSAGE = 'Update Home Connect on the PC first. This PC version still asks for a password.';
 
-export async function postMovement(client: AuthedClient, productId: string, payload: MovementPayload) {
+export async function postMovement(client: AuthedClient, productId: string, payload: MovementPayload, branchId?: string) {
+  const headers = { ...authedHeaders(client), ...(branchId ? { 'X-Branch-Scope': branchId } : {}) };
   try {
+    payload.idempotencyKey ??= (await import('expo-crypto')).randomUUID();
     return await requestJson<MovementResult>(
       `${client.baseUrl}/api/v1/products/${encodeURIComponent(productId)}/stock-movements`,
-      { method: 'POST', headers: authedHeaders(client), body: JSON.stringify(payload) }
+      { method: 'POST', headers, body: JSON.stringify(payload) }
     );
   } catch (error) {
     if (error instanceof HcApiError && error.status === 400 && isAccountPasswordMessage(error.message))
@@ -59,7 +61,7 @@ export const receivingDuplicateCheck = (
     { supplierId, referenceNumber }
   );
 
-/** Current shared stock, read fresh before any stock change. */
+/** Current selected-branch stock, read fresh before any stock change. */
 export async function currentStock(client: AuthedClient, productId: string): Promise<number> {
   return (await getInventory(client, productId)).product.stockQuantity;
 }

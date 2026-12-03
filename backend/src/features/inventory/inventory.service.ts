@@ -171,8 +171,13 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
       }
     }
     const work = async () => {
-      if (direction === 'COUNT' && (syncId || context.phoneAction) && input.stockScope !== 'BRANCH' && await tx.branch.count() > 1) {
+      const current = await tx.product.findUnique({ where: { id: productId }, select: { stockQuantity: true, unassignedQuantity: true } });
+      if (!current) throw new NotFoundError('Product not found');
+      if (direction === 'COUNT' && (syncId || context.phoneAction) && input.stockScope !== 'BRANCH' && (await tx.branch.count() > 1 || current.unassignedQuantity > 0)) {
         throw new ValidationError('Update the phone app before counting stock.');
+      }
+      if (context.phoneAction && !syncId && input.stockScope !== 'BRANCH' && direction !== 'COUNT' && input.expectedBefore !== undefined && input.expectedBefore !== current.stockQuantity) {
+        throw new ValidationError('Stock changed. Refresh and try again. / تغيّر المخزون. حدّث الصفحة وحاول مجددًا.');
       }
       const result = await BranchStockService.change(tx, {
         productId, branchId, userId: user.userId, reason, note: input.note, movementType,

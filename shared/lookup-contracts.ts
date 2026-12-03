@@ -18,6 +18,9 @@ export interface DashboardRead {
   };
 }
 export interface ProductRead {
+  branchQuantities?: Array<{ branchId: string; name?: string; quantity: number; openedAt?: string | null }>;
+  lowStockThreshold?: number | null;
+  stock?: { quantity: number; total: number; unassigned?: number; inTransit?: number; branches: Array<{ branchId: string; name: string; quantity: number; openedAt: string | null }> };
   id: string;
   name: string;
   sku: string;
@@ -54,6 +57,8 @@ export interface ProductRead {
   };
 }
 export interface StockMovementRead {
+  branchId?: string | null;
+  branch?: { name: string } | null;
   id: string;
   movementType: string;
   quantityChange: number;

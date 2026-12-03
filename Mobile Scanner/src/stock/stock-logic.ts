@@ -40,6 +40,8 @@ export function movementAfter(type: MovementType, before: number, quantity: numb
 }
 
 export interface MovementPayload {
+  stockScope: 'BRANCH';
+  idempotencyKey?: string;
   movementType: MovementType;
   quantity: number;
   expectedBefore: number;
@@ -79,6 +81,7 @@ export function buildMovementPayload(input: {
   if (input.type === 'STOCK_COUNT' && after === input.expectedBefore)
     throw new Error('The count matches the current stock. Nothing to change.');
   return {
+    stockScope: 'BRANCH' as const,
     movementType: input.type,
     quantity,
     expectedBefore: input.expectedBefore,
@@ -106,6 +109,7 @@ export function buildCloudMovementPayload(input: {
   if (reason.length > 1000) throw new Error('Reason is too long.');
   return {
     productId: input.productId,
+    stockScope: 'BRANCH' as const,
     movementType: input.type,
     quantity,
     reason,
@@ -119,7 +123,7 @@ export function englishMessage(message: string): string {
 }
 
 export function isStaleStockMessage(message: string): boolean {
-  return /^Stock changed from expected/i.test(message);
+  return /^Stock changed/i.test(message);
 }
 
 /** Only a PC older than this app still asks for the account password. */
@@ -241,6 +245,7 @@ export function countPayload(form: CountForm, line: CountLine): MovementPayload 
   const reason = form.reason.trim();
   if (!reason) throw new Error('Reason is required.');
   return {
+    stockScope: 'BRANCH' as const,
     movementType: 'STOCK_COUNT',
     quantity: line.counted,
     expectedBefore: line.expected,

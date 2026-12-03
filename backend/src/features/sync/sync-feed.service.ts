@@ -28,9 +28,17 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
   const id = change.entityId;
   switch (change.entity) {
     case 'product': {
-      // The catalogue and inventory are global in the current PC application.
       const product = await ProductsService.getCatalogRecord(id);
-      return { ...product, inventory: await InventoryService.getProductInventory(id) };
+      const balances = await prisma.product.findUniqueOrThrow({ where: { id }, select: {
+        unassignedQuantity: true, lowStockThreshold: true,
+        branchStock: { include: { branch: { select: { name: true } } } },
+      } });
+      const transit = await prisma.stockTransferLine.aggregate({ where: { productId: id, transfer: { status: 'SENT' } }, _sum: { quantity: true } });
+      return { ...product, lowStockThreshold: balances.lowStockThreshold, unassignedQuantity: balances.unassignedQuantity,
+        inTransitQuantity: transit._sum.quantity ?? 0,
+        branchQuantities: balances.branchStock.map(row => ({ branchId: row.branchId, name: row.branch.name, quantity: row.quantity, openedAt: row.openedAt?.toISOString() ?? null })),
+        inventory: await InventoryService.getProductInventory(id) };
+
     }
     case 'customer': {
       const customer = await CustomersService.getCustomerWithFinancial(id, scope);
