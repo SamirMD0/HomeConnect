@@ -29,6 +29,7 @@ export const salesOrderInclude = {
           isActive: true,
           trackStock: true,
           stockQuantity: true,
+          branchStock: { select: { branchId: true, quantity: true, openedAt: true } },
           lowStockThreshold: true,
           costPrice: true,
           stockMovements: {

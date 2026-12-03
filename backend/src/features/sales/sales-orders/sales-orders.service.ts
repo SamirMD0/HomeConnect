@@ -1332,8 +1332,9 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
     baseRemainingAmount: moneyToApiString(order.baseRemainingAmount),
     items: order.items.map((item) => {
       const stockFulfillments = item.stockFulfillments ?? [];
-      const openingCount = item.product?.stockMovements?.[0] ?? null;
-      const product = item.product ? serializeSalesOrderProduct(item.product) : null;
+      const branchStock = item.product?.branchStock?.find(row => row.branchId === order.branchId);
+      const openingCount = branchStock?.openedAt ? { createdAt: branchStock.openedAt } : null;
+      const product = item.product ? serializeSalesOrderProduct({ ...item.product, stockQuantity: branchStock?.quantity ?? 0 }) : null;
       return {
         ...item,
         returnedQuantity: (item.returnItems ?? []).reduce((total, returned) => total + returned.quantity, 0),
@@ -1347,7 +1348,7 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
         lineTotalIncVat: moneyToApiString(item.lineTotalIncVat ?? item.lineTotal, order.currency),
         product,
         stockFulfillments,
-        inventory: salesOrderItemInventoryState(order, item, openingCount?.createdAt ?? null, stockFulfillments),
+        inventory: salesOrderItemInventoryState(order, { ...item, product: item.product ? { ...item.product, stockQuantity: branchStock?.quantity ?? 0 } : null }, openingCount?.createdAt ?? null, stockFulfillments),
       };
     }),
     debt: order.debt ? {

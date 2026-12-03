@@ -1,3 +1,6 @@
+import { StockReadService } from './stock-read.service';
+import type { BranchScope } from '../branches/branch-scope';
+import { businessDateStartInstant, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { StockMovementType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { requireCurrentAdmin } from '../../lib/admin-verification';
@@ -71,9 +74,16 @@ export class InventoryService {
   static returnToStock(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext = {}) {
     return mutate(productId, input, user, context, 'RETURN_TO_STOCK', 'ADD');
   }
-  static async getProductInventory(productId: string) {
+  static async getProductInventory(productId: string, user?: InventoryUser, scope?: BranchScope) {
     const product = await InventoryRepository.findProduct(productId);
     if (!product) throw new NotFoundError('Product not found');
+    if (user && scope) {
+      const stock = await StockReadService.get(productId, user, scope);
+      const movements = await StockReadService.movements({ productId, page: 1, pageSize: 10 }, user, scope);
+      const scoped = { ...product, stockQuantity: stock.quantity };
+      const opened = scope.mode === 'single' ? stock.branches.some(row => row.branchId === scope.branchIds[0] && row.openedAt) : stock.branches.some(row => row.openedAt);
+      return { product: { ...scoped, stockStatus: deriveProductStockStatus(scoped) }, stock, onboardingStatus: opened ? 'ONBOARDED' as const : !product.trackStock && stock.quantity === 0 ? 'NOT_IN_INVENTORY' as const : 'PENDING_ONBOARDING' as const, recentMovements: movements.items };
+    }
     const [openingBalance, movements] = await Promise.all([
       InventoryRepository.hasOpeningBalance(productId),
       InventoryRepository.listMovements({ productId, page: 1, pageSize: 10 }),
@@ -89,20 +99,32 @@ export class InventoryService {
     };
   }
 
-  static getProductMovements(input: MovementListInput = {}) {
-    return InventoryRepository.listMovements(input);
+  static getProductMovements(input: MovementListInput = {}, user?: InventoryUser, scope?: BranchScope) {
+    return user && scope ? StockReadService.movements(input, user, scope) : InventoryRepository.listMovements(input);
   }
 
-  static getLowStockProducts(input: LowStockListInput = {}) {
-    return InventoryRepository.listLowStock(input);
+  static getLowStockProducts(input: LowStockListInput = {}, user?: InventoryUser, scope?: BranchScope) {
+    return user && scope ? StockReadService.products(input, user, scope, true) : InventoryRepository.listLowStock(input);
   }
 
-  static getPendingOnboarding(input: OnboardingWorklistInput = {}) {
-    return InventoryRepository.listPendingOnboarding(input);
+  static getPendingOnboarding(input: OnboardingWorklistInput = {}, user?: InventoryUser, scope?: BranchScope) {
+    return user && scope ? StockReadService.products(input, user, scope, false, true) : InventoryRepository.listPendingOnboarding(input);
   }
 
-  static getInventorySummary() {
-    return InventoryRepository.summary();
+  static async getInventorySummary(user?: InventoryUser, scope?: BranchScope) {
+    if (!user || !scope) return InventoryRepository.summary();
+    const all = await StockReadService.products({ pageSize: 2147483647 }, user, scope);
+    const recent = await StockReadService.movements({ pageSize: 10 }, user, scope);
+    const policy = await StockReadService.policy(user, scope);
+    const awaiting = await InventoryRepository.salesOrderIdsAwaitingStockDeduction({ mode: scope.mode, branchIds: policy.branchIds });
+    const today = await StockReadService.movements({ from: businessDateStartInstant(todayInBusinessTimezone()), pageSize: 1 }, user, scope);
+    return { trackedProducts: all.items.filter(p => p.trackStock).length,
+      lowStockProducts: all.items.filter(p => p.stockStatus === 'LOW_STOCK').length,
+      outOfStockProducts: all.items.filter(p => p.stockStatus === 'OUT_OF_STOCK').length,
+      totalUnits: all.items.filter(p => p.trackStock).reduce((sum,p) => sum + p.stockQuantity, 0),
+      unassignedUnits: all.items.reduce((sum,p) => sum + (p.stock.unassigned ?? 0), 0),
+      movementsToday: today.total,
+      ordersAwaitingStockDeduction: awaiting.length, recentMovements: recent.items };
   }
 
   static async getStockIntegrity(): Promise<StockIntegrityResult> {

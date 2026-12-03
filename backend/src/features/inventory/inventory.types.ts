@@ -57,6 +57,7 @@ export interface VerifyOpeningCountInput {
 }
 
 export interface MovementListInput {
+  branchId?: string;
   productId?: string;
   movementType?: StockMovementType;
   createdById?: string;

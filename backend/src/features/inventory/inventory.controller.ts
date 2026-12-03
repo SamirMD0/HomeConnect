@@ -21,7 +21,7 @@ const contextFrom = (req: Request) => ({
 export class InventoryController {
   static async pendingOnboarding(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await InventoryService.getPendingOnboarding(req.query as unknown as OnboardingWorklistQuery);
+      const result = await InventoryService.getPendingOnboarding(req.query as unknown as OnboardingWorklistQuery, req.user!, req.branchScope!);
       res.json({ success: true, data: result.items, meta: pagination(result) });
     } catch (error) { next(error); }
   }
@@ -37,27 +37,27 @@ export class InventoryController {
     } catch (error) { next(error); }
   }
 
-  static async summary(_req: Request, res: Response, next: NextFunction) {
-    try { res.json({ success: true, data: await InventoryService.getInventorySummary() }); }
+  static async summary(req: Request, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await InventoryService.getInventorySummary(req.user!, req.branchScope!) }); }
     catch (error) { next(error); }
   }
 
   static async lowStock(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await InventoryService.getLowStockProducts(req.query as unknown as LowStockListQuery);
+      const result = await InventoryService.getLowStockProducts(req.query as unknown as LowStockListQuery, req.user!, req.branchScope!);
       res.json({ success: true, data: result.items, meta: pagination(result) });
     } catch (error) { next(error); }
   }
 
   static async movements(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await InventoryService.getProductMovements(req.query as unknown as InventoryMovementListQuery);
+      const result = await InventoryService.getProductMovements(req.query as unknown as InventoryMovementListQuery, req.user!, req.branchScope!);
       res.json({ success: true, data: result.items, meta: pagination(result) });
     } catch (error) { next(error); }
   }
 
   static async productInventory(req: Request<InventoryProductParamsInput>, res: Response, next: NextFunction) {
-    try { res.json({ success: true, data: await InventoryService.getProductInventory(req.params.productId) }); }
+    try { res.json({ success: true, data: await InventoryService.getProductInventory(req.params.productId, req.user!, req.branchScope!) }); }
     catch (error) { next(error); }
   }
 

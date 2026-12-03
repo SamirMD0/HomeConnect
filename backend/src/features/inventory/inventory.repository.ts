@@ -1,3 +1,4 @@
+import type { BranchScope } from '../branches/branch-scope';
 import { Prisma, StockMovementType, SupplierReceivingStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { getBusinessTimezone } from '../financial/domain/business-date';
@@ -334,9 +335,9 @@ export class InventoryRepository {
     };
   }
 
-  static async salesOrderIdsAwaitingStockDeduction(): Promise<string[]> {
+  static async salesOrderIdsAwaitingStockDeduction(scope?: BranchScope): Promise<string[]> {
     if (!(await this.salesOrderStockFulfillmentTableExists())) return [];
-    return this.querySalesOrderIdsAwaitingStockDeduction();
+    return this.querySalesOrderIdsAwaitingStockDeduction(scope);
   }
 
   private static async salesOrderStockFulfillmentTableExists(): Promise<boolean> {
@@ -369,27 +370,27 @@ export class InventoryRepository {
     };
   }
 
-  private static async querySalesOrderIdsAwaitingStockDeduction(): Promise<string[]> {
+  private static async querySalesOrderIdsAwaitingStockDeduction(scope?: BranchScope): Promise<string[]> {
     const timezone = getBusinessTimezone();
     const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT DISTINCT o."id"
       FROM "sales_orders" o
       JOIN "sales_order_items" i ON i."salesOrderId" = o."id"
       JOIN "products" p ON p."id" = i."productId"
-      JOIN "stock_movements" opening
-        ON opening."productId" = p."id"
-       AND opening."movementType" = 'OPENING_BALANCE'
+      JOIN "product_branch_stock" opening ON opening."productId" = p."id" AND opening."branchId" = o."branchId"
       WHERE o."fulfillmentStatus"::text IN (
         'CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED'
       )
         AND p."trackStock" = true
-        AND p."stockQuantity" >= i."quantity"
-        AND o."orderDate" >= (opening."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timezone})::date
+        AND opening."quantity" >= i."quantity"
+        AND opening."openedAt" IS NOT NULL
+        AND o."orderDate" >= (opening."openedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timezone})::date
         AND NOT EXISTS (
           SELECT 1
           FROM "sales_order_stock_fulfillments" f
           WHERE f."salesOrderItemId" = i."id" AND f."status" = 'ACTIVE'
         )
+      ${scope ? Prisma.sql`AND o."branchId" = ANY(${scope.branchIds}::uuid[])` : Prisma.empty}
       ORDER BY o."id"
     `);
     return rows.map((row) => row.id);

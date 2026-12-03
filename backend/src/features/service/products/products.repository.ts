@@ -209,6 +209,8 @@ export class ProductsRepository {
     hasBarcode?: boolean;
     trackStock?: boolean;
     stockStatus?: ProductStockFilter;
+    stockIds?: string[];
+    stockQuantities?: Record<string, number>;
     sortBy: ProductListSortBy;
     sortOrder: 'asc' | 'desc';
     skip: number;
@@ -222,9 +224,16 @@ export class ProductsRepository {
       ...(params.categoryIds === undefined ? {} : { categoryId: params.categoryIds === null ? null : { in: params.categoryIds } }),
       ...(params.hasBarcode === undefined ? {} : params.hasBarcode ? { barcode: { not: null } } : { barcode: null }),
       ...(params.trackStock === undefined ? {} : { trackStock: params.trackStock }),
-      ...(params.stockStatus ? productStockStatusWhere(params.stockStatus) : {}),
+      ...(params.stockIds ? { AND: [{ id: { in: params.stockIds } }] } : params.stockStatus ? productStockStatusWhere(params.stockStatus) : {}),
       ...(searchMatchIds ? { id: { in: searchMatchIds } } : {}),
     };
+    if (params.sortBy === 'stock' && params.stockQuantities) {
+      const rows = await prisma.product.findMany({ where, include: productListInclude });
+      const quantities = params.stockQuantities;
+      const exact = (row: ProductListRow) => Boolean(params.search && [row.sku, row.barcode].some(value => value?.toLowerCase() === params.search?.toLowerCase()));
+      rows.sort((a,b) => Number(exact(b)) - Number(exact(a)) || ((quantities[a.id] ?? 0) - (quantities[b.id] ?? 0)) * (params.sortOrder === 'asc' ? 1 : -1) || a.id.localeCompare(b.id));
+      return { items: rows.slice(params.skip, params.skip + params.take), total: rows.length };
+    }
     const [exact, total] = await Promise.all([
       params.search ? prisma.product.findFirst({
         where: {

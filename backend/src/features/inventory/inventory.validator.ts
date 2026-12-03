@@ -42,6 +42,7 @@ export const verifyOpeningCountSchema = z.object({
 }).strict();
 
 export const inventoryMovementListSchema = z.object({
+  branchId: z.union([uuidSchema, z.literal('unassigned')]).optional(),
   productId: uuidSchema.optional(),
   movementType: z.nativeEnum(StockMovementType).optional(),
   createdById: uuidSchema.optional(),

@@ -324,7 +324,7 @@ export class ProductsService {
     }
   }
 
-  static async list(query: ProductListQueryInput, viewer?: { role: string }) {
+  static async list(query: ProductListQueryInput, viewer?: { role: string }, stockSelection: { stockIds?: string[]; stockQuantities?: Record<string, number> } = {}) {
     const result = await ProductsRepository.list({
       search: query.search,
       isActive: query.isActive,
@@ -333,6 +333,7 @@ export class ProductsService {
       hasBarcode: query.hasBarcode,
       trackStock: query.trackStock,
       stockStatus: query.stockStatus,
+      ...stockSelection,
       sortBy: query.sortBy,
       sortOrder: query.sortOrder,
       skip: (query.page - 1) * query.pageSize,
