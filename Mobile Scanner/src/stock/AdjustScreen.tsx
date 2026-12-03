@@ -1,4 +1,5 @@
 import { BranchStockNote } from './BranchStockNote';
+import { hasBranchStockSnapshot } from '@shared/branch-stock-projection';
 import { useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, View } from 'react-native';
@@ -76,7 +77,8 @@ export function AdjustScreen() {
   // "after" figure is the phone's existing preview (movementAfter), as before.
   const after = before !== undefined && parsed !== null ? movementAfter(type, before, parsed) : null;
   const difference = before !== undefined && after !== null ? after - before : null;
-  const ready = !((!cloud && before === undefined) || !quantity || !reason.trim());
+  const stockReady = hasBranchStockSnapshot(product.data);
+  const ready = stockReady && !((!cloud && before === undefined) || !quantity || !reason.trim());
 
   const save = async () => {
     if (!cloud && before === undefined) return;
@@ -133,7 +135,7 @@ export function AdjustScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Adjust stock' }} />
-      <BranchStockNote />
+      <BranchStockNote legacy={!!product.data && !stockReady} />
       <View className="flex-1 bg-background">
         <ScrollView
           className="flex-1"

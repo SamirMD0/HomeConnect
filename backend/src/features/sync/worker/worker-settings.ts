@@ -50,7 +50,7 @@ export async function saveWorkerSettings(input: z.infer<typeof workerSettingsSch
     openingEnd: new Date(`1970-01-01T${input.openingEnd}:00.000Z`),
     ...(input.syncMinutes ? { syncMinutes: input.syncMinutes } : {}),
     ...(input.workerSecret ? { workerSecretEncrypted: encryptWorkerSecret(input.workerSecret) } : {}),
-    ...(previous.relayUrl !== input.relayUrl ? { snapshotDone: false, snapshotProgress: Prisma.DbNull, lastPushedSeq: '0' } : {}),
+    ...(previous.relayUrl !== input.relayUrl ? { branchStockSupported: false, snapshotDone: false, snapshotProgress: Prisma.DbNull, lastPushedSeq: '0' } : {}),
   } });
   return workerStatus();
 }

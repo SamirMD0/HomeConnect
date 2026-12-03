@@ -1,4 +1,4 @@
-import { canDeliverProductStock, deviceStockProjection } from '../../../shared/branch-stock-projection';
+import { deviceStockProjection } from '../../../shared/branch-stock-projection';
 import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox } from './client';
 import { RelayError } from './errors';
 import { estimateUsage } from './usage-estimate';
@@ -162,7 +162,7 @@ export class RelayStore {
     const { rows, more, horizon } = page;
     const records=[];let bytes=0;
     for(const {entityId,previousBranchIds,...row} of rows){
-      const visible=(row.branchId===null||branchIds.includes(row.branchId))&&(row.minRole!=='ADMIN'||options.role==='ADMIN')&&(row.entity!=='product'||canDeliverProductStock(row.data,options.role??'EMPLOYEE'));
+      const visible=(row.branchId===null||branchIds.includes(row.branchId))&&(row.minRole!=='ADMIN'||options.role==='ADMIN');
       const record={...row,id:entityId,rev:row.rev.toString(),op:visible?row.op:'delete',data:visible?(row.entity==='product'?deviceStockProjection(row.data,branchIds,options.role??'EMPLOYEE'):row.data):null};
       const size=Buffer.byteLength(JSON.stringify(record),'utf8');
       if(records.length>=limit||records.length>0&&bytes+size>PAGE_BYTES)break;

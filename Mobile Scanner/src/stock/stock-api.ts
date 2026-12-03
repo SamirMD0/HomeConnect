@@ -9,6 +9,7 @@ import { scanLookup } from '../api/products-api';
 import { getInventory, getProduct } from '../api/catalog-api';
 import { lookupGet } from '../api/lookup-http';
 import { isAccountPasswordMessage, type MovementPayload, type ReceivingPayload } from './stock-logic';
+import { requirePcBranchStock } from './branch-stock-ready';
 
 /** Same routes as the desktop inventory and receiving pages. */
 
@@ -29,6 +30,7 @@ export const OLD_PC_MESSAGE = 'Update Home Connect on the PC first. This PC vers
 
 export async function postMovement(client: AuthedClient, productId: string, payload: MovementPayload, branchId?: string) {
   const headers = { ...authedHeaders(client), ...(branchId ? { 'X-Branch-Scope': branchId } : {}) };
+  await requirePcBranchStock(client, headers);
   try {
     payload.idempotencyKey ??= (await import('expo-crypto')).randomUUID();
     return await requestJson<MovementResult>(
@@ -42,10 +44,12 @@ export async function postMovement(client: AuthedClient, productId: string, payl
   }
 }
 
-export function createReceiving(client: AuthedClient, payload: ReceivingPayload) {
+export async function createReceiving(client: AuthedClient, payload: ReceivingPayload) {
+  const headers = authedHeaders(client);
+  await requirePcBranchStock(client, headers);
   return requestJson<ReceivingResult>(`${client.baseUrl}/api/v1/inventory/receivings`, {
     method: 'POST',
-    headers: authedHeaders(client),
+    headers,
     body: JSON.stringify(payload),
   });
 }

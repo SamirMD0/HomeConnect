@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canDeliverProductStock, deviceStockProjection, selectedBranchProduct } from '../../../../shared/branch-stock-projection';
+import { deviceStockProjection, selectedBranchProduct } from '../../../../shared/branch-stock-projection';
 const product = { id: 'p', stockQuantity: 16, trackStock: true, lowStockThreshold: 2, stockStatus: 'IN_STOCK', unassignedQuantity: 2, inTransitQuantity: 3,
   branchQuantities: [{ branchId: 'A', quantity: 1, openedAt: '2026-01-01' }, { branchId: 'B', quantity: 13, openedAt: '2026-01-01' }],
   inventory: { product: { stockQuantity: 16 }, onboardingStatus: 'ONBOARDED', recentMovements: [{ id: 'a', branchId: 'A', quantityAfter: 1 }, { id: 'b', branchId: 'B', quantityAfter: 13 }, { id: 'old', branchId: null, quantityAfter: 14 }] },
@@ -19,9 +19,8 @@ describe('device stock projection', () => {
   });
 });
 
-it('withholds a legacy global quantity from staff until the worker refreshes its branch snapshot', () => {
-  expect(canDeliverProductStock({ id: 'legacy', stockQuantity: 14 }, 'EMPLOYEE')).toBe(false);
-  expect(canDeliverProductStock({ id: 'legacy', stockQuantity: 14 }, 'ACCOUNTANT')).toBe(false);
-  expect(canDeliverProductStock({ id: 'legacy', stockQuantity: 14 }, 'ADMIN')).toBe(true);
-  expect(canDeliverProductStock(product, 'ACCOUNTANT')).toBe(true);
+it.each(['EMPLOYEE', 'ACCOUNTANT', 'ADMIN'])('preserves legacy catalog totals for %s during rollout', role => {
+  const legacy = { id: 'legacy', stockQuantity: 14 };
+  expect(deviceStockProjection(legacy, ['A'], role)).toEqual(legacy);
+  expect(selectedBranchProduct(legacy, 'A')).toEqual(legacy);
 });

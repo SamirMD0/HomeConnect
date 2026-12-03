@@ -25,10 +25,16 @@ import {
 
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'stock-test-key' }));
 
-const drill = { id: 'p1', name: 'Fixture drill', sku: 'QA-1', stockQuantity: 12, trackStock: true };
-const saw = { id: 'p2', name: 'Fixture saw', sku: 'QA-2', stockQuantity: 3, trackStock: true };
+const drill = { id: 'p1', name: 'Fixture drill', sku: 'QA-1', stockQuantity: 12, trackStock: true, branchQuantities: [] };
+const saw = { id: 'p2', name: 'Fixture saw', sku: 'QA-2', stockQuantity: 3, trackStock: true, branchQuantities: [] };
 
 describe('movement rules mirror the desktop', () => {
+  it('does not submit an old saved count measured against the shop total', () => {
+    const form = addCountScan(initialCount(), drill);
+    const legacy = { ...form.lines[0]!, stockScope: undefined };
+    expect(() => countPayload(form, legacy)).toThrow('Sync stock data');
+    expect(() => addCountScan(initialCount(), { ...drill, branchQuantities: undefined })).toThrow('Sync stock data');
+  });
   it('lets employees add or return stock only; admins also remove, count and write off', () => {
     expect(movementTypesFor('EMPLOYEE')).toEqual(['MANUAL_ADD', 'RETURN_TO_STOCK']);
     expect(movementTypesFor('ADMIN')).toEqual([
@@ -151,14 +157,14 @@ describe('receiving', () => {
 
 describe('stock routes through the LAN gateway', () => {
   const client = { baseUrl: 'http://shop-pc:3011', token: 'access' };
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: ReturnType<typeof vi.fn<(url: string, init: any) => Promise<any>>>;
   const reply = (status: number, body: object) => ({ status, json: async () => body });
   let signOut: ReturnType<typeof vi.fn<() => Promise<void>>>,
     refresh: ReturnType<typeof vi.fn<() => Promise<string | null>>>;
   beforeEach(() => {
     setSelectedBranch('branch-a');
     fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => url.endsWith('/system/client-compat') ? Promise.resolve(reply(200, { success: true, data: { capabilities: { branchStock: true } } })) : fetchMock(url, init));
     signOut = vi.fn(async () => undefined);
     refresh = vi.fn(async (): Promise<string | null> => 'fresh');
     configureApiSession({ baseUrl: client.baseUrl, getToken: () => 'access', refresh, signOut });
@@ -170,6 +176,13 @@ describe('stock routes through the LAN gateway', () => {
   });
 
   const guarded = { stockScope: 'BRANCH' as const, movementType: 'STOCK_COUNT' as const, quantity: 10, expectedBefore: 12, reason: 'Count', note: null };
+  it('blocks stock writes to an old PC with the stock sync message', async () => {
+    const old = vi.fn(async (_url: string) => reply(200, { success: true, data: { apiVersion: 'old' } }));
+    vi.stubGlobal('fetch', old);
+    await expect(postMovement(client, 'p1', guarded)).rejects.toThrow('Sync stock data');
+    expect(old).toHaveBeenCalledTimes(1);
+    expect(old.mock.calls[0]?.[0]).toContain('client-compat');
+  });
 
   it('posts to the desktop stock-movements route with the branch header', async () => {
     fetchMock.mockResolvedValue(reply(201, { success: true, data: { changed: true, product: { id: 'p1', stockQuantity: 10 }, movement: null } }));

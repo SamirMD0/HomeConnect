@@ -138,6 +138,7 @@ export function CountScreen() {
       try {
         for (const line of linesToSubmit(form)) {
           const latest = store.current.form!;
+          countPayload(latest, line);
           const payload = buildCloudMovementPayload({
             productId: line.productId, type: 'STOCK_COUNT', quantity: String(line.counted),
             reason: latest.reason, note: latest.note,

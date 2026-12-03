@@ -7,6 +7,7 @@
  * Stock is one shared quantity per product; nothing here is per-branch.
  */
 
+import { hasBranchStockSnapshot, STOCK_SYNC_MESSAGE } from '@shared/branch-stock-projection';
 export type MovementType =
   | 'MANUAL_ADD'
   | 'MANUAL_REMOVE'
@@ -136,6 +137,7 @@ export function isAccountPasswordMessage(message: string): boolean {
 export type CountLineStatus = 'pending' | 'done' | 'matched' | 'conflict' | 'error';
 
 export interface CountLine {
+  stockScope?: 'BRANCH';
   productId: string;
   name: string;
   sku: string;
@@ -161,9 +163,10 @@ export function initialCount(): CountForm {
 /** A scan of a new product adds it with count 1; a repeat scan adds 1. */
 export function addCountScan(
   form: CountForm,
-  product: { id: string; name: string; sku: string; stockQuantity: number; trackStock: boolean }
+  product: { id: string; name: string; sku: string; stockQuantity: number; trackStock: boolean; branchQuantities?: unknown[]; stock?: unknown }
 ): CountForm {
   if (!product.trackStock) throw new Error(`${product.name} does not track stock.`);
+  if (!hasBranchStockSnapshot(product)) throw new Error(STOCK_SYNC_MESSAGE);
   const existing = form.lines.find((line) => line.productId === product.id);
   if (existing) {
     if (existing.status === 'done' || existing.status === 'matched')
@@ -177,6 +180,7 @@ export function addCountScan(
     lines: [
       {
         productId: product.id,
+        stockScope: 'BRANCH',
         name: product.name,
         sku: product.sku,
         expected: product.stockQuantity,
@@ -242,6 +246,7 @@ export function linesToSubmit(form: CountForm): CountLine[] {
 }
 
 export function countPayload(form: CountForm, line: CountLine): MovementPayload {
+  if (line.stockScope !== 'BRANCH') throw new Error(STOCK_SYNC_MESSAGE);
   const reason = form.reason.trim();
   if (!reason) throw new Error('Reason is required.');
   return {

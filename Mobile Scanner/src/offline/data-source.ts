@@ -49,7 +49,6 @@ export class CloudDataSource {
       return rows.map((row) => {
         const value = JSON.parse(row.data);
         if (entity !== 'product') return value;
-        if (!Array.isArray(value.branchQuantities)) throw new Error('Sync stock data before counting or changing stock. / زامن بيانات المخزون أولًا.');
         return selectedBranchProduct(deviceStockProjection(value, this.branchIds, this.role), selected ?? (branches.length === 1 ? branches[0]! : null));
       });
     };

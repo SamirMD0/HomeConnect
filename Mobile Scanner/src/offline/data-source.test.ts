@@ -41,6 +41,14 @@ beforeEach(async () => {
 });
 afterEach(() => { setCloudMode(false); configureCloudReader(null); setSelectedBranch(null); vi.unstubAllGlobals(); });
 describe('existing screen APIs backed by phone SQLite', () => {
+  it('new phone reads legacy product list, search, scan and sale lookup without branch quantities', async () => {
+    const { branchQuantities, ...legacy } = product;
+    await applyRecords(db, 'records', [{ entity: 'product', id: product.id, rev: '2', branchId: null, op: 'upsert', data: legacy }]);
+    expect((await listProducts(client, { search: 'Desk' })).items[0]!.stockQuantity).toBe(3);
+    expect((await getProduct(client, product.id)).stockQuantity).toBe(3);
+    expect((await getInventory(client, product.id)).product.stockQuantity).toBe(3);
+    expect((await scanLookup(client, product.sku)).status).toBe('FOUND');
+  });
   it('reuses the LAN customer balance fixture without changing its projection', async () => {
     const data = { ...customerFinancialListFixture, branchId: 'a', name: 'LAN fixture', phone: '999999' };
     await applyRecords(db, 'records', [{ entity: 'customer', id: data.id, branchId: 'a', rev: '2', op: 'upsert', data }]);

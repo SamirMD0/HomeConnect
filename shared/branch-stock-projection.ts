@@ -2,13 +2,21 @@ export interface BranchQuantity { branchId: string; quantity: number; openedAt?:
 type Data = Record<string, any>;
 const status = (product: Data, quantity: number) => !product.trackStock ? 'NOT_TRACKED' : quantity === 0 ? 'OUT_OF_STOCK' : product.lowStockThreshold != null && quantity <= product.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK';
 
-/** Old cached stock snapshots cannot be safely scoped until the PC refreshes
- * them. Staff receive a tombstone at the same revision, then the next snapshot
- * restores the shared catalogue product with its allowed quantities. */
-export function canDeliverProductStock(value: unknown, role: string): boolean {
-  if (role === 'ADMIN' || !value || typeof value !== 'object') return true;
-  const product = value as Data;
-  return Array.isArray(product.branchQuantities) || (product.stockQuantity === undefined && product.inventory?.product?.stockQuantity === undefined);
+export const STOCK_SYNC_MESSAGE = 'Sync stock data before counting or changing stock. / زامن بيانات المخزون أولًا.';
+export function hasBranchStockSnapshot(value: unknown): boolean {
+  return !!value && typeof value === 'object' && (Array.isArray((value as Data).branchQuantities) || Array.isArray((value as Data).stock?.branches));
+}
+
+/** An old relay cannot project branch data for its devices. Strip the new stock
+ * fields at the transport boundary until the relay explicitly supports them. */
+export function legacyStockProjection(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(legacyStockProjection);
+  if (!value || typeof value !== 'object') return value;
+  const hidden = new Set(['branchQuantities', 'unassignedQuantity', 'unassignedStartingQuantity', 'inTransitQuantity', 'stock', 'branchStock', 'branchId', 'branch']);
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !hidden.has(key)).map(([key, item]) =>
+    // New movement balances belong to individual locations. An old relay has
+    // no safe device projection for that history, even after removing IDs.
+    [key, key === 'recentMovements' ? [] : legacyStockProjection(item)]));
 }
 
 /** The relay retains the PC's total. Per-device projection removes balances and

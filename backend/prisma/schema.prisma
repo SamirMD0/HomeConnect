@@ -2407,6 +2407,7 @@ model SyncChange {
 }
 
 model SyncWorkerState {
+  branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")
   figureSnapshots       Json      @default("{}") @map("figure_snapshots")
   id                    Int       @id @default(1)
   enabled               Boolean   @default(false)

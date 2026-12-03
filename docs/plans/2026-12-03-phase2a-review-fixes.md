@@ -20,7 +20,7 @@
 
 1. [x] Legacy undo location: failing real DB tests; change `BranchStockService.location/change` and sale return/restore callers; test migrated/null/multiple-branch cases; typecheck and commit.
 2. [x] Empty-branch arrivals: failing DB tests for transfer/receiving/return, concurrent arrivals and unassigned remaining; central automatic zero opening plus arrival dates; preserve first OPENING_BALANCE; typecheck and commit.
-3. [ ] Mixed-version rollout: tests for all four mixes; relay capability endpoint, persistent worker negotiation/full refresh and legacy projection; phone reads remain usable, stock actions require new data; additive migration if needed; verify and commit.
+3. [x] Mixed-version rollout: tests for all four mixes; relay capability endpoint, persistent worker negotiation/full refresh and legacy projection; phone reads remain usable, stock actions require new data; additive migration if needed; verify and commit.
 4. [ ] Security registry/test coverage: classify routes without relaxing registry assertions, remove unnecessary pricing/scan scope, fix affected fixtures; audit every removed test since `28572f39`, restore uncovered rules. Run the authorized plain `npm test` once without DATABASE_URL; fix branch-caused failures with targeted reruns; commit.
 5. [ ] One branch/no header: real desktop/phone HTTP tests for sell/receive/count; missing header resolves one accessible branch, explicit `all` remains read-only; verify and commit.
 6. [ ] Speed: seed 5,000 made-up products across three fixture branches; measure list/filter/inventory/summary before changes; move filtering/pagination/summary into SQL if any exceeds 500ms; measure after, run final affected checks and AST graph update; record report and commit.

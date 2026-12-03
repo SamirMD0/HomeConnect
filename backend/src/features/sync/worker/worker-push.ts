@@ -16,11 +16,27 @@ export function businessClock(now = new Date()) {
 
 export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRelay, 'request'>, deadline: number, deps = defaults): Promise<boolean> {
   try {
+    let firstChanges: Awaited<ReturnType<typeof deps.feed>> | undefined;
+    let barrier: string | null | undefined;
+    if (state.snapshotDone) {
+      firstChanges = await deps.feed(BigInt(state.lastPushedSeq), 500, await deps.scope(), { deadline, system: true });
+      if ('busy' in firstChanges && firstChanges.busy) return false;
+    } else if (!(state.snapshotProgress as unknown as Snapshot | null)?.id) {
+      barrier = await deps.cursor();
+      if (barrier === null) return false;
+    }
+    const capabilities = await relay.request('/capabilities').catch(() => null);
+    const supported = capabilities?.branchStock === true;
+    if (supported !== Boolean(state.branchStockSupported)) {
+      await deps.save({ branchStockSupported: supported, snapshotDone: false, snapshotProgress: Prisma.DbNull });
+      state = { ...state, branchStockSupported: supported, snapshotDone: false, snapshotProgress: null };
+      firstChanges = undefined;
+    }
     if (!state.snapshotDone) {
       let progress = state.snapshotProgress as unknown as Snapshot | null;
       if (!progress?.id) {
         // This barrier is read before ANY entity is enumerated.
-        const seq = await deps.cursor();
+        const seq = barrier ?? await deps.cursor();
         if (seq === null) return false;
         const remote = await relay.request('/state');
         const cutoff = new Date(todayInBusinessTimezone() + 'T00:00:00Z');
@@ -46,7 +62,8 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
     const scope = await deps.scope();
     for (let batch = 0; batch < 20; batch++) {
       if (Date.now() >= deadline) return false;
-      const changes = await deps.feed(BigInt(state.lastPushedSeq), 500, scope, { deadline, system: true });
+      const changes = firstChanges ?? await deps.feed(BigInt(state.lastPushedSeq), 500, scope, { deadline, system: true });
+      firstChanges = undefined;
       if ('busy' in changes && changes.busy) return false;
       if (changes.nextSeq !== state.lastPushedSeq || changes.records.length > 0) {
         await relay.request('/records', { pcSeq: changes.nextSeq, records: changes.records });
