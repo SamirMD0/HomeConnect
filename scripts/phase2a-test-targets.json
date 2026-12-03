@@ -36,5 +36,21 @@
   "frontend/src/features/inventory/inventory-onboarding.frontend.test.tsx",
   "frontend/src/features/inventory/receiving/supplier-receiving.frontend.test.tsx",
   "frontend/src/pages/ReportDetailPage.test.tsx",
-  "frontend/src/features/maintenance/components/LedgerInvariantsPanel.test.tsx"
+  "frontend/src/features/maintenance/components/LedgerInvariantsPanel.test.tsx",
+  "backend/src/features/inventory/branch-stock-arrivals-db.integration.test.ts",
+  "backend/src/features/inventory/stock-read-sql-db.integration.test.ts",
+  "scripts/phase2a-single-client-db.integration.test.ts",
+  "backend/src/app-branch-scope-meta.test.ts",
+  "backend/src/middleware/branch-scope.middleware.test.ts",
+  "backend/src/features/inventory/receiving/supplier-receivings-boundary.test.ts",
+  "backend/src/features/service/products/product-import.routes.test.ts",
+  "backend/src/features/service/products/products.pricing.routes.test.ts",
+  "backend/src/features/service/products/products.scan.test.ts",
+  "backend/src/features/sync/worker/relay-client.test.ts",
+  "backend/src/features/sync/worker/worker-push.test.ts",
+  "backend/src/features/system/client-compat.test.ts",
+  "backend/src/relay/relay.routes.test.ts",
+  "backend/src/features/maintenance/sql-safety-scanner.test.ts",
+  "frontend/src/features/reports/report-columns-parity.test.ts",
+  "frontend/src/features/suppliers/components/SupplierBills.test.tsx"
 ]

@@ -1,0 +1,35 @@
+{
+  "phase": "before",
+  "fixtureProducts": 5000,
+  "fixtureBranches": 3,
+  "scope": "one selected branch; accountant has all three grants",
+  "pageSize": 25,
+  "samples": {
+    "productList": [
+      426,
+      66.6,
+      59.2
+    ],
+    "stockFilter": [
+      581,
+      363.9,
+      427.4
+    ],
+    "inventoryList": [
+      451.3,
+      318.3,
+      313.2
+    ],
+    "summary": [
+      1274.9,
+      564.1,
+      362.8
+    ]
+  },
+  "medianMs": {
+    "productList": 66.6,
+    "stockFilter": 427.4,
+    "inventoryList": 318.3,
+    "summary": 564.1
+  }
+}

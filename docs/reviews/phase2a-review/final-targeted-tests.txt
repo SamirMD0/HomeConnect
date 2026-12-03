@@ -1,0 +1,8 @@
+
+ RUN  v4.1.10 D:/User/Documents/HomeConnect-phase2a
+
+
+ Test Files  54 passed (54)
+      Tests  866 passed (866)
+   Start at  17:43:13
+   Duration  94.04s (transform 6.02s, setup 955ms, import 41.00s, tests 35.98s, environment 2.27s)

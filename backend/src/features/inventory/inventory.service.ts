@@ -115,15 +115,12 @@ export class InventoryService {
 
   static async getInventorySummary(user?: InventoryUser, scope?: BranchScope) {
     if (!user || !scope) return InventoryRepository.summary();
-    const all = await StockReadService.products({ pageSize: 2147483647 }, user, scope);
+    const totals = await StockReadService.summary(user, scope);
     const recent = await StockReadService.movements({ pageSize: 10 }, user, scope);
     const policy = await StockReadService.policy(user, scope);
     const awaiting = await InventoryRepository.salesOrderIdsAwaitingStockDeduction({ mode: scope.mode, branchIds: policy.branchIds });
     const today = await StockReadService.movements({ from: businessDateStartInstant(todayInBusinessTimezone()), pageSize: 1 }, user, scope);
-    return { trackedProducts: all.items.filter(p => p.trackStock).length,
-      lowStockProducts: all.items.filter(p => p.stockStatus === 'LOW_STOCK').length,
-      outOfStockProducts: all.items.filter(p => p.stockStatus === 'OUT_OF_STOCK').length,
-      totalUnits: all.items.filter(p => p.trackStock).reduce((sum,p) => sum + p.stockQuantity, 0),
+    return { ...totals,
       ...(policy.admin ? { unassignedUnits: (await prisma.product.aggregate({ _sum: { unassignedQuantity: true } }))._sum.unassignedQuantity ?? 0 } : {}),
       movementsToday: today.total,
       ordersAwaitingStockDeduction: awaiting.length, recentMovements: recent.items };

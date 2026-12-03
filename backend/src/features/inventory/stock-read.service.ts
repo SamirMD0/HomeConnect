@@ -3,6 +3,8 @@ import { receivingMovementRelation, serializeMovement } from './inventory.reposi
 import { prisma } from '../../lib/prisma';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
+import { escapeLikePattern } from '../../lib/search-normalize';
+import { stockPageSql, stockSelectionSql } from './stock-selection.sql';
 
 export interface StockView {
   quantity: number;
@@ -18,16 +20,8 @@ type Viewer = { userId: string; role: string };
 export class StockReadService {
   static async catalogSelection(viewer: Viewer, scope: BranchScope, status?: string, sortStock = false) {
     if (!status && !sortStock) return {};
-    const products = await prisma.product.findMany({ select: { id: true, trackStock: true, lowStockThreshold: true, _count: { select: { stockMovements: true } } } });
-    const views = await this.getMany(products.map((product) => product.id), viewer, scope);
-    const ids = products.filter((product) => {
-      const quantity = views.get(product.id)!.quantity;
-      if (!status) return true;
-      if (status === 'NOT_IN_INVENTORY') return !product.trackStock && quantity === 0 && product._count.stockMovements === 0;
-      const derived = !product.trackStock ? 'NOT_TRACKED' : quantity === 0 ? 'OUT_OF_STOCK' : product.lowStockThreshold !== null && quantity <= product.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK';
-      return derived === status;
-    }).map((product) => product.id);
-    return { ...(status ? { stockIds: ids } : {}), ...(sortStock ? { stockQuantities: Object.fromEntries([...views].map(([id, view]) => [id, view.quantity])) } : {}) };
+    const policy = await this.policy(viewer, scope);
+    return { stockQuery: stockSelectionSql(policy.branchIds, policy.admin && scope.mode === 'all') };
   }
   static async policy(viewer: Viewer, scope: BranchScope) {
     const user = await prisma.user.findUnique({ where: { id: viewer.userId }, select: { isActive: true, deletedAt: true, role: true } });
@@ -94,14 +88,38 @@ export class StockReadService {
   }
 
   static async products(input: { search?: string; page?: number; pageSize?: number }, viewer: Viewer, scope: BranchScope, lowOnly = false, onboardingOnly = false) {
-    const products = await prisma.product.findMany({ where: { isActive: true, ...(input.search ? { OR: ['name','model','sku','barcode'].map((field) => ({ [field]: { contains: input.search, mode: 'insensitive' } })) } : {}) }, select: { id: true, sku: true, name: true, model: true, brand: true, barcode: true, trackStock: true, lowStockThreshold: true } });
+    const policy = await this.policy(viewer, scope);
+    const selection = stockSelectionSql(policy.branchIds, policy.admin && scope.mode === 'all');
+    const conditions = [Prisma.sql`p."isActive"`];
+    if (input.search) {
+      const pattern = '%' + escapeLikePattern(input.search) + '%';
+      conditions.push(Prisma.sql`p.name ILIKE ${pattern} OR p.model ILIKE ${pattern} OR p.sku ILIKE ${pattern} OR p.barcode ILIKE ${pattern}`);
+    }
+    if (lowOnly) conditions.push(Prisma.sql`p."trackStock" AND (${selection.quantity}=0 OR (p."lowStockThreshold" IS NOT NULL AND ${selection.quantity}<=p."lowStockThreshold"))`);
+    if (onboardingOnly && scope.mode === 'single') conditions.push(Prisma.sql`${selection.opened} IS NULL`);
+    const page = input.page ?? 1, pageSize = input.pageSize ?? 25;
+    const selected = await stockPageSql(selection, conditions, Prisma.sql`p.name ASC, p.id ASC`, (page-1)*pageSize, pageSize);
+    const rows = await prisma.product.findMany({ where: { id: { in: selected.ids } }, select: { id: true, sku: true, name: true, model: true, brand: true, barcode: true, trackStock: true, lowStockThreshold: true } });
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const products = selected.ids.map(id => byId.get(id)!);
     const views = await this.getMany(products.map((product) => product.id), viewer, scope);
     const items = products.map((product) => {
       const stock = views.get(product.id)!;
       const opened = scope.mode === 'single' && stock.branches.find((row) => row.branchId === scope.branchIds[0])?.openedAt;
       return { ...product, productId: product.id, stockQuantity: stock.quantity, stock, stockStatus: !product.trackStock ? 'NOT_TRACKED' : stock.quantity === 0 ? 'OUT_OF_STOCK' : product.lowStockThreshold !== null && stock.quantity <= product.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK', status: opened ? 'ONBOARDED' : !product.trackStock && stock.quantity === 0 ? 'NOT_IN_INVENTORY' : 'PENDING_ONBOARDING' };
-    }).filter((product) => (!lowOnly || product.trackStock && (product.stockQuantity === 0 || product.lowStockThreshold !== null && product.stockQuantity <= product.lowStockThreshold)) && (!onboardingOnly || product.status !== 'ONBOARDED'));
-    const page = input.page ?? 1, pageSize = input.pageSize ?? 25;
-    return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize };
+    });
+    return { items, total: selected.total, page, pageSize };
+  }
+
+  static async summary(viewer: Viewer, scope: BranchScope) {
+    const policy = await this.policy(viewer, scope);
+    const selection = stockSelectionSql(policy.branchIds, policy.admin && scope.mode === 'all');
+    const [result] = await prisma.$queryRaw<Array<{ trackedProducts: number; lowStockProducts: number; outOfStockProducts: number; totalUnits: bigint }>>(Prisma.sql`
+      SELECT COUNT(*) FILTER (WHERE p."trackStock")::integer AS "trackedProducts",
+      COUNT(*) FILTER (WHERE p."trackStock" AND ${selection.quantity}>0 AND p."lowStockThreshold" IS NOT NULL AND ${selection.quantity}<=p."lowStockThreshold")::integer AS "lowStockProducts",
+      COUNT(*) FILTER (WHERE p."trackStock" AND ${selection.quantity}=0)::integer AS "outOfStockProducts",
+      COALESCE(SUM(${selection.quantity}) FILTER (WHERE p."trackStock"),0)::bigint AS "totalUnits"
+      FROM products p ${selection.join} WHERE p."isActive"`);
+    return { ...result, totalUnits: Number(result.totalUnits) };
   }
 }

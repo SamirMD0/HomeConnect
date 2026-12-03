@@ -5,6 +5,7 @@ import { findSearchMatchIds } from '../../../lib/search-query';
 import { serviceJobInclude } from '../service-jobs/service-jobs.repository';
 import type { ProductStockFilter } from './product-stock';
 import { categoryInclude } from '../../categories/category-hierarchy';
+import { stockPageSql, stockStatusSql, uuidList, type StockSelectionSql } from '../../inventory/stock-selection.sql';
 
 const productActorInclude = {
   createdBy: { select: { fullName: true, username: true } },
@@ -209,8 +210,7 @@ export class ProductsRepository {
     hasBarcode?: boolean;
     trackStock?: boolean;
     stockStatus?: ProductStockFilter;
-    stockIds?: string[];
-    stockQuantities?: Record<string, number>;
+    stockQuery?: StockSelectionSql;
     sortBy: ProductListSortBy;
     sortOrder: 'asc' | 'desc';
     skip: number;
@@ -218,22 +218,33 @@ export class ProductsRepository {
   }) {
     const searchMatchIds = await findSearchMatchIds('product', params.search);
     if (searchMatchIds?.length === 0) return { items: [] as ProductListRow[], total: 0 };
+    if (params.stockQuery) {
+      const conditions = [stockStatusSql(params.stockStatus, params.stockQuery.quantity)];
+      if (params.isActive !== undefined) conditions.push(Prisma.sql`p."isActive"=${params.isActive}`);
+      if (params.brand) conditions.push(Prisma.sql`LOWER(p.brand)=LOWER(${params.brand})`);
+      if (params.categoryIds !== undefined) conditions.push(params.categoryIds === null ? Prisma.sql`p."categoryId" IS NULL` : Prisma.sql`p."categoryId" IN (${uuidList(params.categoryIds)})`);
+      if (params.hasBarcode !== undefined) conditions.push(params.hasBarcode ? Prisma.sql`p.barcode IS NOT NULL` : Prisma.sql`p.barcode IS NULL`);
+      if (params.trackStock !== undefined) conditions.push(Prisma.sql`p."trackStock"=${params.trackStock}`);
+      if (searchMatchIds) conditions.push(Prisma.sql`p.id IN (${uuidList(searchMatchIds)})`);
+      // Identifiers and direction come only from this fixed allowlist. Values
+      // (including search, branch IDs and paging) remain bound parameters.
+      const columns = { name: Prisma.sql`p.name`, model: Prisma.sql`p.model`, brand: Prisma.sql`p.brand`, price: Prisma.sql`p.price`, stock: params.stockQuery.quantity, createdAt: Prisma.sql`p."createdAt"`, updatedAt: Prisma.sql`p."updatedAt"` };
+      const direction = params.sortOrder === 'desc' ? Prisma.sql`DESC` : Prisma.sql`ASC`;
+      const exact = params.search ? Prisma.sql`CASE WHEN LOWER(p.sku)=LOWER(${params.search}) OR LOWER(p.barcode)=LOWER(${params.search}) THEN 0 ELSE 1 END,` : Prisma.empty;
+      const page = await stockPageSql(params.stockQuery, conditions, Prisma.sql`${exact} ${columns[params.sortBy]} ${direction}, p.id ASC`, params.skip, params.take);
+      const rows = await prisma.product.findMany({ where: { id: { in: page.ids } }, include: productListInclude });
+      const byId = new Map(rows.map(row => [row.id, row]));
+      return { items: page.ids.map(id => byId.get(id)!), total: page.total };
+    }
     const where: Prisma.ProductWhereInput = {
       ...(params.isActive === undefined ? {} : { isActive: params.isActive }),
       ...(params.brand ? { brand: { equals: params.brand, mode: 'insensitive' } } : {}),
       ...(params.categoryIds === undefined ? {} : { categoryId: params.categoryIds === null ? null : { in: params.categoryIds } }),
       ...(params.hasBarcode === undefined ? {} : params.hasBarcode ? { barcode: { not: null } } : { barcode: null }),
       ...(params.trackStock === undefined ? {} : { trackStock: params.trackStock }),
-      ...(params.stockIds ? { AND: [{ id: { in: params.stockIds } }] } : params.stockStatus ? productStockStatusWhere(params.stockStatus) : {}),
+      ...(params.stockStatus ? productStockStatusWhere(params.stockStatus) : {}),
       ...(searchMatchIds ? { id: { in: searchMatchIds } } : {}),
     };
-    if (params.sortBy === 'stock' && params.stockQuantities) {
-      const rows = await prisma.product.findMany({ where, include: productListInclude });
-      const quantities = params.stockQuantities;
-      const exact = (row: ProductListRow) => Boolean(params.search && [row.sku, row.barcode].some(value => value?.toLowerCase() === params.search?.toLowerCase()));
-      rows.sort((a,b) => Number(exact(b)) - Number(exact(a)) || ((quantities[a.id] ?? 0) - (quantities[b.id] ?? 0)) * (params.sortOrder === 'asc' ? 1 : -1) || a.id.localeCompare(b.id));
-      return { items: rows.slice(params.skip, params.skip + params.take), total: rows.length };
-    }
     const [exact, total] = await Promise.all([
       params.search ? prisma.product.findFirst({
         where: {

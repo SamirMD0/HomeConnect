@@ -1,4 +1,5 @@
 import { type BranchScope } from '../../branches/branch-scope';
+import type { StockSelectionSql } from '../../inventory/stock-selection.sql';
 import {
   Currency,
   PricingPreset,
@@ -324,7 +325,7 @@ export class ProductsService {
     }
   }
 
-  static async list(query: ProductListQueryInput, viewer?: { role: string }, stockSelection: { stockIds?: string[]; stockQuantities?: Record<string, number> } = {}) {
+  static async list(query: ProductListQueryInput, viewer?: { role: string }, stockSelection: { stockQuery?: StockSelectionSql } = {}) {
     const result = await ProductsRepository.list({
       search: query.search,
       isActive: query.isActive,
