@@ -296,6 +296,14 @@ enum LabelSecretEncodingMode {
 }
 
 enum StockMovementType {
+  BRANCH_OPENING
+  STOCK_PLACEMENT
+  UNASSIGNED_ADD
+  UNASSIGNED_REMOVE
+  UNASSIGNED_WRITE_OFF
+  TRANSFER_OUT
+  TRANSFER_IN
+  TRANSFER_CANCEL
   OPENING_BALANCE
   MANUAL_ADD
   MANUAL_REMOVE
@@ -395,6 +403,7 @@ enum RepairStatus {
 }
 
 model User {
+  branchStockOpenings ProductBranchStock[] @relation("BranchStockOpenedBy")
   id                  String    @id @default(uuid()) @db.Uuid
   username            String    @unique
   password            String
@@ -483,6 +492,8 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  productStock ProductBranchStock[]
+  stockMovements StockMovement[]
   id          String   @id @default(uuid()) @db.Uuid
   code        String   @unique
   name        String   @unique
@@ -1009,6 +1020,9 @@ model Category {
 }
 
 model Product {
+  unassignedQuantity Int @default(0)
+  unassignedStartingQuantity Int @default(0)
+  branchStock ProductBranchStock[]
   id                             String                  @id @default(uuid()) @db.Uuid
   sku                            String                  @unique
   name                           String
@@ -1141,7 +1155,27 @@ model ProductPricingCardFeature {
   @@map("product_pricing_card_features")
 }
 
+/// Starting balances and opening metadata are protected by protect_branch_stock_baseline.
+model ProductBranchStock {
+  productId String @db.Uuid
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  quantity Int @default(0)
+  startingQuantity Int @default(0)
+  openedAt DateTime?
+  openedById String? @db.Uuid
+  openedBy User? @relation("BranchStockOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  migrationAssigned Boolean @default(false)
+
+  @@id([productId, branchId])
+  @@index([branchId])
+  @@map("product_branch_stock")
+}
+
 model StockMovement {
+  branchId String? @db.Uuid
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
   id             String            @id @default(uuid()) @db.Uuid
   productId      String            @db.Uuid
   product        Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -1164,6 +1198,7 @@ model StockMovement {
   salesReturnItem                  SalesReturnItem?            @relation("SalesReturnItemStockMovement")
 
   @@index([productId, createdAt])
+  @@index([branchId, productId, createdAt])
   @@index([movementType, createdAt])
   @@index([createdAt])
   @@map("stock_movements")
