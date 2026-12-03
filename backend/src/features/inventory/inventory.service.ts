@@ -1,215 +1,76 @@
-import { Prisma, Role, StockMovementType } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { StockMovementType } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { requireCurrentAdmin } from '../../lib/admin-verification';
-import { AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
+import { NotFoundError, ValidationError } from '../../lib/errors';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { deriveProductStockStatus } from '../service/products/product-stock';
+import { BranchStockService } from './branch-stock.service';
 import { InventoryRepository } from './inventory.repository';
-import {
-  StockMovementBaseInput,
-  BatchOpeningCountItem,
-  BatchOnboardingDryRunResult,
-  BatchOnboardingSkippedItem,
-  BatchOnboardingValidItem,
-  BatchOnboardingWriteResult,
-  BatchVerifyOpeningCountInput,
-  InventoryRequestContext,
-  InventoryUser,
-  LowStockListInput,
-  MaintenanceStockIntegrity,
-  MovementListInput,
-  OnboardingWorklistInput,
-  StockCountInput,
-  StockIntegrityResult,
-  VerifyOpeningCountInput,
+import type {
+  BatchVerifyOpeningCountInput, BatchOnboardingDryRunResult, BatchOnboardingWriteResult,
+  InventoryRequestContext, InventoryUser, StockMovementBaseInput, StockCountInput,
+  VerifyOpeningCountInput, MovementListInput, LowStockListInput, OnboardingWorklistInput,
+  StockIntegrityResult, MaintenanceStockIntegrity,
 } from './inventory.types';
-import {
-  assertExpectedBefore,
-  assertMovementQuantity,
-  assertStockCountTarget,
-  normalizeOptionalText,
-  normalizeRequiredReason,
-} from './inventory.validator';
+import { assertMovementQuantity, assertStockCountTarget, assertExpectedBefore, normalizeRequiredReason } from './inventory.validator';
 
-/** referenceType a cloud worker sets on a phone action's stock movement; referenceId is the action id. */
 export const SYNC_ACTION_REFERENCE = 'SYNC_ACTION';
-const ONBOARDING_REQUIRED =
-  'This product needs a verified opening count before stock actions / يحتاج هذا المنتج جردًا مؤكدًا قبل حركات المخزون';
-const COUNT_MATCHES =
-  'Count matches current stock. Nothing to record. / الجرد مطابق للمخزون الحالي. لا يوجد ما يُسجَّل.';
 export const BATCH_ONBOARDING_REASON = 'Initial shop-floor stock count / جرد افتتاحي';
 
-type Direction = 'ADD' | 'REMOVE' | 'COUNT';
-
-type WiredMovementType = Exclude<
-  StockMovementType,
-  | 'PURCHASE_RECEIPT'
-  | 'PURCHASE_RECEIPT_REVERSAL'
-  | 'SALE_FULFILLMENT'
-  | 'SALE_CANCEL_RESTORE'
-  | 'SALE_RETURN_REVERSAL'
-  | 'SERVICE_PART_USED'
->;
-
-interface MutationSpec {
-  movementType: WiredMovementType;
-  direction: Direction;
-  requiresAdmin: boolean;
-  action: string;
-}
-
 export class InventoryService {
-  static async batchVerifyOpeningCount(
-    input: BatchVerifyOpeningCountInput,
-    user: InventoryUser,
-    _context: InventoryRequestContext = {}
-  ): Promise<BatchOnboardingDryRunResult | BatchOnboardingWriteResult> {
-    if (!user?.userId) throw new AuthorizationError('User not authenticated');
-    if (user.role !== Role.ADMIN) throw new AuthorizationError('Only administrators can verify opening counts in batch');
-    assertBatchOpeningCountInput(input);
-
-    if (input.dryRun === true) {
-      const classification = await classifyBatchOnboarding(input.items);
-      return {
-        dryRun: true,
-        batchId: null,
-        valid: classification.valid.map(toValidResult),
-        skipped: classification.skipped,
-        counts: { valid: classification.valid.length, skipped: classification.skipped.length },
-      };
-    }
-
-    return runFinancialTransaction(async (tx) => {
-      const classification = await classifyBatchOnboarding(input.items, tx);
-      const batchId = randomUUID();
-      const skipped = [...classification.skipped];
-      const written: BatchOnboardingWriteResult['written'] = [];
-
-      for (const item of classification.valid) {
-        // Classification and this guard both run inside the serializable transaction.
-        // The second read keeps a stale/overlapping row out of the write path.
-        if (await InventoryRepository.hasOpeningBalance(item.productId, tx)) {
-          skipped.push({ productId: item.productId, reason: 'ALREADY_ONBOARDED' });
-          continue;
-        }
-        await InventoryRepository.setVerifiedOpeningCount(item.productId, item.openingCount, user.userId, tx);
-        const movement = await InventoryRepository.createMovement({
-          productId: item.productId,
-          movementType: StockMovementType.OPENING_BALANCE,
-          quantityChange: item.openingCount,
-          quantityBefore: 0,
-          quantityAfter: item.openingCount,
-          reason: BATCH_ONBOARDING_REASON,
-          note: normalizeOptionalText(item.note),
-          referenceType: 'MANUAL_BATCH',
-          referenceId: batchId,
-          createdById: user.userId,
-        }, tx);
-        written.push({ productId: item.productId, openingCount: item.openingCount, movementId: movement.id });
+  static async batchVerifyOpeningCount(input: BatchVerifyOpeningCountInput, user: InventoryUser, context: InventoryRequestContext = {}): Promise<BatchOnboardingDryRunResult | BatchOnboardingWriteResult> {
+    const branchId = BranchStockService.writeBranch(context.branchScope);
+    if (!input.items?.length || input.items.length > 100) throw new ValidationError('Choose from 1 to 100 products');
+    if (new Set(input.items.map(item => item.productId)).size !== input.items.length) throw new ValidationError('Product IDs must be unique within a batch');
+    for (const item of input.items) assertStockCountTarget(item.openingCount);
+    return runFinancialTransaction(async tx => {
+      await BranchStockService.assertAccess(tx, user.userId, branchId);
+      await requireCurrentAdmin(user.userId, { action: 'BATCH_OPEN_BRANCH_STOCK' }, tx);
+      const valid: Array<{ productId: string; openingCount: number; note?: string | null }> = [];
+      const skipped: BatchOnboardingWriteResult['skipped'] = [];
+      for (const item of [...input.items].sort((a,b) => a.productId.localeCompare(b.productId))) {
+        const product = await tx.product.findUnique({ where: { id: item.productId }, include: { branchStock: { where: { branchId } } } });
+        const row = product?.branchStock[0];
+        const reason = !product ? 'PRODUCT_NOT_FOUND' : !product.isActive ? 'PRODUCT_ARCHIVED' : product.unassignedQuantity > 0 ? 'UNASSIGNED_STOCK' : row?.openedAt ? 'ALREADY_ONBOARDED' : row?.quantity ? 'BRANCH_HAS_STOCK' : null;
+        if (reason) skipped.push({ productId: item.productId, reason }); else valid.push(item);
       }
-
-      return {
-        dryRun: false,
-        batchId,
-        written,
-        skipped,
-        counts: { written: written.length, skipped: skipped.length },
-      };
+      if (input.dryRun) return { dryRun: true, batchId: null, valid: valid.map(({productId,openingCount}) => ({productId,openingCount})), skipped, counts: { valid: valid.length, skipped: skipped.length } };
+      const written: BatchOnboardingWriteResult['written'] = [];
+      for (const item of valid) {
+        const result = await BranchStockService.open(tx, { ...item, quantity: item.openingCount, branchId, userId: user.userId, reason: BATCH_ONBOARDING_REASON });
+        written.push({ productId: item.productId, openingCount: item.openingCount, movementId: result.movement?.id ?? null });
+      }
+      return { dryRun: false, batchId: randomUUID(), written, skipped, counts: { written: written.length, skipped: skipped.length } };
     });
   }
 
-  static async verifyOpeningCount(
-    productId: string,
-    input: VerifyOpeningCountInput,
-    user: InventoryUser,
-    _context: InventoryRequestContext = {}
-  ) {
-    if (!user?.userId) throw new AuthorizationError('User not authenticated');
-    if (user.role !== Role.ADMIN) throw new AuthorizationError('Only administrators can verify an opening count');
+  static async verifyOpeningCount(productId: string, input: VerifyOpeningCountInput, user: InventoryUser, context: InventoryRequestContext = {}) {
+    const branchId = BranchStockService.writeBranch(context.branchScope);
     assertStockCountTarget(input.verifiedCount);
-    const reason = normalizeRequiredReason(input.reason);
-
-    return runFinancialTransaction(async (tx) => {
+    return runFinancialTransaction(async tx => {
+      const result = await BranchStockService.open(tx, { productId, branchId, quantity: input.verifiedCount, userId: user.userId, reason: input.reason, note: input.note });
       const product = await InventoryRepository.findProduct(productId, tx);
       if (!product) throw new NotFoundError('Product not found');
-
-      if (await InventoryRepository.hasOpeningBalance(productId, tx)) {
-        throw new ValidationError('This product already has a verified opening count / لهذا المنتج جرد افتتاحي مؤكد بالفعل');
-      }
-
-      const updatedProduct = await InventoryRepository.setVerifiedOpeningCount(
-        productId,
-        input.verifiedCount,
-        user.userId,
-        tx
-      );
-      const movement = await InventoryRepository.createMovement({
-        productId,
-        movementType: StockMovementType.OPENING_BALANCE,
-        quantityChange: input.verifiedCount,
-        quantityBefore: 0,
-        quantityAfter: input.verifiedCount,
-        reason,
-        note: normalizeOptionalText(input.note),
-        referenceType: 'MANUAL',
-        referenceId: null,
-        createdById: user.userId,
-      }, tx);
-
-      return {
-        changed: true as const,
-        message: null,
-        product: { ...updatedProduct, stockStatus: deriveProductStockStatus(updatedProduct) },
-        movement,
-      };
+      const scoped = { ...product, stockQuantity: result.quantityAfter };
+      return { changed: true as const, message: null, product: { ...scoped, stockStatus: deriveProductStockStatus(scoped) }, movement: result.movement };
     });
   }
 
   static addStock(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext = {}) {
-    return mutate(productId, input, user, context, {
-      movementType: StockMovementType.MANUAL_ADD,
-      direction: 'ADD',
-      requiresAdmin: false,
-      action: 'ADD_STOCK',
-    });
+    return mutate(productId, input, user, context, 'MANUAL_ADD', 'ADD');
   }
-
   static removeStock(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext = {}) {
-    return mutate(productId, input, user, context, {
-      movementType: StockMovementType.MANUAL_REMOVE,
-      direction: 'REMOVE',
-      requiresAdmin: true,
-      action: 'REMOVE_STOCK',
-    });
+    return mutate(productId, input, user, context, 'MANUAL_REMOVE', 'REMOVE');
   }
-
   static correctStockCount(productId: string, input: StockCountInput, user: InventoryUser, context: InventoryRequestContext = {}) {
-    return mutate(productId, { ...input, quantity: input.targetTotal }, user, context, {
-      movementType: StockMovementType.STOCK_COUNT,
-      direction: 'COUNT',
-      requiresAdmin: true,
-      action: 'CORRECT_STOCK_COUNT',
-    });
+    return mutate(productId, { ...input, quantity: input.targetTotal }, user, context, 'STOCK_COUNT', 'COUNT');
   }
-
   static markDamagedLost(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext = {}) {
-    return mutate(productId, input, user, context, {
-      movementType: StockMovementType.DAMAGE_LOSS,
-      direction: 'REMOVE',
-      requiresAdmin: true,
-      action: 'MARK_STOCK_DAMAGED_LOST',
-    });
+    return mutate(productId, input, user, context, 'DAMAGE_LOSS', 'REMOVE');
   }
-
   static returnToStock(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext = {}) {
-    return mutate(productId, input, user, context, {
-      movementType: StockMovementType.RETURN_TO_STOCK,
-      direction: 'ADD',
-      requiresAdmin: false,
-      action: 'RETURN_TO_STOCK',
-    });
+    return mutate(productId, input, user, context, 'RETURN_TO_STOCK', 'ADD');
   }
-
   static async getProductInventory(productId: string) {
     const product = await InventoryRepository.findProduct(productId);
     if (!product) throw new NotFoundError('Product not found');
@@ -271,146 +132,40 @@ export class InventoryService {
   }
 }
 
-function assertBatchOpeningCountInput(input: BatchVerifyOpeningCountInput): void {
-  if (!input || !Array.isArray(input.items) || input.items.length === 0) {
-    throw new ValidationError('At least one product is required');
-  }
-  if (input.items.length > 100) throw new ValidationError('A batch may contain at most 100 products');
-  const seen = new Set<string>();
-  for (const item of input.items) {
-    if (seen.has(item.productId)) throw new ValidationError('Product IDs must be unique within a batch');
-    seen.add(item.productId);
-    assertStockCountTarget(item.openingCount);
-  }
-}
-
-async function classifyBatchOnboarding(items: BatchOpeningCountItem[], tx?: Prisma.TransactionClient): Promise<{
-  valid: BatchOpeningCountItem[];
-  skipped: BatchOnboardingSkippedItem[];
-}> {
-  const productIds = items.map((item) => item.productId);
-  const [products, openingBalances] = await Promise.all([
-    InventoryRepository.findProductsForOnboarding(productIds, tx),
-    InventoryRepository.findOpeningBalances(productIds, tx),
-  ]);
-  const productsById = new Map(products.map((product) => [product.id, product]));
-  const onboardedIds = new Set(openingBalances.map((movement) => movement.productId));
-  const valid: BatchOpeningCountItem[] = [];
-  const skipped: BatchOnboardingSkippedItem[] = [];
-  for (const item of items) {
-    const product = productsById.get(item.productId);
-    if (!product) skipped.push({ productId: item.productId, reason: 'PRODUCT_NOT_FOUND' });
-    else if (!product.isActive) skipped.push({ productId: item.productId, reason: 'PRODUCT_ARCHIVED' });
-    else if (onboardedIds.has(item.productId)) skipped.push({ productId: item.productId, reason: 'ALREADY_ONBOARDED' });
-    else valid.push(item);
-  }
-  return { valid, skipped };
-}
-
-function toValidResult(item: BatchOpeningCountItem): BatchOnboardingValidItem {
-  return { productId: item.productId, openingCount: item.openingCount };
-}
-
-async function mutate(
-  productId: string,
-  input: StockMovementBaseInput,
-  user: InventoryUser,
-  context: InventoryRequestContext,
-  spec: MutationSpec
-) {
-  if (!user?.userId) throw new AuthorizationError('User not authenticated');
-  if (spec.requiresAdmin && user.role !== Role.ADMIN) {
-    throw new AuthorizationError('Only administrators can remove or correct stock');
-  }
+async function mutate(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext, movementType: StockMovementType, direction: 'ADD' | 'REMOVE' | 'COUNT') {
+  const branchId = BranchStockService.writeBranch(context.branchScope);
   const reason = normalizeRequiredReason(input.reason);
   assertExpectedBefore(input.expectedBefore);
-  if (spec.direction === 'COUNT') assertStockCountTarget(input.quantity);
-  else assertMovementQuantity(input.quantity);
-  // A phone's cloud action carries its action id here: applying it twice
-  // (a PC restart between writing and reporting) returns the first result.
-  const syncAction = input.referenceType === SYNC_ACTION_REFERENCE ? normalizeOptionalText(input.referenceId) : null;
-
-  return runFinancialTransaction(async (tx) => {
-    if (syncAction) {
-      const earlier = await tx.stockMovement.findFirst({
-        where: { productId, referenceType: SYNC_ACTION_REFERENCE, referenceId: syncAction },
-      });
-      if (earlier) {
-        const current = await InventoryRepository.findProduct(productId, tx);
-        return { changed: true as const, message: null, product: current!, movement: earlier };
+  if (direction === 'COUNT') assertStockCountTarget(input.quantity); else assertMovementQuantity(input.quantity);
+  const syncId = input.referenceType === SYNC_ACTION_REFERENCE ? input.referenceId : null;
+  return runFinancialTransaction(async tx => {
+    await BranchStockService.assertAccess(tx, user.userId, branchId);
+    if (syncId) {
+      const old = await tx.stockMovement.findFirst({ where: { productId, referenceType: SYNC_ACTION_REFERENCE, referenceId: syncId, createdById: user.userId } });
+      if (old) {
+        const product = await InventoryRepository.findProduct(productId, tx);
+        if (!product) throw new NotFoundError('Product not found');
+        return { changed: true as const, message: null, product: { ...product, stockQuantity: await BranchStockService.quantity(tx, productId, branchId) }, movement: old };
       }
     }
-    const product = await InventoryRepository.findProduct(productId, tx);
-    if (!product) throw new NotFoundError('Product not found');
-    if (!product.trackStock) {
-      throw new ValidationError('Stock tracking is disabled for this product / تتبع المخزون غير مفعّل لهذا المنتج');
-    }
-    if (!(await InventoryRepository.hasOpeningBalance(productId, tx))) throw new ValidationError(ONBOARDING_REQUIRED);
-
-    const before = product.stockQuantity;
-    if (input.expectedBefore !== undefined && input.expectedBefore !== before) {
-      throw staleStock(input.expectedBefore, before);
-    }
-    const after = spec.direction === 'ADD'
-      ? before + input.quantity
-      : spec.direction === 'REMOVE'
-        ? before - input.quantity
-        : input.quantity;
-    const change = after - before;
-
-    if (!Number.isSafeInteger(after) || after > 2_147_483_647) {
-      throw new ValidationError('Resulting stock quantity is too large');
-    }
-
-    if (after < 0) {
-      throw new ValidationError(
-        `Cannot remove ${input.quantity}; only ${before} units are in stock / لا يمكن إزالة ${input.quantity}؛ المتوفر ${before} فقط`
-      );
-    }
-    if (spec.requiresAdmin) {
-      await requireCurrentAdmin(user.userId, {
-        action: spec.action,
-        recordType: 'PRODUCT',
-        recordId: productId,
-        // A phone's cloud action arrives through the PC's own worker.
-        ipAddress: user.pinConfirmed === true ? 'paired-phone' : context.ipAddress,
-        domainLabel: 'inventory stock changes',
-      }, tx);
-    }
-
-    if (spec.direction === 'COUNT' && change === 0) {
-      return { changed: false as const, message: COUNT_MATCHES, product, movement: null };
-    }
-    if (change === 0) throw new ValidationError('Stock movement must change the quantity');
-
-    const updated = await InventoryRepository.compareAndSetQuantity(productId, before, after, tx);
-    if (updated.count !== 1) throw staleStock(before);
-
-    const movement = await InventoryRepository.createMovement({
-      productId,
-      movementType: spec.movementType,
-      quantityChange: change,
-      quantityBefore: before,
-      quantityAfter: after,
-      reason,
-      note: normalizeOptionalText(input.note),
-      referenceType: normalizeOptionalText(input.referenceType),
-      referenceId: normalizeOptionalText(input.referenceId),
-      createdById: user.userId,
-    }, tx);
-
-    return {
-      changed: true as const,
-      message: null,
-      product: { ...product, stockQuantity: after },
-      movement,
+    const work = async () => {
+      if (direction === 'COUNT' && (syncId || context.phoneAction) && input.stockScope !== 'BRANCH' && await tx.branch.count() > 1) {
+        throw new ValidationError('Update the phone app before counting stock.');
+      }
+      const result = await BranchStockService.change(tx, {
+        productId, branchId, userId: user.userId, reason, note: input.note, movementType,
+        ...(direction === 'COUNT' ? { targetQuantity: input.quantity } : { quantityChange: direction === 'ADD' ? input.quantity : -input.quantity, requireOpened: true }),
+        // Old phones compared against the shop-wide total. A delta remains safe,
+        // but that total must never be compared with one branch's balance.
+        expectedBefore: (syncId || context.phoneAction) && input.stockScope !== 'BRANCH' && direction !== 'COUNT' ? undefined : input.expectedBefore,
+        referenceType: input.referenceType, referenceId: input.referenceId,
+      });
+      const product = await InventoryRepository.findProduct(productId, tx);
+      if (!product) throw new NotFoundError('Product not found');
+      return { changed: result.changed, message: result.changed ? null : 'Count matches current stock. Nothing to record. / الجرد مطابق للمخزون الحالي.', product: { ...product, stockQuantity: result.quantityAfter }, movement: result.movement };
     };
+    const key = input.idempotencyKey ?? syncId;
+    // stockScope is deliberately excluded: adding the optional marker cannot change an old replay fingerprint.
+    return key ? BranchStockService.replay(tx, key, user.userId, { productId, branchId, movementType, quantity: input.quantity, expectedBefore: input.expectedBefore ?? null, reason, note: input.note ?? null }, work) : work();
   });
-}
-
-function staleStock(expected: number, actual?: number): ValidationError {
-  const actualText = actual === undefined ? 'a different value' : String(actual);
-  return new ValidationError(
-    `Stock changed from expected ${expected} to ${actualText}. Refresh and retry / تغيّر المخزون، يرجى التحديث والمحاولة مجددًا`
-  );
 }

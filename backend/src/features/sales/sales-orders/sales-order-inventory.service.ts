@@ -1,3 +1,4 @@
+import { BranchStockService } from '../../inventory/branch-stock.service';
 import {
   Prisma,
   Role,
@@ -55,10 +56,11 @@ export class SalesOrderInventoryService {
     context: SalesRequestContext = {}
   ) {
     assertDeductionRole(user);
+    const selectedBranch = BranchStockService.writeBranch(context.branchScope);
     try {
       return await runFinancialTransaction(async (tx) => {
         const order = await SalesOrderInventoryRepository.findOrder(orderId, tx);
-        if (!order) throw new NotFoundError('Sales order not found');
+        if (!order || order.branchId !== selectedBranch) throw new NotFoundError('Sales order not found');
         if (!DEDUCTIBLE_STATUSES.has(order.fulfillmentStatus)) throw new SalesConflictError(ORDER_NOT_ELIGIBLE);
 
         const itemById = new Map(order.items.map((item) => [item.id, item]));
@@ -78,7 +80,8 @@ export class SalesOrderInventoryService {
           const product = await InventoryRepository.findProduct(item.productId, tx);
           if (!product) throw new NotFoundError('Product not found');
           if (!product.trackStock) throw new ValidationError(STOCK_NOT_TRACKED);
-          const opening = await InventoryRepository.findOpeningBalance(item.productId, tx);
+          const branchStock = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: item.productId, branchId: order.branchId } } });
+          const opening = branchStock?.openedAt ? { createdAt: branchStock.openedAt } : null;
           if (!opening) throw new ValidationError(ONBOARDING_REQUIRED);
           if (compareBusinessDates(
             prismaDateToBusinessDate(order.orderDate),
@@ -89,7 +92,7 @@ export class SalesOrderInventoryService {
           if (await SalesOrderInventoryRepository.findActiveFulfillmentForItem(item.id, tx)) {
             throw new SalesConflictError(ALREADY_DEDUCTED);
           }
-          const available = runningBalances.get(item.productId) ?? product.stockQuantity;
+          const available = runningBalances.get(item.productId) ?? await BranchStockService.quantity(tx, item.productId, order.branchId);
           if (available < item.quantity) throw insufficientStock(item.quantity, available);
           runningBalances.set(item.productId, available - item.quantity);
         }
@@ -110,23 +113,12 @@ export class SalesOrderInventoryService {
           const productId = item.productId!;
           const product = await InventoryRepository.findProduct(productId, tx);
           if (!product) throw new NotFoundError('Product not found');
-          const before = product.stockQuantity;
-          const after = before - item.quantity;
-          if (after < 0) throw insufficientStock(item.quantity, before);
-          const updated = await InventoryRepository.compareAndSetQuantity(productId, before, after, tx);
-          if (updated.count !== 1) throw staleStock(before);
-          const movement = await InventoryRepository.createMovement({
-            productId,
-            movementType: StockMovementType.SALE_FULFILLMENT,
-            quantityChange: -item.quantity,
-            quantityBefore: before,
-            quantityAfter: after,
-            reason,
-            note,
-            referenceType: 'SALES_ORDER_ITEM',
-            referenceId: item.id,
-            createdById: user.userId,
-          }, tx);
+          const result = await BranchStockService.change(tx, {
+            productId, branchId: order.branchId, quantityChange: -item.quantity,
+            movementType: StockMovementType.SALE_FULFILLMENT, userId: user.userId,
+            requireOpened: true, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: item.id,
+          });
+          const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
           const fulfillment = await SalesOrderInventoryRepository.createFulfillment({
             salesOrderId: order.id,
             salesOrderItemId: item.id,
@@ -166,6 +158,7 @@ export class SalesOrderInventoryService {
     context: SalesRequestContext = {}
   ) {
     assertRestorationRole(user);
+    BranchStockService.writeBranch(context.branchScope);
     const reason = normalizeRequiredReason(input.reason);
     const note = normalizeOptionalText(input.note);
     return runFinancialTransaction(async (tx) => {
@@ -211,6 +204,7 @@ export class SalesOrderInventoryService {
     tx: Prisma.TransactionClient
   ) {
     assertRestorationRole(user);
+    BranchStockService.writeBranch(context.branchScope);
     const reason = normalizeRequiredReason(reasonText);
     const fulfillments = await SalesOrderInventoryRepository.findActiveFulfillmentsForOrder(orderId, tx);
     if (!fulfillments.length) return [];
@@ -250,37 +244,16 @@ async function restoreFulfillments(
     return fulfillment;
   }).sort((left, right) => left.productId.localeCompare(right.productId) || left.id.localeCompare(right.id));
 
-  const runningBalances = new Map<string, number>();
-  for (const fulfillment of fulfillments) {
-    const product = await InventoryRepository.findProduct(fulfillment.productId, tx);
-    if (!product) throw new NotFoundError('Product not found');
-    const before = runningBalances.get(fulfillment.productId) ?? product.stockQuantity;
-    const after = before + fulfillment.quantity;
-    assertStockCeiling(after);
-    runningBalances.set(fulfillment.productId, after);
-  }
-
   const results: RestoredFulfillment[] = [];
   for (const fulfillment of fulfillments) {
     const product = await InventoryRepository.findProduct(fulfillment.productId, tx);
     if (!product) throw new NotFoundError('Product not found');
-    const before = product.stockQuantity;
-    const after = before + fulfillment.quantity;
-    assertStockCeiling(after);
-    const updated = await InventoryRepository.compareAndSetQuantity(fulfillment.productId, before, after, tx);
-    if (updated.count !== 1) throw staleStock(before);
-    const movement = await InventoryRepository.createMovement({
-      productId: fulfillment.productId,
-      movementType: StockMovementType.SALE_CANCEL_RESTORE,
-      quantityChange: fulfillment.quantity,
-      quantityBefore: before,
-      quantityAfter: after,
-      reason,
-      note,
-      referenceType: 'SALES_ORDER_ITEM',
-      referenceId: fulfillment.salesOrderItemId,
-      createdById: user.userId,
-    }, tx);
+    const result = await BranchStockService.change(tx, {
+      productId: fulfillment.productId, originalMovementId: fulfillment.stockMovementId,
+      quantityChange: fulfillment.quantity, movementType: StockMovementType.SALE_CANCEL_RESTORE,
+      userId: user.userId, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: fulfillment.salesOrderItemId,
+    });
+    const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
     const reversed = await SalesOrderInventoryRepository.reverseFulfillment(fulfillment.id, {
       reversalStockMovementId: movement.id,
       reversedAt: new Date(),

@@ -12,6 +12,8 @@ import {
 } from './inventory.validator';
 
 const contextFrom = (req: Request) => ({
+  branchScope: req.branchScope,
+  phoneAction: req.headers['x-homeconnect-mobile-gateway'] === '1' || req.user?.pinConfirmed === true,
   requestId: typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : null,
   ipAddress: req.ip ?? null,
 });
@@ -68,6 +70,8 @@ export class InventoryController {
       const { productId } = req.params;
       const input = req.body;
       const common = {
+        stockScope: input.stockScope,
+        idempotencyKey: input.idempotencyKey,
         quantity: input.quantity,
         expectedBefore: input.expectedBefore,
         reason: input.reason,

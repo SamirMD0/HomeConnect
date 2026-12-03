@@ -1,4 +1,5 @@
 import { Role, StockMovementType } from '@prisma/client';
+import type { BranchScope } from '../branches/branch-scope';
 
 export const INVENTORY_QUANTITY_LIMIT = 100_000;
 
@@ -28,11 +29,15 @@ export interface InventoryUser {
 }
 
 export interface InventoryRequestContext {
+  branchScope?: BranchScope;
+  phoneAction?: boolean;
   requestId?: string | null;
   ipAddress?: string | null;
 }
 
 export interface StockMovementBaseInput {
+  stockScope?: 'BRANCH';
+  idempotencyKey?: string;
   quantity: number;
   expectedBefore?: number;
   reason: string;
@@ -100,6 +105,8 @@ export interface BatchVerifyOpeningCountInput {
 }
 
 export type BatchOnboardingSkipReason =
+  | 'UNASSIGNED_STOCK'
+  | 'BRANCH_HAS_STOCK'
   | 'ALREADY_ONBOARDED'
   | 'PRODUCT_NOT_FOUND'
   | 'PRODUCT_ARCHIVED';
@@ -115,7 +122,7 @@ export interface BatchOnboardingValidItem {
 }
 
 export interface BatchOnboardingWrittenItem extends BatchOnboardingValidItem {
-  movementId: string;
+  movementId: string | null;
 }
 
 export interface BatchOnboardingDryRunResult {

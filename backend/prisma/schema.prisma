@@ -403,6 +403,7 @@ enum RepairStatus {
 }
 
 model User {
+  stockActionReceipts StockActionReceipt[]
   branchStockOpenings ProductBranchStock[] @relation("BranchStockOpenedBy")
   id                  String    @id @default(uuid()) @db.Uuid
   username            String    @unique
@@ -1171,6 +1172,17 @@ model ProductBranchStock {
   @@id([productId, branchId])
   @@index([branchId])
   @@map("product_branch_stock")
+}
+
+model StockActionReceipt {
+  id String @id
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  fingerprint String
+  result Json
+  createdAt DateTime @default(now())
+
+  @@map("stock_action_receipts")
 }
 
 model StockMovement {

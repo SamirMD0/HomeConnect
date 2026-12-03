@@ -1,3 +1,4 @@
+import { BranchStockService } from '../../inventory/branch-stock.service';
 import {
   DebtStatus,
   InstallmentPlanStatus,
@@ -86,7 +87,7 @@ export class SalesReturnReversalsService {
    */
   static async reverse(id: string, input: ReverseReturnInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
     assertSalesAdmin(user);
-    writeBranch(scope);
+    BranchStockService.writeBranch(scope);
     try {
       const reversed = await runFinancialTransaction(async (tx) => {
         const original = await SalesReturnsRepository.findById(id, tx);
@@ -247,24 +248,24 @@ async function takeUnitsBackOut(
   tx: Prisma.TransactionClient
 ) {
   const restocked = original.items.filter((item) => item.stockMovementId);
-  for (const productId of new Set(restocked.map((item) => item.productId!))) {
-    const quantity = restocked.filter((item) => item.productId === productId).reduce((sum, item) => sum + item.quantity, 0);
-    const movements = await tx.stockMovement.findMany({
-      where: { id: { in: restocked.filter((item) => item.productId === productId).map((item) => item.stockMovementId!) } },
-      select: { quantityBefore: true, createdAt: true },
-    });
-    const shelfBefore = Math.min(...movements.map((movement) => movement.quantityBefore));
-    const since = new Date(Math.max(...movements.map((movement) => movement.createdAt.getTime())));
+  const groups = new Map<string, { productId: string; branchId: string | null; quantity: number; before: number; since: Date; name: string }>();
+  for (const item of restocked) {
+    const movement = await tx.stockMovement.findUniqueOrThrow({ where: { id: item.stockMovementId! } });
+    const key = `${item.productId}:${movement.branchId ?? 'unassigned'}`;
+    const group = groups.get(key);
+    groups.set(key, { productId: item.productId!, branchId: movement.branchId, quantity: (group?.quantity ?? 0) + item.quantity,
+      before: Math.min(group?.before ?? movement.quantityBefore, movement.quantityBefore),
+      since: new Date(Math.max(group?.since.getTime() ?? 0, movement.createdAt.getTime())), name: item.productNameSnapshot });
+  }
+  for (const group of groups.values()) {
+    await BranchStockService.assertAccess(tx, user.userId, group.branchId, true);
     const sold = await tx.stockMovement.aggregate({
-      where: { productId, createdAt: { gt: since }, movementType: { in: [StockMovementType.SALE_FULFILLMENT, StockMovementType.SALE_CANCEL_RESTORE] } },
+      where: { productId: group.productId, branchId: group.branchId, createdAt: { gt: group.since }, movementType: { in: [StockMovementType.SALE_FULFILLMENT, StockMovementType.SALE_CANCEL_RESTORE] } },
       _sum: { quantityChange: true },
     });
-    const product = await InventoryRepository.findProduct(productId, tx);
-    if (!product) throw new NotFoundError('Product not found');
-    if (-(sold._sum.quantityChange ?? 0) > shelfBefore || product.stockQuantity < quantity) {
-      throw new SalesConflictError(
-        `${restocked.find((item) => item.productId === productId)!.productNameSnapshot}: the returned units were already sold again, so this return cannot be reversed. / تم بيع القطع المرتجعة من جديد، ولا يمكن عكس هذا المرتجع.`
-      );
+    const available = await BranchStockService.quantity(tx, group.productId, group.branchId);
+    if (-(sold._sum.quantityChange ?? 0) > group.before || available < group.quantity) {
+      throw new SalesConflictError(`${group.name}: the returned units were already sold again, so this return cannot be reversed. / تم بيع القطع المرتجعة من جديد، ولا يمكن عكس هذا المرتجع.`);
     }
   }
 
@@ -274,16 +275,13 @@ async function takeUnitsBackOut(
     if (item.stockMovementId && item.productId) {
       const product = await InventoryRepository.findProduct(item.productId, tx);
       if (!product) throw new NotFoundError('Product not found');
-      const before = product.stockQuantity;
-      const after = before - item.quantity;
-      const changed = await InventoryRepository.compareAndSetQuantity(product.id, before, after, tx);
-      if (changed.count !== 1) throw new SalesConflictError('Stock changed; retry the reversal');
-      const movement = await InventoryRepository.createMovement({
-        productId: product.id, movementType: StockMovementType.SALE_RETURN_REVERSAL,
-        quantityChange: -item.quantity, quantityBefore: before, quantityAfter: after,
-        reason: `Return reversed ${header.returnNumber} / عكس مرتجع ${header.returnNumber}`, note: null,
-        referenceType: 'SALES_RETURN_ITEM', referenceId: item.id, createdById: user.userId,
-      }, tx);
+      const result = await BranchStockService.change(tx, {
+        productId: product.id, originalMovementId: item.stockMovementId, quantityChange: -item.quantity,
+        movementType: StockMovementType.SALE_RETURN_REVERSAL, userId: user.userId,
+        reason: `Return reversed ${header.returnNumber} / عكس مرتجع ${header.returnNumber}`,
+        referenceType: 'SALES_RETURN_ITEM', referenceId: item.id,
+      });
+      const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
       stockMovementId = movement.id;
       results.push({ productId: product.id, quantity: -item.quantity, before, after, movementId: movement.id });
     }

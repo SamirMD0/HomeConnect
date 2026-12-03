@@ -109,6 +109,7 @@ export function createMobileApiGateway(port = Number(process.env.PORT || 3001)):
     // Phone-sent Cookie and X-Refresh-Token never enter the general whitelist.
     const token = req.headers['x-refresh-token'];
     if ((refresh || logout) && cookieValue(token)) headers.cookie = `refreshToken=${token}`;
+    headers['x-homeconnect-mobile-gateway'] = '1';
     const upstream = http.request(
       { hostname: '127.0.0.1', port, method: req.method, path: req.originalUrl, headers },
       (response) => {

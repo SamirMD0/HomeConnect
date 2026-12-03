@@ -176,36 +176,6 @@ export class InventoryRepository {
     });
   }
 
-  static compareAndSetQuantity(
-    productId: string,
-    quantityBefore: number,
-    quantityAfter: number,
-    tx: Prisma.TransactionClient
-  ) {
-    return tx.product.updateMany({
-      where: { id: productId, trackStock: true, stockQuantity: quantityBefore },
-      data: { stockQuantity: quantityAfter },
-    });
-  }
-
-  static setVerifiedOpeningCount(
-    productId: string,
-    verifiedCount: number,
-    updatedById: string,
-    tx: Prisma.TransactionClient
-  ) {
-    return tx.product.update({
-      where: { id: productId },
-      data: { trackStock: true, stockQuantity: verifiedCount, updatedById },
-      select: inventoryProductSelect,
-    });
-  }
-
-  /** Append-only by construction: this repository exposes create, never update or delete. */
-  static createMovement(data: CreateMovementData, tx: Prisma.TransactionClient) {
-    return tx.stockMovement.create({ data, include: movementInclude });
-  }
-
   static async listMovements(input: MovementListInput = {}) {
     const page = input.page ?? 1;
     const pageSize = input.pageSize ?? 25;

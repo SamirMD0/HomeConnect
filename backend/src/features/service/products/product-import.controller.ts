@@ -8,6 +8,7 @@ import type {
 } from './product-import.validator';
 
 const contextFrom = (req: Request) => ({
+  branchScope: req.branchScope,
   requestId: typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : null,
   ipAddress: req.ip ?? null,
 });

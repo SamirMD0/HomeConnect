@@ -13,6 +13,7 @@ import {
 import { requireServiceAdmin } from '../service/authorization/service-policy';
 
 export const inventoryRoutes = Router();
+inventoryRoutes.use(branchScopeMiddleware);
 inventoryRoutes.use('/receivings', branchScopeMiddleware, recordScopeGuard('receiving'), supplierReceivingsRoutes);
 
 inventoryRoutes.get('/onboarding/pending', validate(onboardingWorklistSchema, 'query'), InventoryController.pendingOnboarding);

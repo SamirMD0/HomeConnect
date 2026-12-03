@@ -1,12 +1,12 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { scanSqlForUnsafeStatements } from '../src/features/maintenance/sql-safety-scanner';
 import { splitSqlStatements } from '../src/features/maintenance/sql-statement-splitter';
 
-const names = ['20261203090000_branch_stock_movement_types', '20261203090100_branch_stock_balances'];
+const names = readdirSync(join(process.cwd(), 'backend/prisma/migrations')).filter((name) => name.startsWith('20261203')).sort();
 const sql = (name: string) => readFileSync(join(process.cwd(), 'backend/prisma/migrations', name, 'migration.sql'), 'utf8');
 const authorized = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1';
 const database = authorized ? describe : describe.skip;

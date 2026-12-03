@@ -19,6 +19,8 @@ const wiredMovementSchema = z.enum([
 
 export const inventoryProductParamsSchema = z.object({ productId: uuidSchema });
 export const stockMovementSchema = z.object({
+  stockScope: z.literal('BRANCH').optional(),
+  idempotencyKey: z.string().min(8).max(128).optional(),
   movementType: wiredMovementSchema,
   quantity: z.number().int('Quantity must be a whole number').min(0).max(INVENTORY_QUANTITY_LIMIT),
   expectedBefore: expectedBeforeSchema,

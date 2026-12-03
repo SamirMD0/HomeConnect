@@ -7,6 +7,7 @@ export class SalesOrderInventoryRepository {
       select: {
         id: true,
         orderNumber: true,
+        branchId: true,
         orderDate: true,
         fulfillmentStatus: true,
         items: {

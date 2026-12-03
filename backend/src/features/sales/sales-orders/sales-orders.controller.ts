@@ -26,7 +26,8 @@ import type {
   UpdateSalesOrderItemInput,
 } from './sales-orders.validator';
 
-const contextFrom = (req: { headers: Request['headers']; ip?: string }) => ({
+const contextFrom = (req: { headers: Request['headers']; ip?: string; branchScope?: Request['branchScope'] }) => ({
+  branchScope: req.branchScope,
   requestId: typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'] : null,
   ipAddress: req.ip ?? null,
 });

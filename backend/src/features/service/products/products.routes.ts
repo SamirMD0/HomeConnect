@@ -25,6 +25,7 @@ import { ProductImportController } from './product-import.controller';
 import { commitProductImportSchema, createProductImportSchema, productImportParamsSchema, updateProductImportSchema } from './product-import.validator';
 
 export const productsRoutes = Router();
+productsRoutes.use(branchScopeMiddleware);
 
 productsRoutes.get('/', validate(productListQuerySchema, 'query'), ProductsController.list);
 productsRoutes.post('/', validate(createProductSchema), ProductsController.create);
