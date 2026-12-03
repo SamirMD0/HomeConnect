@@ -1,4 +1,6 @@
-import { renderToStaticMarkup } from 'react-dom/server';
+import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SupplierReceivingForm, createReceivingAndNavigate, receivingDetailPath, receivingErrorMessage, receivingPrefillFromRouteState, toCreateReceivingInput, validateReceivingForm, type ReceivingFormValues } from './components/SupplierReceivingForm';
@@ -347,3 +349,8 @@ describe('supplier receiving frontend', () => {
     expect(apiMock.get).toHaveBeenCalledWith('/inventory/receivings/duplicate-check', { params: { supplierId: 'supplier-1', referenceNumber: 'INV-1' } });
   });
 });
+
+function renderToStaticMarkup(node: ReactNode) {
+  const branch = { id: 'branch-a', name: 'Fixture branch A', code: 'A', isActive: true, address: null, phone: null };
+  return renderMarkup(<BranchScopeContext.Provider value={{ ready: true, branches: [branch], selectedBranch: branch, selection: { kind: 'branch', branchId: branch.id }, select: () => undefined }}>{node}</BranchScopeContext.Provider>);
+}

@@ -1,4 +1,5 @@
 import { Prisma, Role } from '@prisma/client';
+import { receivingMovementRelation, serializeMovement } from './inventory.repository';
 import { prisma } from '../../lib/prisma';
 import { AuthorizationError, NotFoundError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
@@ -65,7 +66,7 @@ export class StockReadService {
       return [product.id, {
         quantity, total: policy.admin ? product.stockQuantity : permittedTotal,
         ...(policy.admin ? { unassigned: product.unassignedQuantity, inTransit: transitByProduct.get(product.id) ?? 0 } : {}),
-        branches: policy.branches.filter((branch) => !policy.admin || rows.has(branch.id) || policy.branchIds.length === 1 && branch.id === policy.branchIds[0]).map((branch) => ({
+        branches: policy.branches.map((branch) => ({
           branchId: branch.id, name: branch.name, isActive: branch.isActive, quantity: rows.get(branch.id)?.quantity ?? 0, openedAt: rows.get(branch.id)?.openedAt?.toISOString() ?? null,
         })),
       }];
@@ -86,10 +87,10 @@ export class StockReadService {
     };
     const page = input.page ?? 1, pageSize = input.pageSize ?? 25;
     const [items, total] = await Promise.all([
-      prisma.stockMovement.findMany({ where, include: { branch: { select: { id: true, name: true } }, product: { select: { id: true, sku: true, name: true } }, createdBy: { select: { id: true, fullName: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.stockMovement.findMany({ where, include: { branch: { select: { id: true, name: true } }, product: { select: { id: true, sku: true, name: true } }, createdBy: { select: { id: true, fullName: true, username: true } }, supplierReceivingItem: receivingMovementRelation, supplierReceivingItemReversal: receivingMovementRelation, salesFulfillmentMovement: { select: { salesOrder: { select: { id: true, orderNumber: true } } } }, salesFulfillmentReversalMovement: { select: { salesOrder: { select: { id: true, orderNumber: true } } } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
       prisma.stockMovement.count({ where }),
     ]);
-    return { items: items.map((row) => ({ ...row, receivingMetadata: null })), total, page, pageSize };
+    return { items: items.map(serializeMovement), total, page, pageSize };
   }
 
   static async products(input: { search?: string; page?: number; pageSize?: number }, viewer: Viewer, scope: BranchScope, lowOnly = false, onboardingOnly = false) {

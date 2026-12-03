@@ -25,7 +25,7 @@ const movementInclude = {
   },
 } satisfies Prisma.StockMovementInclude;
 
-const receivingMovementRelation = {
+export const receivingMovementRelation = {
   select: {
     id: true,
     receiving: {
@@ -449,7 +449,7 @@ export interface ReceivingMovementMetadata {
 type ReceivingRelationKey = 'supplierReceivingItem' | 'supplierReceivingItemReversal';
 type WithReceivingRelations<T> = T & Partial<Record<ReceivingRelationKey, ReceivingRelationPayload | null>>;
 
-function serializeMovement<T extends object>(movement: T): Omit<T, ReceivingRelationKey> & { receivingMetadata: ReceivingMovementMetadata | null } {
+export function serializeMovement<T extends object>(movement: T): Omit<T, ReceivingRelationKey> & { receivingMetadata: ReceivingMovementMetadata | null } {
   const source = movement as WithReceivingRelations<T>;
   const relation = source.supplierReceivingItem ?? source.supplierReceivingItemReversal;
   const rest = { ...source } as WithReceivingRelations<T>;

@@ -81,7 +81,7 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
     signedMoney('Net cash flow', 'netCashFlow'), signedMoney('Running total', 'cumulativeNet'),
   ];
   if (slice === 'inventory-valuation') return [
-    ...productColumns(), count('On hand', 'onHand'), nullableMoney('Unit cost', 'unitCost'),
+    text('Branch / location', 'branchName'), ...productColumns(), count('On hand', 'onHand'), nullableMoney('Unit cost', 'unitCost'),
     nullableMoney('Stock value (cost)', 'stockValue'), nullableMoney('Unit price', 'unitPrice'), nullableMoney('Retail value', 'retailValue'),
   ];
   if (slice === 'inventory-low-stock') return [
@@ -256,7 +256,7 @@ export function summariesFor(
     profit: [['Net sales (ex VAT)', 'netSales', true], ['Cost of goods', 'costOfGoods', true], ['Gross profit', 'grossProfit', true], ['Margin %', 'marginPercent'], ['Products without a cost', 'productsWithoutCost']],
     'sales-by-customer': [['Customers', 'customerCount'], ['Orders', 'orderCount'], ['Sales', 'sales', true], ['Paid', 'paid', true], ['Still owed', 'stillOwed', true]],
     'cash-flow': [['Money in', 'moneyIn', true], ['Money out', 'moneyOut', true], ['Net cash flow', 'netCashFlow', true], ['Paid to suppliers', 'supplierPayments', true], ['Refunded to customers', 'customerRefunds', true]],
-    'inventory-valuation': [['Products in stock', 'productCount'], ['Units on hand', 'unitsOnHand'], ['Stock value (cost)', 'stockValue', true], ['Retail value', 'retailValue', true], ['Potential profit', 'potentialProfit', true], ['Products without a cost', 'productsWithoutCost']],
+    'inventory-valuation': [['Products in stock', 'productCount'], ['Units on hand', 'unitsOnHand'], ['In transit (outside on-hand)', 'inTransitUnits'], ['Stock value (cost)', 'stockValue', true], ['Retail value', 'retailValue', true], ['Potential profit', 'potentialProfit', true], ['Products without a cost', 'productsWithoutCost']],
     'inventory-low-stock': [['Products to reorder', 'count'], ['Out of stock', 'outOfStock'], ['Suggested units', 'suggestedUnits'], ['Estimated cost', 'estimatedCost', true]],
     'suppliers-paid': [['Suppliers paid', 'count'], ['Payments', 'paymentCount'], ['Paid', 'paid', true], ['New bills', 'billed', true], ['Still owed', 'closingBalance', true]],
     'suppliers-not-paid': [['Suppliers not paid', 'count'], ['Owed at start', 'openingBalance', true], ['New bills', 'billed', true], ['Still owed', 'closingBalance', true]],

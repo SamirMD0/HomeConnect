@@ -5,6 +5,7 @@ import { SupplierBills } from '../../../suppliers/components/SupplierBills';
 import { Badge } from '../../../../components/ui';
 import type { SupplierTransactionPrefill } from '../../../suppliers/components/SupplierTransactionFormDialog';
 import type { SupplierReceiving, SupplierReceivingItem } from '../types/supplier-receiving.types';
+import { StockScopeNote, useStockBranch } from '../../components/BranchStock';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useSupplierReceiving } from '../hooks/useSupplierReceivings';
 import { ReceivingMetadataDialog } from '../components/ReceivingMetadataDialog';
@@ -27,6 +28,7 @@ export const SupplierReceivingDetailPage: React.FC = () => {
   const { receivingId = '' } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const stockScope = useStockBranch();
   const query = useSupplierReceiving(receivingId);
   useRecordBranch(branchIdOf(query.data));
   const [editing, setEditing] = useState(false);
@@ -49,13 +51,14 @@ export const SupplierReceivingDetailPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canCorrect && <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700"><PencilLine className="h-4 w-4" />Correct reference &amp; note / تعديل المرجع والملاحظة</button>}
-          {canCorrect && <button type="button" onClick={() => setVoiding(true)} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700"><Ban className="h-4 w-4" />Void receiving / إلغاء الإدخال</button>}
+          {canCorrect && <button type="button" disabled={!stockScope.canWrite} onClick={() => setVoiding(true)} className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700"><Ban className="h-4 w-4" />Void receiving / إلغاء الإدخال</button>}
           {canRecordSupplierDebt && <button type="button" onClick={() => navigate(`/suppliers/${receiving.supplierId}`, { state: { prefillTransaction: supplierDebtPrefillForReceiving(receiving) } })} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"><ReceiptText className="h-4 w-4" />Record supplier debt / تسجيل دين للمورد</button>}
           {linkedTransaction && receiving.supplierId && <Link to={`/suppliers/${receiving.supplierId}`} className="inline-flex items-center gap-2 rounded-lg border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-800"><ReceiptText className="h-4 w-4" />View linked supplier debt / عرض دين المورد المرتبط</Link>}
         </div>
       </div>
     </header>
 
+    <StockScopeNote />
     {voided
       ? <div role="status" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
           <p className="flex items-center gap-2 font-semibold"><Ban className="h-5 w-5" />This receiving was voided and its stock has been reversed / تم إلغاء هذا المستند وعُكس مخزونه</p>

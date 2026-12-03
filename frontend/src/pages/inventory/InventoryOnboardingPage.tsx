@@ -1,4 +1,4 @@
-import React, { FormEvent, useState } from 'react';
+import React, { FormEvent, useEffect, useState } from 'react';
 import axios from 'axios';
 import { ArrowLeft, ClipboardCheck, Search, ShieldCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -25,6 +25,7 @@ import {
   updateOnboardingSelection,
   validateOnboardingSelection,
 } from '../../features/inventory/utils/onboarding-batch';
+import { StockScopeNote, useStockBranch } from '../../features/inventory/components/BranchStock';
 import { useAuth } from '../../hooks/useAuth';
 
 interface PreviewSnapshot {
@@ -35,6 +36,7 @@ interface PreviewSnapshot {
 
 export const InventoryOnboardingPage: React.FC = () => {
   const { user } = useAuth();
+  const scope = useStockBranch();
   const [search, setSearch] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [page, setPage] = useState(1);
@@ -49,6 +51,7 @@ export const InventoryOnboardingPage: React.FC = () => {
   const worklist = usePendingOnboarding({ search, includeArchived, page, pageSize });
   const previewMutation = useBatchOnboarding();
   const writeMutation = useBatchOnboarding();
+  useEffect(() => { setSelection(new Map()); setPreview(null); setWriteResult(null); setServerError(''); }, [scope.branchId]);
   const counts = onboardingSelectionCounts(selection);
   const invalidIds = new Set(issues.map((issue) => issue.productId));
   const currentPreview = preview && onboardingPreviewMatches(selection, preview.signature) ? preview : null;
@@ -122,6 +125,7 @@ export const InventoryOnboardingPage: React.FC = () => {
     }
   };
 
+  if (!scope.canWrite) return <StockScopeNote />;
   if (user?.role !== 'ADMIN') return <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-amber-900">Administrators only / للمسؤولين فقط</div>;
 
   const nameFor = (productId: string) => selection.get(productId)?.product.name ?? resultNames.get(productId) ?? productId;
