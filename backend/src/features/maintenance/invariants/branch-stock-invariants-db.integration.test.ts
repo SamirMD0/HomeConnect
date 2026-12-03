@@ -65,4 +65,17 @@ database('branch stock invariants catch planted bad data', () => {
     expect(rows.find(row => row.location === 'UNASSIGNED')?.onHand).toBe(2);
     expect((await checks()).filter(check => check.kind === 'INVARIANT').every(check => check.count === 0)).toBe(true);
   });
+  it('detects a received document whose positive receipt has no matching in movement', async () => {
+    const rollback = new Error('rollback');
+    await expect(db.$transaction(async tx => {
+      const id = randomUUID();
+      const out = await BranchStockService.change(tx, { productId, branchId, quantityChange: -1, movementType: 'TRANSFER_OUT', userId, reason: 'Planted document', referenceType: 'STOCK_TRANSFER_LINE', referenceId: id });
+      await tx.stockTransfer.create({ data: { number: id, idempotencyKey: id, requestFingerprint: id, fromBranchId: branchId, toBranchId: destination, createdById: userId, status: 'RECEIVED', sentAt: new Date(), sentById: userId, receivedAt: new Date(), receivedById: userId, receiveFingerprint: id, items: { create: { id, productId, quantity: 1, receivedQuantity: 1, shortQuantity: 0, outMovementId: out.movement!.id } } } });
+      const result = await checks(tx);
+      expect(result.find(check => check.key === 'TRANSFER_HAS_MOVEMENTS')?.count).toBe(1);
+      expect(result.find(check => check.key === 'IN_TRANSIT_EQUALS_MOVEMENTS')?.count).toBe(1);
+      throw rollback;
+    })).rejects.toBe(rollback);
+  });
+
 });

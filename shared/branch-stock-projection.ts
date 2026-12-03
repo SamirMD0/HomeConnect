@@ -2,6 +2,15 @@ export interface BranchQuantity { branchId: string; quantity: number; openedAt?:
 type Data = Record<string, any>;
 const status = (product: Data, quantity: number) => !product.trackStock ? 'NOT_TRACKED' : quantity === 0 ? 'OUT_OF_STOCK' : product.lowStockThreshold != null && quantity <= product.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK';
 
+/** Old cached stock snapshots cannot be safely scoped until the PC refreshes
+ * them. Staff receive a tombstone at the same revision, then the next snapshot
+ * restores the shared catalogue product with its allowed quantities. */
+export function canDeliverProductStock(value: unknown, role: string): boolean {
+  if (role === 'ADMIN' || !value || typeof value !== 'object') return true;
+  const product = value as Data;
+  return Array.isArray(product.branchQuantities) || (product.stockQuantity === undefined && product.inventory?.product?.stockQuantity === undefined);
+}
+
 /** The relay retains the PC's total. Per-device projection removes balances and
  * history outside that device's grants, including for ACCOUNTANT. */
 export function deviceStockProjection<T>(value: T, branchIds: readonly string[], role: string): T {

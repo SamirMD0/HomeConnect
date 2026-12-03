@@ -28,6 +28,8 @@ vi.mock('../../lib/prisma', () => ({
   activityLogModel: {},
 }));
 
+vi.mock('../../middleware/branch-scope.middleware', () => ({ branchScopeMiddleware: (req: { branchScope?: unknown }, _res: unknown, next: () => void) => { req.branchScope = { mode: 'single', branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] }; next(); } }));
+
 import { app } from '../../app';
 
 const secret = process.env.JWT_SECRET!;
@@ -93,7 +95,7 @@ describe('inventory routes', () => {
     expect(pending.status).toBe(200);
     expect(service.getPendingOnboarding).toHaveBeenCalledWith(expect.objectContaining({
       search: 'Fan', includeArchived: false, page: 2, pageSize: 50,
-    }));
+    }), expect.objectContaining({ role: 'EMPLOYEE' }), expect.objectContaining({ mode: 'single' }));
   });
 
   it('protects batch onboarding at the route and service boundary and uses dry-run status 200', async () => {

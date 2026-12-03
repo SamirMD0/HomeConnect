@@ -34,3 +34,16 @@
 8. **Verification:** Search all remaining direct writers. Run touched-file tests, type checks, build, and local AST-only `graphify update .`. Record exact commands, skips, screenshots, decisions and writer coverage in the final review report.
 
 Each task follows failing test → expected failure → minimal implementation → passing targeted test → build/type check → commit. No separate approval is needed between commits under the owner's continuation.
+
+
+## Verification record
+
+Steps 1–7 are committed in the specified order. Step 8 includes the final review report, all writer coverage, fixture screenshots and local graph update.
+
+- Final targeted root manifest: 38 files, 522 tests passed.
+- Targeted phone stock/cache/outbox tests: 5 files, 48 tests passed.
+- Production build, current backend emit, desktop/relay/phone typechecks and whitespace checks passed.
+- Screens at 1440px and 900px, plus RTL product, placement and transfer captures, passed fixture browser checks.
+- See `docs/reviews/phase2a/review.md` for commands, resolved failures, exclusions, decisions and skill provenance.
+
+Final local AST graph update: 15,117 nodes, 46,880 edges, 516 communities; no semantic extraction or API backend. Graph output is ignored local working data.

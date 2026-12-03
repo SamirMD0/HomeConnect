@@ -21,7 +21,7 @@ export const ProductInventoryPanel: React.FC<{ productId: string }> = ({ product
   if (inventory.isError || !data) return <StockError error={inventory.error} />;
   const unassigned = (data.stock?.unassigned ?? 0) > 0;
   const canOpen = scope.canWrite && !unassigned && data.product.stockQuantity === 0;
-  const canCount = scope.canWrite && data.product.trackStock && (data.onboardingStatus === 'ONBOARDED' || !unassigned);
+  const canCount = scope.canWrite && data.product.trackStock && (data.onboardingStatus === 'ONBOARDED' || !unassigned && data.product.stockQuantity > 0);
   const onboarded = data.onboardingStatus === 'ONBOARDED';
   const actions: Array<{ type: WiredStockMovementType; label: string; icon: React.ElementType; admin?: boolean }> = [
     { type: 'MANUAL_ADD', label: 'Add / إضافة', icon: PackagePlus },

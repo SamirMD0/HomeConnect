@@ -1,3 +1,4 @@
+import { prisma } from '../../lib/prisma';
 import { StockReadService } from './stock-read.service';
 import type { BranchScope } from '../branches/branch-scope';
 import { businessDateStartInstant, todayInBusinessTimezone } from '../financial/domain/business-date';
@@ -122,7 +123,7 @@ export class InventoryService {
       lowStockProducts: all.items.filter(p => p.stockStatus === 'LOW_STOCK').length,
       outOfStockProducts: all.items.filter(p => p.stockStatus === 'OUT_OF_STOCK').length,
       totalUnits: all.items.filter(p => p.trackStock).reduce((sum,p) => sum + p.stockQuantity, 0),
-      unassignedUnits: all.items.reduce((sum,p) => sum + (p.stock.unassigned ?? 0), 0),
+      ...(policy.admin ? { unassignedUnits: (await prisma.product.aggregate({ _sum: { unassignedQuantity: true } }))._sum.unassignedQuantity ?? 0 } : {}),
       movementsToday: today.total,
       ordersAwaitingStockDeduction: awaiting.length, recentMovements: recent.items };
   }
@@ -161,13 +162,13 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
   if (direction === 'COUNT') assertStockCountTarget(input.quantity); else assertMovementQuantity(input.quantity);
   const syncId = input.referenceType === SYNC_ACTION_REFERENCE ? input.referenceId : null;
   return runFinancialTransaction(async tx => {
-    await BranchStockService.assertAccess(tx, user.userId, branchId);
+    const actor = await BranchStockService.assertAccess(tx, user.userId, branchId);
     if (syncId) {
       const old = await tx.stockMovement.findFirst({ where: { productId, referenceType: SYNC_ACTION_REFERENCE, referenceId: syncId, createdById: user.userId } });
       if (old) {
         const product = await InventoryRepository.findProduct(productId, tx);
         if (!product) throw new NotFoundError('Product not found');
-        return { changed: true as const, message: null, product: { ...product, stockQuantity: await BranchStockService.quantity(tx, productId, branchId) }, movement: old };
+        return { changed: true as const, message: null, product: { ...product, stockQuantity: await BranchStockService.quantity(tx, productId, branchId) }, movement: old.branchId === null && actor.role !== 'ADMIN' ? null : old };
       }
     }
     const work = async () => {
@@ -176,15 +177,13 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
       if (direction === 'COUNT' && (syncId || context.phoneAction) && input.stockScope !== 'BRANCH' && (await tx.branch.count() > 1 || current.unassignedQuantity > 0)) {
         throw new ValidationError('Update the phone app before counting stock.');
       }
-      if (context.phoneAction && !syncId && input.stockScope !== 'BRANCH' && direction !== 'COUNT' && input.expectedBefore !== undefined && input.expectedBefore !== current.stockQuantity) {
-        throw new ValidationError('Stock changed. Refresh and try again. / تغيّر المخزون. حدّث الصفحة وحاول مجددًا.');
-      }
       const result = await BranchStockService.change(tx, {
         productId, branchId, userId: user.userId, reason, note: input.note, movementType,
         ...(direction === 'COUNT' ? { targetQuantity: input.quantity } : { quantityChange: direction === 'ADD' ? input.quantity : -input.quantity, requireOpened: true }),
-        // Old phones compared against the shop-wide total. A delta remains safe,
-        // but that total must never be compared with one branch's balance.
-        expectedBefore: (syncId || context.phoneAction) && input.stockScope !== 'BRANCH' && direction !== 'COUNT' ? undefined : input.expectedBefore,
+        // Queued legacy cloud deltas carry the old master expectation; their
+        // action reference provides durable replay protection. LAN reads now
+        // return a branch balance, so unmarked LAN deltas use that expectation.
+        expectedBefore: syncId && input.stockScope !== 'BRANCH' && direction !== 'COUNT' ? undefined : input.expectedBefore,
         referenceType: input.referenceType, referenceId: input.referenceId,
       });
       const product = await InventoryRepository.findProduct(productId, tx);

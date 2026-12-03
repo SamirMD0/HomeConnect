@@ -138,4 +138,36 @@ database('one branch stock writer', () => {
     await InventoryService[method](id, { quantity: 2, reason, stockScope: 'BRANCH' }, { userId: admin, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [a] } });
     expect(await balance(id)).toEqual({ total: expected + 13, unassigned: 0, a: expected, b: 13 });
   });
+  it('requires an explicit first opening for an empty branch; a count can open an existing positive receiving balance', async () => {
+    const id = await product(); const service = await writer();
+    await expect(runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, targetQuantity: 2, movementType: 'STOCK_COUNT', userId: admin, reason }))).rejects.toMatchObject({ code: 'BRANCH_OPENING_REQUIRED' });
+    expect(await balance(id)).toEqual({ total: 0, unassigned: 0, a: 0, b: 0 });
+    await runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, quantityChange: 4, movementType: 'PURCHASE_RECEIPT', userId: admin, reason }));
+    await runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, targetQuantity: 3, movementType: 'STOCK_COUNT', userId: admin, reason }));
+    expect((await db.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId: id, branchId: a } } })).openedAt).not.toBeNull();
+    expect(await balance(id)).toEqual({ total: 3, unassigned: 0, a: 3, b: 0 });
+  });
+
+  it('replays a pre-upgrade phone add after adding the optional marker without exposing its old global balance to staff', async () => {
+    const id = await product(14), service = await writer(), actionId = randomUUID();
+    await db.stockMovement.create({ data: { productId: id, movementType: 'OPENING_BALANCE', quantityChange: 13, quantityBefore: 0, quantityAfter: 13, reason, createdById: admin } });
+    await db.stockMovement.create({ data: { productId: id, movementType: 'MANUAL_ADD', quantityChange: 1, quantityBefore: 13, quantityAfter: 14, reason, createdById: employee, referenceType: 'SYNC_ACTION', referenceId: actionId } });
+    await runFinancialTransaction(tx => service.place(tx, { productId: id, branchId: a, quantity: 1, userId: admin, reason, idempotencyKey: randomUUID() }));
+    await runFinancialTransaction(tx => service.place(tx, { productId: id, branchId: b, quantity: 13, userId: admin, reason, idempotencyKey: randomUUID() }));
+    const { InventoryService } = await import('./inventory.service.js');
+    const result = await InventoryService.addStock(id, { quantity: 1, expectedBefore: 13, reason, stockScope: 'BRANCH', referenceType: 'SYNC_ACTION', referenceId: actionId }, { userId: employee, role: 'EMPLOYEE' }, { phoneAction: true, branchScope: { mode: 'single', branchIds: [a] } });
+    expect(result.product.stockQuantity).toBe(1); expect(result.movement).toBeNull();
+    expect(await balance(id)).toEqual({ total: 14, unassigned: 0, a: 1, b: 13 });
+  });
+
+  it('accepts a legacy LAN delta against the fresh branch read and refuses its lost-reply repeat', async () => {
+    const id = await product(); await open(id, a, 1); await open(id, b, 13);
+    const { InventoryService } = await import('./inventory.service.js');
+    const input = { quantity: 1, expectedBefore: 1, reason };
+    const actor = { userId: employee, role: 'EMPLOYEE' }, context = { phoneAction: true, branchScope: { mode: 'single' as const, branchIds: [a] } };
+    await InventoryService.addStock(id, input, actor, context);
+    await expect(InventoryService.addStock(id, input, actor, context)).rejects.toThrow(/Stock changed/);
+    expect(await balance(id)).toEqual({ total: 15, unassigned: 0, a: 2, b: 13 });
+  });
+
 });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../../app';
 
 const { service } = vi.hoisted(() => ({ service: { create: vi.fn(), list: vi.fn(), brands: vi.fn(), normalizeBrands: vi.fn(), get: vi.fn(), update: vi.fn(), updateFeatures: vi.fn(), archive: vi.fn(), restore: vi.fn(), label: vi.fn(), labels: vi.fn(), pricingCardIndex: vi.fn(), labelSecretPreview: vi.fn(), pricingCardSecretPreview: vi.fn(), labelsSecretPreview: vi.fn(), audit: vi.fn(), checkDuplicate: vi.fn(), serviceJobs: vi.fn(), updateSku: vi.fn(), regenerateSku: vi.fn(), updateStock: vi.fn() } }));
+vi.mock('../../inventory/stock-read.service', () => ({ StockReadService: { catalogSelection: vi.fn(async () => ({})), getMany: vi.fn(async (ids: string[]) => new Map(ids.map(id => [id, { quantity: 0, total: 0, branches: [] }]))), get: vi.fn(async () => ({ quantity: 0, total: 0, branches: [] })) } }));
 vi.mock('./products.service', () => ({ ProductsService: service }));
 vi.mock('../../../lib/prisma', async () => ({ prisma: { ...(await import('../../../test/branch-scope-fixture.js')).singleBranchRouteModels(), $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]) }, transactionModel: {}, activityLogModel: {} }));
 
@@ -176,7 +177,7 @@ describe('product routes', () => {
   it('passes valid stock-status filters to the service and rejects unknown values', async () => {
     const valid = await request(app).get('/api/v1/products?stockStatus=LOW_STOCK').set('Authorization', `Bearer ${employee}`);
     expect(valid.status).toBe(200);
-    expect(service.list).toHaveBeenCalledWith(expect.objectContaining({ stockStatus: 'LOW_STOCK' }), expect.objectContaining({ role: 'EMPLOYEE' }));
+    expect(service.list).toHaveBeenCalledWith(expect.objectContaining({ stockStatus: 'LOW_STOCK' }), expect.objectContaining({ role: 'EMPLOYEE' }), {});
 
     service.list.mockClear();
     const invalid = await request(app).get('/api/v1/products?stockStatus=NONSENSE').set('Authorization', `Bearer ${employee}`);

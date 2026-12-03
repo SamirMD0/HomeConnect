@@ -3,6 +3,15 @@ import { Link } from 'react-router-dom';
 import type { StockMovement } from '../types/inventory.types';
 
 const MOVEMENT_LABELS: Partial<Record<StockMovement['movementType'], string>> = {
+  OPENING_BALANCE: 'First opening count / أول جرد افتتاحي',
+  MANUAL_ADD: 'Stock added / إضافة مخزون',
+  MANUAL_REMOVE: 'Stock removed / إخراج مخزون',
+  STOCK_COUNT: 'Branch stock count / جرد مخزون الفرع',
+  DAMAGE_LOSS: 'Damage or loss / تلف أو فقدان',
+  RETURN_TO_STOCK: 'Returned to stock / إعادة إلى المخزون',
+  SALE_FULFILLMENT: 'Sale stock deduction / إخراج مخزون للبيع',
+  SALE_CANCEL_RESTORE: 'Sale stock restored / إعادة مخزون البيع',
+  SERVICE_PART_USED: 'Service part used / قطعة مستخدمة للصيانة',
   BRANCH_OPENING: 'Branch opening count / جرد افتتاحي للفرع',
   STOCK_PLACEMENT: 'Stock placed / توزيع مخزون',
   UNASSIGNED_ADD: 'Restore to unassigned / إعادة لغير الموزع',
@@ -29,6 +38,6 @@ export const MovementHistory: React.FC<{ movements: StockMovement[]; emptyLabel?
       {movement.note && <p className="user-text mt-1 text-xs text-slate-500" dir="auto">{movement.note}</p>}
       <p className="mt-1 text-xs text-slate-500">{movement.createdBy ? `${movement.createdBy.fullName}${movement.createdBy.username ? ` (${movement.createdBy.username})` : ''}` : 'System / النظام'}</p>
       {sourceOrder && <Link className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:underline" to={`/sales-orders/${sourceOrder.id}`}>Sales order {sourceOrder.orderNumber} / طلب البيع {sourceOrder.orderNumber}</Link>}
-      {receipt && <div className="mt-1 text-xs"><p className="text-slate-500">{receipt.supplierName ?? 'No supplier / بدون مورّد'}{receipt.referenceNumber ? ` · ${receipt.referenceNumber}` : ''} · {receipt.receivedOn}</p><Link className="inline-block font-semibold text-emerald-700 hover:underline" to={`/inventory/receiving/${receipt.receivingId}`}>View receiving / عرض مستند الإدخال</Link></div>}
+      {receipt && <div className="mt-1 text-xs"><p className="text-slate-500">{receipt.supplierName ?? 'No supplier / بدون مورّد'}{receipt.referenceNumber ? ` · ${receipt.referenceNumber}` : ''} · {receipt.receivedOn}</p><Link className="inline-block font-semibold text-brand-700 hover:underline" to={`/inventory/receiving/${receipt.receivingId}`}>View receiving / عرض مستند الإدخال</Link></div>}
     </article>;})}</div>
   : <p className="text-sm text-slate-500">{emptyLabel}</p>;

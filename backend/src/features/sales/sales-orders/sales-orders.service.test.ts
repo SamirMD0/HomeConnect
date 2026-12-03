@@ -179,6 +179,7 @@ describe('sales order service transaction boundary', () => {
   it('serializes authoritative inventory state and active fulfillment id for the frontend', () => {
     const serialized = serializeSalesOrder({
       ...baseOrder,
+      branchId: phase3bScope.branchIds[0],
       items: [{
         ...baseOrder.items[0],
         productId: '99999999-9999-4999-8999-999999999999',
@@ -186,6 +187,7 @@ describe('sales order service transaction boundary', () => {
           id: '99999999-9999-4999-8999-999999999999', name: 'Fan', model: null, sku: 'FAN-1', barcode: null,
           isActive: true, trackStock: true, stockQuantity: 8, lowStockThreshold: null, costPrice: null,
           stockMovements: [{ createdAt: new Date('2026-08-03T08:00:00.000Z') }],
+          branchStock: [{ branchId: phase3bScope.branchIds[0], quantity: 8, openedAt: new Date('2026-08-03T08:00:00.000Z') }],
         },
         quantity: 2,
         stockFulfillments: [{

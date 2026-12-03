@@ -89,6 +89,7 @@ export class BranchStockService {
     if (input.requireOpened && !branch?.openedAt) throw new AppError('This branch needs an opening count / يحتاج هذا الفرع جردًا افتتاحيًا', 409, 'BRANCH_OPENING_REQUIRED');
     if (input.targetQuantity !== undefined && !input.opening && branch && !branch.openedAt) {
       if (product.unassignedQuantity > 0) throw placeFirst();
+      if (before === 0) throw new AppError('Use an opening count for an empty, unopened branch. / استخدم الجرد الافتتاحي لفرع فارغ لم يُجرد بعد.', 409, 'BRANCH_OPENING_REQUIRED');
       await requireCurrentAdmin(input.userId, { action: 'OPEN_BRANCH_BY_COUNT', recordType: 'PRODUCT', recordId: product.id }, tx);
       const opened = await tx.productBranchStock.updateMany({ where: { productId: product.id, branchId: branch.branchId, openedAt: null, quantity: before }, data: { openedAt: new Date(), openedById: input.userId } });
       if (opened.count !== 1) throw conflict();
