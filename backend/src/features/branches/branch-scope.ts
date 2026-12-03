@@ -1,6 +1,8 @@
 import { AppError, NotFoundError } from '../../lib/errors';
 
 export interface BranchScope {
+  /** Set only by a stock/report boundary after rechecking the current role. */
+  includeUnassigned?: boolean;
   mode: 'single' | 'all';
   branchIds: string[];
 }

@@ -109,6 +109,7 @@ interface IntegrityRow {
   movementCount: bigint;
   hasOpeningBalance: boolean;
   lastQuantityAfter: number | null;
+  branchStockEnabled?: boolean;
 }
 
 interface OnboardingWorklistRow {
@@ -130,13 +131,15 @@ export function classifyStockIntegrity(row: {
   ledgerSum: number;
   hasOpeningBalance: boolean;
   lastQuantityAfter: number | null;
+  branchStockEnabled?: boolean;
 }) {
   if (row.movementCount === 0) {
     return !row.trackStock && row.stockQuantity === 0 ? 'NOT_IN_INVENTORY' as const : 'PENDING_ONBOARDING' as const;
   }
+  if (row.branchStockEnabled && !row.hasOpeningBalance) return 'PENDING_ONBOARDING' as const;
   return row.hasOpeningBalance
     && row.ledgerSum === row.stockQuantity
-    && row.lastQuantityAfter === row.stockQuantity
+    && (row.branchStockEnabled || row.lastQuantityAfter === row.stockQuantity)
     ? 'OK' as const
     : 'MISMATCH' as const;
 }
@@ -415,8 +418,9 @@ export class InventoryRepository {
       )
       SELECT
         p."id" AS "productId", p."sku", p."name", p."trackStock", p."stockQuantity",
-        l."ledgerSum", l."movementCount", COALESCE(l."hasOpeningBalance", false) AS "hasOpeningBalance",
-        latest."lastQuantityAfter"
+        l."ledgerSum", l."movementCount", (COALESCE(l."hasOpeningBalance", false) OR EXISTS (SELECT 1 FROM "product_branch_stock" bs WHERE bs."productId" = p."id" AND bs."openedAt" IS NOT NULL)) AS "hasOpeningBalance",
+        latest."lastQuantityAfter",
+        EXISTS (SELECT 1 FROM "product_branch_stock" bs WHERE bs."productId" = p."id") AS "branchStockEnabled"
       FROM "products" p
       JOIN ledger l ON l."productId" = p."id"
       LEFT JOIN latest ON latest."productId" = p."id"

@@ -1,3 +1,4 @@
+import { InventoryRepository } from './inventory.repository';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -43,7 +44,12 @@ database('branch provenance through document stock writers', () => {
     if (legacy) {
       const movement = await db.stockMovement.create({ data: { productId, movementType: 'SALE_FULFILLMENT', quantityChange: -1, quantityBefore: 1, quantityAfter: 0, reason: 'Legacy deduction', createdById: fx.admin.userId } });
       await db.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId, quantity: 1, stockMovementId: movement.id, createdById: fx.admin.userId } });
-    } else await SalesOrderInventoryService.deductStock(orderId, { itemIds: [itemId] }, fx.admin, { branchScope: scope(a) });
+    } else {
+      expect(await InventoryRepository.salesOrderIdsAwaitingStockDeduction(scope(a))).toContain(orderId);
+      expect(await InventoryRepository.salesOrderIdsAwaitingStockDeduction(scope(b))).not.toContain(orderId);
+      await SalesOrderInventoryService.deductStock(orderId, { itemIds: [itemId] }, fx.admin, { branchScope: scope(a) });
+      expect(await InventoryRepository.salesOrderIdsAwaitingStockDeduction(scope(a))).not.toContain(orderId);
+    }
     const fulfillment = await db.salesOrderStockFulfillment.findFirstOrThrow({ where: { salesOrderId: orderId } });
     return { productId, orderId, itemId, customerId: customer.id, fulfillmentId: fulfillment.id };
   }

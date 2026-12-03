@@ -57,8 +57,8 @@ export async function loadErpReport(slice: ErpReportSlice, period: ResolvedRepor
     case 'profit': return salesByProduct(period, scope, true);
     case 'sales-by-customer': return salesByCustomer(period, scope);
     case 'cash-flow': return cashFlow(period, scope);
-    case 'inventory-valuation': return inventoryValuation();
-    case 'inventory-low-stock': return lowStock(period);
+    case 'inventory-valuation': return inventoryValuation(scope);
+    case 'inventory-low-stock': return lowStock(period, scope);
     case 'suppliers-paid':
     case 'suppliers-not-paid': return supplierPayments(slice, period, scope);
   }
@@ -301,17 +301,23 @@ async function cashFlow(period: ResolvedReportsPeriod, scope: BranchScope) {
 
 // ---------------------------------------------------------------- stock
 
-async function inventoryValuation() {
+async function inventoryValuation(scope: BranchScope) {
   const products = await prisma.product.findMany({
     where: { isActive: true, trackStock: true, stockQuantity: { gt: 0 } },
-    select: { id: true, sku: true, name: true, model: true, stockQuantity: true, costPrice: true, price: true, priceCurrency: true },
+    select: { id: true, sku: true, name: true, model: true, stockQuantity: true, unassignedQuantity: true, branchStock: { include: { branch: { select: { name: true } } } }, costPrice: true, price: true, priceCurrency: true },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
-  const rows = products.map((product) => {
+  const locations = products.flatMap(product => [
+    ...product.branchStock.filter(row => scope.branchIds.includes(row.branchId) && row.quantity > 0).map(row => ({ ...product, stockQuantity: row.quantity, branchId: row.branchId, branchName: row.branch.name, location: 'BRANCH' })),
+    ...(scope.mode === 'all' && scope.includeUnassigned && product.unassignedQuantity > 0 ? [{ ...product, stockQuantity: product.unassignedQuantity, branchId: null, branchName: 'Unassigned stock / مخزون غير موزع', location: 'UNASSIGNED' }] : []),
+  ]);
+  const transit = await prisma.stockTransferLine.findMany({ where: { transfer: { status: 'SENT', OR: [{ fromBranchId: { in: scope.branchIds } }, { toBranchId: { in: scope.branchIds } }] } }, select: { productId: true, quantity: true, transfer: { select: { number: true, fromBranchId: true, toBranchId: true } } } });
+  const rows = locations.map((product) => {
     const usd = product.priceCurrency === Currency.USD;
     const cost = usd && product.costPrice ? product.costPrice : null;
     const price = usd && product.price ? product.price : null;
     return {
+      branchId: product.branchId, branchName: product.branchName, location: product.location,
       productId: product.id, product: { id: product.id, sku: product.sku, name: product.name, model: product.model },
       onHand: product.stockQuantity, unitCost: cost ? money(cost) : null, stockValue: cost ? money(cost.mul(product.stockQuantity)) : null,
       unitPrice: price ? money(price) : null, retailValue: price ? money(price.mul(product.stockQuantity)) : null,
@@ -322,27 +328,28 @@ async function inventoryValuation() {
   return {
     operationalSnapshot: true,
     summary: {
-      productCount: rows.length, unitsOnHand: rows.reduce((sum, row) => sum + row.onHand, 0),
+      productCount: new Set(rows.map(row => row.productId)).size, inTransitUnits: transit.reduce((sum,line) => sum + line.quantity, 0), unitsOnHand: rows.reduce((sum, row) => sum + row.onHand, 0),
       stockValue: money(stockValue), retailValue: money(retailValue), potentialProfit: money(subtractMoney(retailValue, stockValue)),
       productsWithoutCost: rows.filter((row) => !row.stockValue).length, costBasis: 'CURRENT_PRODUCT_COST',
     },
-    rows,
+    rows, inTransit: transit,
   };
 }
 
-async function lowStock(period: ResolvedReportsPeriod) {
+async function lowStock(period: ResolvedReportsPeriod, scope: BranchScope) {
   const { from, toExclusive } = boundaries(period);
   const [products, sold] = await Promise.all([
     prisma.product.findMany({
       where: { isActive: true, trackStock: true, lowStockThreshold: { not: null } },
-      select: { id: true, sku: true, name: true, model: true, stockQuantity: true, lowStockThreshold: true, costPrice: true, priceCurrency: true },
+      select: { id: true, sku: true, name: true, model: true, stockQuantity: true, unassignedQuantity: true, branchStock: { select: { branchId: true, quantity: true } }, lowStockThreshold: true, costPrice: true, priceCurrency: true },
     }),
     prisma.stockMovement.groupBy({
-      by: ['productId'], where: { movementType: 'SALE_FULFILLMENT', createdAt: { gte: from, lt: toExclusive } }, _sum: { quantityChange: true },
+      by: ['productId'], where: { branchId: { in: scope.branchIds }, movementType: 'SALE_FULFILLMENT', createdAt: { gte: from, lt: toExclusive } }, _sum: { quantityChange: true },
     }),
   ]);
   const soldBy = new Map(sold.map((row) => [row.productId, Math.abs(row._sum.quantityChange ?? 0)]));
-  const rows = products.filter((product) => product.stockQuantity <= (product.lowStockThreshold ?? 0)).map((product) => {
+  const scopedProducts = products.map(product => ({ ...product, stockQuantity: product.branchStock.filter(row => scope.branchIds.includes(row.branchId)).reduce((sum,row) => sum + row.quantity, 0) + (scope.mode === 'all' && scope.includeUnassigned ? product.unassignedQuantity : 0) }));
+  const rows = scopedProducts.filter((product) => product.stockQuantity <= (product.lowStockThreshold ?? 0)).map((product) => {
     const threshold = product.lowStockThreshold ?? 0;
     // Bring stock back to twice the alert level, a common simple reorder rule.
     const suggestedOrder = Math.max(0, threshold * 2 - product.stockQuantity);
