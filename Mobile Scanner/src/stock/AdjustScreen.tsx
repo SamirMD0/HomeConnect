@@ -23,7 +23,6 @@ import {
   buildCloudMovementPayload,
   buildMovementPayload,
   englishMessage,
-  guardedMovementTypes,
   isStaleStockMessage,
   movementAfter,
   movementLabels,
@@ -64,7 +63,6 @@ export function AdjustScreen() {
     [quantity, setQuantity] = useState(''),
     [reason, setReason] = useState(''),
     [note, setNote] = useState(''),
-    [password, setPassword] = useState(''),
     [saving, setSaving] = useState(false),
     [reviewing, setReviewing] = useState(false),
     [banner, setBanner] = useState<Banner>(null),
@@ -72,14 +70,12 @@ export function AdjustScreen() {
   const cloud = session.mode === 'cloud';
 
   const before = inventory.data?.product.stockQuantity;
-  // Over the cloud an admin phone's PIN confirms guarded changes.
-  const guarded = guardedMovementTypes.includes(type) && !cloud;
   const parsed = /^\d+$/.test(quantity.trim()) ? Number(quantity) : null;
   // The PC payload only carries the expected stock and the quantity, so the
   // "after" figure is the phone's existing preview (movementAfter), as before.
   const after = before !== undefined && parsed !== null ? movementAfter(type, before, parsed) : null;
   const difference = before !== undefined && after !== null ? after - before : null;
-  const ready = !((!cloud && before === undefined) || !quantity || !reason.trim() || (guarded && !password));
+  const ready = !((!cloud && before === undefined) || !quantity || !reason.trim());
 
   const save = async () => {
     if (!cloud && before === undefined) return;
@@ -105,9 +101,8 @@ export function AdjustScreen() {
       return;
     }
     try {
-      const payload = buildMovementPayload({ type, quantity, expectedBefore: before!, reason, note, password });
+      const payload = buildMovementPayload({ type, quantity, expectedBefore: before!, reason, note });
       const result = await postMovement(client, id, payload);
-      setPassword('');
       setQuantity('');
       setBanner({
         tone: 'success',
@@ -236,9 +231,6 @@ export function AdjustScreen() {
                 <AppInput label="Reason" value={reason} onChangeText={setReason} maxLength={1000} />
               </View>
               <AppInput label="Note (optional)" value={note} onChangeText={setNote} maxLength={2000} />
-              {guarded ? (
-                <AppInput label="Your account password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} />
-              ) : null}
             </>
           )}
           <PrimaryButton label="Done" variant="outline" onPress={() => router.back()} />

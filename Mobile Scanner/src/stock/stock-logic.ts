@@ -25,7 +25,7 @@ export const movementLabels: Record<MovementType, string> = {
   RETURN_TO_STOCK: 'Return to stock',
 };
 
-/** Need ADMIN and the account password on the server. */
+/** Need ADMIN on the server. */
 export const guardedMovementTypes: MovementType[] = ['MANUAL_REMOVE', 'STOCK_COUNT', 'DAMAGE_LOSS'];
 
 export function movementTypesFor(role: string | undefined): MovementType[] {
@@ -45,7 +45,6 @@ export interface MovementPayload {
   expectedBefore: number;
   reason: string;
   note: string | null;
-  accountPassword?: string;
 }
 
 export function parseWholeQuantity(value: string, allowZero: boolean): number {
@@ -69,14 +68,11 @@ export function buildMovementPayload(input: {
   expectedBefore: number;
   reason: string;
   note: string;
-  password: string;
 }): MovementPayload {
   const quantity = parseWholeQuantity(input.quantity, input.type === 'STOCK_COUNT');
   const reason = input.reason.trim();
   if (!reason) throw new Error('Reason is required.');
   if (reason.length > 1000) throw new Error('Reason is too long.');
-  const guarded = guardedMovementTypes.includes(input.type);
-  if (guarded && !input.password) throw new Error('Enter your account password.');
   const after = movementAfter(input.type, input.expectedBefore, quantity);
   if (after < 0)
     throw new Error(`Cannot remove ${quantity}; only ${input.expectedBefore} in stock.`);
@@ -88,15 +84,14 @@ export function buildMovementPayload(input: {
     expectedBefore: input.expectedBefore,
     reason,
     note: input.note.trim() || null,
-    ...(guarded ? { accountPassword: input.password } : {}),
   };
 }
 
 /**
  * The same change, queued for the shop PC over the cloud. No expectedBefore:
  * the phone's copy can be minutes old, so the PC applies the change to its
- * own current stock (a count sets the total). No password: an admin phone's
- * PIN confirms it, and the PC still refuses staff for guarded changes.
+ * own current stock (a count sets the total). An admin phone's PIN confirms
+ * it, and the PC still refuses staff for guarded changes.
  */
 export function buildCloudMovementPayload(input: {
   productId: string;
@@ -127,8 +122,9 @@ export function isStaleStockMessage(message: string): boolean {
   return /^Stock changed from expected/i.test(message);
 }
 
+/** Only a PC older than this app still asks for the account password. */
 export function isAccountPasswordMessage(message: string): boolean {
-  return /^(Account password|Too many failed correction password)/i.test(message);
+  return /^Account password/i.test(message);
 }
 
 // ---------------------------------------------------------------- stock count
@@ -241,17 +237,15 @@ export function linesToSubmit(form: CountForm): CountLine[] {
   );
 }
 
-export function countPayload(form: CountForm, line: CountLine, password: string): MovementPayload {
+export function countPayload(form: CountForm, line: CountLine): MovementPayload {
   const reason = form.reason.trim();
   if (!reason) throw new Error('Reason is required.');
-  if (!password) throw new Error('Enter your account password.');
   return {
     movementType: 'STOCK_COUNT',
     quantity: line.counted,
     expectedBefore: line.expected,
     reason,
     note: form.note.trim() || null,
-    accountPassword: password,
   };
 }
 

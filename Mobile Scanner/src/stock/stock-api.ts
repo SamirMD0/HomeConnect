@@ -2,8 +2,6 @@ import type { ProductRead } from '@shared/lookup-contracts';
 import {
   authedHeaders,
   HcApiError,
-  prepareApiSession,
-  refreshApiSession,
   requestJson,
   type AuthedClient,
 } from '../api/hc-client';
@@ -27,57 +25,19 @@ export interface ReceivingResult {
   receivedOn: string;
 }
 
-/**
- * Stock corrections carry the account password. A wrong password comes back
- * as HTTP 401, the same status as an expired login, so these requests must not
- * use the client's automatic "refresh, retry, then sign out" path: one typo
- * would sign the operator out. A 401 whose message is about the account
- * password is returned to the form instead; any other 401 refreshes the login
- * once and retries.
- */
-async function postWithPassword<T>(client: AuthedClient, path: string, body: object): Promise<T> {
-  const url = `${client.baseUrl}/api/v1${path}`;
-  const send = (token: string) =>
-    requestJson<T>(
-      url,
-      {
-        method: 'POST',
-        headers: { ...authedHeaders(client), Authorization: `Bearer ${token}` },
-        body: JSON.stringify(body),
-      },
-      true
-    );
-  const token = (await prepareApiSession(client.baseUrl)) ?? client.token;
+export const OLD_PC_MESSAGE = 'Update Home Connect on the PC first. This PC version still asks for a password.';
+
+export async function postMovement(client: AuthedClient, productId: string, payload: MovementPayload) {
   try {
-    return await send(token);
+    return await requestJson<MovementResult>(
+      `${client.baseUrl}/api/v1/products/${encodeURIComponent(productId)}/stock-movements`,
+      { method: 'POST', headers: authedHeaders(client), body: JSON.stringify(payload) }
+    );
   } catch (error) {
-    if (!(error instanceof HcApiError) || error.status !== 401) throw error;
-    if (isAccountPasswordMessage(error.message)) throw passwordError(error);
-    const fresh = await refreshApiSession();
-    if (!fresh) throw error;
-    try {
-      return await send(fresh);
-    } catch (retry) {
-      if (retry instanceof HcApiError && retry.status === 401 && isAccountPasswordMessage(retry.message))
-        throw passwordError(retry);
-      throw retry;
-    }
+    if (error instanceof HcApiError && error.status === 400 && isAccountPasswordMessage(error.message))
+      throw new HcApiError(OLD_PC_MESSAGE, 'VALIDATION', 400, 'OLD_PC');
+    throw error;
   }
-}
-
-function passwordError(error: HcApiError): HcApiError {
-  return new HcApiError(error.message, 'VALIDATION', 401, 'ACCOUNT_PASSWORD');
-}
-
-export function postMovement(client: AuthedClient, productId: string, payload: MovementPayload) {
-  const path = `/products/${encodeURIComponent(productId)}/stock-movements`;
-  return payload.accountPassword
-    ? postWithPassword<MovementResult>(client, path, payload)
-    : requestJson<MovementResult>(`${client.baseUrl}/api/v1${path}`, {
-        method: 'POST',
-        headers: authedHeaders(client),
-        body: JSON.stringify(payload),
-      });
 }
 
 export function createReceiving(client: AuthedClient, payload: ReceivingPayload) {
