@@ -56,13 +56,15 @@ export class StockReadService {
       id: true, stockQuantity: true, unassignedQuantity: true,
       branchStock: { where: { branchId: { in: policy.branches.map((branch) => branch.id) } }, select: { branchId: true, quantity: true, openedAt: true } },
     } });
+    const transit = policy.admin ? await prisma.stockTransferLine.groupBy({ by: ['productId'], where: { productId: { in: productIds }, transfer: { status: 'SENT' } }, _sum: { quantity: true } }) : [];
+    const transitByProduct = new Map(transit.map((row) => [row.productId, row._sum.quantity ?? 0]));
     return new Map(products.map((product) => {
       const rows = new Map(product.branchStock.map((row) => [row.branchId, row]));
       const permittedTotal = product.branchStock.reduce((sum, row) => sum + row.quantity, 0);
       const quantity = scope.mode === 'single' ? rows.get(policy.branchIds[0])?.quantity ?? 0 : policy.admin ? product.stockQuantity : permittedTotal;
       return [product.id, {
         quantity, total: policy.admin ? product.stockQuantity : permittedTotal,
-        ...(policy.admin ? { unassigned: product.unassignedQuantity, inTransit: 0 } : {}),
+        ...(policy.admin ? { unassigned: product.unassignedQuantity, inTransit: transitByProduct.get(product.id) ?? 0 } : {}),
         branches: policy.branches.filter((branch) => !policy.admin || rows.has(branch.id) || policy.branchIds.length === 1 && branch.id === policy.branchIds[0]).map((branch) => ({
           branchId: branch.id, name: branch.name, isActive: branch.isActive, quantity: rows.get(branch.id)?.quantity ?? 0, openedAt: rows.get(branch.id)?.openedAt?.toISOString() ?? null,
         })),

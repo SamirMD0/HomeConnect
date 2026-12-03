@@ -11,9 +11,13 @@ import {
   onboardingWorklistSchema,
 } from './inventory.validator';
 import { requireServiceAdmin } from '../service/authorization/service-policy';
+import { stockTransfersRoutes } from '../stock-transfers/stock-transfers.routes';
+import { unassignedStockRoutes } from './unassigned-stock.routes';
 
 export const inventoryRoutes = Router();
 inventoryRoutes.use(branchScopeMiddleware);
+inventoryRoutes.use('/transfers', stockTransfersRoutes);
+inventoryRoutes.use('/unassigned', unassignedStockRoutes);
 inventoryRoutes.use('/receivings', branchScopeMiddleware, recordScopeGuard('receiving'), supplierReceivingsRoutes);
 
 inventoryRoutes.get('/onboarding/pending', validate(onboardingWorklistSchema, 'query'), InventoryController.pendingOnboarding);

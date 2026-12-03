@@ -6,6 +6,7 @@ import type { RequestHandler } from 'express';
  * client-compat handshake is the sole exception under /system.
  */
 export const MOBILE_DENIED_PREFIXES = [
+  '/api/v1/inventory/transfers',
   '/api/v1/backup',
   '/api/v1/backups',
   '/api/v1/system',
