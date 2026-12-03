@@ -8,7 +8,7 @@ vi.mock('../../../lib/prisma', async () => ({ prisma: {
 ...(await import('../../../test/branch-scope-fixture.js')).singleBranchRouteModels(), $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]) }, transactionModel: {}, activityLogModel: {} }));
 
 import { app } from '../../../app';
-const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
+const phase3bScope = { mode: 'single' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
 vi.mock('../../branches/parent-branch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../branches/parent-branch')>()),
   assertRecordInScope: vi.fn().mockResolvedValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),

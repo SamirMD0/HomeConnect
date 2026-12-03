@@ -45,12 +45,12 @@ describe('request branch scope', () => {
       expect(accessible).not.toHaveBeenCalled();
     }
   );
-  it.each([undefined, 'all'])(
-    'resolves missing/all header %j to the accessible set',
-    async (header) => {
-      expect((await resolve(header)).scope).toEqual({ mode: 'all', branchIds: [a] });
-    }
-  );
+  it('resolves a missing header to the sole accessible branch', async () => {
+    expect((await resolve()).scope).toEqual({ mode: 'single', branchIds: [a] });
+    expect((await resolve('all')).scope).toEqual({ mode: 'all', branchIds: [a] });
+    accessible.mockResolvedValue([{ id: a }, { id: b }]);
+    expect((await resolve()).scope).toEqual({ mode: 'all', branchIds: [a, b] });
+  });
   it('leaves an employee without grants with an empty all scope', async () => {
     accessible.mockResolvedValue([]);
     expect((await resolve()).scope).toEqual({ mode: 'all', branchIds: [] });

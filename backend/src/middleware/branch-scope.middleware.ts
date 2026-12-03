@@ -23,6 +23,8 @@ export async function branchScopeMiddleware(req: Request, _res: Response, next: 
         throw new AppError('You do not have access to this branch.', 403, 'BRANCH_ACCESS_DENIED');
       }
       req.branchScope = { mode: 'single', branchIds: [id] };
+    } else if (header === undefined && branchIds.length === 1) {
+      req.branchScope = { mode: 'single', branchIds };
     } else {
       req.branchScope = { mode: 'all', branchIds };
     }
