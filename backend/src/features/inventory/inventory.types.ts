@@ -41,12 +41,7 @@ export interface StockMovementBaseInput {
   referenceId?: string | null;
 }
 
-export interface GuardedStockMovementInput extends StockMovementBaseInput {
-  /** Required unless a paired admin phone's PIN confirmed the cloud action. */
-  accountPassword?: string;
-}
-
-export interface StockCountInput extends Omit<GuardedStockMovementInput, 'quantity'> {
+export interface StockCountInput extends Omit<StockMovementBaseInput, 'quantity'> {
   targetTotal: number;
 }
 

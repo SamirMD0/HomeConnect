@@ -24,7 +24,6 @@ export const ProductLabelPage: React.FC = () => {
   const [dimensions, setDimensions] = useState(loadProductLabelDimensions);
   const [pricingPresetId, setPricingPresetId] = useState('');
   const [encodingPresetId, setEncodingPresetId] = useState('');
-  const [password, setPassword] = useState('');
   const [manualStages, setManualStages] = useState('');
   const [manualStagesEnabled, setManualStagesEnabled] = useState(false);
   const label = useProductLabel(id, showCode, showPrice);
@@ -46,9 +45,7 @@ export const ProductLabelPage: React.FC = () => {
   const applyOverride = () => override.mutate({ id, input: {
     includePriceCode: showCode, includePrice: showPrice, hiddenPricingPresetId: pricingPresetId, encodingPresetId,
     ...(manualStagesEnabled ? { manualDiscountStages: parseManualDiscountStages(manualStages) ?? undefined } : {}),
-    accountPassword: password,
   } }, { onSuccess: (data) => {
-    setPassword('');
     if (data.payload.staffLabelCode) toast.success('Staff price code updated for this print run');
     else toast('Applied, but no staff code was generated. See the warning below.', { icon: '⚠️' });
   }, onError: () => toast.error('Unable to apply the staff price selection') });
@@ -59,7 +56,7 @@ export const ProductLabelPage: React.FC = () => {
       <div className="flex items-center gap-3"><label className="text-sm">Copies / النسخ <input type="number" min="1" max="40" value={copies} onChange={(event) => setCopies(Math.max(1, Math.min(40, Number(event.target.value))))} className="ml-2 w-20 rounded-lg border border-slate-300 px-2 py-2" /></label><button onClick={() => { void printProductLabels(dimensions.autoFit ? null : dimensions).then((printResult) => { if (printResult.error) toast.error(`Printing failed: ${printResult.error} / فشلت الطباعة`); }); }} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white"><Printer className="h-4 w-4" /> Print / طباعة</button></div>
     </div>
     <ProductLabelPrintSettings dimensions={dimensions} onChange={setDimensions} showPrice={showPrice} onShowPriceChange={setShowPrice} showCode={showCode} onShowCodeChange={setShowCode} />
-    {user?.role === 'ADMIN' && showCode && config.data && config.data.settings?.showCodeOnLabel && <LabelSecretPrintControls config={config.data} pricingPresetId={pricingPresetId} encodingPresetId={encodingPresetId} password={password} manualStages={manualStages} manualStagesEnabled={manualStagesEnabled} onPricingPresetChange={setPricingPresetId} onEncodingPresetChange={setEncodingPresetId} onPasswordChange={setPassword} onManualStagesChange={setManualStages} onManualStagesEnabledChange={setManualStagesEnabled} onApply={applyOverride} pending={override.isPending} preview={result.payload} />}
+    {user?.role === 'ADMIN' && showCode && config.data && config.data.settings?.showCodeOnLabel && <LabelSecretPrintControls config={config.data} pricingPresetId={pricingPresetId} encodingPresetId={encodingPresetId} manualStages={manualStages} manualStagesEnabled={manualStagesEnabled} onPricingPresetChange={setPricingPresetId} onEncodingPresetChange={setEncodingPresetId} onManualStagesChange={setManualStages} onManualStagesEnabledChange={setManualStagesEnabled} onApply={applyOverride} pending={override.isPending} preview={result.payload} />}
     <BrowserPrintHint />
     <ProductLabelWarnings warnings={result.warnings} />
     <div className={`product-label-grid ${dimensions.autoFit ? 'product-label-grid-auto' : ''}`} style={{ '--label-width': `${dimensions.widthMm}mm` } as React.CSSProperties}>{Array.from({ length: copies }, (_, index) => <ProductLabel key={index} product={result.payload} dimensions={dimensions} />)}</div>

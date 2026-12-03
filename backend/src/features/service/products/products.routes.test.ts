@@ -83,12 +83,12 @@ describe('product routes', () => {
     expect(response.status).toBe(200);
     expect(response.body.data.warnings).toContainEqual({ productId, code: 'FALLBACK_TO_SKU', name: 'Fan' });
   });
-  it('requires a password alongside a per-product pricing-card assignment', async () => {
+  it('takes a per-product pricing-card assignment without a password, and drops one an older client sends', async () => {
     const templateId = '44444444-4444-4444-8444-444444444444';
     const path = `/api/v1/products/${productId}`;
-    expect((await request(app).patch(path).set('Authorization', `Bearer ${admin}`).send({ pricingCardTemplateId: templateId })).status).toBe(400);
+    expect((await request(app).patch(path).set('Authorization', `Bearer ${admin}`).send({ pricingCardTemplateId: templateId })).status).toBe(200);
     expect((await request(app).patch(path).set('Authorization', `Bearer ${admin}`).send({ pricingCardTemplateId: templateId, accountPassword: 'secret' })).status).toBe(200);
-    expect(service.update).toHaveBeenLastCalledWith(productId, { pricingCardTemplateId: templateId, accountPassword: 'secret' }, expect.anything(), expect.anything());
+    expect(service.update).toHaveBeenLastCalledWith(productId, { pricingCardTemplateId: templateId }, expect.anything(), expect.anything());
   });
   it('threads template options and exposes single and bulk pricing-card reads', async () => {
     const templateId = '44444444-4444-4444-8444-444444444444';
@@ -124,7 +124,7 @@ describe('product routes', () => {
     expect(service.pricingCardIndex).toHaveBeenCalledWith({ ids: [productId] });
   });
 
-  it('keeps pricing-card feature replacement admin-only and password-protected', async () => {
+  it('keeps pricing-card feature replacement admin-only, with no password', async () => {
     const featureHighlights = [
       { iconCode: 'capacity', label: 'Capacity', value: '9 kg', position: 2 },
       { iconCode: 'spin-speed', label: null, value: '1200 rpm', position: 1 },
@@ -132,10 +132,9 @@ describe('product routes', () => {
     const path = `/api/v1/products/${productId}/features`;
     expect((await request(app).patch(path).send({ featureHighlights, accountPassword: 'secret' })).status).toBe(401);
     expect((await request(app).patch(path).set('Authorization', `Bearer ${employee}`).send({ featureHighlights, accountPassword: 'secret' })).status).toBe(403);
-    expect((await request(app).patch(path).set('Authorization', `Bearer ${admin}`).send({ featureHighlights })).status).toBe(401);
+    expect((await request(app).patch(path).set('Authorization', `Bearer ${admin}`).send({ featureHighlights })).status).toBe(200);
     expect((await request(app).patch(path).set('Authorization', `Bearer ${admin}`).send({ featureHighlights, accountPassword: 'secret' })).status).toBe(200);
     expect(service.updateFeatures).toHaveBeenCalledWith(productId, expect.objectContaining({
-      accountPassword: 'secret',
       featureHighlights: [featureHighlights[1], featureHighlights[0]],
     }), expect.objectContaining({ role: 'ADMIN' }), expect.anything());
   });
@@ -146,10 +145,10 @@ describe('product routes', () => {
     const tooMany = Array.from({ length: 9 }, (_, index) => ({ iconCode: `feature-${index}`, position: index + 1 }));
     expect((await request(app).patch(path).set('Authorization', `Bearer ${admin}`).send({ featureHighlights: tooMany, accountPassword: 'secret' })).status).toBe(400);
   });
-  it('keeps per-print hidden-preset selection admin-only and password-protected', async () => {
-    const input = { includePriceCode: true, includePrice: true, hiddenPricingPresetId: productId, encodingPresetId: '44444444-4444-4444-8444-444444444444', manualDiscountStages: [7, 2, 1], accountPassword: 'secret' };
+  it('keeps per-print hidden-preset selection admin-only, with no password', async () => {
+    const input = { includePriceCode: true, includePrice: true, hiddenPricingPresetId: productId, encodingPresetId: '44444444-4444-4444-8444-444444444444', manualDiscountStages: [7, 2, 1] };
     expect((await request(app).post(`/api/v1/products/${productId}/label/secret-preview`).set('Authorization', `Bearer ${employee}`).send(input)).status).toBe(403);
-    expect((await request(app).post(`/api/v1/products/${productId}/label/secret-preview`).set('Authorization', `Bearer ${admin}`).send({ ...input, accountPassword: '' })).status).toBe(400);
+    expect((await request(app).post(`/api/v1/products/${productId}/label/secret-preview`).set('Authorization', `Bearer ${admin}`).send({ ...input, accountPassword: 'old-client-secret' })).status).toBe(200);
     expect((await request(app).post(`/api/v1/products/${productId}/label/secret-preview`).set('Authorization', `Bearer ${admin}`).send(input)).status).toBe(200);
     expect(service.labelSecretPreview).toHaveBeenCalledWith(productId, input, expect.objectContaining({ role: 'ADMIN' }), expect.anything());
     expect((await request(app).post(`/api/v1/products/${productId}/label/secret-preview`).set('Authorization', `Bearer ${admin}`).send({ ...input, manualDiscountStages: [0, 5] })).status).toBe(400);
@@ -160,11 +159,11 @@ describe('product routes', () => {
       hiddenPricingPresetId: productId,
       encodingPresetId: '44444444-4444-4444-8444-444444444444',
       templateId: '55555555-5555-4555-8555-555555555555',
-      validUntil: '2026-10-31', featureCodes: ['wifi', 'qled'], accountPassword: 'secret',
+      validUntil: '2026-10-31', featureCodes: ['wifi', 'qled'],
     };
     const path = `/api/v1/products/${productId}/pricing-card/secret-preview`;
     expect((await request(app).post(path).set('Authorization', `Bearer ${employee}`).send(input)).status).toBe(403);
-    expect((await request(app).post(path).set('Authorization', `Bearer ${admin}`).send({ ...input, accountPassword: '' })).status).toBe(400);
+    expect((await request(app).post(path).set('Authorization', `Bearer ${admin}`).send({ ...input, accountPassword: 'old-client-secret' })).status).toBe(200);
     expect((await request(app).post(path).set('Authorization', `Bearer ${admin}`).send(input)).status).toBe(200);
     expect(service.pricingCardSecretPreview).toHaveBeenCalledWith(productId, input, expect.objectContaining({ role: 'ADMIN' }), expect.anything());
   });

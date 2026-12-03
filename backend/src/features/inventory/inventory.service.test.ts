@@ -1,7 +1,7 @@
 import { Role, StockMovementType } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { repository, verifyAdminPassword, verifyAdminByPhonePin, tx } = vi.hoisted(() => ({
+const { repository, requireCurrentAdmin, tx } = vi.hoisted(() => ({
   repository: {
     findProduct: vi.fn(),
     hasOpeningBalance: vi.fn(),
@@ -13,13 +13,12 @@ const { repository, verifyAdminPassword, verifyAdminByPhonePin, tx } = vi.hoiste
     summary: vi.fn(),
     stockIntegrity: vi.fn(),
   },
-  verifyAdminPassword: vi.fn(),
-  verifyAdminByPhonePin: vi.fn(),
+  requireCurrentAdmin: vi.fn(),
   tx: { stockMovement: { findFirst: vi.fn() } },
 }));
 
 vi.mock('./inventory.repository', () => ({ InventoryRepository: repository }));
-vi.mock('../../lib/admin-verification', () => ({ verifyAdminPassword, verifyAdminByPhonePin }));
+vi.mock('../../lib/admin-verification', () => ({ requireCurrentAdmin }));
 vi.mock('../financial/infrastructure/transaction', () => ({
   runFinancialTransaction: vi.fn((operation: (client: unknown) => unknown) => operation(tx)),
 }));
@@ -52,7 +51,7 @@ describe('inventory service', () => {
     repository.setVerifiedOpeningCount.mockImplementation((_id, verifiedCount) => Promise.resolve(productOf(verifiedCount, { trackStock: true })));
     repository.createMovement.mockImplementation((data) => Promise.resolve({ id: 'movement', ...data }));
     repository.listMovements.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 10 });
-    verifyAdminPassword.mockResolvedValue(undefined);
+    requireCurrentAdmin.mockResolvedValue(undefined);
   });
 
   it.each([0, 6])('lets an admin verify an opening count of %s and records the exact opening movement', async (verifiedCount) => {
@@ -65,7 +64,7 @@ describe('inventory service', () => {
       note: 'Counted by manager',
     }, user, context);
 
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
     expect(repository.setVerifiedOpeningCount).toHaveBeenCalledWith(productId, verifiedCount, user.userId, tx);
     expect(repository.createMovement).toHaveBeenCalledTimes(1);
     expect(repository.createMovement).toHaveBeenCalledWith(expect.objectContaining({
@@ -92,7 +91,7 @@ describe('inventory service', () => {
     await expect(InventoryService.verifyOpeningCount(productId, {
       verifiedCount: 1, reason: 'Counted shelf again',
     }, user)).rejects.toThrow(/already has a verified opening count/i);
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
   });
 
   it('allows normal stock actions immediately after a verified zero opening count', async () => {
@@ -130,18 +129,17 @@ describe('inventory service', () => {
       createdById: employee.userId,
     }), tx);
     expect(result).toMatchObject({ changed: true, product: { stockQuantity: 15 } });
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
   });
 
-  it('removes stock only after admin password verification', async () => {
+  it('removes stock only after a fresh check that the user is an admin', async () => {
     await InventoryService.removeStock(productId, {
       quantity: 4,
       expectedBefore: 10,
       reason: 'Customer replacement',
-      accountPassword: 'top-secret',
     }, user, context);
 
-    expect(verifyAdminPassword).toHaveBeenCalledWith(user.userId, 'top-secret', expect.objectContaining({
+    expect(requireCurrentAdmin).toHaveBeenCalledWith(user.userId, expect.objectContaining({
       action: 'REMOVE_STOCK',
       recordId: productId,
     }), tx);
@@ -157,12 +155,11 @@ describe('inventory service', () => {
     await expect(InventoryService.removeStock(productId, {
       quantity: 11,
       reason: 'Damaged shipment',
-      accountPassword: 'top-secret',
     }, user, context)).rejects.toThrow(/11.*10/);
 
     expect(repository.compareAndSetQuantity).not.toHaveBeenCalled();
     expect(repository.createMovement).not.toHaveBeenCalled();
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -173,7 +170,6 @@ describe('inventory service', () => {
       targetTotal,
       expectedBefore: 10,
       reason: 'Physical shelf count',
-      accountPassword: 'top-secret',
     }, user, context);
 
     expect(repository.createMovement).toHaveBeenCalledWith(expect.objectContaining({
@@ -189,7 +185,6 @@ describe('inventory service', () => {
       targetTotal: 10,
       expectedBefore: 10,
       reason: 'Physical shelf count',
-      accountPassword: 'top-secret',
     }, user, context);
 
     expect(result).toEqual(expect.objectContaining({
@@ -199,14 +194,14 @@ describe('inventory service', () => {
     }));
     expect(repository.compareAndSetQuantity).not.toHaveBeenCalled();
     expect(repository.createMovement).not.toHaveBeenCalled();
-    expect(verifyAdminPassword).toHaveBeenCalledWith(user.userId, 'top-secret', expect.objectContaining({
+    expect(requireCurrentAdmin).toHaveBeenCalledWith(user.userId, expect.objectContaining({
       action: 'CORRECT_STOCK_COUNT',
     }), tx);
   });
 
   it('uses DAMAGE_LOSS for guarded removal and RETURN_TO_STOCK for employee additions', async () => {
     await InventoryService.markDamagedLost(productId, {
-      quantity: 2, reason: 'Broken in storage', accountPassword: 'top-secret',
+      quantity: 2, reason: 'Broken in storage',
     }, user, context);
     expect(repository.createMovement).toHaveBeenLastCalledWith(expect.objectContaining({
       movementType: StockMovementType.DAMAGE_LOSS, quantityChange: -2,
@@ -255,32 +250,26 @@ describe('inventory service', () => {
     expect(repository.createMovement).not.toHaveBeenCalled();
   });
 
-  it('requires admin and password for remove, count, and damage/loss', async () => {
+  it('requires an admin for remove, count, and damage/loss', async () => {
     for (const call of [
-      () => InventoryService.removeStock(productId, { quantity: 1, reason: 'Stock correction', accountPassword: 'x' }, employee),
-      () => InventoryService.correctStockCount(productId, { targetTotal: 8, reason: 'Stock correction', accountPassword: 'x' }, employee),
-      () => InventoryService.markDamagedLost(productId, { quantity: 1, reason: 'Stock correction', accountPassword: 'x' }, employee),
+      () => InventoryService.removeStock(productId, { quantity: 1, reason: 'Stock correction' }, employee),
+      () => InventoryService.correctStockCount(productId, { targetTotal: 8, reason: 'Stock correction' }, employee),
+      () => InventoryService.markDamagedLost(productId, { quantity: 1, reason: 'Stock correction' }, employee),
     ]) await expect(call()).rejects.toMatchObject({ statusCode: 403 });
-
-    await expect(InventoryService.removeStock(productId, {
-      quantity: 1, reason: 'Stock correction', accountPassword: '',
-    }, user)).rejects.toThrow('Account password is required');
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
   });
 
-  it('lets a PIN-confirmed admin phone correct stock without the password, audited as the phone', async () => {
+  it('lets a PIN-confirmed admin phone correct stock, audited as the phone', async () => {
     const phone = { ...user, pinConfirmed: true };
     repository.findProduct.mockResolvedValue(productOf(10));
     repository.hasOpeningBalance.mockResolvedValue({ id: 'opening' });
     repository.compareAndSetQuantity.mockResolvedValue({ count: 1 });
     repository.createMovement.mockResolvedValue({ id: 'movement' });
     await InventoryService.correctStockCount(productId, { targetTotal: 8, reason: 'Phone count' }, phone);
-    expect(verifyAdminByPhonePin).toHaveBeenCalledWith(user.userId, expect.objectContaining({ action: 'CORRECT_STOCK_COUNT' }), tx);
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
-    // A PIN-confirmed staff phone is still refused; a normal login still needs the password.
+    expect(requireCurrentAdmin).toHaveBeenCalledWith(user.userId, expect.objectContaining({ action: 'CORRECT_STOCK_COUNT', ipAddress: 'paired-phone' }), tx);
+    // A PIN-confirmed staff phone is still refused.
     await expect(InventoryService.removeStock(productId, { quantity: 1, reason: 'Phone removal' }, { ...employee, pinConfirmed: true }))
       .rejects.toMatchObject({ statusCode: 403 });
-    await expect(InventoryService.removeStock(productId, { quantity: 1, reason: 'Phone removal' }, user))
-      .rejects.toThrow('Account password is required');
   });
 
   it('returns the earlier movement when a cloud action is applied twice', async () => {
@@ -357,9 +346,9 @@ describe('inventory service', () => {
   it('keeps reserved enum values outside every v1.8 mutation path', async () => {
     const calls = [
       () => InventoryService.addStock(productId, { quantity: 1, reason: 'Delivery' }, employee),
-      () => InventoryService.removeStock(productId, { quantity: 1, reason: 'Correction', accountPassword: 'x' }, user),
-      () => InventoryService.correctStockCount(productId, { targetTotal: 9, reason: 'Count', accountPassword: 'x' }, user),
-      () => InventoryService.markDamagedLost(productId, { quantity: 1, reason: 'Damage', accountPassword: 'x' }, user),
+      () => InventoryService.removeStock(productId, { quantity: 1, reason: 'Correction' }, user),
+      () => InventoryService.correctStockCount(productId, { targetTotal: 9, reason: 'Count' }, user),
+      () => InventoryService.markDamagedLost(productId, { quantity: 1, reason: 'Damage' }, user),
       () => InventoryService.returnToStock(productId, { quantity: 1, reason: 'Return' }, employee),
     ];
     for (const call of calls) await call();

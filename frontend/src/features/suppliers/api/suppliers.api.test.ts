@@ -14,8 +14,8 @@ describe('supplier APIs', () => {
     apiMock.post.mockResolvedValue({ data: { data: {} } });
     await suppliersApi.list({ search: 'نور', isActive: true, page: 2 });
     expect(apiMock.get).toHaveBeenCalledWith('/suppliers', { params: { search: 'نور', isActive: true, page: 2 } });
-    await suppliersApi.archive('supplier-1', { reason: 'Closed business', accountPassword: 'secret' });
-    expect(apiMock.post).toHaveBeenCalledWith('/suppliers/supplier-1/archive', { reason: 'Closed business', accountPassword: 'secret' });
+    await suppliersApi.archive('supplier-1', { reason: 'Closed business' });
+    expect(apiMock.post).toHaveBeenCalledWith('/suppliers/supplier-1/archive', { reason: 'Closed business' });
   });
 
   it('uses distinct transaction and ledger endpoints', async () => {

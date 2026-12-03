@@ -88,15 +88,18 @@ describe('supplier receiving routes', () => {
     expect(service.updateMetadata).not.toHaveBeenCalled();
   });
 
-  it('lets an admin void with a reason and a password', async () => {
-    const body = { reason: 'Delivery returned to the supplier', accountPassword: 'secret' };
-    const response = await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send(body);
-    expect(response.status).toBe(200);
+  it('lets an admin void with a reason alone, and drops a password an older client sends', async () => {
+    const body = { reason: 'Delivery returned to the supplier' };
+    for (const extra of [{}, { accountPassword: 'secret' }]) {
+      const response = await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send({ ...body, ...extra });
+      expect(response.status).toBe(200);
+    }
+    expect(JSON.stringify(service.void.mock.calls)).not.toContain('secret');
     expect(service.void).toHaveBeenCalledWith(receivingId, body, expect.objectContaining({ userId: expect.any(String) }), expect.any(Object));
   });
 
-  it('rejects a void with a missing reason or password', async () => {
-    for (const body of [{ accountPassword: 'secret' }, { reason: 'Delivery returned to the supplier' }, { reason: 'bad', accountPassword: 'secret' }]) {
+  it('rejects a void with a missing reason', async () => {
+    for (const body of [{ accountPassword: 'secret' }, { reason: 'bad', accountPassword: 'secret' }]) {
       expect((await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send(body)).status).toBe(400);
     }
     expect(service.void).not.toHaveBeenCalled();

@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Button, FormField, Input, Modal, SkeletonText, Textarea } from '../../../components/ui';
+import { Button, Modal, SkeletonText } from '../../../components/ui';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { salesOrdersApi } from '../api/sales-orders.api';
 import { useSalesOrderAction } from '../hooks/useSalesOrders';
 import type { SalesOrderCancelPreview } from '../types/sales-orders.types';
 
 /**
- * Admin-only cancel. Before asking for the password it shows what the cancel
+ * Admin-only cancel. Before the admin confirms it shows what the cancel
  * will do: which deducted stock comes back, and what happens to the linked
  * debt or installment plan. When money was already received the cancel is
  * refused and the admin is told to post a sales return instead.
@@ -16,8 +16,6 @@ import type { SalesOrderCancelPreview } from '../types/sales-orders.types';
 export function SalesOrderCancelDialog({ orderId, onClose, onOpenReturn }: { orderId: string; onClose: () => void; onOpenReturn?: () => void }) {
   const preview = useQuery({ queryKey: ['sales-orders', orderId, 'cancel-preview'], queryFn: () => salesOrdersApi.cancelPreview(orderId) });
   const cancelMutation = useSalesOrderAction(salesOrdersApi.cancel, orderId);
-  const [reason, setReason] = useState('');
-  const [password, setPassword] = useState('');
   const [cancelLinked, setCancelLinked] = useState(false);
   const data = preview.data;
   const needsDecision = Boolean(data?.decisionRequired);
@@ -26,8 +24,6 @@ export function SalesOrderCancelDialog({ orderId, onClose, onOpenReturn }: { ord
   const run = async () => {
     try {
       await cancelMutation.mutateAsync({
-        reason,
-        accountPassword: password,
         ...(needsDecision && cancelLinked ? { linkedFinancialAction: 'CANCEL_WITH_ORDER' as const } : {}),
       });
       toast.success('Sales order cancelled');
@@ -47,10 +43,6 @@ export function SalesOrderCancelDialog({ orderId, onClose, onOpenReturn }: { ord
         <p className="font-semibold">This sale cannot be cancelled / لا يمكن إلغاء هذا البيع</p>
         <ul className="mt-1 list-disc ps-5">{data.blockers.map((blocker) => <li key={blocker}><Bilingual text={blocker} /></li>)}</ul>
       </div>}
-      {data.canCancel && <>
-        <FormField label="Reason / السبب" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
-        <FormField label="Account password / كلمة مرور الحساب" required>{(field) => <Input {...field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />}</FormField>
-      </>}
     </div>}
   </Modal>;
 }

@@ -5,7 +5,7 @@ import {
   Prisma, Role, StockMovementType, SupplierReceivingAuditAction,
   SupplierReceivingItemStatus, SupplierReceivingStatus, SupplierTransactionStatus,
 } from '@prisma/client';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../../lib/errors';
 import {
   businessDateToPrisma, compareBusinessDates, getBusinessTimezone, prismaDateToBusinessDate,
@@ -275,7 +275,7 @@ export class SupplierReceivingsService {
         throw new AppError(LINKED_DEBT_ERROR, 409, 'RECEIVING_HAS_ACTIVE_DEBT');
       }
 
-      await verifyAdminPassword(user.userId, input.accountPassword, {
+      await requireCurrentAdmin(user.userId, {
         action: 'VOID_SUPPLIER_RECEIVING',
         recordType: 'SUPPLIER_RECEIVING',
         recordId: id,

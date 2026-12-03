@@ -1,12 +1,12 @@
 import { Prisma, Role, StockMovementType } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { verifyAdminByPhonePin, verifyAdminPassword } from '../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../lib/admin-verification';
 import { AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { deriveProductStockStatus } from '../service/products/product-stock';
 import { InventoryRepository } from './inventory.repository';
 import {
-  GuardedStockMovementInput,
+  StockMovementBaseInput,
   BatchOpeningCountItem,
   BatchOnboardingDryRunResult,
   BatchOnboardingSkippedItem,
@@ -21,7 +21,6 @@ import {
   OnboardingWorklistInput,
   StockCountInput,
   StockIntegrityResult,
-  StockMovementBaseInput,
   VerifyOpeningCountInput,
 } from './inventory.types';
 import {
@@ -175,7 +174,7 @@ export class InventoryService {
     });
   }
 
-  static removeStock(productId: string, input: GuardedStockMovementInput, user: InventoryUser, context: InventoryRequestContext = {}) {
+  static removeStock(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext = {}) {
     return mutate(productId, input, user, context, {
       movementType: StockMovementType.MANUAL_REMOVE,
       direction: 'REMOVE',
@@ -193,7 +192,7 @@ export class InventoryService {
     });
   }
 
-  static markDamagedLost(productId: string, input: GuardedStockMovementInput, user: InventoryUser, context: InventoryRequestContext = {}) {
+  static markDamagedLost(productId: string, input: StockMovementBaseInput, user: InventoryUser, context: InventoryRequestContext = {}) {
     return mutate(productId, input, user, context, {
       movementType: StockMovementType.DAMAGE_LOSS,
       direction: 'REMOVE',
@@ -314,7 +313,7 @@ function toValidResult(item: BatchOpeningCountItem): BatchOnboardingValidItem {
 
 async function mutate(
   productId: string,
-  input: StockMovementBaseInput & { accountPassword?: string },
+  input: StockMovementBaseInput,
   user: InventoryUser,
   context: InventoryRequestContext,
   spec: MutationSpec
@@ -327,8 +326,6 @@ async function mutate(
   assertExpectedBefore(input.expectedBefore);
   if (spec.direction === 'COUNT') assertStockCountTarget(input.quantity);
   else assertMovementQuantity(input.quantity);
-  const byPhonePin = spec.requiresAdmin && !input.accountPassword && user.pinConfirmed === true;
-  if (spec.requiresAdmin && !input.accountPassword && !byPhonePin) throw new ValidationError('Account password is required');
   // A phone's cloud action carries its action id here: applying it twice
   // (a PC restart between writing and reporting) returns the first result.
   const syncAction = input.referenceType === SYNC_ACTION_REFERENCE ? normalizeOptionalText(input.referenceId) : null;
@@ -371,15 +368,14 @@ async function mutate(
       );
     }
     if (spec.requiresAdmin) {
-      const check = {
+      await requireCurrentAdmin(user.userId, {
         action: spec.action,
         recordType: 'PRODUCT',
         recordId: productId,
-        ipAddress: context.ipAddress,
+        // A phone's cloud action arrives through the PC's own worker.
+        ipAddress: user.pinConfirmed === true ? 'paired-phone' : context.ipAddress,
         domainLabel: 'inventory stock changes',
-      };
-      if (byPhonePin) await verifyAdminByPhonePin(user.userId, check, tx);
-      else await verifyAdminPassword(user.userId, input.accountPassword!, check, tx);
+      }, tx);
     }
 
     if (spec.direction === 'COUNT' && change === 0) {

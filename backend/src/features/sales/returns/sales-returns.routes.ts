@@ -2,6 +2,7 @@ import { SalesReturnRefundMethod, SalesReturnRequestStatus, SalesReturnReviewSta
 import { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../../validators/ignored-account-password';
 import { validate } from '../../../middleware/validate.middleware';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 import { userTextSchema } from '../../../validators/user-text';
@@ -15,7 +16,7 @@ import { SalesReturnsService } from './sales-returns.service';
 const paramsSchema = z.object({ salesReturnId: databaseUuidSchema() });
 const requestParamsSchema = z.object({ requestId: databaseUuidSchema() });
 const reason = userTextSchema({ field: 'Reason', min: 5, max: 1000 });
-const accountPassword = z.string().min(1, 'Account password is required');
+const accountPassword = ignoredAccountPassword;
 const requestListSchema = z.object({ status: z.nativeEnum(SalesReturnRequestStatus).optional() });
 const approveSchema = z.object({
   accountPassword,

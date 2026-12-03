@@ -138,8 +138,8 @@ describe('product management frontend', () => {
       .toMatchObject({ trackStock: false, lowStockThreshold: null });
     expect(toCreateInput(values, undefined, [], '', 'AUTO', { trackStock: true, stockQuantity: 99, lowStockThreshold: 2 }))
       .not.toHaveProperty('stockQuantity');
-    expect(toCreateInput(values, undefined, [], '', 'AUTO', undefined, 'template-tv', 'secret'))
-      .toMatchObject({ pricingCardTemplateId: 'template-tv', accountPassword: 'secret' });
+    expect(toCreateInput(values, undefined, [], '', 'AUTO', undefined, 'template-tv'))
+      .toMatchObject({ pricingCardTemplateId: 'template-tv' });
   });
 
   it('offers the opening-count follow-through after creating a tracked product', () => {

@@ -20,7 +20,6 @@ export interface ProductFeatureHighlight {
 
 export interface UpdateProductFeaturesInput {
   featureHighlights: ProductFeatureHighlight[];
-  accountPassword: string;
 }
 
 export interface Product {
@@ -115,7 +114,6 @@ export interface ProductLabelSecretOverrideInput {
   hiddenPricingPresetId:string;
   encodingPresetId:string;
   manualDiscountStages?:number[];
-  accountPassword:string;
 }
 
 export interface ProductLabelsSecretOverrideInput extends ProductLabelSecretOverrideInput {
@@ -251,7 +249,6 @@ export interface CreateProductInput extends ProductPricingConfigurationInput {
   trackStock?: boolean;
   lowStockThreshold?: number | null;
   pricingCardTemplateId?: string | null;
-  accountPassword?: string;
 }
 
 export type ProductImportRowStatus = 'READY' | 'CONFLICT' | 'INVALID';
@@ -331,10 +328,9 @@ export type UpdateProductInput = Partial<Omit<
   keyof ProductPricingConfigurationInput | 'trackStock' | 'lowStockThreshold'
 >>;
 
-/** Archive and restore stay strict: typed reason plus admin password. */
+/** Archive and restore stay strict: a typed reason. */
 export interface ProductActionInput {
   reason: string;
-  accountPassword: string;
 }
 
 export interface ProductDuplicateQuery {

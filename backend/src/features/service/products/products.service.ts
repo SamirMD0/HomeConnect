@@ -13,7 +13,7 @@ import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/d
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { CategoriesService } from '../../categories/categories.service';
 import { categoryPath, type CategoryWithParent } from '../../categories/category-hierarchy';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { NotFoundError, ValidationError } from '../../../lib/errors';
 import { writeServiceAudit } from '../audit/service-audit';
 import { PRODUCT_AUDIT_REASONS, productUpdateReason } from '../audit/audit-reasons';
@@ -258,7 +258,7 @@ export class ProductsService {
     try {
       return await runFinancialTransaction(async (tx) => {
         if (input.featureHighlights !== undefined || input.pricingCardTemplateId !== undefined) {
-          await verifyAdminPassword(user.userId, input.accountPassword!, {
+          await requireCurrentAdmin(user.userId, {
             action: 'UPDATE_PRODUCT_PRICING_CARD_CONFIGURATION', recordType: 'PRODUCT',
             ipAddress: context.ipAddress, domainLabel: 'product pricing-card configuration',
           }, tx);
@@ -450,7 +450,7 @@ export class ProductsService {
     return runFinancialTransaction(async (tx) => {
       const existing = await ProductsRepository.findById(id, tx);
       if (!existing) throw new NotFoundError('Product not found');
-      await verifyAdminPassword(user.userId, input.accountPassword, { action: 'UPDATE_PRODUCT_PRICING', recordType: 'PRODUCT', recordId: id, ipAddress: context.ipAddress, domainLabel: 'product pricing changes' }, tx);
+      await requireCurrentAdmin(user.userId, { action: 'UPDATE_PRODUCT_PRICING', recordType: 'PRODUCT', recordId: id, ipAddress: context.ipAddress, domainLabel: 'product pricing changes' }, tx);
       if (input.pricingPresetId) {
         const preset = await ProductsRepository.findPricingPreset(input.pricingPresetId, tx);
         assertActivePricingPreset(preset);
@@ -485,7 +485,7 @@ export class ProductsService {
         const existing = await ProductsRepository.findById(id, tx);
         if (!existing) throw new NotFoundError('Product not found');
         if (input.featureHighlights !== undefined || input.pricingCardTemplateId !== undefined) {
-          await verifyAdminPassword(user.userId, input.accountPassword!, {
+          await requireCurrentAdmin(user.userId, {
             action: 'UPDATE_PRODUCT_PRICING_CARD_CONFIGURATION', recordType: 'PRODUCT', recordId: id,
             ipAddress: context.ipAddress, domainLabel: 'product pricing-card configuration',
           }, tx);
@@ -707,7 +707,7 @@ export class ProductsService {
   }
 
   static async labelSecretPreview(id: string, input: ProductLabelOverrideInput, user: ServiceMutationUser, context: RequestContext) {
-    await authorizeLabelSecretOverride(input.hiddenPricingPresetId, input.encodingPresetId, input.manualDiscountStages, input.accountPassword, user, context);
+    await authorizeLabelSecretOverride(input.hiddenPricingPresetId, input.encodingPresetId, input.manualDiscountStages, user, context);
     const product = await ProductsRepository.findById(id);
     if (!product) throw new NotFoundError('Product not found');
     const defaultPreset = await ProductsRepository.findActiveDefaultPricingPreset();
@@ -719,7 +719,7 @@ export class ProductsService {
   }
 
   static async pricingCardSecretPreview(id: string, input: ProductPricingCardOverrideInput, user: ServiceMutationUser, context: RequestContext) {
-    await authorizeLabelSecretOverride(input.hiddenPricingPresetId, input.encodingPresetId, input.manualDiscountStages, input.accountPassword, user, context);
+    await authorizeLabelSecretOverride(input.hiddenPricingPresetId, input.encodingPresetId, input.manualDiscountStages, user, context);
     const product = await ProductsRepository.findById(id);
     if (!product) throw new NotFoundError('Product not found');
     const templateContext = await loadTemplateLabelContext(input.templateId, [product]);
@@ -740,7 +740,7 @@ export class ProductsService {
   }
 
   static async labelsSecretPreview(input: ProductLabelsOverrideInput, user: ServiceMutationUser, context: RequestContext) {
-    await authorizeLabelSecretOverride(input.hiddenPricingPresetId, input.encodingPresetId, input.manualDiscountStages, input.accountPassword, user, context);
+    await authorizeLabelSecretOverride(input.hiddenPricingPresetId, input.encodingPresetId, input.manualDiscountStages, user, context);
     const configuration = await ProductsRepository.findLabelSecretConfiguration(input.hiddenPricingPresetId, input.encodingPresetId);
     assertRequestedLabelSecretConfiguration(configuration, input.hiddenPricingPresetId, input.encodingPresetId);
     const products = await ProductsRepository.findManyForLabels(input.ids);
@@ -880,7 +880,7 @@ export class ProductsService {
       const existing = await ProductsRepository.findById(id, tx);
       if (!existing) throw new NotFoundError('Product not found');
       if (existing.isActive === isActive) throw new ValidationError(`Product is already ${isActive ? 'active' : 'archived'}`);
-      await verifyAdminPassword(user.userId, input.accountPassword, {
+      await requireCurrentAdmin(user.userId, {
         action: action === ServiceAuditAction.ARCHIVE ? 'ARCHIVE_PRODUCT' : 'RESTORE_PRODUCT',
         recordType: 'PRODUCT', recordId: id, ipAddress: context.ipAddress,
         domainLabel: 'service and product changes',
@@ -1327,10 +1327,10 @@ function assertRequestedLabelSecretConfiguration(configuration: Awaited<ReturnTy
   if (configuration.encodingPreset?.id !== encodingPresetId) throw new ValidationError('The selected encoding preset is not active');
 }
 
-async function authorizeLabelSecretOverride(pricingPresetId: string, encodingPresetId: string, manualDiscountStages: number[] | undefined, password: string, user: ServiceMutationUser, context: RequestContext) {
+async function authorizeLabelSecretOverride(pricingPresetId: string, encodingPresetId: string, manualDiscountStages: number[] | undefined, user: ServiceMutationUser, context: RequestContext) {
   assertServiceAdmin(user);
   return runFinancialTransaction(async (tx) => {
-    await verifyAdminPassword(user.userId, password, { action: 'USE_LABEL_SECRET_PRINT_OVERRIDE', recordType: 'LABEL_SECRET_SETTINGS', recordId: LABEL_SECRET_SETTINGS_ID, ipAddress: context.ipAddress, domainLabel: 'label secret pricing' }, tx);
+    await requireCurrentAdmin(user.userId, { action: 'USE_LABEL_SECRET_PRINT_OVERRIDE', recordType: 'LABEL_SECRET_SETTINGS', recordId: LABEL_SECRET_SETTINGS_ID, ipAddress: context.ipAddress, domainLabel: 'label secret pricing' }, tx);
     const actor = await tx.user.findUnique({ where: { id: user.userId }, select: { fullName: true, username: true } });
     if (!actor) throw new NotFoundError('User not found');
     const settings = await tx.labelSecretSettings.findUnique({ where: { id: LABEL_SECRET_SETTINGS_ID } });

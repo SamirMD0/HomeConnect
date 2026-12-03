@@ -17,7 +17,7 @@ import {
   StockMovementType,
 } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { NotFoundError, ValidationError } from '../../../lib/errors';
 import {
   businessDateToPrisma,
@@ -104,7 +104,7 @@ export class SalesReturnsService {
 
     try {
       return await runFinancialTransaction(async (tx) => {
-        await verifyAdminPassword(user.userId, input.accountPassword, {
+        await requireCurrentAdmin(user.userId, {
           action: 'RETURN_SALES_ORDER',
           recordType: 'SALES_ORDER',
           recordId: salesOrderId,

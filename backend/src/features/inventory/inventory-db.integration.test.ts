@@ -162,7 +162,6 @@ describeDatabase('inventory database contract', () => {
         targetTotal: 0,
         expectedBefore: 1,
         reason: 'Verified empty again',
-        accountPassword: password,
       }, { userId: adminId, role: 'ADMIN' });
       expect(counted).toMatchObject({ changed: true, product: { stockQuantity: 0 } });
 
@@ -171,7 +170,6 @@ describeDatabase('inventory database contract', () => {
         targetTotal: 0,
         expectedBefore: 0,
         reason: 'Second shelf verification',
-        accountPassword: password,
       }, { userId: adminId, role: 'ADMIN' });
       expect(noOp).toMatchObject({ changed: false, movement: null });
       expect(await prisma.stockMovement.count({ where: { productId } })).toBe(movementCountBeforeNoOp);

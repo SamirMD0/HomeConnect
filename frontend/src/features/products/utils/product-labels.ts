@@ -32,5 +32,4 @@ export const productLabels = {
   createdBy: 'Created By / أنشأه',
   updatedBy: 'Updated By / عدّله',
   reason: 'Reason / السبب',
-  accountPassword: 'Account Password / كلمة مرور الحساب',
 } as const;

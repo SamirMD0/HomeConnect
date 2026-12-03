@@ -84,7 +84,6 @@ export interface CreateStockMovementInput {
   note?: string | null;
   referenceType?: string | null;
   referenceId?: string | null;
-  accountPassword?: string;
 }
 
 export interface VerifyOpeningCountInput {

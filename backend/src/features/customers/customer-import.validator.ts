@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../validators/ignored-account-password';
 import { databaseUuidSchema } from '../../validators/database-uuid';
 import {
   customerImportFields,
@@ -101,7 +102,7 @@ export const commitCustomerImportSchema = z
   .object({
     decisions: decisionsSchema,
     missing: missingDecisionsSchema.optional(),
-    accountPassword: z.string().min(1).optional(),
+    accountPassword: ignoredAccountPassword,
     dueDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must use YYYY-MM-DD format')

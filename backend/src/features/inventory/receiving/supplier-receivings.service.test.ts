@@ -5,17 +5,17 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const tx = { id: 'tx' };
-const { receivingRepository, inventoryRepository, verifyAdminPassword } = vi.hoisted(() => ({
+const { receivingRepository, inventoryRepository, requireCurrentAdmin } = vi.hoisted(() => ({
   receivingRepository: {
     findSupplier: vi.fn(), create: vi.fn(), createItem: vi.fn(), findById: vi.fn(), findByIdempotencyKey: vi.fn(), findDuplicate: vi.fn(), list: vi.fn(),
     findForCorrection: vi.fn(), costChangeCount: vi.fn(), updateMetadata: vi.fn(), markVoided: vi.fn(), reverseItem: vi.fn(), createAudit: vi.fn(), findActor: vi.fn(),
   },
   inventoryRepository: { findProduct: vi.fn(), findOpeningBalance: vi.fn(), compareAndSetQuantity: vi.fn(), createMovement: vi.fn() },
-  verifyAdminPassword: vi.fn(),
+  requireCurrentAdmin: vi.fn(),
 }));
 vi.mock('./supplier-receivings.repository', () => ({ SupplierReceivingsRepository: receivingRepository }));
 vi.mock('../inventory.repository', () => ({ InventoryRepository: inventoryRepository }));
-vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword }));
+vi.mock('../../../lib/admin-verification', () => ({ requireCurrentAdmin }));
 const { runFinancialTransaction } = vi.hoisted(() => ({ runFinancialTransaction: vi.fn() }));
 vi.mock('../../financial/infrastructure/transaction', () => ({
   runFinancialTransaction,
@@ -239,7 +239,7 @@ describe('SupplierReceivingsService admin correction', () => {
     inventoryRepository.findProduct.mockImplementation(async (id: string) => product(id, 10));
     inventoryRepository.compareAndSetQuantity.mockResolvedValue({ count: 1 });
     inventoryRepository.createMovement.mockImplementation(async () => ({ id: `reversal-${inventoryRepository.createMovement.mock.calls.length}` }));
-    verifyAdminPassword.mockResolvedValue(undefined);
+    requireCurrentAdmin.mockResolvedValue(undefined);
   });
 
   describe('updateMetadata', () => {
@@ -262,7 +262,7 @@ describe('SupplierReceivingsService admin correction', () => {
 
     it('asks for no account password, because paperwork moves no stock', async () => {
       await SupplierReceivingsService.updateMetadata(receivingId, { referenceNumber: 'INV-10', note: null, reason: 'Wrong invoice number typed' }, admin);
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
     });
 
     it('refuses employees, unknown documents, and voided documents', async () => {
@@ -279,12 +279,12 @@ describe('SupplierReceivingsService admin correction', () => {
   });
 
   describe('void', () => {
-    const voidInput = { reason: 'Delivery returned to the supplier', accountPassword: 'secret' };
+    const voidInput = { reason: 'Delivery returned to the supplier' };
 
     it('writes one negative reversal movement per line and marks the document voided', async () => {
       await SupplierReceivingsService.void(receivingId, voidInput, admin);
 
-      expect(verifyAdminPassword).toHaveBeenCalledWith(admin.userId, 'secret', expect.objectContaining({ action: 'VOID_SUPPLIER_RECEIVING', recordId: receivingId }), tx);
+      expect(requireCurrentAdmin).toHaveBeenCalledWith(admin.userId, expect.objectContaining({ action: 'VOID_SUPPLIER_RECEIVING', recordId: receivingId }), tx);
       expect(inventoryRepository.createMovement).toHaveBeenCalledTimes(2);
       expect(inventoryRepository.createMovement).toHaveBeenNthCalledWith(1, expect.objectContaining({
         productId: firstId,
@@ -344,7 +344,7 @@ describe('SupplierReceivingsService admin correction', () => {
     it('rejects a second void of the same document', async () => {
       receivingRepository.findForCorrection.mockResolvedValue(posted({ status: SupplierReceivingStatus.VOIDED }));
       await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toMatchObject({ code: 'RECEIVING_ALREADY_VOIDED', statusCode: 409 });
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
     });
 
@@ -363,7 +363,7 @@ describe('SupplierReceivingsService admin correction', () => {
     it('refuses while an active supplier debt is still posted, and changes no ledger row', async () => {
       receivingRepository.findForCorrection.mockResolvedValue(posted({ transactions: [{ id: 'debt-1', status: SupplierTransactionStatus.ACTIVE }] }));
       await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toMatchObject({ code: 'RECEIVING_HAS_ACTIVE_DEBT', statusCode: 409 });
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
     });
 
@@ -388,12 +388,12 @@ describe('SupplierReceivingsService admin correction', () => {
     it('refuses an employee before touching the document', async () => {
       await expect(SupplierReceivingsService.void(receivingId, voidInput, user)).rejects.toMatchObject({ statusCode: 403 });
       expect(receivingRepository.findForCorrection).not.toHaveBeenCalled();
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
     });
 
-    it('stops when the account password fails, before any stock moves', async () => {
-      verifyAdminPassword.mockRejectedValueOnce(Object.assign(new Error('Account password is incorrect'), { statusCode: 401 }));
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toThrow('Account password is incorrect');
+    it('stops when the user is no longer an admin, before any stock moves', async () => {
+      requireCurrentAdmin.mockRejectedValueOnce(Object.assign(new Error('This account can no longer confirm changes'), { statusCode: 401 }));
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toThrow('can no longer confirm changes');
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
       expect(receivingRepository.markVoided).not.toHaveBeenCalled();
     });

@@ -10,7 +10,7 @@ import {
   SalesReturnReviewStatus,
   StockMovementType,
 } from '@prisma/client';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { NotFoundError, ValidationError } from '../../../lib/errors';
 import { prisma } from '../../../lib/prisma';
 import { scopeWhere, writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -29,7 +29,6 @@ import { assertPostedReturn, serializeSalesReturn, updateFinancialStatuses } fro
 
 export interface ReverseReturnInput {
   reason: string;
-  accountPassword: string;
   /** Required when cash was refunded: did it come back? */
   cashRefundRecovered?: boolean;
   /** Required when it did not: who holds it and what was agreed. */
@@ -95,7 +94,7 @@ export class SalesReturnReversalsService {
         await assertRecordInScope('salesReturn', id, scope, tx);
         if (original.reversesReturnId) throw new SalesConflictError('A return reversal cannot be reversed');
         if (original.reversal) throw alreadyReversed();
-        await verifyAdminPassword(user.userId, input.accountPassword, {
+        await requireCurrentAdmin(user.userId, {
           action: 'REVERSE_SALES_RETURN', recordType: 'SALES_RETURN', recordId: id, ipAddress: context.ipAddress, domainLabel: 'sales return reversals',
         }, tx);
         const [order, actor] = await Promise.all([

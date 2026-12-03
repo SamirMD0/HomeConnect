@@ -1,7 +1,7 @@
 import { Prisma, ServiceAuditAction, ServiceAuditRecordType, StockMovementType } from '@prisma/client';
-import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
+import { AppError, NotFoundError } from '../../../lib/errors';
 import { prisma } from '../../../lib/prisma';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { CategoriesService } from '../../categories/categories.service';
 import { assertServiceAdmin } from '../authorization/service-policy';
@@ -106,8 +106,7 @@ export class ProductImportService {
       const preview = await buildPreview(draft, tx);
       const decisions = new Map(input.decisions.map((decision) => [decision.rowNumber, decision]));
       if (input.decisions.some((decision) => decision.inventoryAction === 'RECONCILE')) {
-        if (!input.accountPassword) throw new ValidationError('Account password is required to reconcile existing inventory');
-        await verifyAdminPassword(user.userId, input.accountPassword, {
+        await requireCurrentAdmin(user.userId, {
           action: 'COMMIT_PRODUCT_CSV_IMPORT',
           recordType: 'PRODUCT_IMPORT',
           recordId: id,

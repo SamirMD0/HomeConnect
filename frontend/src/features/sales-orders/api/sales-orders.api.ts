@@ -34,30 +34,30 @@ export const salesOrdersApi = {
     (await api.post(`/sales-orders/${id}/deduct-stock`, input)).data.data,
   restoreStock: async (id: string, input: RestoreSalesOrderStockInput): Promise<SalesOrderStockActionResult> =>
     (await api.post(`/sales-orders/${id}/restore-stock`, input)).data.data,
-  status: async (id: string, input: { status: string; reason?: string; accountPassword?: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/fulfillment-status`, input)).data.data,
-  payment: async (id: string, input: CreditLimitOverride & { idempotencyKey?: string; paidAmount: string; debtDueDate?: string | null; reason: string; accountPassword: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/payment`, input)).data.data,
+  status: async (id: string, input: { status: string; reason?: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/fulfillment-status`, input)).data.data,
+  payment: async (id: string, input: CreditLimitOverride & { idempotencyKey?: string; paidAmount: string; debtDueDate?: string | null; reason: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/payment`, input)).data.data,
   cancelPreview: async (id: string): Promise<SalesOrderCancelPreview> => (await api.get(`/sales-orders/${id}/cancel-preview`)).data.data,
-  cancel: async (id: string, input: { reason: string; accountPassword: string; linkedFinancialAction?: 'CANCEL_WITH_ORDER' }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/cancel`, input)).data.data,
-  restore: async (id: string, input: { status: string; reason: string; accountPassword: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/restore`, input)).data.data,
+  cancel: async (id: string, input: { linkedFinancialAction?: 'CANCEL_WITH_ORDER' }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/cancel`, input)).data.data,
+  restore: async (id: string, input: { status: string; reason: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/restore`, input)).data.data,
   returnOrder: async (id: string, input: ReturnSalesOrderInput): Promise<ReturnOutcome> => {
     const response = await api.post(`/sales-orders/${id}/return`, input);
     return response.status === 202 ? { requested: response.data.data } : { posted: response.data.data };
   },
   createDebt: async (id: string, input: CreditLimitOverride & { dueDate: string; description?: string; notes?: string | null }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/create-debt`, input)).data.data,
   createInstallmentPlan: async (id: string, input: { startDate: string; installmentCount: number; frequency?: 'MONTHLY' | 'WEEKLY'; description?: string; notes?: string | null }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/create-installment-plan`, input)).data.data,
-  unlinkFinancial: async (id: string, input: { reason: string; accountPassword: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/unlink-financial`, input)).data.data,
+  unlinkFinancial: async (id: string, input: { reason: string }): Promise<SalesOrder> => (await api.post(`/sales-orders/${id}/unlink-financial`, input)).data.data,
   audit: async (id: string): Promise<SalesAudit[]> => (await api.get(`/sales-orders/${id}/audit`)).data.data,
 };
 
 export const salesReturnsApi = {
   get: async (id: string): Promise<SalesReturn> => (await api.get(`/sales-returns/${id}`)).data.data,
   requests: async (status?: SalesReturnRequest['status']): Promise<SalesReturnRequest[]> => (await api.get('/sales-returns/requests', { params: status ? { status } : {} })).data.data,
-  approve: async (id: string, input: { accountPassword: string; reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod }): Promise<unknown> =>
+  approve: async (id: string, input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod }): Promise<unknown> =>
     (await api.post(`/sales-returns/requests/${id}/approve`, input)).data.data,
-  reject: async (id: string, input: { accountPassword: string; reason: string }): Promise<unknown> => (await api.post(`/sales-returns/requests/${id}/reject`, input)).data.data,
+  reject: async (id: string, input: { reason: string }): Promise<unknown> => (await api.post(`/sales-returns/requests/${id}/reject`, input)).data.data,
   reviewList: async (status?: ReviewedSalesReturn['reviewStatus']): Promise<ReviewedSalesReturn[]> => (await api.get('/sales-returns/review', { params: status ? { status } : {} })).data.data,
   counts: async (): Promise<{ pendingRequests: number; awaitingReview: number; total: number }> => (await api.get('/sales-returns/counts')).data.data,
   markReviewed: async (id: string): Promise<unknown> => (await api.post(`/sales-returns/${id}/review`)).data.data,
-  reverse: async (id: string, input: { accountPassword: string; reason: string; cashRefundRecovered?: boolean; cashRefundNote?: string }): Promise<SalesReturn> =>
+  reverse: async (id: string, input: { reason: string; cashRefundRecovered?: boolean; cashRefundNote?: string }): Promise<SalesReturn> =>
     (await api.post(`/sales-returns/${id}/reverse`, input)).data.data,
 };

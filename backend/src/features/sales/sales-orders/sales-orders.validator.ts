@@ -10,6 +10,7 @@ import {
   SalesReturnStockDisposition,
 } from '@prisma/client';
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../../validators/ignored-account-password';
 import { userTextSchema } from '../../../validators/user-text';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 
@@ -104,7 +105,7 @@ export const updateSalesOrderSchema = z.object({
   deliveryNotes: optionalText('Delivery notes', 1000),
   notes: optionalText('Notes', 1000),
   reason: reasonSchema.optional(),
-  accountPassword: z.string().min(1).optional(),
+  accountPassword: ignoredAccountPassword,
 }).superRefine((value, context) => {
   if (value.deliveryTaxTreatment === DeliveryTaxTreatment.EXEMPT && value.deliveryTaxProfileId) {
     context.addIssue({ code: 'custom', path: ['deliveryTaxProfileId'], message: 'Exempt delivery cannot use a tax profile' });
@@ -115,7 +116,7 @@ export const addSalesOrderItemSchema = itemSchema.and(z.object({
   ...creditLimitOverrideFields,
   debtDueDate: dateSchema.optional().nullable(),
   reason: reasonSchema.optional(),
-  accountPassword: z.string().min(1).optional(),
+  accountPassword: ignoredAccountPassword,
 }));
 
 export const updateSalesOrderItemSchema = z.object({
@@ -131,12 +132,12 @@ export const updateSalesOrderItemSchema = z.object({
   debtDueDate: dateSchema.optional().nullable(),
   notes: optionalText('Item notes', 1000),
   reason: reasonSchema.optional(),
-  accountPassword: z.string().min(1).optional(),
+  accountPassword: ignoredAccountPassword,
 });
 
 export const salesOrderActionSchema = z.object({
   reason: reasonSchema,
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 });
 
 /**
@@ -146,7 +147,7 @@ export const salesOrderActionSchema = z.object({
  */
 export const CANCEL_LINKED_FINANCIAL_ACTIONS = ['CANCEL_WITH_ORDER'] as const;
 
-export const cancelSalesOrderSchema = salesOrderActionSchema.extend({
+export const cancelSalesOrderSchema = z.object({
   linkedFinancialAction: z.enum(CANCEL_LINKED_FINANCIAL_ACTIONS).optional(),
 });
 
@@ -163,7 +164,8 @@ export const returnSalesOrderSchema = z.object({
   reason: reasonSchema,
   overrideReturnWindow: z.boolean().default(false),
   windowOverrideReason: userTextSchema({ field: 'Return-window override reason', min: 5, max: 1000 }).optional().nullable(),
-  accountPassword: z.string().min(1, 'Account password is required'),
+  /** Staff confirm a return with their own password; the service enforces it. */
+  accountPassword: z.string().optional(),
 }).strict().superRefine((value, context) => {
   const ids = value.items.map((item) => item.salesOrderItemId);
   if (new Set(ids).size !== ids.length) {
@@ -181,7 +183,7 @@ export const salesOrderItemActionSchema = z.object({
   ...creditLimitOverrideFields,
   debtDueDate: dateSchema.optional().nullable(),
   reason: reasonSchema.optional(),
-  accountPassword: z.string().min(1).optional(),
+  accountPassword: ignoredAccountPassword,
 });
 
 export const deductSalesOrderStockSchema = z.object({
@@ -198,7 +200,7 @@ export const restoreSalesOrderStockSchema = z.object({
 export const changeSalesOrderStatusSchema = z.object({
   status: z.nativeEnum(SalesOrderFulfillmentStatus),
   reason: reasonSchema.optional(),
-  accountPassword: z.string().min(1).optional(),
+  accountPassword: ignoredAccountPassword,
 });
 
 export const restoreSalesOrderSchema = salesOrderActionSchema.extend({
@@ -217,7 +219,7 @@ export const changeSalesOrderPaymentSchema = z.object({
   paidAmount: moneySchema,
   debtDueDate: dateSchema.optional().nullable(),
   reason: reasonSchema,
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 });
 
 export const createSalesOrderDebtSchema = z.object({

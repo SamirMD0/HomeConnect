@@ -65,6 +65,19 @@ describe('requireAuth user status', () => {
     expect(response.body.user).toMatchObject({ userId, role: Role.EMPLOYEE });
   });
 
+  it.each([
+    [Role.ADMIN, Role.EMPLOYEE, Role.EMPLOYEE],
+    [Role.ADMIN, Role.ACCOUNTANT, Role.ACCOUNTANT],
+    [Role.ACCOUNTANT, Role.EMPLOYEE, Role.EMPLOYEE],
+    [Role.ADMIN, Role.ADMIN, Role.ADMIN],
+    [Role.ACCOUNTANT, Role.ADMIN, Role.ACCOUNTANT],
+  ])('a token issued as %s for a user who is now %s works as %s', async (tokenRole, currentRole, effective) => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: currentRole, isActive: true, deletedAt: null } as never);
+    const older = jwt.sign({ userId, role: tokenRole }, process.env.JWT_SECRET as string, { expiresIn: '1h' });
+    const response = await request(createProtectedApp()).get('/protected').set('Authorization', `Bearer ${older}`);
+    expect(response.body.user).toMatchObject({ userId, role: effective });
+  });
+
   it('rejects a deactivated user with a valid token', async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       role: Role.EMPLOYEE,

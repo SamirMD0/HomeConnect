@@ -2,7 +2,7 @@ import { Role, StockMovementType } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { INVENTORY_QUANTITY_LIMIT } from './inventory.types';
 
-const { repository, verifyAdminPassword, runTransaction, tx } = vi.hoisted(() => ({
+const { repository, requireCurrentAdmin, runTransaction, tx } = vi.hoisted(() => ({
   repository: {
     findProductsForOnboarding: vi.fn(),
     findOpeningBalances: vi.fn(),
@@ -11,13 +11,13 @@ const { repository, verifyAdminPassword, runTransaction, tx } = vi.hoisted(() =>
     createMovement: vi.fn(),
     listPendingOnboarding: vi.fn(),
   },
-  verifyAdminPassword: vi.fn(),
+  requireCurrentAdmin: vi.fn(),
   runTransaction: vi.fn(),
   tx: { kind: 'transaction' },
 }));
 
 vi.mock('./inventory.repository', () => ({ InventoryRepository: repository }));
-vi.mock('../../lib/admin-verification', () => ({ verifyAdminPassword }));
+vi.mock('../../lib/admin-verification', () => ({ requireCurrentAdmin }));
 vi.mock('../financial/infrastructure/transaction', () => ({ runFinancialTransaction: runTransaction }));
 
 import { InventoryService } from './inventory.service';
@@ -39,7 +39,7 @@ describe('batch inventory onboarding service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     runTransaction.mockImplementation((operation) => operation(tx));
-    verifyAdminPassword.mockResolvedValue(undefined);
+    requireCurrentAdmin.mockResolvedValue(undefined);
     repository.findOpeningBalances.mockResolvedValue([]);
     repository.hasOpeningBalance.mockResolvedValue(null);
     repository.setVerifiedOpeningCount.mockImplementation((id, count) => Promise.resolve(productOf(id, { trackStock: true, stockQuantity: count })));
@@ -64,7 +64,7 @@ describe('batch inventory onboarding service', () => {
       .resolves.toMatchObject({ dryRun: false });
     await expect(InventoryService.batchVerifyOpeningCount({ dryRun: true, items }, admin))
       .resolves.toMatchObject({ dryRun: true });
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
   });
 
   it('writes one exact opening movement per row with one shared UUID and a fixed audit reason', async () => {
@@ -79,7 +79,7 @@ describe('batch inventory onboarding service', () => {
 
     expect(result).toMatchObject({ dryRun: false, counts: { written: 3, skipped: 0 } });
     expect(result.batchId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
     expect(repository.setVerifiedOpeningCount).toHaveBeenCalledTimes(3);
     expect(repository.createMovement).toHaveBeenCalledTimes(3);
     for (const [index, call] of repository.createMovement.mock.calls.entries()) {
@@ -162,7 +162,7 @@ describe('batch inventory onboarding service', () => {
     });
     // A dry run writes nothing and reads only what the worklist already exposes,
     // so it must not spend an attempt against the admin-password lockout.
-    expect(verifyAdminPassword).not.toHaveBeenCalled();
+    expect(requireCurrentAdmin).not.toHaveBeenCalled();
     expect(runTransaction).not.toHaveBeenCalled();
     expect(repository.setVerifiedOpeningCount).not.toHaveBeenCalled();
     expect(repository.createMovement).not.toHaveBeenCalled();

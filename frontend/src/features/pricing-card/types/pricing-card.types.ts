@@ -31,7 +31,6 @@ export interface UpdateShopProfileInput {
   defaultCardValidityDays?: number;
   snapshotPrintedCards?: boolean;
   pricingCardRolloutMode?: PricingCardRolloutMode;
-  accountPassword?: string;
 }
 
 export interface UpdateShopProfileLogoInput {
@@ -198,7 +197,6 @@ export interface PricingCardSecretPreviewInput extends PricingCardQuery {
   hiddenPricingPresetId: string;
   encodingPresetId: string;
   manualDiscountStages?: number[];
-  accountPassword: string;
 }
 
 export interface RecordPricingCardPrintInput {

@@ -19,9 +19,9 @@ export const pricingPresetFormSchema = z.object({
   defaultInstallmentMonths:z.string().trim().regex(/^\d+$/).refine((value)=>BigInt(value)>=1n&&BigInt(value)<=120n,'Months must be between 1 and 120'),
   calculationMode:z.enum(['COMPOUND','SIMPLE']), roundingMode:z.enum(['NONE','NEAREST_0_50','NEAREST_1','CEIL_1']),
   notes:z.string().trim().max(2000), sampleCost:z.string().trim().regex(moneyPattern).refine((value)=>value!=='0'&&!/^0\.0{1,2}$/.test(value),'Sample cost must be greater than zero'),
-  reason:z.string().trim().min(5).max(1000), accountPassword:z.string(),
+  reason:z.string().trim().min(5).max(1000),
 });
-export const pricingActionSchema=z.object({reason:z.string().trim().min(5).max(1000),accountPassword:z.string().min(1)});
+export const pricingActionSchema=z.object({reason:z.string().trim().min(5).max(1000)});
 const productPricingShape={
   costPrice:z.string().trim().refine((value)=>value===''||(moneyPattern.test(value)&&value!=='0'&&!/^0\.0{1,2}$/.test(value)),'Cost must be greater than zero with up to 2 decimals'),
   pricingPresetId:z.string(), useCustomPricing:z.boolean(), installmentEnabled:z.boolean(), customExpensePercent:z.string(), customProfitPercent:z.string(), customDiscountBufferPercent:z.string(),
@@ -43,7 +43,7 @@ export const productPricingPreviewOverridesSchema=z.object({
   previewInstallmentMarkupPercent:z.string().trim().refine((value)=>value===''||(percentPattern.test(value)&&atMost(value,'999.999')),'Enter a non-negative markup percentage'),
 });
 export const productPricingSchema=z.object({...productPricingShape,
-  reason:z.string().trim().min(5).max(1000),accountPassword:z.string().min(1),
+  reason:z.string().trim().min(5).max(1000),
 }).superRefine(validateProductPricing);
 export type PricingPresetFormValues=z.infer<typeof pricingPresetFormSchema>;
 export type ProductPricingFormValues=z.infer<typeof productPricingSchema>;

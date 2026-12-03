@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
 import type { SalesOrderCancelPreview } from '../types/sales-orders.types';
-import { Bilingual, FinancialSection, StockSection } from './SalesOrderCancelDialog';
+import { Bilingual, FinancialSection, SalesOrderCancelDialog, StockSection } from './SalesOrderCancelDialog';
 
 const preview = (overrides: Partial<SalesOrderCancelPreview> = {}): SalesOrderCancelPreview => ({
   orderNumber: 'SO-1', canCancel: true, suggestReturn: false, decisionRequired: true, blockers: [], activeCounterReceipts: 0,
@@ -10,7 +11,24 @@ const preview = (overrides: Partial<SalesOrderCancelPreview> = {}): SalesOrderCa
   ...overrides,
 });
 
+vi.mock('../../../components/ui', async (original) => ({
+  ...(await original<object>()),
+  Modal: ({ children, footer }: { children: React.ReactNode; footer: React.ReactNode }) => <div>{children}{footer}</div>,
+}));
+
 describe('sales order cancel dialog', () => {
+  it('asks for no password and no reason, and leaves the debt choice unticked', () => {
+    const client = new QueryClient();
+    client.setQueryData(['sales-orders', 'o1', 'cancel-preview'], preview());
+    const html = renderToStaticMarkup(<QueryClientProvider client={client}><SalesOrderCancelDialog orderId="o1" onClose={() => undefined} /></QueryClientProvider>);
+    expect(html).toContain('Fridge 18ft');
+    expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('<textarea');
+    expect(html).toContain('type="checkbox"');
+    expect(html).not.toContain('checked=""');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Cancel sale/);
+  });
+
   it('lists the stock that will be put back', () => {
     const html = renderToStaticMarkup(<StockSection preview={preview()} />);
     expect(html).toContain('Fridge 18ft');

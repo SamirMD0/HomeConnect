@@ -13,7 +13,7 @@ vi.mock('./shop-profile.repository', () => ({
   SHOP_PROFILE_ID: '4c2b1e9f-8c4b-4a2f-8a10-30c9a04c6d21',
   ShopProfileRepository: repository,
 }));
-vi.mock('../../lib/admin-verification', () => ({ verifyAdminPassword: verify }));
+vi.mock('../../lib/admin-verification', () => ({ requireCurrentAdmin: verify }));
 vi.mock('../service/audit/service-audit', () => ({ writeServiceAudit: writeAudit }));
 vi.mock('../financial/infrastructure/transaction', () => ({
   runFinancialTransaction: (callback: (tx: unknown) => unknown) => callback({ user: actor }),
@@ -85,16 +85,15 @@ describe('shop profile service', () => {
     expect(data).not.toHaveProperty('defaultPricingCardTemplateId');
   });
 
-  it('password-verifies and audits category template assignments, including explicit null fallbacks', async () => {
+  it('re-checks the admin and audits category template assignments, including explicit null fallbacks', async () => {
     const templateId = '20000000-0000-4000-8000-000000000002';
     repository.updateSingleton.mockResolvedValue({ ...profile, categoryDefaultTemplates: { TV: templateId, Appliance: null } });
 
     const result = await ShopProfileService.updateShopProfile({
       categoryDefaultTemplates: { TV: templateId, Appliance: null },
-      accountPassword: 'secret',
     }, user, context);
 
-    expect(verify).toHaveBeenCalledWith(user.userId, 'secret', expect.objectContaining({
+    expect(verify).toHaveBeenCalledWith(user.userId, expect.objectContaining({
       action: 'UPDATE_CATEGORY_DEFAULT_TEMPLATES', recordType: 'SHOP_PROFILE',
     }), expect.anything());
     expect(repository.updateSingleton).toHaveBeenCalledWith(expect.objectContaining({
@@ -105,7 +104,6 @@ describe('shop profile service', () => {
       afterValues: expect.objectContaining({ categoryDefaultTemplates: { TV: templateId, Appliance: null } }),
     }), expect.anything());
     expect(result.categoryDefaultTemplates).toEqual({ TV: templateId, Appliance: null });
-    expect(JSON.stringify(writeAudit.mock.calls.at(-1)?.[0])).not.toContain('secret');
   });
 
   it('stores logo bytes and writes an audit, with no password verification', async () => {

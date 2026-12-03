@@ -78,11 +78,11 @@ export class InventoryController {
       const result = input.movementType === StockMovementType.MANUAL_ADD
         ? await InventoryService.addStock(productId, common, req.user!, contextFrom(req))
         : input.movementType === StockMovementType.MANUAL_REMOVE
-          ? await InventoryService.removeStock(productId, { ...common, accountPassword: input.accountPassword! }, req.user!, contextFrom(req))
+          ? await InventoryService.removeStock(productId, common, req.user!, contextFrom(req))
           : input.movementType === StockMovementType.STOCK_COUNT
-            ? await InventoryService.correctStockCount(productId, { ...common, targetTotal: input.quantity, accountPassword: input.accountPassword! }, req.user!, contextFrom(req))
+            ? await InventoryService.correctStockCount(productId, { ...common, targetTotal: input.quantity }, req.user!, contextFrom(req))
             : input.movementType === StockMovementType.DAMAGE_LOSS
-              ? await InventoryService.markDamagedLost(productId, { ...common, accountPassword: input.accountPassword! }, req.user!, contextFrom(req))
+              ? await InventoryService.markDamagedLost(productId, common, req.user!, contextFrom(req))
               : await InventoryService.returnToStock(productId, common, req.user!, contextFrom(req));
       res.status(result.changed ? 201 : 200).json({ success: true, data: result });
     } catch (error) { next(error); }

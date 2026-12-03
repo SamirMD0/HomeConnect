@@ -439,7 +439,7 @@ describe('product drawer, form, brands, and focus', () => {
     expect(renderedProductFields(true, emptyProductFormPricing)).toContain('pricingCardTemplateId');
     const correctionFields = renderedProductFields(true, emptyProductFormPricing, true);
     expect(correctionFields).toContain('reason');
-    expect(correctionFields).toContain('accountPassword');
+    expect(correctionFields).not.toContain('accountPassword');
   });
 
   it('renders no-change feedback as a neutral status rather than an error alert', () => {

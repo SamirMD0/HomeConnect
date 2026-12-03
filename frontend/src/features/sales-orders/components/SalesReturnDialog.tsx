@@ -39,7 +39,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
   const selectedItems = order.items.filter((item) => lines[item.id].quantity > 0 && !returnLineBlocker(item));
   const submitProblem = returnSubmitProblem({
     selectedQuantity: selectedItems.reduce((total, item) => total + lines[item.id].quantity, 0),
-    reason, password, override: overrideActive, overrideReason,
+    reason, password, needsPassword: !isAdmin, override: overrideActive, overrideReason,
   });
   const mutation = useMutation({
     mutationFn: () => salesOrdersApi.returnOrder(order.id, {
@@ -55,7 +55,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
       reason,
       overrideReturnWindow: overrideActive,
       windowOverrideReason: overrideActive ? overrideReason : null,
-      accountPassword: password,
+      ...(isAdmin ? {} : { accountPassword: password }),
     }),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries();
@@ -89,7 +89,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
       {isAdmin && windowExpired && <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> Return window expired — admin override / انتهت مهلة الإرجاع — تجاوز المسؤول</label>}
       {overrideActive && <FormField label="Override reason / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
       <FormField label="Return reason / سبب الإرجاع" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
-      <FormField label="Account password / كلمة مرور الحساب" required>{(field) => <Input {...field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />}</FormField>
+      {!isAdmin && <FormField label="Account password / كلمة مرور الحساب" required>{(field) => <Input {...field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />}</FormField>}
       {submitProblem && <p className="text-sm text-slate-500">{submitProblem}</p>}
     </div>
   </Modal>;

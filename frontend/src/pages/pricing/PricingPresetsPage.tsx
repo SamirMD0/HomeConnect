@@ -27,13 +27,13 @@ export const PricingPresetsPage: React.FC = () => {
   const setLabelSecret = useSetLabelSecretPricingPreset();
   const clearLabelSecret = useClearLabelSecretPricingPreset();
 
-  const execute = (input: {reason?:string;accountPassword:string}) => {
+  const execute = (input: {reason?:string;accountPassword?:string}) => {
     if (!action) return;
     const onSuccess = () => { toast.success('Pricing preset updated / تم تحديث صيغة التسعير'); setAction(null); };
     const onError = () => toast.error('Unable to update pricing preset');
-    if (action.type === 'labelSecret') return setLabelSecret.mutate({ id: action.preset.id, input: { accountPassword: input.accountPassword } }, { onSuccess, onError });
-    if (action.type === 'clearLabelSecret') return clearLabelSecret.mutate({ id: action.preset.id, input: { accountPassword: input.accountPassword } }, { onSuccess, onError });
-    const protectedInput = { reason: input.reason ?? '', accountPassword: input.accountPassword };
+    if (action.type === 'labelSecret') return setLabelSecret.mutate({ id: action.preset.id, input: { accountPassword: input.accountPassword ?? '' } }, { onSuccess, onError });
+    if (action.type === 'clearLabelSecret') return clearLabelSecret.mutate({ id: action.preset.id, input: { accountPassword: input.accountPassword ?? '' } }, { onSuccess, onError });
+    const protectedInput = { reason: input.reason ?? '' };
     const mutation = { archive, restore, default: setDefault }[action.type];
     mutation.mutate({ id: action.preset.id, input: protectedInput }, { onSuccess, onError });
   };

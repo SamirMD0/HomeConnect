@@ -118,9 +118,9 @@ describe('inventory frontend', () => {
     expect(movementAfter('DAMAGE_LOSS', 12, 5)).toBe(7);
     expect(movementAfter('RETURN_TO_STOCK', 12, 5)).toBe(17);
     expect(movementAfter('STOCK_COUNT', 12, 5)).toBe(5);
-    expect(validateMovementForm('MANUAL_ADD', 0, '', '')).toMatchObject({ quantity: expect.any(String), reason: expect.any(String) });
-    expect(validateMovementForm('STOCK_COUNT', 0, 'Counted shelf', '')).toMatchObject({ accountPassword: expect.any(String) });
-    expect(validateMovementForm('MANUAL_REMOVE', 1, 'Correction', '')).toMatchObject({ accountPassword: expect.any(String) });
+    expect(validateMovementForm('MANUAL_ADD', 0, '')).toMatchObject({ quantity: expect.any(String), reason: expect.any(String) });
+    expect(validateMovementForm('STOCK_COUNT', 0, 'Counted shelf')).toEqual({});
+    expect(validateMovementForm('MANUAL_REMOVE', 1, 'Correction')).toEqual({});
   });
 
   it('omits the reason field and Arabic action labels from the stock-count dialog', () => {

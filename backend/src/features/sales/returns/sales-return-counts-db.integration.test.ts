@@ -4,7 +4,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../../../app';
 import { isIsolatedTestDatabase } from '../../../test/database';
-import { FIXTURE_PASSWORD, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
+import { ReturnPolicyFixture } from '../../../test/return-policy-fixture';
 import { DashboardAnalyticsService } from '../../dashboard/dashboard.service';
 import { SalesReturnRequestsService } from './sales-return-requests.service';
 import { SalesReturnReversalsService } from './sales-return-reversals.service';
@@ -43,7 +43,7 @@ describeDb('returns waiting for an admin', () => {
     };
     await expectWaiting(2, 2);
     expect(await alert('ADMIN')).toMatchObject({ route: '/sales-returns', offenders: [] });
-    const admin = { accountPassword: FIXTURE_PASSWORD, reason: 'Decided by the admin' };
+    const admin = { reason: 'Decided by the admin' };
     await SalesReturnRequestsService.approve(approve.request.id, admin, fx.admin, {}, await fx.scope());
     await expectWaiting(1, 2);
     await SalesReturnRequestsService.reject(reject.request.id, admin, fx.admin, {}, await fx.scope());

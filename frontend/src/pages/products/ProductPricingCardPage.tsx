@@ -45,7 +45,6 @@ export function ProductPricingCardPage() {
   const secretConfig = useLabelSecretConfiguration();
   const [pricingPresetId, setPricingPresetId] = useState('');
   const [encodingPresetId, setEncodingPresetId] = useState('');
-  const [password, setPassword] = useState('');
   const [manualStages, setManualStages] = useState('');
   const [manualStagesEnabled, setManualStagesEnabled] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -78,9 +77,8 @@ export function ProductPricingCardPage() {
     templateId: selectedTemplateId, validUntil, featureCodes: selectedFeatures ?? undefined,
     includePriceCode: true, includePrice: true, hiddenPricingPresetId: pricingPresetId, encodingPresetId,
     ...(manualStagesEnabled ? { manualDiscountStages: parseManualDiscountStages(manualStages) ?? undefined } : {}),
-    accountPassword: password,
   } }, {
-    onSuccess: () => { setPassword(''); toast.success('Staff price code updated for this print run'); },
+    onSuccess: () => { toast.success('Staff price code updated for this print run'); },
     onError: () => toast.error('Unable to apply the staff price selection'),
   });
   const print = () => {
@@ -126,7 +124,7 @@ export function ProductPricingCardPage() {
       onResetFeatures={() => setSelectedFeatures(null)}
       onOverridesSaved={setOverrides}
     />
-    {user?.role === 'ADMIN' && secretConfig.data?.settings?.showCodeOnLabel && <LabelSecretPrintControls config={secretConfig.data} pricingPresetId={pricingPresetId} encodingPresetId={encodingPresetId} password={password} manualStages={manualStages} manualStagesEnabled={manualStagesEnabled} onPricingPresetChange={setPricingPresetId} onEncodingPresetChange={setEncodingPresetId} onPasswordChange={setPassword} onManualStagesChange={setManualStages} onManualStagesEnabledChange={setManualStagesEnabled} onApply={applySecret} pending={secret.isPending} preview={payload ? secretControlsPreview(payload) : undefined} />}
+    {user?.role === 'ADMIN' && secretConfig.data?.settings?.showCodeOnLabel && <LabelSecretPrintControls config={secretConfig.data} pricingPresetId={pricingPresetId} encodingPresetId={encodingPresetId} manualStages={manualStages} manualStagesEnabled={manualStagesEnabled} onPricingPresetChange={setPricingPresetId} onEncodingPresetChange={setEncodingPresetId} onManualStagesChange={setManualStages} onManualStagesEnabledChange={setManualStagesEnabled} onApply={applySecret} pending={secret.isPending} preview={payload ? secretControlsPreview(payload) : undefined} />}
     <ThermalPrintWarning template={selectedTemplate} />
     <BrowserPrintHint />
     <ProductLabelWarnings warnings={(result?.warnings ?? []) as never[]} />

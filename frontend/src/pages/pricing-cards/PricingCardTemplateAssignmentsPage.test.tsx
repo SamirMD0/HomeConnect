@@ -16,14 +16,14 @@ vi.mock('../../features/pricing/hooks/usePricingPresets', () => ({
 }));
 
 describe('pricing-card template assignments page', () => {
-  it('renders one assignment row per configured or preset product type and requires a password', () => {
+  it('renders one assignment row per configured or preset product type and asks for no password', () => {
     const html = renderToStaticMarkup(<MemoryRouter><PricingCardTemplateAssignmentsPage /></MemoryRouter>);
     expect(html).toContain('Template assignments');
     expect(html).toContain('TV');
     expect(html).toContain('Appliance');
     expect(html).toContain('Washer');
     expect(html).toContain('TV Large');
-    expect(html).toContain('Account password');
+    expect(html).not.toContain('type="password"');
     expect(html).toContain('Save assignments');
   });
 
