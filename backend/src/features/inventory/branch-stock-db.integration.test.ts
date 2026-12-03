@@ -98,13 +98,13 @@ database('one branch stock writer', () => {
     finally { await db.user.update({ where: { id: admin }, data: { role: 'ADMIN' } }); }
   });
 
-  it('keeps old movement undo in unassigned and refuses taking more than remains', async () => {
-    const id = await product(); const service = await writer();
-    const original = await db.stockMovement.create({ data: { productId: id, movementType: 'MANUAL_ADD', quantityChange: 3, quantityBefore: 0, quantityAfter: 3, reason, createdById: admin } });
-    await runFinancialTransaction((tx) => service.change(tx, { productId: id, originalMovementId: original.id, quantityChange: 2, movementType: 'SALE_CANCEL_RESTORE', userId: admin, reason }));
-    expect(await balance(id)).toEqual({ total: 2, unassigned: 2, a: 0, b: 0 });
-    await expect(runFinancialTransaction((tx) => service.change(tx, { productId: id, originalMovementId: original.id, quantityChange: -3, movementType: 'PURCHASE_RECEIPT_REVERSAL', userId: admin, reason }))).rejects.toThrow();
-    expect(await db.stockMovement.count({ where: { productId: id, movementType: 'UNASSIGNED_ADD' } })).toBe(1);
+  it('keeps an unmigrated old receiving void in unassigned and refuses a shortfall', async () => {
+    const id = await product(3); const service = await writer();
+    const original = await db.stockMovement.create({ data: { productId: id, movementType: 'PURCHASE_RECEIPT', quantityChange: 3, quantityBefore: 0, quantityAfter: 3, reason, createdById: admin } });
+    await runFinancialTransaction(tx => service.change(tx, { productId: id, originalMovementId: original.id, quantityChange: -2, movementType: 'PURCHASE_RECEIPT_REVERSAL', userId: admin, reason }));
+    expect(await balance(id)).toEqual({ total: 1, unassigned: 1, a: 0, b: 0 });
+    await expect(runFinancialTransaction(tx => service.change(tx, { productId: id, originalMovementId: original.id, quantityChange: -2, movementType: 'PURCHASE_RECEIPT_REVERSAL', userId: admin, reason }))).rejects.toThrow();
+    expect(await db.stockMovement.count({ where: { productId: id, movementType: 'UNASSIGNED_REMOVE' } })).toBe(1);
   });
 
   it('refuses an old phone count, accepts a branch count, and replays a no-op count without applying it again', async () => {

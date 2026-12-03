@@ -74,11 +74,12 @@ database('branch provenance through document stock writers', () => {
     expect(await balance(sold.productId, a)).toBe(1); expect(await balance(sold.productId, b)).toBe(13);
   });
 
-  it('legacy null deduction returns and reverses in unassigned stock', async () => {
+  it('legacy null deduction returns to the handling branch and reverses that return movement', async () => {
     const sold = await sale(true);
     const posted = await SalesReturnRequestsService.submit(sold.orderId, fx.input(sold.itemId), fx.admin, { branchScope: scope(a) }, scope(a));
     if (posted.outcome !== 'POSTED') throw new Error('Expected posted return');
-    expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(1);
+    expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(0);
+    expect(await balance(sold.productId, a)).toBe(1);
     await SalesReturnReversalsService.reverse(posted.salesReturn.id, { reason: 'Undo legacy return', cashRefundRecovered: true }, fx.admin, { branchScope: scope(a) }, scope(a));
     expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(0);
   });
@@ -135,17 +136,17 @@ database('branch provenance through document stock writers', () => {
     await db.salesOrder.update({ where: { id: sold.orderId }, data: { fulfillmentStatus: 'CONFIRMED', deliveredAt: null, paymentStatus: 'UNPAID', paidAmount: '0', remainingAmount: '100', basePaidAmount: '0', baseRemainingAmount: '100' } });
     await SalesOrdersService.cancel(sold.orderId, {}, fx.admin, { branchScope: scope(b) });
     const product = await db.product.findUniqueOrThrow({ where: { id: sold.productId } });
-    expect(product.unassignedQuantity).toBe(legacy ? 1 : 0);
-    expect(await balance(sold.productId, a)).toBe(legacy ? 0 : 2); expect(await balance(sold.productId, b)).toBe(legacy ? 0 : 13);
+    expect(product.unassignedQuantity).toBe(0);
+    expect(await balance(sold.productId, a)).toBe(legacy ? 0 : 2); expect(await balance(sold.productId, b)).toBe(legacy ? 1 : 13);
     expect(await db.salesOrderStockFulfillment.count({ where: { salesOrderId: sold.orderId, status: 'ACTIVE' } })).toBe(0);
   });
 
-  it('restores a legacy null deduction into unassigned, never into the moved customer branch', async () => {
+  it('restores an unmigrated legacy deduction into the selected current order branch', async () => {
     const sold = await sale(true);
     await CustomerBranchTransferService.transfer({ customerId: sold.customerId, toBranchId: b, actor: fx.admin });
     await SalesOrderInventoryService.restoreStock(sold.orderId, { fulfillmentIds: [sold.fulfillmentId], reason: 'Legacy undo' }, fx.admin, { branchScope: scope(b) });
-    expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(1);
-    expect(await balance(sold.productId, b)).toBe(0);
+    expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(0);
+    expect(await balance(sold.productId, b)).toBe(1);
   });
 
   it('keeps an employee return pending until approval, then returns to the original branch', async () => {
@@ -178,13 +179,13 @@ database('branch provenance through document stock writers', () => {
     await expect(SalesReturnReversalsService.reverse(second.salesReturn.id, { reason: 'Refused resale', cashRefundRecovered: true }, fx.admin, { branchScope: scope(a) }, scope(a))).rejects.toThrow(/sold again/);
   });
 
-  it('refuses reversal of a legacy return after its unassigned unit was placed', async () => {
+  it('refuses reversal of a legacy-sale return after its handling-branch unit was used', async () => {
     const sold = await sale(true);
     const returned = await SalesReturnRequestsService.submit(sold.orderId, fx.input(sold.itemId), fx.admin, { branchScope: scope(a) }, scope(a));
     if (returned.outcome !== 'POSTED') throw new Error('Expected return');
-    await runFinancialTransaction(tx => BranchStockService.place(tx, { productId: sold.productId, branchId: b, quantity: 1, userId: fx.admin.userId, reason: 'Placed legacy unit', idempotencyKey: randomUUID() }));
-    await expect(SalesReturnReversalsService.reverse(returned.salesReturn.id, { reason: 'No unassigned left', cashRefundRecovered: true }, fx.admin, { branchScope: scope(a) }, scope(a))).rejects.toThrow(/sold again/);
-    expect(await balance(sold.productId, b)).toBe(1);
+    await runFinancialTransaction(tx => BranchStockService.change(tx, { productId: sold.productId, branchId: a, quantityChange: -1, movementType: 'MANUAL_REMOVE', userId: fx.admin.userId, reason: 'Handling branch unit used' }));
+    await expect(SalesReturnReversalsService.reverse(returned.salesReturn.id, { reason: 'No handling stock left', cashRefundRecovered: true }, fx.admin, { branchScope: scope(a) }, scope(a))).rejects.toThrow(/sold again/);
+    expect(await balance(sold.productId, a)).toBe(0);
   });
 
   it('sells a migrated single-branch balance using its historical opening date, and rejects an unopened product', async () => {
@@ -245,6 +246,57 @@ database('branch provenance through document stock writers', () => {
     if (returned.outcome !== 'POSTED') throw new Error('Expected return');
     await expect(SalesReturnReversalsService.reverse(returned.salesReturn.id, { reason: 'All cannot reverse', cashRefundRecovered: true }, fx.admin, { branchScope: all }, all)).rejects.toMatchObject({ code: 'BRANCH_SELECTION_REQUIRED' });
     expect(await balance(sold.productId, a)).toBe(2); expect(await balance(sold.productId, b)).toBe(13);
+  });
+
+  async function staff(role: 'ACCOUNTANT' | 'EMPLOYEE', branchIds = [a]) {
+    const userId = randomUUID(), password = randomUUID();
+    await db.user.create({ data: { id: userId, username: userId, password: await bcrypt.hash(password, 4), fullName: `Legacy ${role}`, role } });
+    await db.userBranchAccess.createMany({ data: branchIds.map(branchId => ({ userId, branchId, grantedById: fx.admin.userId })) });
+    return { actor: { userId, role }, password };
+  }
+
+  it.each(['return', 'cancel', 'restore', 'void'] as const)('uses migrationAssigned evidence for old null %s, even after the customer moved', async operation => {
+    const sold = await sale(true);
+    const legacyOpening = await db.stockMovement.create({ data: { productId: sold.productId, movementType: 'OPENING_BALANCE', quantityChange: 1, quantityBefore: 0, quantityAfter: 1, reason: 'Old opening', createdById: fx.admin.userId, createdAt: daysAgo(40) } });
+    const receipt = await db.stockMovement.create({ data: { productId: sold.productId, movementType: 'PURCHASE_RECEIPT', quantityChange: 4, quantityBefore: 0, quantityAfter: 4, reason: 'Old goods', createdById: fx.admin.userId } });
+    await db.product.update({ where: { id: sold.productId }, data: { stockQuantity: 4 } });
+    await db.productBranchStock.create({ data: { productId: sold.productId, branchId: a, quantity: 4, startingQuantity: 4, openedAt: legacyOpening.createdAt, migrationAssigned: true } });
+    await CustomerBranchTransferService.transfer({ customerId: sold.customerId, toBranchId: b, actor: fx.admin });
+    const original = await db.salesOrderStockFulfillment.findUniqueOrThrow({ where: { id: sold.fulfillmentId } });
+    const before = await db.stockMovement.findUniqueOrThrow({ where: { id: original.stockMovementId } });
+    if (operation === 'return') {
+      const accountant = await staff('ACCOUNTANT', [a,b]);
+      const result = await SalesReturnRequestsService.submit(sold.orderId, fx.input(sold.itemId, { accountPassword: accountant.password }), accountant.actor, { branchScope: scope(b) }, scope(b));
+      expect(result.outcome).toBe('POSTED');
+    } else if (operation === 'cancel') {
+      await db.salesOrder.update({ where: { id: sold.orderId }, data: { fulfillmentStatus: 'CONFIRMED', deliveredAt: null, paymentStatus: 'UNPAID', paidAmount: '0', remainingAmount: '100', basePaidAmount: '0', baseRemainingAmount: '100' } });
+      await SalesOrdersService.cancel(sold.orderId, {}, fx.admin, { branchScope: scope(b) });
+    } else if (operation === 'restore') {
+      await SalesOrderInventoryService.restoreStock(sold.orderId, { fulfillmentIds: [sold.fulfillmentId], reason: 'Legacy restore' }, fx.admin, { branchScope: scope(b) });
+    } else {
+      const receiving = await db.supplierReceiving.create({ data: { branchId: b, receivedOn: todayInBusinessTimezone() + 'T00:00:00Z', receivedById: fx.admin.userId, items: { create: { productId: sold.productId, quantity: 4, stockMovementId: receipt.id } } } });
+      await SupplierReceivingsService.void(receiving.id, { reason: 'Legacy void' }, fx.admin, { branchScope: scope(b) });
+    }
+    expect(await balance(sold.productId, a)).toBe(operation === 'void' ? 0 : 5);
+    expect(await balance(sold.productId, b)).toBe(0);
+    expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(0);
+    expect(await db.stockMovement.findUniqueOrThrow({ where: { id: original.stockMovementId } })).toEqual(before);
+  });
+
+  it('lets an accountant return an unmigrated old sale to its handling branch, with no unassigned write', async () => {
+    const sold = await sale(true), accountant = await staff('ACCOUNTANT');
+    await expect(SalesReturnRequestsService.submit(sold.orderId, fx.input(sold.itemId, { accountPassword: accountant.password }), accountant.actor, { branchScope: scope(b) }, scope(b))).rejects.toThrow();
+    const result = await SalesReturnRequestsService.submit(sold.orderId, fx.input(sold.itemId, { accountPassword: accountant.password }), accountant.actor, { branchScope: scope(a) }, scope(a));
+    expect(result.outcome).toBe('POSTED'); expect(await balance(sold.productId, a)).toBe(1);
+    expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(0);
+  });
+
+  it('lets the approving admin put an employee legacy-sale return into its handling branch', async () => {
+    const sold = await sale(true), employee = await staff('EMPLOYEE');
+    const pending = await SalesReturnRequestsService.submit(sold.orderId, fx.input(sold.itemId, { accountPassword: employee.password }), employee.actor, { branchScope: scope(a) }, scope(a));
+    if (pending.outcome !== 'REQUESTED') throw new Error('Expected approval');
+    await SalesReturnRequestsService.approve(pending.request.id, {}, fx.admin, { branchScope: scope(a) }, scope(a));
+    expect(await balance(sold.productId, a)).toBe(1); expect(await balance(sold.productId, b)).toBe(0);
   });
 
 });

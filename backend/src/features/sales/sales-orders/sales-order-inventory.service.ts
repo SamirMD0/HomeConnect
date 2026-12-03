@@ -158,12 +158,12 @@ export class SalesOrderInventoryService {
     context: SalesRequestContext = {}
   ) {
     assertRestorationRole(user);
-    BranchStockService.writeBranch(context.branchScope);
+    const handlingBranchId = BranchStockService.writeBranch(context.branchScope);
     const reason = normalizeRequiredReason(input.reason);
     const note = normalizeOptionalText(input.note);
     return runFinancialTransaction(async (tx) => {
       const order = await SalesOrderInventoryRepository.findOrder(orderId, tx);
-      if (!order) throw new NotFoundError('Sales order not found');
+      if (!order || order.branchId !== handlingBranchId) throw new NotFoundError('Sales order not found');
       const found = await SalesOrderInventoryRepository.findFulfillments(input.fulfillmentIds, tx);
       const byId = new Map(found.map((fulfillment) => [fulfillment.id, fulfillment]));
       const fulfillments = input.fulfillmentIds.map((id) => {
@@ -173,7 +173,7 @@ export class SalesOrderInventoryService {
         }
         return fulfillment;
       });
-      const results = await restoreFulfillments(fulfillments, reason, note, user, tx);
+      const results = await restoreFulfillments(fulfillments, reason, note, user, tx, handlingBranchId);
       await audit(
         order.id,
         SalesAuditAction.RESTORE_STOCK,
@@ -204,11 +204,13 @@ export class SalesOrderInventoryService {
     tx: Prisma.TransactionClient
   ) {
     assertRestorationRole(user);
-    BranchStockService.writeBranch(context.branchScope);
+    const handlingBranchId = BranchStockService.writeBranch(context.branchScope);
     const reason = normalizeRequiredReason(reasonText);
+    const order = await SalesOrderInventoryRepository.findOrder(orderId, tx);
+    if (!order || order.branchId !== handlingBranchId) throw new NotFoundError('Sales order not found');
     const fulfillments = await SalesOrderInventoryRepository.findActiveFulfillmentsForOrder(orderId, tx);
     if (!fulfillments.length) return [];
-    const results = await restoreFulfillments(fulfillments, reason, null, user, tx);
+    const results = await restoreFulfillments(fulfillments, reason, null, user, tx, handlingBranchId);
     await audit(orderId, SalesAuditAction.RESTORE_STOCK, `Stock restored by cancellation: ${reason}`, results, user, context, tx);
     return results;
   }
@@ -230,7 +232,8 @@ async function restoreFulfillments(
   reason: string,
   note: string | null,
   user: SalesMutationUser,
-  tx: Prisma.TransactionClient
+  tx: Prisma.TransactionClient,
+  handlingBranchId: string
 ): Promise<RestoredFulfillment[]> {
   const fulfillments = candidates.map((fulfillment) => {
     if (fulfillment.status !== SalesOrderStockFulfillmentStatus.ACTIVE) {
@@ -249,7 +252,7 @@ async function restoreFulfillments(
     const product = await InventoryRepository.findProduct(fulfillment.productId, tx);
     if (!product) throw new NotFoundError('Product not found');
     const result = await BranchStockService.change(tx, {
-      productId: fulfillment.productId, originalMovementId: fulfillment.stockMovementId,
+      productId: fulfillment.productId, branchId: handlingBranchId, originalMovementId: fulfillment.stockMovementId,
       quantityChange: fulfillment.quantity, movementType: StockMovementType.SALE_CANCEL_RESTORE,
       userId: user.userId, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: fulfillment.salesOrderItemId,
     });

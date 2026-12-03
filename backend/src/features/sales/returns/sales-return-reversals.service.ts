@@ -251,9 +251,10 @@ async function takeUnitsBackOut(
   const groups = new Map<string, { productId: string; branchId: string | null; quantity: number; before: number; since: Date; name: string }>();
   for (const item of restocked) {
     const movement = await tx.stockMovement.findUniqueOrThrow({ where: { id: item.stockMovementId! } });
-    const key = `${item.productId}:${movement.branchId ?? 'unassigned'}`;
+    const branchId = await BranchStockService.location(tx, movement.id, item.productId!);
+    const key = `${item.productId}:${branchId ?? 'unassigned'}`;
     const group = groups.get(key);
-    groups.set(key, { productId: item.productId!, branchId: movement.branchId, quantity: (group?.quantity ?? 0) + item.quantity,
+    groups.set(key, { productId: item.productId!, branchId, quantity: (group?.quantity ?? 0) + item.quantity,
       before: Math.min(group?.before ?? movement.quantityBefore, movement.quantityBefore),
       since: new Date(Math.max(group?.since.getTime() ?? 0, movement.createdAt.getTime())), name: item.productNameSnapshot });
   }

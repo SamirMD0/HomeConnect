@@ -62,10 +62,13 @@ export class BranchStockService {
     return actor;
   }
 
-  static async location(tx: Tx, movementId: string, productId: string): Promise<string | null> {
+  static async location(tx: Tx, movementId: string, productId: string, handlingBranchId?: string): Promise<string | null> {
     const movement = await tx.stockMovement.findUnique({ where: { id: movementId }, select: { productId: true, branchId: true } });
     if (!movement || movement.productId !== productId) throw new NotFoundError('Original stock movement not found');
-    return movement.branchId;
+    if (movement.branchId !== null) return movement.branchId;
+    const assigned = await tx.productBranchStock.findMany({ where: { productId, migrationAssigned: true }, select: { branchId: true }, take: 2 });
+    if (assigned.length > 1) throw new ValidationError('Migration stock location is ambiguous; review the recorded starting balances');
+    return assigned[0]?.branchId ?? handlingBranchId ?? null;
   }
 
   static async quantity(tx: Tx, productId: string, branchId: string | null): Promise<number> {
@@ -75,7 +78,9 @@ export class BranchStockService {
 
   static async change(tx: Tx, input: BranchStockChange): Promise<BranchStockResult> {
     const reason = normalizeRequiredReason(input.reason);
-    const branchId = input.originalMovementId ? await this.location(tx, input.originalMovementId, input.productId) : input.branchId;
+    const handlingUndo = input.movementType === 'SALE_RETURN_SELLABLE' || input.movementType === 'SALE_CANCEL_RESTORE';
+    const branchId = input.originalMovementId ? await this.location(tx, input.originalMovementId, input.productId, handlingUndo ? input.branchId ?? undefined : undefined) : input.branchId;
+    if (input.originalMovementId && handlingUndo && branchId === null) throw new ValidationError('Select the order branch to handle this legacy stock undo');
     if (branchId === undefined) throw new ValidationError('A stock location is required');
     await this.assertAccess(tx, input.userId, branchId, Boolean(input.originalMovementId));
     if (adminTypes.has(input.movementType)) await requireCurrentAdmin(input.userId, { action: input.movementType, recordType: 'PRODUCT', recordId: input.productId, domainLabel: 'stock changes' }, tx);

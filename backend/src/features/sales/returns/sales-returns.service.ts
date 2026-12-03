@@ -322,11 +322,12 @@ export async function postReturn(
     if (line.item.product?.trackStock && line.disposition === SalesReturnStockDisposition.SELLABLE) {
       const product = await InventoryRepository.findProduct(line.item.product.id, tx);
       if (!product) throw new NotFoundError('Product not found');
-      BranchStockService.writeBranch(prepared.scope);
+      const handlingBranchId = BranchStockService.writeBranch(prepared.scope);
+      if (handlingBranchId !== order.branchId) throw new NotFoundError('Select the order branch to handle this return');
       const original = line.item.stockFulfillments.find(row => row.id === line.fulfillmentId);
       if (!original) throw new NotFoundError('Original stock deduction not found');
       const result = await BranchStockService.change(tx, {
-        productId: product.id, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
+        productId: product.id, branchId: handlingBranchId, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
         movementType: StockMovementType.SALE_RETURN_SELLABLE, userId: user.userId,
         reason: `Sellable return ${header.returnNumber} / مرتجع صالح للبيع ${header.returnNumber}`,
         note: line.conditionNote, referenceType: 'SALES_RETURN_ITEM', referenceId: returnItem.id,
