@@ -84,12 +84,12 @@ database('branch provenance through document stock writers', () => {
     expect((await db.product.findUniqueOrThrow({ where: { id: sold.productId } })).unassignedQuantity).toBe(0);
   });
 
-  it('receives into an unopened branch without opening it and voids from that original location', async () => {
+  it('receives into an empty unopened branch, opens it, and voids from that original location', async () => {
     const productId = randomUUID();
     await db.product.create({ data: { id: productId, sku: productId, name: 'Made-up receiving product', model: 'P2A', trackStock: true, createdById: fx.admin.userId } });
     const document = await SupplierReceivingsService.create({ items: [{ productId, quantity: 4 }], receivedOn: todayInBusinessTimezone(), idempotencyKey: randomUUID() }, fx.admin, scope(a));
     expect(await balance(productId, a)).toBe(4); expect(await balance(productId, b)).toBe(0);
-    expect((await db.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId, branchId: a } } })).openedAt).toBeNull();
+    expect((await db.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId, branchId: a } } })).openedAt).not.toBeNull();
     await SupplierReceivingsService.void(document.id, { reason: 'Fixture void' }, fx.admin, { branchScope: scope(a) });
     expect(await balance(productId, a)).toBe(0);
   });

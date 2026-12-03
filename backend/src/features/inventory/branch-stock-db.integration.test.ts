@@ -138,11 +138,11 @@ database('one branch stock writer', () => {
     await InventoryService[method](id, { quantity: 2, reason, stockScope: 'BRANCH' }, { userId: admin, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [a] } });
     expect(await balance(id)).toEqual({ total: expected + 13, unassigned: 0, a: expected, b: 13 });
   });
-  it('requires an explicit first opening for an empty branch; a count can open an existing positive receiving balance', async () => {
+  it('requires an explicit first opening for an empty branch; a count can open an existing positive unverified balance', async () => {
     const id = await product(); const service = await writer();
     await expect(runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, targetQuantity: 2, movementType: 'STOCK_COUNT', userId: admin, reason }))).rejects.toMatchObject({ code: 'BRANCH_OPENING_REQUIRED' });
     expect(await balance(id)).toEqual({ total: 0, unassigned: 0, a: 0, b: 0 });
-    await runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, quantityChange: 4, movementType: 'PURCHASE_RECEIPT', userId: admin, reason }));
+    await runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, quantityChange: 4, movementType: 'MANUAL_ADD', userId: admin, reason }));
     await runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, targetQuantity: 3, movementType: 'STOCK_COUNT', userId: admin, reason }));
     expect((await db.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId: id, branchId: a } } })).openedAt).not.toBeNull();
     expect(await balance(id)).toEqual({ total: 3, unassigned: 0, a: 3, b: 0 });

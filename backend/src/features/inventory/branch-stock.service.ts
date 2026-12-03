@@ -14,6 +14,8 @@ export interface BranchStockChange extends StockActor {
   targetQuantity?: number;
   movementType: StockMovementType;
   requireOpened?: boolean;
+  /** Receiving uses the start of its business date; other arrivals use now. */
+  arrivedAt?: Date;
   expectedBefore?: number;
   note?: string | null;
   referenceType?: string | null;
@@ -91,6 +93,10 @@ export class BranchStockService {
     if (branchId !== null && !branch) branch = await tx.productBranchStock.create({ data: { productId: product.id, branchId } });
     const before = branch?.quantity ?? product.unassignedQuantity;
     if (input.expectedBefore !== undefined && input.expectedBefore !== before) throw conflict();
+    if (branch && !branch.openedAt && before === 0 && product.unassignedQuantity === 0 && (input.quantityChange ?? 0) > 0 && ['PURCHASE_RECEIPT', 'TRANSFER_IN', 'SALE_RETURN_SELLABLE', 'SALE_CANCEL_RESTORE'].includes(input.movementType)) {
+      branch.openedAt = await this.openOnArrival(tx, product, branch.branchId, input.userId, input.arrivedAt);
+      branch.openedById = input.userId;
+    }
     if (input.requireOpened && !branch?.openedAt) throw new AppError('This branch needs an opening count / يحتاج هذا الفرع جردًا افتتاحيًا', 409, 'BRANCH_OPENING_REQUIRED');
     if (input.targetQuantity !== undefined && !input.opening && branch && !branch.openedAt) {
       if (product.unassignedQuantity > 0) throw placeFirst();
@@ -124,6 +130,20 @@ export class BranchStockService {
       reason, note: input.note ?? null, referenceType: input.referenceType ?? null, referenceId: input.referenceId ?? null, createdById: input.userId,
     } });
     return { changed: true, movement, branchId, quantityBefore: before, quantityAfter: after };
+  }
+
+  private static async openOnArrival(tx: Tx, product: { id: string; stockQuantity: number }, branchId: string, userId: string, arrivedAt = new Date()) {
+    if (!Number.isFinite(arrivedAt.getTime()) || arrivedAt.getTime() > Date.now()) throw new ValidationError('A branch arrival cannot be in the future');
+    // Serialize first openings across branches. The zero opening describes the
+    // empty shelf before this authorized arrival; it never adds goods itself.
+    const guard = await tx.product.updateMany({ where: { id: product.id, stockQuantity: product.stockQuantity }, data: { stockQuantity: product.stockQuantity } });
+    if (guard.count !== 1) throw conflict();
+    const opened = await tx.productBranchStock.updateMany({ where: { productId: product.id, branchId, quantity: 0, openedAt: null }, data: { openedAt: arrivedAt, openedById: userId } });
+    if (opened.count !== 1) throw conflict();
+    if (!await tx.stockMovement.findFirst({ where: { productId: product.id, movementType: 'OPENING_BALANCE' } })) {
+      await tx.stockMovement.create({ data: { productId: product.id, branchId, movementType: 'OPENING_BALANCE', quantityChange: 0, quantityBefore: 0, quantityAfter: 0, reason: 'Empty branch opened by incoming goods / افتتاح فرع فارغ عند وصول البضاعة', referenceType: 'AUTO_BRANCH_OPENING', createdById: userId, createdAt: arrivedAt } });
+    }
+    return arrivedAt;
   }
 
   static async open(tx: Tx, input: StockActor & { branchId: string; quantity: number; note?: string | null }): Promise<BranchStockResult> {

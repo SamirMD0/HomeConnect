@@ -1,3 +1,4 @@
+import { businessDateStartInstant } from '../../financial/domain/business-date';
 import { BranchStockService } from '../branch-stock.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
@@ -92,7 +93,7 @@ export async function postSupplierReceiving(
     if (!product || !product.trackStock) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
     const itemId = randomUUID();
     const result = await BranchStockService.change(tx, {
-      productId: product.id, branchId: receiving.branchId, quantityChange: line.quantity,
+      productId: product.id, branchId: receiving.branchId, quantityChange: line.quantity, arrivedAt: businessDateStartInstant(input.receivedOn),
       movementType: StockMovementType.PURCHASE_RECEIPT, userId: input.userId, reason, note: input.note,
       referenceType: 'SUPPLIER_RECEIVING_ITEM', referenceId: itemId,
     });
