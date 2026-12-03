@@ -63,7 +63,7 @@ export const salesOrderInclude = {
   updatedBy: { select: { id: true, fullName: true, username: true } },
   cancelledBy: { select: { id: true, fullName: true, username: true } },
   returns: {
-    select: { id: true, returnNumber: true, returnDate: true, totalIncVat: true, refundMethod: true, deliveryReturned: true },
+    select: { id: true, returnNumber: true, returnDate: true, totalIncVat: true, refundMethod: true, deliveryReturned: true, reversesReturnId: true, reversal: { select: { id: true, returnNumber: true } } },
     orderBy: { sequence: 'asc' },
   },
 } satisfies Prisma.SalesOrderInclude;
@@ -93,6 +93,35 @@ export class SalesOrdersRepository {
     return tx.salesOrderStockFulfillment.findFirst({
       where: { salesOrderId: id, status: SalesOrderStockFulfillmentStatus.ACTIVE },
       select: { id: true },
+    });
+  }
+
+  static findActiveStockFulfillments(id: string, tx: Prisma.TransactionClient) {
+    return tx.salesOrderStockFulfillment.findMany({
+      where: { salesOrderId: id, status: SalesOrderStockFulfillmentStatus.ACTIVE },
+      select: { id: true, salesOrderItemId: true, productId: true, quantity: true },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  /** Counts that tell whether any money touched a debt. Voided allocations do not count. */
+  static findDebtMoneyState(id: string, tx: Prisma.TransactionClient) {
+    return tx.debt.findUnique({
+      where: { id },
+      select: {
+        id: true, status: true, originalAmount: true, currency: true,
+        _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true } },
+      },
+    });
+  }
+
+  static findPlanMoneyState(id: string, tx: Prisma.TransactionClient) {
+    return tx.installmentPlan.findUnique({
+      where: { id },
+      select: {
+        id: true, status: true, totalAmount: true, currency: true,
+        installments: { select: { _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true } } } },
+      },
     });
   }
 

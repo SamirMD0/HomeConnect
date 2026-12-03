@@ -33,12 +33,19 @@ describe('returnLineBlocker', () => {
 
 describe('isReturnWindowExpired', () => {
   it('is open through the deadline day and expired the day after', () => {
-    expect(isReturnWindowExpired('2026-09-01T00:00:00.000Z', 14, '2026-09-15')).toBe(false);
-    expect(isReturnWindowExpired('2026-09-01', 14, '2026-09-16')).toBe(true);
+    const order = { orderDate: '2026-08-01', deliveredAt: '2026-09-01T00:00:00.000Z' };
+    expect(isReturnWindowExpired(order, 14, '2026-09-15')).toBe(false);
+    expect(isReturnWindowExpired(order, 14, '2026-09-16')).toBe(true);
+  });
+
+  it('falls back to the order date when the sale has no delivery date', () => {
+    const order = { orderDate: '2026-09-01', deliveredAt: null };
+    expect(isReturnWindowExpired(order, 14, '2026-09-15')).toBe(false);
+    expect(isReturnWindowExpired(order, 14, '2026-09-16')).toBe(true);
   });
 
   it('treats unknown settings as not expired so the server stays the authority', () => {
-    expect(isReturnWindowExpired('2026-01-01', undefined, '2026-09-16')).toBe(false);
+    expect(isReturnWindowExpired({ orderDate: '2026-01-01', deliveredAt: null }, undefined, '2026-09-16')).toBe(false);
   });
 });
 

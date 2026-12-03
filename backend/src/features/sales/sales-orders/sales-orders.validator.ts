@@ -50,6 +50,8 @@ const createOrderObject = z.object({
   idempotencyKey: z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
   currency: z.nativeEnum(Currency).optional(),
   exchangeRate: z.string().trim().regex(/^[0-9]+(?:\.[0-9]{1,6})?$/).optional(),
+  /** Admin only: why a custom exchange rate or a below-minimum price is used. */
+  overrideReason: reasonSchema.optional(),
   customerId: uuidSchema.optional().nullable(),
   salesChannel: z.nativeEnum(SalesChannel),
   orderDate: dateSchema,
@@ -135,6 +137,17 @@ export const updateSalesOrderItemSchema = z.object({
 export const salesOrderActionSchema = z.object({
   reason: reasonSchema,
   accountPassword: z.string().min(1, 'Account password is required'),
+});
+
+/**
+ * What the admin chose to do with the debt or installment plan linked to the
+ * order. Cancelling it with the order is the only choice the backend accepts;
+ * if money was received the cancel is refused and a sales return is required.
+ */
+export const CANCEL_LINKED_FINANCIAL_ACTIONS = ['CANCEL_WITH_ORDER'] as const;
+
+export const cancelSalesOrderSchema = salesOrderActionSchema.extend({
+  linkedFinancialAction: z.enum(CANCEL_LINKED_FINANCIAL_ACTIONS).optional(),
 });
 
 export const returnSalesOrderSchema = z.object({
@@ -271,6 +284,7 @@ export type ReturnSalesOrderInput = z.infer<typeof returnSalesOrderSchema>;
 export type SalesOrderItemActionInput = z.infer<typeof salesOrderItemActionSchema>;
 export type DeductSalesOrderStockInput = z.infer<typeof deductSalesOrderStockSchema>;
 export type RestoreSalesOrderStockInput = z.infer<typeof restoreSalesOrderStockSchema>;
+export type CancelSalesOrderInput = z.infer<typeof cancelSalesOrderSchema>;
 export type ChangeSalesOrderStatusInput = z.infer<typeof changeSalesOrderStatusSchema>;
 export type RestoreSalesOrderInput = z.infer<typeof restoreSalesOrderSchema>;
 export type ChangeSalesOrderPaymentInput = z.infer<typeof changeSalesOrderPaymentSchema>;

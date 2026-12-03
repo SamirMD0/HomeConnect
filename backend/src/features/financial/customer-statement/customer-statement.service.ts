@@ -107,7 +107,7 @@ export function buildCustomerStatement(records: CustomerStatementRecordSet, quer
       date: prismaDateToBusinessDate(salesReturn.returnDate),
       createdAt: salesReturn.processedAt.toISOString(),
       sortNumber: 0,
-      description: `Sales return · ${salesReturn.refundMethod}`,
+      description: salesReturn.reversesReturnId ? 'Sales return reversed' : `Sales return · ${salesReturn.refundMethod}`,
       reference: salesReturn.returnNumber,
       originalAmount: moneyToApiString(salesReturn.totalIncVat, salesReturn.currency),
       currency: salesReturn.currency,

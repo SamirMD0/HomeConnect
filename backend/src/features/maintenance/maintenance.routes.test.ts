@@ -7,6 +7,8 @@ const { service } = vi.hoisted(() => ({
   service: { overview: vi.fn(), applyPendingChanges: vi.fn(), resolveMigrations: vi.fn() },
 }));
 vi.mock('./maintenance.service', () => ({ MaintenanceService: service }));
+const { invariants } = vi.hoisted(() => ({ invariants: { getMaintenanceReport: vi.fn() } }));
+vi.mock('./invariants/ledger-invariants', () => ({ LedgerInvariantsService: invariants }));
 vi.mock('../../lib/prisma', () => ({
   prisma: { $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]) },
   transactionModel: {},
@@ -42,6 +44,18 @@ describe('maintenance routes', () => {
     service.overview.mockResolvedValue(overview);
     service.applyPendingChanges.mockResolvedValue([]);
     service.resolveMigrations.mockResolvedValue([]);
+  });
+
+  describe('ledger invariants', () => {
+    const url = '/api/v1/admin/maintenance/ledger-invariants';
+    it('is admin-only and read-only', async () => {
+      invariants.getMaintenanceReport.mockResolvedValue({ available: true, checkedAt: 'now', failed: 0, exceptions: 0, checks: [] });
+      expect((await request(app).get(url)).status).toBe(401);
+      expect((await request(app).get(url).set('Authorization', `Bearer ${employee}`)).status).toBe(403);
+      const response = await request(app).get(url).set('Authorization', `Bearer ${admin}`);
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({ available: true, failed: 0 });
+    });
   });
 
   describe('resolving hand-applied updates', () => {

@@ -92,6 +92,12 @@ export const BranchScopeProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return () => window.removeEventListener(BRANCH_ACCESS_DENIED_EVENT, onDenied);
   }, [apply, queryClient, userId]);
 
+  // Nor may the next person signing in here see a figure the last one loaded,
+  // not even until it refreshes.
+  React.useEffect(() => {
+    if (!userId) queryClient.clear();
+  }, [queryClient, userId]);
+
   // Signing out (or switching user) must never leave the previous user's scope on the client.
   React.useEffect(
     () => () => {

@@ -3,6 +3,7 @@ import { validate } from '../../middleware/validate.middleware';
 import { requireRole } from '../../middleware/role.middleware';
 import { applyRepairsSchema, MaintenanceController, resolveMigrationsSchema } from './maintenance.controller';
 import { ThermalReconcileNotesService } from './thermal-reconcile-notes.service';
+import { LedgerInvariantsService } from './invariants/ledger-invariants';
 
 export const maintenanceRoutes = Router();
 
@@ -22,5 +23,13 @@ maintenanceRoutes.post('/migrations/resolve', validate(resolveMigrationsSchema),
 maintenanceRoutes.get('/thermal-reconcile-notes', async (_req, res, next) => {
   try {
     res.json({ success: true, data: await ThermalReconcileNotesService.list() });
+  } catch (error) { next(error); }
+});
+
+// Read-only ledger invariants (stock, receivables, cancellations, store credit,
+// undeducted deliveries). Lists the offending rows; repairs nothing.
+maintenanceRoutes.get('/ledger-invariants', async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await LedgerInvariantsService.getMaintenanceReport() });
   } catch (error) { next(error); }
 });

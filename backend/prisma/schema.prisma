@@ -13,6 +13,8 @@ datasource db {
 enum Role {
   ADMIN
   EMPLOYEE
+  /// Employee rights, plus posting sales returns within the admin's limits.
+  ACCOUNTANT
 }
 
 enum Currency {
@@ -259,6 +261,7 @@ enum SalesAuditAction {
   RETURN
   DEDUCT_STOCK
   RESTORE_STOCK
+  REVERSE_RETURN
 }
 
 enum SalesOrderStockFulfillmentStatus {
@@ -310,6 +313,8 @@ enum StockMovementType {
   /// movement history, filters, or the integrity report. Reserved: no user can
   /// choose it, only the void path writes it.
   PURCHASE_RECEIPT_REVERSAL
+  /// Units taken back out when an admin reverses a posted sales return.
+  SALE_RETURN_REVERSAL
 }
 
 /// A posted receiving is never edited or deleted. Voiding it writes compensating
@@ -457,6 +462,10 @@ model User {
   supplierReceivingAudits        SupplierReceivingAudit[]     @relation("SupplierReceivingAuditChangedBy")
   businessSettingsUpdates        BusinessSettings[]           @relation("BusinessSettingsUpdatedBy")
   salesReturnsProcessed          SalesReturn[]                @relation("SalesReturnProcessedBy")
+  salesReturnsReviewed           SalesReturn[]                @relation("SalesReturnReviewedBy")
+  customerCreditsCancelled       CustomerCredit[]             @relation("CustomerCreditCancelledBy")
+  salesReturnRequests            SalesReturnRequest[]         @relation("SalesReturnRequestedBy")
+  salesReturnDecisions           SalesReturnRequest[]         @relation("SalesReturnRequestDecidedBy")
   cashRefundsProcessed           CashRefund[]                 @relation("CashRefundProcessedBy")
   customerCreditsIssued          CustomerCredit[]             @relation("CustomerCreditIssuedBy")
   customerCreditApplications     CustomerCreditApplication[]  @relation("CustomerCreditApplicationAppliedBy")
@@ -535,6 +544,10 @@ model BusinessSettings {
   logoUrl          String? @db.Text
   email            String?
   returnWindowDays Int     @default(14)
+
+  /// Returns policy: an accountant's return above either USD limit needs approval.
+  accountantReturnMaxUsd      Decimal @default(200) @db.Decimal(12, 2)
+  accountantDailyReturnMaxUsd Decimal @default(500) @db.Decimal(12, 2)
 
   updatedById String?  @db.Uuid
   updatedBy   User?    @relation("BusinessSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
@@ -705,6 +718,11 @@ model Debt {
   prepaidRemainderFor PrepaidPurchase? @relation("PrepaidRemainderDebt")
   salesOrder          SalesOrder?      @relation("SalesOrderDebt")
 
+  /// The sales order this debt was created for. Unlike SalesOrder.debtId it
+  /// survives an unlink, so an orphaned sale receivable can be found.
+  sourceSalesOrderId String?     @db.Uuid
+  sourceSalesOrder   SalesOrder? @relation("DebtSourceSalesOrder", fields: [sourceSalesOrderId], references: [id], onDelete: SetNull)
+
   @@index([sourceCustomerImportId])
   @@index([customerId])
   @@index([dueDate])
@@ -713,6 +731,7 @@ model Debt {
   @@index([customerId, status])
   @@index([branchId])
   @@index([branchId, status])
+  @@index([sourceSalesOrderId])
   @@map("debts")
 }
 
@@ -789,11 +808,16 @@ model InstallmentPlan {
   salesOrder          SalesOrder?      @relation("SalesOrderInstallmentPlan")
   prepaidRemainderFor PrepaidPurchase? @relation("PrepaidRemainderPlan")
 
+  /// The sales order this plan was created for; survives an unlink.
+  sourceSalesOrderId String?     @db.Uuid
+  sourceSalesOrder   SalesOrder? @relation("InstallmentPlanSourceSalesOrder", fields: [sourceSalesOrderId], references: [id], onDelete: SetNull)
+
   @@index([customerId])
   @@index([status])
   @@index([startDate])
   @@index([branchId])
   @@index([branchId, status])
+  @@index([sourceSalesOrderId])
   @@map("installment_plans")
 }
 
@@ -1513,6 +1537,9 @@ model SalesOrder {
   returns            SalesReturn[]
   creditApplications CustomerCreditApplication[]
   counterPayments    Payment[]
+  returnRequests     SalesReturnRequest[]
+  sourcedDebts       Debt[]                       @relation("DebtSourceSalesOrder")
+  sourcedPlans       InstallmentPlan[]            @relation("InstallmentPlanSourceSalesOrder")
 
   @@unique([id, branchId])
   @@index([customerId])
@@ -1656,8 +1683,24 @@ model SalesReturn {
   processedBy         User     @relation("SalesReturnProcessedBy", fields: [processedById], references: [id], onDelete: Restrict)
   processedByName     String
   processedByUsername String
+  processedByRole     Role?
   createdAt           DateTime @default(now())
 
+  /// Returns posted by an accountant wait on the admin review list.
+  reviewStatus   SalesReturnReviewStatus @default(NOT_REQUIRED)
+  reviewedById   String?                 @db.Uuid
+  reviewedBy     User?                   @relation("SalesReturnReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedByName String?
+  reviewedAt     DateTime?
+
+  /// Set on a reversal: the return it mirrors with negative amounts.
+  reversesReturnId    String?      @unique @db.Uuid
+  reversesReturn      SalesReturn? @relation("SalesReturnReversal", fields: [reversesReturnId], references: [id], onDelete: Restrict)
+  reversal            SalesReturn? @relation("SalesReturnReversal")
+  cashRefundRecovered Boolean?
+  cashRefundNote      String?      @db.Text
+
+  request               SalesReturnRequest?
   items                 SalesReturnItem[]
   receivableAllocations SalesReturnReceivableAllocation[]
   cashRefund            CashRefund?
@@ -1669,7 +1712,62 @@ model SalesReturn {
   @@index([customerId, returnDate])
   @@index([processedAt])
   @@index([branchId])
+  @@index([reviewStatus, processedAt])
+  @@index([processedById, returnDate])
   @@map("sales_returns")
+}
+
+enum SalesReturnRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum SalesReturnReviewStatus {
+  NOT_REQUIRED
+  PENDING_REVIEW
+  REVIEWED
+}
+
+/// A return waiting for an admin. It has no stock, debt or cash effect; the
+/// branch is the sales order's. One pending request per order (partial unique
+/// index in SQL).
+model SalesReturnRequest {
+  id           String                   @id @default(uuid()) @db.Uuid
+  salesOrderId String                   @db.Uuid
+  salesOrder   SalesOrder               @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  status       SalesReturnRequestStatus @default(PENDING)
+
+  /// The submitted return, replayed on approval. Never holds a password.
+  payload         Json
+  lineSummary     Json
+  approvalReasons String[]
+  reason          String   @db.Text
+  currency        Currency
+  totalIncVat     Decimal  @db.Decimal(12, 2)
+  baseTotalIncVat Decimal  @db.Decimal(12, 2)
+
+  idempotencyKey     String @unique
+  requestFingerprint String
+
+  requestedById   String   @db.Uuid
+  requestedBy     User     @relation("SalesReturnRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  requestedByName String
+  requestedByRole Role
+  requestedAt     DateTime @default(now())
+
+  decidedById    String?      @db.Uuid
+  decidedBy      User?        @relation("SalesReturnRequestDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  decidedByName  String?
+  decidedAt      DateTime?
+  decisionReason String?      @db.Text
+  salesReturnId  String?      @unique @db.Uuid
+  salesReturn    SalesReturn? @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
+
+  @@index([salesOrderId])
+  @@index([status, requestedAt])
+  @@index([requestedById])
+  @@map("sales_return_requests")
 }
 
 model SalesReturnItem {
@@ -1776,6 +1874,12 @@ model CustomerCredit {
   issuedByName     String
   issuedByUsername String
   reason           String      @db.Text
+
+  /// Cancelled by a return reversal; a trigger refuses to spend it.
+  cancelledAt   DateTime?
+  cancelledById String?   @db.Uuid
+  cancelledBy   User?     @relation("CustomerCreditCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelReason  String?   @db.Text
 
   applications CustomerCreditApplication[]
 
@@ -2209,6 +2313,7 @@ model SyncWorkerState {
   lastSuccessAt         DateTime? @map("last_success_at") @db.Timestamptz(6)
   lastError             String?   @map("last_error")
   lastDateRefresh       DateTime? @map("last_date_refresh") @db.Date
+
   @@map("sync_worker_state")
 }
 
@@ -2218,5 +2323,6 @@ model SyncAppliedAction {
   status    String
   result    Json
   appliedAt DateTime @default(now()) @map("applied_at") @db.Timestamptz(6)
+
   @@map("sync_applied_actions")
 }

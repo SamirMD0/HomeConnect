@@ -5,6 +5,8 @@ import type { StockMovement } from '../types/inventory.types';
 const MOVEMENT_LABELS: Partial<Record<StockMovement['movementType'], string>> = {
   PURCHASE_RECEIPT: 'Supplier Receipt / إدخال من مورد',
   PURCHASE_RECEIPT_REVERSAL: 'Supplier Receipt Reversed / عكس إدخال من مورد',
+  SALE_RETURN_SELLABLE: 'Sales Return / مرتجع مبيعات',
+  SALE_RETURN_REVERSAL: 'Sales Return Reversed / عكس مرتجع مبيعات',
 };
 
 export const movementTypeLabel = (type: StockMovement['movementType']): string =>

@@ -11,6 +11,9 @@ vi.stubGlobal('__APP_VERSION__', '0.0.0');
 const bills = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../features/suppliers/hooks/useUnlinkedBillsCount', () => ({ useUnlinkedBillsCount: () => bills.count }));
 
+const returnsWaiting = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../features/sales-orders/hooks/useReturnsWaitingCount', () => ({ useReturnsWaitingCount: () => returnsWaiting.count }));
+
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', role: authState.role, fullName: authState.fullName } }),
 }));
@@ -122,6 +125,14 @@ describe('navigation helpers', () => {
   it('findActiveItem returns the deepest match', () => {
     const item = findActiveItem('/products/deep/child', 'ADMIN');
     expect(item?.key).toBe('products');
+  });
+
+  it('shows the returns waiting on Returns only when there are some', () => {
+    authState.role = 'ADMIN';
+    returnsWaiting.count = 2;
+    expect(render({ path: '/', collapsed: true })).toContain('aria-label="Returns / المرتجعات, 2 returns waiting"');
+    returnsWaiting.count = 0;
+    expect(render({ path: '/', collapsed: false })).toContain('aria-label="Returns / المرتجعات"');
   });
 
   it('shows the unlinked supplier bills count on Suppliers only when there are some', () => {

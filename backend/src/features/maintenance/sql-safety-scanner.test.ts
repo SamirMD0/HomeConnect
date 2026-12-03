@@ -248,3 +248,21 @@ describe('ownership migration fingerprint',()=>{
   }
  });
 });
+
+describe('return reversal check fingerprint', () => {
+  const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, '20261202120000_sales_return_reversals/migration.sql'), 'utf8');
+  it('accepts only the exact reviewed block, across checkout line endings', () => {
+    expect(scanSqlForUnsafeStatements(sql.replaceAll('\r\n', '\n')).safe).toBe(true);
+    expect(scanSqlForUnsafeStatements(sql.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')).safe).toBe(true);
+  });
+  it('rejects a weakened check, another dropped constraint, or a drop outside the block', () => {
+    for (const altered of [
+      sql.replace('"reversesReturnId" IS NULL AND LEAST', '"reversesReturnId" IS NULL OR LEAST'),
+      sql.replace('DROP CONSTRAINT "sales_return_items_quantity_check"', 'DROP CONSTRAINT "sales_return_items_pkey"'),
+      `${sql}\nALTER TABLE "payments" DROP CONSTRAINT "payments_counter_snapshot_check";`,
+    ]) {
+      expect(altered).not.toBe(sql);
+      expect(scanSqlForUnsafeStatements(altered).safe).toBe(false);
+    }
+  });
+});

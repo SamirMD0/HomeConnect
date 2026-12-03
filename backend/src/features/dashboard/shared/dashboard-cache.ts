@@ -21,7 +21,8 @@ export class DashboardCache {
     const running = this.pending.get(key) as Promise<T> | undefined;
     if (running) return running;
     const computing = factory().then((value) => {
-      this.entries.set(key, { value, expiresAt: now + ttlMs });
+      // Cleared while computing: the figures may predate the change, so do not keep them.
+      if (this.pending.get(key) === computing) this.entries.set(key, { value, expiresAt: now + ttlMs });
       return value;
     });
     this.pending.set(key, computing);

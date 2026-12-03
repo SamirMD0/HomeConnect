@@ -1,5 +1,5 @@
 import { api } from '../../../services/api';
-import { MaintenanceOverview, PreflightReport, RepairOutcome, ResolveMigrationOutcome, ThermalReconcileNotesView } from '../types/maintenance.types';
+import { LedgerInvariants, MaintenanceOverview, PreflightReport, RepairOutcome, ResolveMigrationOutcome, ThermalReconcileNotesView } from '../types/maintenance.types';
 
 interface ApiResponse<T> { success: boolean; data: T }
 
@@ -9,6 +9,10 @@ export const maintenanceApi = {
 
   thermalReconcileNotes: async (): Promise<ThermalReconcileNotesView> =>
     (await api.get<ApiResponse<ThermalReconcileNotesView>>('/admin/maintenance/thermal-reconcile-notes')).data.data,
+
+  /** Read-only: lists rows that break a money or stock rule. Repairs nothing. */
+  ledgerInvariants: async (): Promise<LedgerInvariants> =>
+    (await api.get<ApiResponse<LedgerInvariants>>('/admin/maintenance/ledger-invariants')).data.data,
 
   /** Read-only, safe to run at any time. */
   preflight: async (): Promise<PreflightReport> =>

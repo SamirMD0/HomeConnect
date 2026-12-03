@@ -3,7 +3,8 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { buildSupplierPayables } from '../../suppliers/payables/supplier-payables';
 import { DashboardAlertsService } from './dashboard-alerts.service';
 
-const { payables } = vi.hoisted(() => ({ payables: { get: vi.fn() } }));
+const { payables, returnsWaiting } = vi.hoisted(() => ({ payables: { get: vi.fn() }, returnsWaiting: vi.fn() }));
+vi.mock('../../sales/returns/sales-return-counts', () => ({ returnsWaitingForAdmin: returnsWaiting }));
 vi.mock('../../suppliers/payables/supplier-payables.service', () => ({ SupplierPayablesService: payables }));
 vi.mock('../customer/customer-analytics.service', () => ({ CustomerAnalyticsService: { get: vi.fn().mockResolvedValue({ totals: { overdueCustomers: 0 }, ageDistribution: [], topDebtors: [] }) } }));
 vi.mock('../supplier/supplier-analytics.service', () => ({ SupplierAnalyticsService: { get: vi.fn().mockResolvedValue({ totals: { suppliersWithBalance: 0, owed: '0.00' }, topBalances: [] }) } }));
@@ -15,6 +16,7 @@ const range = { from: '2026-09-01', to: '2026-09-14', previousFrom: '2026-08-01'
 describe('supplier payable dashboard alerts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    returnsWaiting.mockResolvedValue({ pendingRequests: 0, awaitingReview: 0, total: 0 });
     payables.get.mockResolvedValue(buildSupplierPayables(['2026-09-13', '2026-09-14', '2026-09-21', '2026-09-22', null].map((dueDate, index) => ({
       id: `debt-${index}`, supplier: { id: 'supplier', name: 'Supplier A', phone: '123' },
       direction: 'INCREASE_OWED', type: 'SUPPLIER_DEBT', amount: new Decimal(10), baseAmount: new Decimal(10), currency: 'USD',
@@ -36,6 +38,22 @@ describe('supplier payable dashboard alerts', () => {
     const result = await DashboardAlertsService.get(range, { includeArchived: false, includeAdminData: false }, phase3cScope);
     expect(payables.get).not.toHaveBeenCalled();
     expect(result.alerts.some((a) => a.key.includes('supplier-payables'))).toBe(false);
+  });
+  it('tells an admin how many returns wait, for the scope being viewed', async () => {
+    returnsWaiting.mockResolvedValue({ pendingRequests: 2, awaitingReview: 3, total: 5 });
+    const result = await DashboardAlertsService.get(range, { includeArchived: false, includeAdminData: true, businessDate: '2026-09-14' }, phase3cScope);
+    expect(returnsWaiting).toHaveBeenCalledExactlyOnceWith(phase3cScope);
+    expect(result.alerts.find((a) => a.key === 'returns-waiting')).toMatchObject({ severity: 'serious', count: 5, route: '/sales-returns', offenders: [] });
+  });
+  it('shows no returns alert when nothing waits', async () => {
+    const result = await DashboardAlertsService.get(range, { includeArchived: false, includeAdminData: true, businessDate: '2026-09-14' }, phase3cScope);
+    expect(result.alerts.some((a) => a.key === 'returns-waiting')).toBe(false);
+  });
+  it('never counts waiting returns for staff', async () => {
+    returnsWaiting.mockResolvedValue({ pendingRequests: 2, awaitingReview: 3, total: 5 });
+    const result = await DashboardAlertsService.get(range, { includeArchived: false, includeAdminData: false }, phase3cScope);
+    expect(returnsWaiting).not.toHaveBeenCalled();
+    expect(result.alerts.some((a) => a.key === 'returns-waiting')).toBe(false);
   });
 });
 

@@ -10,6 +10,7 @@ import { differenceInDays } from '../shared/dashboard-range';
 import { ServiceAnalyticsRepository } from '../service/service-analytics.repository';
 import { ServiceAnalyticsService } from '../service/service-analytics.service';
 import { SupplierAnalyticsService } from '../supplier/supplier-analytics.service';
+import { returnsWaitingForAdmin } from '../../sales/returns/sales-return-counts';
 import { SupplierPayablesService } from '../../suppliers/payables/supplier-payables.service';
 import type { DashboardAlert, DashboardAlertsData } from './dashboard-alerts.types';
 
@@ -19,15 +20,20 @@ export class DashboardAlertsService {
     options: { includeArchived: boolean; includeAdminData: boolean; businessDate?: string }, scope: BranchScope
   ): Promise<DashboardAlertsData> {
     const businessDate = options.businessDate ?? todayInBusinessTimezone();
-    const [customer, supplier, service, productRecords, serviceJobs, payables] = await Promise.all([
+    const [customer, supplier, service, productRecords, serviceJobs, payables, returnsWaiting] = await Promise.all([
       CustomerAnalyticsService.get(range, { ...options, businessDate }, scope),
       SupplierAnalyticsService.get(range, options.includeArchived, businessDate, scope),
       ServiceAnalyticsService.get(range, businessDate, scope),
       ProductAnalyticsRepository.load(),
       ServiceAnalyticsRepository.load(scope),
       options.includeAdminData ? SupplierPayablesService.get(businessDate, scope) : Promise.resolve(null),
+      options.includeAdminData ? returnsWaitingForAdmin(scope) : Promise.resolve(null),
     ]);
     const alerts: DashboardAlert[] = [];
+    if (returnsWaiting) push(alerts, {
+      key: 'returns-waiting', severity: 'serious', label: { en: 'Returns waiting for you', ar: 'مرتجعات بانتظارك' },
+      count: returnsWaiting.total, route: '/sales-returns', offenders: [],
+    });
     const overdueAmount = sumMoney(
       customer.ageDistribution.slice(1).map((bucket) => bucket.amount)
     );

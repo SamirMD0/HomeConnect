@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  allowedRoles?: Array<'ADMIN' | 'EMPLOYEE'>;
+  allowedRoles?: Array<'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT'>;
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {

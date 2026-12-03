@@ -159,6 +159,9 @@ const CategoriesPage = lazy(() =>
 const SalesInvoicePage = lazy(() =>
   import('./pages/sales-orders/SalesInvoicePage').then((m) => ({ default: m.SalesInvoicePage }))
 );
+const ReturnApprovalsPage = lazy(() =>
+  import('./pages/sales-orders/ReturnApprovalsPage').then((m) => ({ default: m.ReturnApprovalsPage }))
+);
 const SalesReturnPage = lazy(() =>
   import('./pages/sales-orders/SalesReturnPage').then((m) => ({ default: m.SalesReturnPage }))
 );
@@ -220,6 +223,7 @@ const App: React.FC = () => {
                   <Route path="sales-orders" element={<SalesOrdersPage />} />
                   <Route path="sales-orders/:id" element={<SalesOrderDetailsPage />} />
                   <Route path="sales-orders/:id/invoice" element={<SalesInvoicePage />} />
+                  <Route path="sales-returns" element={<ReturnApprovalsPage />} />
                   <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
                   <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
                   <Route path="products" element={<ProductsPage />} />

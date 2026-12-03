@@ -90,7 +90,7 @@ describeDb('customer credit-limit transaction invariants', () => {
   });
   it.each([Currency.USD, Currency.LBP])('uses original %s base snapshots and only the unpaid sale remainder', async (currency) => {
     await db.customer.update({ where: { id: customerId }, data: { creditLimit: '75' } });
-    const input = currency === Currency.USD ? sale() : sale({ currency, exchangeRate: '89500.000000', paidAmount: '2237500', items: [{ manualProductName: 'Credit appliance', quantity: 1, unitPrice: '8950000', taxProfileId, priceIncludesVat: true }] });
+    const input = currency === Currency.USD ? sale() : sale({ currency, exchangeRate: '89500.000000', overrideReason: 'Rate agreed at the counter', paidAmount: '2237500', items: [{ manualProductName: 'Credit appliance', quantity: 1, unitPrice: '8950000', taxProfileId, priceIncludesVat: true }] });
     const order = await SalesOrdersService.create(input, actor(), {}, await phase3bScope());
     expect(order.debtId).toBeTruthy(); expect(await outstanding()).toBe('75.00');
     expect(await db.payment.count({ where: { salesOrderId: order.id } })).toBe(1);

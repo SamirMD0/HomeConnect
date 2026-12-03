@@ -101,3 +101,16 @@ export interface RepairOutcome {
   durationMs: number;
   message: string;
 }
+
+export interface LedgerInvariantCheck {
+  key: string;
+  kind: 'INVARIANT' | 'EXCEPTION_LIST';
+  description: string;
+  status: 'OK' | 'FAILED' | 'HAS_EXCEPTIONS';
+  /** All rows found; `rows` holds the first 50. */
+  count: number;
+  rows: Array<Record<string, unknown>>;
+}
+export type LedgerInvariants =
+  | { available: true; checkedAt: string; failed: number; exceptions: number; checks: LedgerInvariantCheck[] }
+  | { available: false; checkedAt: string; message: string };

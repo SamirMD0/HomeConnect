@@ -360,7 +360,7 @@ export class SupplierReceivingsService {
 }
 
 function assertRole(user: InventoryUser): void {
-  if (!user?.userId || ![Role.ADMIN, Role.EMPLOYEE].includes(user.role as Role)) throw new AuthorizationError('You do not have permission to receive stock');
+  if (!user?.userId || ![Role.ADMIN, Role.EMPLOYEE, Role.ACCOUNTANT].includes(user.role as Role)) throw new AuthorizationError('You do not have permission to receive stock');
 }
 
 /** Employees receive stock; only an admin corrects a document that already posted. */

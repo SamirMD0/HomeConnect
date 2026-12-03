@@ -63,6 +63,7 @@ const MOVEMENT_LABELS: Record<string, string> = {
   SALE_FULFILLMENT: 'Sold',
   SALE_CANCEL_RESTORE: 'Sale cancelled',
   SALE_RETURN_SELLABLE: 'Customer return',
+  SALE_RETURN_REVERSAL: 'Customer return reversed',
   SERVICE_PART_USED: 'Used in service',
   PURCHASE_RECEIPT_REVERSAL: 'Receiving voided',
 };
