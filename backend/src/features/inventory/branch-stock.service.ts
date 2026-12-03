@@ -8,6 +8,7 @@ import { normalizeRequiredReason } from './inventory.validator';
 type Tx = Prisma.TransactionClient;
 interface StockActor { userId: string; productId: string; reason: string }
 export interface BranchStockChange extends StockActor {
+  auditIpAddress?: string | null;
   branchId?: string | null;
   originalMovementId?: string;
   quantityChange?: number;
@@ -85,7 +86,7 @@ export class BranchStockService {
     if (input.originalMovementId && handlingUndo && branchId === null) throw new ValidationError('Select the order branch to handle this legacy stock undo');
     if (branchId === undefined) throw new ValidationError('A stock location is required');
     await this.assertAccess(tx, input.userId, branchId, Boolean(input.originalMovementId));
-    if (adminTypes.has(input.movementType)) await requireCurrentAdmin(input.userId, { action: input.movementType, recordType: 'PRODUCT', recordId: input.productId, domainLabel: 'stock changes' }, tx);
+    if (adminTypes.has(input.movementType)) await requireCurrentAdmin(input.userId, { action: input.movementType, recordType: 'PRODUCT', recordId: input.productId, domainLabel: 'stock changes', ipAddress: input.auditIpAddress }, tx);
     const product = await tx.product.findUnique({ where: { id: input.productId } });
     if (!product) throw new NotFoundError('Product not found');
     if (!product.trackStock) throw new ValidationError('Stock tracking is disabled for this product / تتبع المخزون غير مفعّل لهذا المنتج');
@@ -146,7 +147,7 @@ export class BranchStockService {
     return arrivedAt;
   }
 
-  static async open(tx: Tx, input: StockActor & { branchId: string; quantity: number; note?: string | null }): Promise<BranchStockResult> {
+  static async open(tx: Tx, input: StockActor & { branchId: string; quantity: number; note?: string | null; referenceType?: string; referenceId?: string }): Promise<BranchStockResult> {
     limit(input.quantity);
     await this.assertAccess(tx, input.userId, input.branchId);
     await requireCurrentAdmin(input.userId, { action: 'OPEN_BRANCH_STOCK', recordType: 'PRODUCT', recordId: input.productId }, tx);

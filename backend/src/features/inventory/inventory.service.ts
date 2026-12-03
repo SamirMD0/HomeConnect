@@ -40,11 +40,12 @@ export class InventoryService {
       }
       if (input.dryRun) return { dryRun: true, batchId: null, valid: valid.map(({productId,openingCount}) => ({productId,openingCount})), skipped, counts: { valid: valid.length, skipped: skipped.length } };
       const written: BatchOnboardingWriteResult['written'] = [];
+      const batchId = randomUUID();
       for (const item of valid) {
-        const result = await BranchStockService.open(tx, { ...item, quantity: item.openingCount, branchId, userId: user.userId, reason: BATCH_ONBOARDING_REASON });
+        const result = await BranchStockService.open(tx, { ...item, quantity: item.openingCount, branchId, userId: user.userId, reason: BATCH_ONBOARDING_REASON, referenceType: 'MANUAL_BATCH', referenceId: batchId });
         written.push({ productId: item.productId, openingCount: item.openingCount, movementId: result.movement?.id ?? null });
       }
-      return { dryRun: false, batchId: randomUUID(), written, skipped, counts: { written: written.length, skipped: skipped.length } };
+      return { dryRun: false, batchId, written, skipped, counts: { written: written.length, skipped: skipped.length } };
     });
   }
 
@@ -179,6 +180,7 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
       }
       const result = await BranchStockService.change(tx, {
         productId, branchId, userId: user.userId, reason, note: input.note, movementType,
+        auditIpAddress: user.pinConfirmed === true ? 'paired-phone' : context.ipAddress,
         ...(direction === 'COUNT' ? { targetQuantity: input.quantity } : { quantityChange: direction === 'ADD' ? input.quantity : -input.quantity, requireOpened: true }),
         // Queued legacy cloud deltas carry the old master expectation; their
         // action reference provides durable replay protection. LAN reads now

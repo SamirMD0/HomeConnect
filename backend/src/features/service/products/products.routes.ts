@@ -25,9 +25,8 @@ import { ProductImportController } from './product-import.controller';
 import { commitProductImportSchema, createProductImportSchema, productImportParamsSchema, updateProductImportSchema } from './product-import.validator';
 
 export const productsRoutes = Router();
-productsRoutes.use(branchScopeMiddleware);
 
-productsRoutes.get('/', validate(productListQuerySchema, 'query'), ProductsController.list);
+productsRoutes.get('/', branchScopeMiddleware, validate(productListQuerySchema, 'query'), ProductsController.list);
 productsRoutes.post('/', validate(createProductSchema), ProductsController.create);
 productsRoutes.post('/imports', requireServiceAdmin, validate(createProductImportSchema), ProductImportController.create);
 productsRoutes.get('/imports/:importId', requireServiceAdmin, validate(productImportParamsSchema, 'params'), ProductImportController.get);
@@ -59,21 +58,21 @@ const productImageBody = express.raw({
   limit: MAX_PRODUCT_IMAGE_BYTES,
 });
 productsRoutes.get('/:productId/image', validate(productParamsSchema, 'params'), ProductsController.image);
-productsRoutes.put('/:productId/image', validate(productParamsSchema, 'params'), productImageBody, ProductsController.uploadImage);
-productsRoutes.delete('/:productId/image', validate(productParamsSchema, 'params'), ProductsController.removeImage);
+productsRoutes.put('/:productId/image', branchScopeMiddleware, validate(productParamsSchema, 'params'), productImageBody, ProductsController.uploadImage);
+productsRoutes.delete('/:productId/image', branchScopeMiddleware, validate(productParamsSchema, 'params'), ProductsController.removeImage);
 productsRoutes.get('/:productId/audit', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(productAuditQuerySchema, 'query'), ProductsController.audit);
 productsRoutes.use('/:productId/service-jobs', branchScopeMiddleware);
 productsRoutes.get('/:productId/service-jobs', validate(productParamsSchema, 'params'), validate(productServiceJobsQuerySchema, 'query'), ProductsController.serviceJobs);
-productsRoutes.get('/:productId/inventory', validate(inventoryProductParamsSchema, 'params'), InventoryController.productInventory);
-productsRoutes.post('/:productId/opening-count', requireServiceAdmin, validate(inventoryProductParamsSchema, 'params'), validate(verifyOpeningCountSchema), InventoryController.verifyOpeningCount);
-productsRoutes.post('/:productId/stock-movements', validate(inventoryProductParamsSchema, 'params'), validate(stockMovementSchema), InventoryController.createMovement);
+productsRoutes.get('/:productId/inventory', branchScopeMiddleware, validate(inventoryProductParamsSchema, 'params'), InventoryController.productInventory);
+productsRoutes.post('/:productId/opening-count', requireServiceAdmin, branchScopeMiddleware, validate(inventoryProductParamsSchema, 'params'), validate(verifyOpeningCountSchema), InventoryController.verifyOpeningCount);
+productsRoutes.post('/:productId/stock-movements', branchScopeMiddleware, validate(inventoryProductParamsSchema, 'params'), validate(stockMovementSchema), InventoryController.createMovement);
 productsRoutes.get('/:productId/pricing-preview', validate(productParamsSchema, 'params'), validate(productPricingPreviewQuerySchema, 'query'), ProductsController.pricingPreview);
-productsRoutes.patch('/:productId/pricing', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(updateProductPricingSchema), ProductsController.updatePricing);
-productsRoutes.patch('/:productId/sku', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(updateProductSkuSchema), ProductsController.updateSku);
-productsRoutes.post('/:productId/regenerate-sku', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(regenerateProductSkuSchema), ProductsController.regenerateSku);
-productsRoutes.patch('/:productId/stock', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(updateProductStockSchema), ProductsController.updateStock);
-productsRoutes.patch('/:productId/features', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(updateProductFeaturesSchema), ProductsController.updateFeatures);
-productsRoutes.post('/:productId/archive', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(productActionSchema), ProductsController.archive);
-productsRoutes.post('/:productId/restore', requireServiceAdmin, validate(productParamsSchema, 'params'), validate(productActionSchema), ProductsController.restore);
-productsRoutes.patch('/:productId', validate(productParamsSchema, 'params'), validate(updateProductSchema), ProductsController.update);
-productsRoutes.get('/:productId', validate(productParamsSchema, 'params'), ProductsController.get);
+productsRoutes.patch('/:productId/pricing', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductPricingSchema), ProductsController.updatePricing);
+productsRoutes.patch('/:productId/sku', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductSkuSchema), ProductsController.updateSku);
+productsRoutes.post('/:productId/regenerate-sku', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(regenerateProductSkuSchema), ProductsController.regenerateSku);
+productsRoutes.patch('/:productId/stock', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductStockSchema), ProductsController.updateStock);
+productsRoutes.patch('/:productId/features', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductFeaturesSchema), ProductsController.updateFeatures);
+productsRoutes.post('/:productId/archive', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(productActionSchema), ProductsController.archive);
+productsRoutes.post('/:productId/restore', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(productActionSchema), ProductsController.restore);
+productsRoutes.patch('/:productId', branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductSchema), ProductsController.update);
+productsRoutes.get('/:productId', branchScopeMiddleware, validate(productParamsSchema, 'params'), ProductsController.get);

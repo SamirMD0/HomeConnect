@@ -1,0 +1,97 @@
+
+> home-connect@2.4.13 test
+> vitest run
+
+
+ RUN  v4.1.10 D:/User/Documents/HomeConnect-phase2a
+
+[backend] DATABASE_URL=[REDACTED] starting ❯ frontend/src/features/reports/report-columns-parity.test.ts (53 tests | 2 failed) 23ms
+     × inventory-valuation: same column labels, order and number alignment 7ms
+     × inventory-valuation: same headline figures 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  frontend/src/features/reports/report-columns-parity.test.ts > phone report columns match the PC > inventory-valuation: same column labels, order and number alignment
+AssertionError: expected [ [ 'Product', false ], …(6) ] to deeply equal [ Array(8) ]
+
+- Expected
++ Received
+
+@@ -1,11 +1,7 @@
+  [
+    [
+-     "Branch / location",
+-     false,
+-   ],
+-   [
+      "Product",
+      false,
+    ],
+    [
+      "SKU",
+
+ ❯ frontend/src/features/reports/report-columns-parity.test.ts:25:19
+     23|     const pc = columnsFor(slice).map((column) => [column.label, Boolea…
+     24|     const phone = reportColumns(slice).map((column) => [column.label, …
+     25|     expect(phone).toEqual(pc);
+       |                   ^
+     26|   });
+     27|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  frontend/src/features/reports/report-columns-parity.test.ts > phone report columns match the PC > inventory-valuation: same headline figures
+AssertionError: expected [ Array(6) ] to deeply equal [ Array(7) ]
+
+- Expected
++ Received
+
+@@ -6,14 +6,10 @@
+    [
+      "Units on hand",
+      false,
+    ],
+    [
+-     "In transit (outside on-hand)",
+-     false,
+-   ],
+-   [
+      "Stock value (cost)",
+      true,
+    ],
+    [
+      "Retail value",
+
+ ❯ frontend/src/features/reports/report-columns-parity.test.ts:32:19
+     30|     const pc = summariesFor(slice, everyKey).map((item) => [item.label…
+     31|     const phone = (REPORT_SUMMARIES[slice] ?? []).map((item) => [item.…
+     32|     expect(phone).toEqual(pc);
+       |                   ^
+     33|   });
+     34| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯
+Error: [vitest-pool]: Failed to start forks worker for test files D:/User/Documents/HomeConnect-phase2a/frontend/src/features/suppliers/components/SupplierBills.test.tsx.
+ ❯ node_modules/vitest/dist/chunks/cli-api.BK8pd4xc.js:3465:94
+ ❯ Pool.schedule node_modules/vitest/dist/chunks/cli-api.BK8pd4xc.js:3465:5
+
+Caused by: Error: [vitest-pool-runner]: Timeout waiting for worker to respond
+ ❯ Timeout.<anonymous> node_modules/vitest/dist/chunks/cli-api.BK8pd4xc.js:3041:58
+ ❯ listOnTimeout node:internal/timers:594:17
+ ❯ processTimers node:internal/timers:529:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+
+ Test Files  1 failed | 458 passed | 43 skipped (502)
+      Tests  2 failed | 3741 passed | 549 skipped (4292)
+     Errors  1 error
+   Start at  17:12:32
+   Duration  496.83s (transform 124.90s, setup 11.63s, import 659.59s, tests 67.21s, environment 43.76s)

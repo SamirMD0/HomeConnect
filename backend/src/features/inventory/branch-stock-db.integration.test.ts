@@ -31,7 +31,7 @@ database('one branch stock writer', () => {
     await writer();
   }, 30_000);
 
-  async function product(unassigned = 0) {
+  async function product(unassigned = 0): Promise<string> {
     const id = randomUUID();
     await db.product.create({ data: { id, sku: id, name: 'Made-up stock product', model: 'P2A', trackStock: true, stockQuantity: unassigned, unassignedQuantity: unassigned, unassignedStartingQuantity: unassigned, createdById: admin } });
     return id;
@@ -45,6 +45,71 @@ database('one branch stock writer', () => {
     const p = await db.product.findUniqueOrThrow({ where: { id: productId }, include: { branchStock: true } });
     return { total: p.stockQuantity, unassigned: p.unassignedQuantity, a: p.branchStock.find((row) => row.branchId === a)?.quantity ?? 0, b: p.branchStock.find((row) => row.branchId === b)?.quantity ?? 0 };
   }
+  it.each(['MANUAL_REMOVE', 'STOCK_COUNT', 'DAMAGE_LOSS'] as const)('refuses employee and accountant %s after checking the current database role', async movementType => {
+    const id = await product(); await open(id, a, 3); const service = await writer();
+    for (const userId of [employee, accountant]) await expect(runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, movementType, userId, reason, quantityChange: -1 }))).rejects.toMatchObject({ statusCode: 403 });
+    expect((await balance(id)).a).toBe(3);
+  });
+  it('refuses over-removal using the selected branch, and refuses untracked products', async () => {
+    const id = await product(); await open(id, a, 1); await open(id, b, 13); const service = await writer();
+    await expect(runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, movementType: 'MANUAL_REMOVE', userId: admin, reason, quantityChange: -2 }))).rejects.toMatchObject({ code: 'INSUFFICIENT_BRANCH_STOCK' });
+    expect(await balance(id)).toEqual({ total: 14, unassigned: 0, a: 1, b: 13 });
+    await db.product.update({ where: { id }, data: { trackStock: false } });
+    await expect(runFinancialTransaction(tx => service.change(tx, { productId: id, branchId: a, movementType: 'MANUAL_ADD', userId: employee, reason, quantityChange: 1 }))).rejects.toThrow(/tracking is disabled/);
+  });
+  it('audits a PIN-confirmed phone count as paired-phone', async () => {
+    const id = await product(); await open(id, a, 3);
+    const { InventoryService } = await import('./inventory.service.js');
+    await InventoryService.correctStockCount(id, { targetTotal: 2, reason, stockScope: 'BRANCH' }, { userId: admin, role: 'ADMIN', pinConfirmed: true }, { branchScope: { mode: 'single', branchIds: [a] }, phoneAction: true });
+    const audit = await db.adminVerificationLog.findFirst({ where: { userId: admin, action: 'STOCK_COUNT' }, orderBy: { attemptedAt: 'desc' } });
+    expect(audit?.ipAddress).toBe('paired-phone');
+  });
+  it('serializes overlapping batch openings and writes each product once', async () => {
+    const ids = await Promise.all([product(), product(), product()]);
+    const { InventoryService } = await import('./inventory.service.js');
+    const batch = (productIds: string[]) => InventoryService.batchVerifyOpeningCount({ items: productIds.map(productId => ({ productId, openingCount: 2 })) }, { userId: admin, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [a] } });
+    const results = await Promise.all([batch(ids.slice(0, 2)), batch(ids.slice(1))]);
+    expect(results.reduce((sum, result) => sum + ('written' in result ? result.written.length : 0), 0)).toBe(3);
+    expect(await db.stockMovement.count({ where: { productId: { in: ids }, movementType: 'OPENING_BALANCE' } })).toBe(3);
+    expect(await db.productBranchStock.count({ where: { productId: { in: ids }, branchId: a, quantity: 2 } })).toBe(3);
+  });
+  it('keeps batch opening movement values, fixed reason and shared batch reference', async () => {
+    const ids = await Promise.all([product(), product()]);
+    const { InventoryService } = await import('./inventory.service.js');
+    const result = await InventoryService.batchVerifyOpeningCount({ items: ids.map((productId, i) => ({ productId, openingCount: i + 2, note: 'Shelf' })) }, { userId: admin, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [a] } });
+    expect(result.dryRun).toBe(false);
+    const movements = await db.stockMovement.findMany({ where: { productId: { in: ids } } });
+    expect(movements).toHaveLength(2);
+    for (const movement of movements) expect(movement).toMatchObject({ branchId: a, movementType: 'OPENING_BALANCE', quantityBefore: 0, quantityChange: ids.indexOf(movement.productId) + 2, quantityAfter: ids.indexOf(movement.productId) + 2, reason: 'Initial shop-floor stock count / جرد افتتاحي', note: 'Shelf', referenceType: 'MANUAL_BATCH', referenceId: result.batchId, createdById: admin });
+  });
+  it('batch dry runs and skips preserve already-open, archived and missing rows', async () => {
+    const ids = await Promise.all([product(), product(), product()]); await open(ids[0], a, 4);
+    await db.product.update({ where: { id: ids[1] }, data: { isActive: false } });
+    const { InventoryService } = await import('./inventory.service.js');
+    const items = [...ids, randomUUID()].map(productId => ({ productId, openingCount: 2 }));
+    const context = { branchScope: { mode: 'single' as const, branchIds: [a] } };
+    const dry = await InventoryService.batchVerifyOpeningCount({ items, dryRun: true }, { userId: admin, role: 'ADMIN' }, context);
+    expect(dry.counts).toEqual({ valid: 1, skipped: 3 });
+    expect(await db.stockMovement.count({ where: { productId: { in: ids } } })).toBe(1);
+    const result = await InventoryService.batchVerifyOpeningCount({ items }, { userId: admin, role: 'ADMIN' }, context);
+    expect(result.counts).toEqual({ written: 1, skipped: 3 });
+    expect((await balance(ids[0])).a).toBe(4);
+    for (const dryRun of [false, true]) await expect(InventoryService.batchVerifyOpeningCount({ items, dryRun }, { userId: employee, role: 'ADMIN' }, context)).rejects.toMatchObject({ statusCode: 403 });
+  });
+  it('preserves exact count deltas, bilingual equal-count response, damage and employee returns', async () => {
+    const id = await product(); await open(id, a, 5); const { InventoryService } = await import('./inventory.service.js');
+    const actor = { userId: admin, role: 'ADMIN' }; const context = { branchScope: { mode: 'single' as const, branchIds: [a] } };
+    const equal = await InventoryService.correctStockCount(id, { targetTotal: 5, reason }, actor, context);
+    expect(equal).toMatchObject({ changed: false, movement: null }); expect(equal.message).toMatch(/الجرد/);
+    for (const [targetTotal, delta] of [[7, 2], [3, -4], [0, -3]]) {
+      const result = await InventoryService.correctStockCount(id, { targetTotal, reason }, actor, context);
+      expect(result.movement).toMatchObject({ movementType: 'STOCK_COUNT', quantityChange: delta, quantityAfter: targetTotal });
+    }
+    await InventoryService.returnToStock(id, { quantity: 3, reason }, { userId: employee, role: 'EMPLOYEE' }, context);
+    const damaged = await InventoryService.markDamagedLost(id, { quantity: 1, reason }, actor, context);
+    expect(damaged.movement).toMatchObject({ movementType: 'DAMAGE_LOSS', quantityChange: -1, quantityBefore: 3, quantityAfter: 2 });
+    expect(await db.stockMovement.count({ where: { productId: id, movementType: 'RETURN_TO_STOCK', quantityChange: 3 } })).toBe(1);
+  });
 
   it('sells only A=1 while B=13 remains untouched; two simultaneous last-unit sales produce one conflict', async () => {
     const id = await product(); const service = await writer();

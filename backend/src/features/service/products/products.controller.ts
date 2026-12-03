@@ -24,7 +24,7 @@ const contextFrom = (req: { headers: Request['headers']; ip?: string }) => ({
 
 export class ProductsController {
   static async create(req: Request<unknown, unknown, CreateProductInput>, res: Response, next: NextFunction) {
-    try { res.status(201).json({ success: true, data: await withStock(req, await ProductsService.create(req.body, req.user!, contextFrom(req))) }); }
+    try { res.status(201).json({ success: true, data: await ProductsService.create(req.body, req.user!, contextFrom(req)) }); }
     catch (error) { next(error); }
   }
   static async image(req: Request<ProductParamsInput>, res: Response, next: NextFunction) {
