@@ -76,3 +76,9 @@ export function enqueueCloudAction(
   saves = next.catch(() => {});
   return next;
 }
+/** This pairing's own outbox rows, newest first (empty when not paired). */
+export async function listOwnOutbox() {
+  const owner = pairing;
+  if (!owner) return [];
+  return listOutbox(await openLocalDb(), ownerKey(owner));
+}
