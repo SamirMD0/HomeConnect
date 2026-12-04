@@ -34,3 +34,10 @@ The strict purchase API accepts no existing receiving ID/item ID. Phase 2B will 
 - Legacy null-cost fulfillments/returns use the current value share and save ESTIMATED snapshots on the newly posted item and movement.
 - New real-service tests first failed for missing snapshots and restoration at the later average. After implementation: seven database cases passed, including three returns totaling exactly 1,000, a reversal followed by full return, cancellation and receiving voids.
 - Targeted four-file verification: 69 passed, 0 failed, 0 skipped. Backend typecheck exited 0. The stock unit-test fixture now returns the real movement's mandatory cost shape; production has no compatibility fallback for missing new movement cost.
+
+## 4. Damaged-return loss and recovery
+
+- Damaged and quarantined return items record their saved total as loss without entering stock. Unrecovered reversal negates that loss without a physical movement.
+- The new return-to-stock endpoint requires a current admin, selected original order branch and reason; it restores the saved cost, clears the recorded loss and saves actor, reason, date and unique movement. No password prompt is introduced.
+- Serializable retry plus item compare-and-set permits exactly one recovery, including simultaneous requests. Reversing recovered goods removes them at their saved cost; a reversed return cannot recover.
+- Real HTTP tests first observed missing loss/endpoint. Targeted verification: 27 passed across the saved-cost database and sale inventory service files, 0 failed/skipped. Backend typecheck exited 0.

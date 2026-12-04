@@ -1,5 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
@@ -138,4 +140,70 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     expect(mirror.costBasis).toBe('ESTIMATED');
     expect(await balance(fx.productId)).toEqual([0, '0.000000', null]);
   });
+
+  it.each(['DAMAGED', 'QUARANTINE'])('%s records a loss without stock, recovers once, and reverses recovered stock at its saved cost', async disposition => {
+    const fx = await sale(1, '100');
+    const returned = await post(fx, 1, disposition);
+    const item = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: returned.id}});
+    expect(item.damagedLossUsd.toFixed(6)).toBe('100.000000');
+    expect(item.stockMovementId).toBeNull();
+    expect(await balance(fx.productId)).toEqual([0, '0.000000', null]);
+    const {app} = await import('../../../app.js');
+    const recover = () => request(app).post(`/api/v1/sales-returns/${returned.id}/items/${item.id}/return-to-stock`)
+      .set('Authorization', 'Bearer ' + jwt.sign(admin, process.env.JWT_SECRET!)).set('X-Branch-Scope', branchId).send({reason});
+    expect((await recover()).status).toBe(201);
+    const recovered = await db.salesReturnItem.findUniqueOrThrow({where: {id: item.id}});
+    expect(recovered.damagedLossUsd.toFixed(6)).toBe('0.000000');
+    expect(recovered.recoveredById).toBe(admin.userId);
+    expect(recovered.recoveryReason).toBe(reason);
+    expect(recovered.recoveryStockMovementId).toBeTruthy();
+    expect(await balance(fx.productId)).toEqual([1, '100.000000', '100.000000']);
+    expect((await recover()).status).toBe(409);
+    expect(await balance(fx.productId)).toEqual([1, '100.000000', '100.000000']);
+    const reversed = await SalesReturnReversalsService.reverse(returned.id, {reason, cashRefundRecovered: true}, admin, context, scope);
+    expect(await balance(fx.productId)).toEqual([0, '0.000000', null]);
+    const mirror = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: reversed.id}});
+    expect(mirror.costUsd?.toFixed(6)).toBe('-100.000000');
+    expect(mirror.damagedLossUsd.toFixed(6)).toBe('0.000000');
+  }, 90000);
+
+  it('reverses an unrecovered damaged-return loss without adding or removing stock', async () => {
+    const fx = await sale(1, '100');
+    const returned = await post(fx, 1, 'DAMAGED');
+    const reversed = await SalesReturnReversalsService.reverse(returned.id, {reason, cashRefundRecovered: true}, admin, context, scope);
+    const mirror = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: reversed.id}});
+    expect(mirror.damagedLossUsd.toFixed(6)).toBe('-100.000000');
+    expect(await balance(fx.productId)).toEqual([0, '0.000000', null]);
+  });
+
+  it('refuses recovery without a reason and for a demoted admin using a stale token', async () => {
+    const fx = await sale(1, '100');
+    const returned = await post(fx, 1, 'DAMAGED');
+    const item = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: returned.id}});
+    const {app} = await import('../../../app.js');
+    const path = `/api/v1/sales-returns/${returned.id}/items/${item.id}/return-to-stock`;
+    const token = jwt.sign(admin, process.env.JWT_SECRET!);
+    const recover = (body: object) => request(app).post(path).set('Authorization', 'Bearer ' + token).set('X-Branch-Scope', branchId).send(body);
+    expect((await recover({})).status).toBe(400);
+    await db.user.update({where: {id: admin.userId}, data: {role: 'EMPLOYEE'}});
+    try { expect((await recover({reason})).status).toBe(403); }
+    finally { await db.user.update({where: {id: admin.userId}, data: {role: 'ADMIN'}}); }
+    expect(await balance(fx.productId)).toEqual([0, '0.000000', null]);
+    expect((await db.salesReturnItem.findUniqueOrThrow({where: {id: item.id}})).recoveredAt).toBeNull();
+  }, 90000);
+
+  it('allows only one concurrent recovery and refuses recovery of a reversed return', async () => {
+    const fx = await sale(1, '100');
+    const returned = await post(fx, 1, 'DAMAGED');
+    const item = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: returned.id}});
+    const {app} = await import('../../../app.js');
+    const path = `/api/v1/sales-returns/${returned.id}/items/${item.id}/return-to-stock`;
+    const recover = () => request(app).post(path).set('Authorization', 'Bearer ' + jwt.sign(admin, process.env.JWT_SECRET!))
+      .set('X-Branch-Scope', branchId).send({reason});
+    expect((await Promise.all([recover(), recover()])).map(row => row.status).sort()).toEqual([201, 409]);
+    expect(await balance(fx.productId)).toEqual([1, '100.000000', '100.000000']);
+    await SalesReturnReversalsService.reverse(returned.id, {reason, cashRefundRecovered: true}, admin, context, scope);
+    expect((await recover()).status).toBe(409);
+    expect(await db.stockMovement.count({where: {referenceType: 'DAMAGED_RETURN_RECOVERY', referenceId: item.id}})).toBe(1);
+  }, 90000);
 });

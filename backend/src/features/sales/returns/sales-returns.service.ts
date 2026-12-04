@@ -318,6 +318,7 @@ export async function postReturn(
       costUsd,
       unitCostUsd: unitCostForDisplay(costUsd, line.quantity),
       costBasis,
+      damagedLossUsd: line.disposition === SalesReturnStockDisposition.SELLABLE ? 0 : costUsd,
       productNameSnapshot: line.item.productNameSnapshot,
       productModelSnapshot: line.item.productModelSnapshot,
       skuSnapshot: line.item.skuSnapshot,

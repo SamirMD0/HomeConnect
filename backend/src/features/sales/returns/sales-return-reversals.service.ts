@@ -248,10 +248,10 @@ async function takeUnitsBackOut(
   now: Date,
   tx: Prisma.TransactionClient
 ) {
-  const restocked = original.items.filter((item) => item.stockMovementId);
+  const restocked = original.items.filter((item) => item.stockMovementId || item.recoveryStockMovementId);
   const groups = new Map<string, { productId: string; branchId: string | null; quantity: number; before: number; since: Date; name: string }>();
   for (const item of restocked) {
-    const movement = await tx.stockMovement.findUniqueOrThrow({ where: { id: item.stockMovementId! } });
+    const movement = await tx.stockMovement.findUniqueOrThrow({ where: { id: (item.stockMovementId ?? item.recoveryStockMovementId)! } });
     const branchId = await BranchStockService.location(tx, movement.id, item.productId!);
     const key = `${item.productId}:${branchId ?? 'unassigned'}`;
     const group = groups.get(key);
@@ -277,11 +277,12 @@ async function takeUnitsBackOut(
     let costUsd = item.costUsd?.negated() ?? new Prisma.Decimal(0);
     let unitCostUsd = item.unitCostUsd ?? new Prisma.Decimal(0);
     let costBasis = item.costBasis ?? 'ESTIMATED';
-    if (item.stockMovementId && item.productId) {
+    const sourceMovementId = item.stockMovementId ?? item.recoveryStockMovementId;
+    if (sourceMovementId && item.productId) {
       const product = await InventoryRepository.findProduct(item.productId, tx);
       if (!product) throw new NotFoundError('Product not found');
       const result = await BranchStockService.change(tx, {
-        productId: product.id, originalMovementId: item.stockMovementId, quantityChange: -item.quantity,
+        productId: product.id, originalMovementId: sourceMovementId, quantityChange: -item.quantity,
         movementType: StockMovementType.SALE_RETURN_REVERSAL, userId: user.userId,
         valuation: {kind: 'SAVED', costUsd: item.costUsd?.abs(), costBasis: item.costBasis as CostBasis | null},
         reason: `Return reversed ${header.returnNumber} / عكس مرتجع ${header.returnNumber}`,
@@ -303,6 +304,7 @@ async function takeUnitsBackOut(
       costUsd,
       unitCostUsd,
       costBasis,
+      damagedLossUsd: item.damagedLossUsd.negated(),
       productNameSnapshot: item.productNameSnapshot,
       productModelSnapshot: item.productModelSnapshot,
       skuSnapshot: item.skuSnapshot,
