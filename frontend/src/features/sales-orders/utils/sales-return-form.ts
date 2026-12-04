@@ -26,12 +26,14 @@ export function returnSubmitProblem(form: {
   selectedQuantity: number;
   reason: string;
   password: string;
+  /** Staff confirm with their own password; a signed-in admin is not asked. */
+  needsPassword: boolean;
   override: boolean;
   overrideReason: string;
 }): string | null {
   if (form.selectedQuantity <= 0) return 'Enter a return quantity for at least one line / أدخل كمية إرجاع لسطر واحد على الأقل';
   if (!form.reason.trim()) return 'Enter a return reason / أدخل سبب الإرجاع';
   if (form.override && !form.overrideReason.trim()) return 'Enter the override reason / أدخل سبب التجاوز';
-  if (!form.password) return 'Enter your account password / أدخل كلمة مرور الحساب';
+  if (form.needsPassword && !form.password) return 'Enter your account password / أدخل كلمة مرور الحساب';
   return null;
 }

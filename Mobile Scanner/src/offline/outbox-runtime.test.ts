@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryDb } from './testing/memory-db';
 import type { LocalDb } from './local-db';
 import { listOutbox } from './outbox';
+import { applyRecords } from './record-store';
 import type { CloudPairing } from './cloud-pairing';
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -34,6 +35,27 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 describe('screen Save integration', () => {
+  it.each([
+    ['stock_movement.create', { productId: 'legacy', quantity: 1 }],
+    ['stock_receiving.create', { items: [{ productId: 'legacy', quantity: 1 }] }],
+    ['supplier_purchase.create', { receiveStock: true, lines: [{ kind: 'EXISTING_PRODUCT', productId: 'legacy', quantity: 1 }] }],
+  ] as const)('requires branch data only when saving %s, then saves after sync', async (type, payload) => {
+    const db = await memoryDb(); mocks.open.mockResolvedValue(db); configureOutbox(pairing);
+    const input = { type, payload, branchId: 'branch', submissionKey: 'stock', summary: 'Stock' };
+    await expect(enqueueCloudAction(input)).rejects.toThrow('Sync stock data');
+    expect(await listOutbox(db)).toEqual([]);
+    await applyRecords(db, 'records', [{ entity: 'product', id: 'legacy', branchId: null, op: 'upsert', rev: '1', data: { id: 'legacy', stockQuantity: 14, branchQuantities: [{ branchId: 'branch', quantity: 1 }] } }]);
+    await enqueueCloudAction(input);
+    expect(await listOutbox(db)).toHaveLength(1);
+  });
+  it('legacy phone data allows sales but refuses new stock changes until branch stock syncs', async () => {
+    const db = await memoryDb(); mocks.open.mockResolvedValue(db); configureOutbox(pairing);
+    const base = { branchId: 'branch', submissionKey: 'stock', summary: 'Stock', payload: { productId: 'legacy', movementType: 'MANUAL_ADD', quantity: 1 } };
+    await expect(enqueueCloudAction({ ...base, type: 'stock_movement.create' })).rejects.toThrow('Sync stock data');
+    expect(await listOutbox(db)).toEqual([]);
+    await enqueueCloudAction({ ...base, submissionKey: 'sale', type: 'sales_order.create' });
+    expect(await listOutbox(db)).toHaveLength(1);
+  });
   it('queues report.request once through the durable outbox even across screen reopens', async () => {
     const db = await memoryDb();
     mocks.open.mockResolvedValue(db);

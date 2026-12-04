@@ -8,8 +8,19 @@ const STATUS = {
   FAILED: { label: 'Failed / خطأ', className: 'bg-red-50 text-red-800' },
   HAS_EXCEPTIONS: { label: 'To check / للمراجعة', className: 'bg-amber-50 text-amber-900' },
 } as const;
+const CHECK_LABELS: Record<string, string> = {
+  STOCK_EQUALS_BRANCHES: 'Total equals branches plus unassigned / الإجمالي يساوي الفروع وغير الموزع',
+  BRANCH_STOCK_EQUALS_MOVEMENTS: 'Branch quantities match their history / كميات الفروع تطابق سجل الحركات',
+  UNASSIGNED_STOCK_EQUALS_MOVEMENTS: 'Unassigned quantity matches its history / الكمية غير الموزعة تطابق سجلها',
+  IN_TRANSIT_EQUALS_MOVEMENTS: 'Goods in transit match transfer history / البضاعة قيد النقل تطابق سجل التحويلات',
+  TRANSFER_HAS_MOVEMENTS: 'Every transfer has its stock movements / لكل تحويل حركات مخزون مطابقة',
+  UNASSIGNED_STOCK_REMAINS: 'Stock still needs a branch / مخزون يحتاج إلى توزيع على الفروع',
+};
 
 const FIELD_LABELS: Record<string, string> = {
+  branchId: 'Branch / الفرع', branchQuantity: 'Branches / الفروع', startingQuantity: 'Migration start / رصيد الترحيل',
+  unassignedQuantity: 'Unassigned / غير موزع', unassignedStartingQuantity: 'Unassigned at migration / غير موزع عند الترحيل',
+  movementQuantity: 'Movements / الحركات', expectedInTransit: 'Sent units / الوحدات المرسلة', movementInTransit: 'In transit / قيد النقل',
   stockQuantity: 'Stock', movementSum: 'Sum of movements', reportedOutstanding: 'Shown balance', independentOutstanding: 'Balance from documents',
   difference: 'Difference', issues: 'Why', status: 'Status', remainingAmount: 'Remaining', currency: 'Currency', settlement: 'Settlement',
   issue: 'Problem', matchedBy: 'Found by', issuedAmount: 'Credit issued', appliedAmount: 'Credit used', deliveredAt: 'Delivered',
@@ -45,7 +56,7 @@ export function LedgerInvariantsResult({ report }: { report: LedgerInvariants })
 
 function CheckRow({ check }: { check: LedgerInvariantCheck }) {
   const status = STATUS[check.status];
-  const heading = <><span className="min-w-0 flex-1">{check.description}</span>{check.count > 0 && <span className="text-xs tabular-nums text-slate-600">{check.count}</span>}<span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span></>;
+  const heading = <><span className="min-w-0 flex-1">{CHECK_LABELS[check.key] ?? check.description}</span>{check.count > 0 && <span className="text-xs tabular-nums text-slate-600">{check.count}</span>}<span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span></>;
   if (!check.rows.length) return <li className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">{heading}</li>;
   return <li className="rounded-md border border-slate-200 bg-white text-sm">
     <details open={check.status === 'FAILED'}>
@@ -75,6 +86,7 @@ function factText(key: string, value: unknown): string {
 /** The screen that shows the record. Debts, plans and credits open from their customer. */
 export function recordLink(row: Record<string, unknown>): { to: string; label: string } | null {
   const text = (key: string) => (typeof row[key] === 'string' && row[key] ? row[key] as string : null);
+  if (text('transferId')) return { to: `/inventory/transfers/${text('transferId')}`, label: text('number') ?? 'Transfer / تحويل' };
   if (text('orderId')) return { to: `/sales-orders/${text('orderId')}`, label: text('orderNumber') ?? 'Sale' };
   const customer = row.customer as { id?: string; name?: string } | undefined;
   if (customer?.id) return { to: `/customers/${customer.id}`, label: customer.name ?? 'Customer' };

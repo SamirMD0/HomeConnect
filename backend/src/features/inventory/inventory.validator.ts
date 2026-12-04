@@ -2,6 +2,7 @@ import { ValidationError } from '../../lib/errors';
 import { INVENTORY_QUANTITY_LIMIT } from './inventory.types';
 import { StockMovementType } from '@prisma/client';
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../validators/ignored-account-password';
 import { databaseUuidSchema } from '../../validators/database-uuid';
 
 const reasonSchema = z.string().trim().min(1, 'Reason is required').max(1000, 'Reason is too long');
@@ -18,6 +19,8 @@ const wiredMovementSchema = z.enum([
 
 export const inventoryProductParamsSchema = z.object({ productId: uuidSchema });
 export const stockMovementSchema = z.object({
+  stockScope: z.literal('BRANCH').optional(),
+  idempotencyKey: z.string().min(8).max(128).optional(),
   movementType: wiredMovementSchema,
   quantity: z.number().int('Quantity must be a whole number').min(0).max(INVENTORY_QUANTITY_LIMIT),
   expectedBefore: expectedBeforeSchema,
@@ -25,13 +28,11 @@ export const stockMovementSchema = z.object({
   note: optionalText,
   referenceType: z.string().trim().max(100).optional().nullable(),
   referenceId: uuidSchema.optional().nullable(),
-  accountPassword: z.string().min(1, 'Account password is required').optional(),
+  accountPassword: ignoredAccountPassword,
 }).superRefine((input, context) => {
   if (input.movementType !== StockMovementType.STOCK_COUNT && input.quantity === 0) {
     context.addIssue({ code: 'custom', path: ['quantity'], message: 'Quantity must be greater than zero' });
   }
-  // The service requires the account password for removals, counts and
-  // damage, except on a paired admin phone's PIN-confirmed cloud action.
 });
 
 export const verifyOpeningCountSchema = z.object({
@@ -41,6 +42,7 @@ export const verifyOpeningCountSchema = z.object({
 }).strict();
 
 export const inventoryMovementListSchema = z.object({
+  branchId: z.union([uuidSchema, z.literal('unassigned')]).optional(),
   productId: uuidSchema.optional(),
   movementType: z.nativeEnum(StockMovementType).optional(),
   createdById: uuidSchema.optional(),

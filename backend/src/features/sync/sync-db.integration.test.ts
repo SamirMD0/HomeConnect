@@ -120,8 +120,17 @@ const productData = (id: string) => ({ id, sku: `SYNC-${id}`, name: `Sync ${id}`
     expect(inventory.status).toBe(200);
     const feed = await readChanges(after, 500, scope);
     const record = feed.records.find(row => row.id === productIds[0]);
+    // HTTP reads include the authorized stock view; sync carries explicit
+    // balances for the relay to project independently for each device.
+    const { stock: productStock, ...sharedProduct } = product;
+    const { stock: inventoryStock, ...sharedInventory } = inventory.body.data;
+    expect(productStock).toMatchObject({ quantity: 0, total: 0, unassigned: 0, inTransit: 0 });
+    expect(inventoryStock).toEqual(productStock);
     expect(JSON.parse(JSON.stringify(record))).toEqual({
-      entity: 'product', id: productIds[0], branchId: null, minRole:null, op: 'upsert', data: { ...product, exactMatch: false, inventory: inventory.body.data },
+      entity: 'product', id: productIds[0], branchId: null, minRole:null, op: 'upsert', data: {
+        ...sharedProduct, exactMatch: false, lowStockThreshold: null,
+        branchQuantities: [], unassignedQuantity: 0, inTransitQuantity: 0, inventory: sharedInventory,
+      },
     });
     expect(JSON.stringify(record)).not.toContain('private image bytes');
     expect(record).not.toHaveProperty('data.image.data');

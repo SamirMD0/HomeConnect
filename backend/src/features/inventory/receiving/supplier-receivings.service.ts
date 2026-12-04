@@ -1,3 +1,5 @@
+import { businessDateStartInstant } from '../../financial/domain/business-date';
+import { BranchStockService } from '../branch-stock.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { randomUUID } from 'node:crypto';
@@ -5,7 +7,7 @@ import {
   Prisma, Role, StockMovementType, SupplierReceivingAuditAction,
   SupplierReceivingItemStatus, SupplierReceivingStatus, SupplierTransactionStatus,
 } from '@prisma/client';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../../lib/errors';
 import {
   businessDateToPrisma, compareBusinessDates, getBusinessTimezone, prismaDateToBusinessDate,
@@ -63,7 +65,7 @@ export async function postSupplierReceiving(
   input: PostReceivingInput,
   tx: Prisma.TransactionClient, scope: BranchScope
 ): Promise<{ receivingId: string; itemIdByProductId: Map<string, string> }> {
-  writeBranch(scope);
+  const branchId = BranchStockService.writeBranch(scope);
   if (input.supplier) await assertRecordInScope('supplier', input.supplier.id, scope, tx, 'Supplier not found / المورد غير موجود');
   validateLines(input.items);
   if (input.supplier && !input.supplier.isActive) {
@@ -73,7 +75,7 @@ export async function postSupplierReceiving(
   // Sorted by product id so concurrent receivings touching the same products
   // always lock them in the same order and cannot deadlock each other.
   const lines = [...input.items].sort((left, right) => left.productId.localeCompare(right.productId));
-  for (const line of lines) await validateProduct(line.productId, line.quantity, input.receivedOn, tx);
+  for (const line of lines) await validateProduct(line.productId, line.quantity, input.receivedOn, tx, branchId);
 
   const receiving = await SupplierReceivingsRepository.create({
     idempotencyKey: input.idempotencyKey ?? null,
@@ -89,22 +91,13 @@ export async function postSupplierReceiving(
   for (const line of lines) {
     const product = await InventoryRepository.findProduct(line.productId, tx);
     if (!product || !product.trackStock) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
-    const quantityAfter = checkedResult(product.stockQuantity, line.quantity);
-    const changed = await InventoryRepository.compareAndSetQuantity(product.id, product.stockQuantity, quantityAfter, tx);
-    if (changed.count !== 1) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
     const itemId = randomUUID();
-    const movement = await InventoryRepository.createMovement({
-      productId: product.id,
-      movementType: StockMovementType.PURCHASE_RECEIPT,
-      quantityChange: line.quantity,
-      quantityBefore: product.stockQuantity,
-      quantityAfter,
-      reason,
-      note: input.note,
-      referenceType: 'SUPPLIER_RECEIVING_ITEM',
-      referenceId: itemId,
-      createdById: input.userId,
-    }, tx);
+    const result = await BranchStockService.change(tx, {
+      productId: product.id, branchId: receiving.branchId, quantityChange: line.quantity, arrivedAt: businessDateStartInstant(input.receivedOn),
+      movementType: StockMovementType.PURCHASE_RECEIPT, userId: input.userId, reason, note: input.note,
+      referenceType: 'SUPPLIER_RECEIVING_ITEM', referenceId: itemId,
+    });
+    const movement = result.movement!;
     await SupplierReceivingsRepository.createItem({ id: itemId, receivingId: receiving.id, productId: product.id, quantity: line.quantity, stockMovementId: movement.id }, tx);
     itemIdByProductId.set(product.id, itemId);
   }
@@ -121,7 +114,7 @@ export function assertReceivingDateNotFuture(receivedOn: string): void {
 
 export class SupplierReceivingsService {
   static async create(input: CreateSupplierReceivingInput, user: InventoryUser, scope: BranchScope) {
-    writeBranch(scope);
+    BranchStockService.writeBranch(scope);
     assertRole(user);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     const supplierId = input.supplierId ?? null;
@@ -260,6 +253,7 @@ export class SupplierReceivingsService {
     context: InventoryRequestContext = {}
   ) {
     assertAdmin(user, 'void receiving documents');
+    BranchStockService.writeBranch(context.branchScope);
     const reason = input.reason.trim();
 
     return runFinancialTransaction(async (tx) => {
@@ -275,7 +269,7 @@ export class SupplierReceivingsService {
         throw new AppError(LINKED_DEBT_ERROR, 409, 'RECEIVING_HAS_ACTIVE_DEBT');
       }
 
-      await verifyAdminPassword(user.userId, input.accountPassword, {
+      await requireCurrentAdmin(user.userId, {
         action: 'VOID_SUPPLIER_RECEIVING',
         recordType: 'SUPPLIER_RECEIVING',
         recordId: id,
@@ -294,8 +288,10 @@ export class SupplierReceivingsService {
         const product = await InventoryRepository.findProduct(item.productId, tx);
         if (!product) throw new NotFoundError('Product not found / المنتج غير موجود');
         if (!product.trackStock) throw new AppError(TRACKING_DISABLED_ERROR, 409, 'STOCK_TRACKING_DISABLED');
-        if (product.stockQuantity - item.quantity < 0) {
-          shortfalls.push(`${product.name} (${product.sku}): ${item.quantity} received, ${product.stockQuantity} in stock`);
+        const location = await BranchStockService.location(tx, item.stockMovementId, item.productId);
+        const available = await BranchStockService.quantity(tx, item.productId, location);
+        if (available - item.quantity < 0) {
+          shortfalls.push(`${product.name} (${product.sku}): ${item.quantity} received, ${available} in stock at the original location`);
         }
       }
       if (shortfalls.length) {
@@ -313,24 +309,12 @@ export class SupplierReceivingsService {
       for (const item of items) {
         const product = await InventoryRepository.findProduct(item.productId, tx);
         if (!product || !product.trackStock) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
-        const quantityBefore = product.stockQuantity;
-        const quantityAfter = quantityBefore - item.quantity;
-        if (quantityAfter < 0) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
-        const changed = await InventoryRepository.compareAndSetQuantity(product.id, quantityBefore, quantityAfter, tx);
-        if (changed.count !== 1) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
-
-        const movement = await InventoryRepository.createMovement({
-          productId: product.id,
-          movementType: StockMovementType.PURCHASE_RECEIPT_REVERSAL,
-          quantityChange: -item.quantity,
-          quantityBefore,
-          quantityAfter,
-          reason: reversalReason,
-          note: null,
-          referenceType: 'SUPPLIER_RECEIVING_ITEM',
-          referenceId: item.id,
-          createdById: user.userId,
-        }, tx);
+        const result = await BranchStockService.change(tx, {
+          productId: product.id, originalMovementId: item.stockMovementId, quantityChange: -item.quantity,
+          movementType: StockMovementType.PURCHASE_RECEIPT_REVERSAL, userId: user.userId,
+          reason: reversalReason, referenceType: 'SUPPLIER_RECEIVING_ITEM', referenceId: item.id,
+        });
+        const quantityBefore = result.quantityBefore, quantityAfter = result.quantityAfter, movement = result.movement!;
         const reversed = await SupplierReceivingsRepository.reverseItem(item.id, {
           reversalStockMovementId: movement.id, reversedAt, reversedById: user.userId, reversalReason: reason,
         }, tx);
@@ -414,15 +398,13 @@ function validateLines(lines: CreateSupplierReceivingInput['items']): void {
   }
 }
 
-async function validateProduct(productId: string, quantity: number, receivedOn: string, tx: Prisma.TransactionClient): Promise<void> {
+async function validateProduct(productId: string, quantity: number, receivedOn: string, tx: Prisma.TransactionClient, branchId: string): Promise<void> {
   const product = await InventoryRepository.findProduct(productId, tx);
   if (!product) throw new NotFoundError('Product not found / المنتج غير موجود');
   if (!product.trackStock) throw new ValidationError('Stock tracking is disabled for this product / تتبع المخزون غير مفعّل لهذا المنتج');
-  const opening = await InventoryRepository.findOpeningBalance(productId, tx);
-  if (!opening) throw new ValidationError(ONBOARDING_ERROR);
-  const openingDate = timestampToBusinessDate(getBusinessTimezone(), opening.createdAt);
-  if (compareBusinessDates(receivedOn, openingDate) < 0) throw new ValidationError(BEFORE_OPENING_ERROR);
-  checkedResult(product.stockQuantity, quantity);
+  const stock = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId, branchId } } });
+  if (stock?.openedAt && compareBusinessDates(receivedOn, timestampToBusinessDate(getBusinessTimezone(), stock.openedAt)) < 0) throw new ValidationError(BEFORE_OPENING_ERROR);
+  checkedResult(stock?.quantity ?? 0, quantity);
 }
 
 function checkedResult(before: number, change: number): number {

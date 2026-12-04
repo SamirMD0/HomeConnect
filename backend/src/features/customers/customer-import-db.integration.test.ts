@@ -25,12 +25,11 @@ const create = (csvText: string, branchId = a) =>
 const commit = (
   id: string,
   decisions: CustomerImportDecision[] = [],
-  accountPassword?: string,
   dueDate: string | null = '2027-06-30'
 ) =>
   CustomerImportService.commit(
     id,
-    { decisions, accountPassword, dueDate: dueDate ?? undefined },
+    { decisions, dueDate: dueDate ?? undefined },
     actor
   );
 const moveRows = (id: string, rowBranches: Array<{ rowNumber: number; branchId: string | null }>) =>
@@ -180,7 +179,6 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       decision: { action: 'UPDATE', targetCustomerId: other.id },
       conflicts: [{ kind: 'CUSTOMER_MOVE', blocking: false }],
     });
-    // A move needs no password; only money changes ask for one.
     expect(await commit(draft.id)).toMatchObject({ created: 0, updated: 1, moved: 1 });
     expect(await db.customer.count({ where: { branchId: b } })).toBe(0);
     expect(await db.customer.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({
@@ -209,7 +207,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
   });
   it('§5.4 same draft committed twice returns its stored result and creates one set of effects', async () => {
     const draft = await create(rowsCsv);
-    const first = await commit(draft.id, [], password);
+    const first = await commit(draft.id, []);
     const before = await effects();
     expect(await commit(draft.id)).toEqual(first);
     expect(await effects()).toEqual(before);
@@ -218,15 +216,15 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
   it('§5.4 concurrent commits of one draft produce a single set of effects', async () => {
     const draft = await create('Name,Phone,Opening balance\nAli,03123456,10');
     const results = await Promise.all([
-      commit(draft.id, [], password),
-      commit(draft.id, [], password),
+      commit(draft.id, []),
+      commit(draft.id, []),
     ]);
     expect(results[0]).toEqual(results[1]);
     expect(await effects()).toMatchObject({ customers: 1, debts: 1 });
   });
   it('§5.4 re-uploading the same file to the same branch defaults every matching row to SKIP with zero new customers or debts', async () => {
     const first = await create(rowsCsv);
-    await commit(first.id, [], password);
+    await commit(first.id, []);
     const draft = await create(rowsCsv);
     expect(draft.previousCommittedImport?.id).toBe(first.id);
     expect(draft.rows.map((row) => row.decision.action)).toEqual(['SKIP', 'SKIP']);
@@ -236,7 +234,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
   });
   it('§5.4 skipping a changed balance updates contact fields without touching money', async () => {
     const first = await create('Name,Phone,Opening balance\nAli,03123456,10');
-    await commit(first.id, [], password);
+    await commit(first.id, []);
     const draft = await create('Name,Phone,Opening balance\nAli Edited,03 123 456,25');
     expect(draft.rows[0].balance).toMatchObject({ kind: 'INCREASE', difference: '15.00' });
     expect(
@@ -250,7 +248,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
   });
   it('§5.4 the same file into a different branch finds the same customers and creates no duplicates', async () => {
     const first = await create(rowsCsv);
-    await commit(first.id, [], password);
+    await commit(first.id, []);
     const second = await create(rowsCsv, b);
     expect(second.rows.map((row) => row.branchId)).toEqual([a, a]);
     expect(await commit(second.id)).toMatchObject({ created: 0, openingDebts: 0 });
@@ -288,10 +286,12 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
   });
   it('USD and LBP opening debts use the current rate, source link, branch and DEBT_CREATED audit; derived balances equal imported USD amounts', async () => {
     const draft = await create(rowsCsv);
-    await expect(commit(draft.id)).rejects.toMatchObject({ statusCode: 400 });
-    await expect(commit(draft.id, [], 'wrong-password')).rejects.toMatchObject({ statusCode: 401 });
+    // No password is asked, but a demoted or deactivated admin is refused.
+    await db.user.update({ where: { id: owner }, data: { isActive: false } });
+    await expect(commit(draft.id)).rejects.toMatchObject({ statusCode: expect.any(Number) });
     expect(await effects()).toMatchObject({ customers: 0, debts: 0, logs: 0 });
-    await commit(draft.id, [], password);
+    await db.user.update({ where: { id: owner }, data: { isActive: true } });
+    await commit(draft.id, []);
     const debts = await db.debt.findMany({ where: { branchId: a }, orderBy: { currency: 'desc' } });
     expect(debts).toHaveLength(2);
     for (const debt of debts) {
@@ -323,13 +323,12 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
     const target = await customer('Ali', '03123456');
     const older = await create('Name,Phone,Opening balance\nAli,03123456,10');
     const newer = await create('Name,Phone,Opening balance\nAli Changed,03123456,20');
-    await commit(older.id, [], password);
+    await commit(older.id, []);
     const before = await effects();
     await expect(
       commit(
         newer.id,
-        [{ rowNumber: 2, action: 'UPDATE', targetCustomerId: target.id, updateFields: ['name'] }],
-        password
+        [{ rowNumber: 2, action: 'UPDATE', targetCustomerId: target.id, updateFields: ['name'] }]
       )
     ).rejects.toMatchObject({ code: 'CUSTOMER_IMPORT_STALE' });
     expect(await effects()).toEqual(before);
@@ -381,9 +380,8 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
     const draft = await create(report);
     expect(draft.rows).toHaveLength(2);
     expect(draft.rows.every((row) => row.status === 'READY')).toBe(true);
-    await expect(commit(draft.id)).rejects.toMatchObject({ statusCode: 400 });
     expect(await db.customerImportAccount.count({ where: { branchId: a } })).toBe(0);
-    expect(await commit(draft.id, [], password)).toMatchObject({
+    expect(await commit(draft.id, [])).toMatchObject({
       created: 2,
       openingDebts: 1,
       openingDebtTotalUsd: '445.00',
@@ -502,7 +500,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
   describe('balance changes on re-import', () => {
     const imported = async (balance: string) => {
       const first = await create('Name,Phone,Opening balance\nAli,03123456,' + balance);
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       return (await db.customer.findFirstOrThrow({ where: { branchId: a } })).id;
     };
     const fileSaying = (balance: string) =>
@@ -523,8 +521,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         balancePaymentTotalUsd: '100.00',
         dueDateRequired: false,
       });
-      await expect(commit(draft.id)).rejects.toMatchObject({ statusCode: 400 });
-      expect(await commit(draft.id, [], password, null)).toMatchObject({
+      expect(await commit(draft.id, [], null)).toMatchObject({
         updated: 1,
         balancePayments: 1,
         balancePaymentTotalUsd: '100.00',
@@ -562,7 +559,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       await commit(unmapped.id);
       expect(await outstanding(id)).toBe('200.00');
       const zero = await fileSaying('0');
-      await commit(zero.id, [], password);
+      await commit(zero.id, []);
       expect(await outstanding(id)).toBe('0.00');
       expect((await db.debt.findFirstOrThrow({ where: { customerId: id } })).status).toBe('PAID');
     });
@@ -570,10 +567,10 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       const id = await imported('200');
       const draft = await fileSaying('260');
       expect(draft.planned).toMatchObject({ balanceIncreases: 1, dueDateRequired: true });
-      await expect(commit(draft.id, [], password, null)).rejects.toMatchObject({
+      await expect(commit(draft.id, [], null)).rejects.toMatchObject({
         statusCode: 400,
       });
-      expect(await commit(draft.id, [], password, '2027-01-15')).toMatchObject({
+      expect(await commit(draft.id, [], '2027-01-15')).toMatchObject({
         balanceIncreases: 1,
         balanceIncreaseTotalUsd: '60.00',
         openingDebts: 0,
@@ -589,7 +586,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
     it('a due date in the file wins, and no date is asked for when every row has one', async () => {
       const draft = await create('Name,Phone,Opening balance,Due date\nAli,03123456,10,2027-03-01');
       expect(draft.planned.dueDateRequired).toBe(false);
-      await commit(draft.id, [], password, null);
+      await commit(draft.id, [], null);
       const debt = await db.debt.findFirstOrThrow({ where: { branchId: a } });
       expect(debt.dueDate.toISOString().slice(0, 10)).toBe('2027-03-01');
     });
@@ -632,7 +629,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       expect(warning).toMatchObject({ blocking: false });
       expect(warning?.message).toContain('150.00');
       expect(draft.planned.balanceIncreases).toBe(1);
-      await commit(draft.id, undefined, password);
+      await commit(draft.id, undefined);
       expect(await outstanding(id)).toBe('200.00');
       // Choosing to keep HomeConnect's figure is still possible, row by row.
       await DebtsService.recordDebtPayment(
@@ -688,7 +685,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       });
       const draft = await fileSaying('25');
       expect(draft.rows[0].balance).toMatchObject({ current: '100.00', difference: '-75.00' });
-      await commit(draft.id, [], password);
+      await commit(draft.id, []);
       expect(await outstanding(id)).toBe('25.00');
       const payments = await db.payment.findMany({
         where: { customerId: id },
@@ -712,7 +709,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         actor as never,
         { mode: 'single', branchIds: [a] }
       );
-      await expect(commit(draft.id, [], password)).rejects.toMatchObject({
+      await expect(commit(draft.id, [])).rejects.toMatchObject({
         code: 'CUSTOMER_IMPORT_STALE',
       });
       expect(await outstanding(id)).toBe('190.00');
@@ -736,8 +733,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       expect(draft.planned.branchTotals).toEqual([
         expect.objectContaining({ branchId: a, depositUsd: '150.00', fileDepositUsd: '150.00' }),
       ]);
-      await expect(commit(draft.id)).rejects.toMatchObject({ statusCode: 400 });
-      expect(await commit(draft.id, [], password)).toMatchObject({
+      expect(await commit(draft.id, [])).toMatchObject({
         created: 1,
         deposits: 1,
         depositTotalUsd: '150.00',
@@ -809,7 +805,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         await expect(
           moveRows(draft.id, [{ rowNumber: 2, branchId: main.id }])
         ).rejects.toMatchObject({ statusCode: 400 });
-        await commit(draft.id, [], password);
+        await commit(draft.id, []);
         expect(await db.customer.count({ where: { branchId: main.id, createdBy: owner } })).toBe(2);
       } finally {
         await db.debt.deleteMany({ where: { customerId: kept.id } });
@@ -841,7 +837,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
           '\nSecond,1002,20,' +
           branchCode(b)
       );
-      const result = (await commit(draft.id, [], password)) as { childImportIds: string[] };
+      const result = (await commit(draft.id, [])) as { childImportIds: string[] };
       expect(result).toMatchObject({ created: 2, openingDebts: 2, openingDebtTotalUsd: '30.00' });
       expect(result.childImportIds).toHaveLength(1);
       const accountB = await db.customerImportAccount.findFirstOrThrow({ where: { branchId: b } });
@@ -857,7 +853,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       expect(await db.debt.count({ where: { branchId: b } })).toBe(1);
       expect(await db.debt.count({ where: { branchId: a } })).toBe(1);
       const before = await db.customerImport.count({ where: { branchId: { in: [a, b] } } });
-      expect(await commit(draft.id, [], password)).toEqual(result);
+      expect(await commit(draft.id, [])).toEqual(result);
       expect(await db.customerImport.count({ where: { branchId: { in: [a, b] } } })).toBe(before);
     });
     it('the same phone may be used once per branch in one file', async () => {
@@ -900,7 +896,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         matches: [{ id: main.id }],
         decision: { action: 'UPDATE', targetCustomerId: main.id },
       });
-      expect(await commit(draft.id, [], password)).toMatchObject({ created: 0, updated: 1 });
+      expect(await commit(draft.id, [])).toMatchObject({ created: 0, updated: 1 });
       expect(await db.customer.findUniqueOrThrow({ where: { id: main.id } })).toMatchObject({
         name: 'Najla Khatib',
       });
@@ -999,7 +995,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         ])
       );
       expect(first.missing).toEqual([]);
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const paidOff = await accountCustomer('4110000002');
       const manual = await customer('Shop Customer', '70111222');
       await db.debt.create({
@@ -1030,8 +1026,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         openBeforeUsd: '435.00',
         openAfterUsd: '340.00',
       });
-      await expect(commit(draft.id)).rejects.toMatchObject({ statusCode: 400 });
-      expect(await commit(draft.id, [], password)).toMatchObject({
+      expect(await commit(draft.id, [])).toMatchObject({
         settledMissing: 1,
         settledMissingTotalUsd: '95.00',
       });
@@ -1052,7 +1047,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
           ['4110000002', 'Paid Here', 95],
         ])
       );
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const paidHere = await accountCustomer('4110000002');
       const debt = await db.debt.findFirstOrThrow({ where: { customerId: paidHere } });
       await DebtsService.recordDebtPayment(
@@ -1085,7 +1080,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
           actor
         )
       ).rejects.toMatchObject({ code: 'CUSTOMER_IMPORT_STALE' });
-      expect(await commit(chosen.id, [], password)).toMatchObject({ settledMissing: 1 });
+      expect(await commit(chosen.id, [])).toMatchObject({ settledMissing: 1 });
       expect(await outstanding(paidHere)).toBe('0.00');
     });
 
@@ -1096,7 +1091,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
           ['4110000002', 'Paid Off', 95],
         ])
       );
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const paidOff = await accountCustomer('4110000002');
       const draft = await create(trialBalance([['4110000001', 'Stays', 300]]));
       const debt = await db.debt.findFirstOrThrow({ where: { customerId: paidOff } });
@@ -1106,7 +1101,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         actor as never,
         { mode: 'single', branchIds: [a] }
       );
-      await expect(commit(draft.id, [], password)).rejects.toMatchObject({
+      await expect(commit(draft.id, [])).rejects.toMatchObject({
         code: 'CUSTOMER_IMPORT_STALE',
       });
       expect(await outstanding(paidOff)).toBe('90.00');
@@ -1114,7 +1109,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
 
     it('a customer moved to another branch after import is still matched by account number', async () => {
       const first = await create(trialBalance([['4110000777', 'Moved Customer', 120]]));
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const id = await accountCustomer('4110000777');
       await CustomerBranchTransferService.transfer({ customerId: id, toBranchId: b, actor });
       expect(
@@ -1145,7 +1140,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
           balanceAfterUsd: '300.00',
         }),
       ]);
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const held = await create(
         trialBalance([
           ['4110000500', 'Deposit Customer', -200],
@@ -1172,7 +1167,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
         blocking: false,
       });
       expect(draft.planned).toMatchObject({ depositsUsed: 1, depositUsedTotalUsd: '200.00' });
-      expect(await commit(draft.id, undefined, password)).toMatchObject({
+      expect(await commit(draft.id, undefined)).toMatchObject({
         depositsUsed: 1,
         depositUsedTotalUsd: '200.00',
         openingDebts: 1,
@@ -1194,10 +1189,10 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
 
     it('a smaller credit uses the old deposit and holds the rest anew', async () => {
       const first = await create(trialBalance([['4110000501', 'Part Deposit', -200]]));
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const id = await accountCustomer('4110000501');
       const draft = await create(trialBalance([['4110000501', 'Part Deposit', -50]]));
-      await commit(draft.id, undefined, password);
+      await commit(draft.id, undefined);
       const deposits = await db.prepaidPurchase.findMany({
         where: { debt: { customerId: id } },
         include: { debt: true },
@@ -1213,7 +1208,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
 
     it('a same-name customer who lost their account number is relinked by account, not asked about', async () => {
       const first = await create(trialBalance([['4110000600', 'Lost Link', 90]]));
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const id = await accountCustomer('4110000600');
       await db.customerImportAccount.deleteMany({ where: { accountCode: '4110000600' } });
       const draft = await create(trialBalance([['4110000600', 'Lost Link', 90]]));
@@ -1229,7 +1224,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
 
     it('a new account in a staging import is placed in the branch chosen for it, with its account', async () => {
       const home = await create(trialBalance([['4110000700', 'Lives In B', 50]]), b);
-      await commit(home.id, [], password);
+      await commit(home.id, []);
       const draft = await create(
         trialBalance([
           ['4110000700', 'Lives In B', 50],
@@ -1250,8 +1245,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       expect(row).toMatchObject({ branchId: b, decision: { action: 'CREATE' } });
       await commit(
         draft.id,
-        placed.rows.map((item) => item.decision),
-        password
+        placed.rows.map((item) => item.decision)
       );
       const link = await db.customerImportAccount.findUniqueOrThrow({
         where: { branchId_accountCode: { branchId: b, accountCode: '4110000701' } },
@@ -1263,7 +1257,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
 
     it('the old system wins whether its balance is news or unchanged since the last file', async () => {
       const first = await create(trialBalance([['4110000146', 'Repeat Customer', 400]]));
-      await commit(first.id, [], password);
+      await commit(first.id, []);
       const id = await accountCustomer('4110000146');
       const debt = await db.debt.findFirstOrThrow({ where: { customerId: id } });
       await DebtsService.recordDebtPayment(
@@ -1285,7 +1279,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       expect(same.rows[0].balance).toMatchObject({ kind: 'INCREASE', difference: '30.00' });
       expect(same.rows[0].decision.skipOpeningBalance).toBeUndefined();
       expect(same.planned.balanceIncreases).toBe(1);
-      await commit(same.id, undefined, password);
+      await commit(same.id, undefined);
       expect(await outstanding(id)).toBe('380.00');
       const settled = await create(trialBalance([['4110000146', 'Repeat Customer', 380]]));
       expect(settled.rows[0].balance.kind).toBe('NONE');

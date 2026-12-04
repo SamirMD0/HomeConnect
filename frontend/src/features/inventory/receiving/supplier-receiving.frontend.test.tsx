@@ -1,4 +1,6 @@
-import { renderToStaticMarkup } from 'react-dom/server';
+import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SupplierReceivingForm, createReceivingAndNavigate, receivingDetailPath, receivingErrorMessage, receivingPrefillFromRouteState, toCreateReceivingInput, validateReceivingForm, type ReceivingFormValues } from './components/SupplierReceivingForm';
@@ -11,7 +13,7 @@ import { ReceivingMetadataDialog } from './components/ReceivingMetadataDialog';
 import { ReceivingVoidDialog } from './components/ReceivingVoidDialog';
 import {
   canCorrectReceiving, correctionReasonError, isReceivingVoided, receivingCorrectionErrorMessage,
-  receivingStatus, reversibleLines, voidRequestError,
+  receivingStatus, reversibleLines,
 } from './utils/receiving-correction';
 import type { SupplierReceiving } from './types/supplier-receiving.types';
 
@@ -245,14 +247,14 @@ describe('supplier receiving frontend', () => {
     expect(html).toContain('Admin One (admin1)');
   });
 
-  it('warns that a void reverses stock, requires a reason and password, and lists what is reversed', () => {
+  it('warns that a void reverses stock, requires a reason and no password, and lists what is reversed', () => {
     const html = renderToStaticMarkup(<MemoryRouter><ReceivingVoidDialog receiving={{ ...receiving, costPriceReviewCount: 2 }} isOpen onClose={() => {}} /></MemoryRouter>);
     expect(html).toContain('This reverses the stock this document received. It does not delete any history.');
     expect(html).toContain('Stock to be reversed / المخزون الذي سيُعكس');
     expect(html).toContain('Tracked fan');
     expect(html).toContain('−4');
     expect(html).toContain('Reason for voiding / سبب الإلغاء');
-    expect(html).toContain('type="password"');
+    expect(html).not.toContain('type="password"');
     expect(html).toContain('void this document and then create a new corrected receiving');
     expect(html).toContain('This purchase updated 2 product costs');
     expect(html).toContain('Voiding will not revert them');
@@ -273,14 +275,11 @@ describe('supplier receiving frontend', () => {
     }
   });
 
-  it('refuses a correction or a void without a typed reason, and a void without a password', () => {
+  it('refuses a correction or a void without a typed reason', () => {
     for (const tooShort of ['', '   ', 'oops']) {
       expect(correctionReasonError(tooShort)).toContain('at least 5 characters');
-      expect(voidRequestError(tooShort, 'secret')).toContain('at least 5 characters');
     }
     expect(correctionReasonError('Wrong invoice number typed')).toBeNull();
-    expect(voidRequestError('Returned to supplier', '')).toContain('account password');
-    expect(voidRequestError('Returned to supplier', 'secret')).toBeNull();
   });
 
   it('surfaces the server reason a void was refused', () => {
@@ -308,8 +307,8 @@ describe('supplier receiving frontend', () => {
     apiMock.post.mockResolvedValue({ data: { data: voidedReceiving } });
     await supplierReceivingsApi.updateMetadata(receiving.id, { referenceNumber: 'INV-2', note: null, reason: 'Wrong invoice number' });
     expect(apiMock.patch).toHaveBeenCalledWith(`/inventory/receivings/${receiving.id}/metadata`, { referenceNumber: 'INV-2', note: null, reason: 'Wrong invoice number' });
-    await supplierReceivingsApi.void(receiving.id, { reason: 'Returned to supplier', accountPassword: 'secret' });
-    expect(apiMock.post).toHaveBeenCalledWith(`/inventory/receivings/${receiving.id}/void`, { reason: 'Returned to supplier', accountPassword: 'secret' });
+    await supplierReceivingsApi.void(receiving.id, { reason: 'Returned to supplier' });
+    expect(apiMock.post).toHaveBeenCalledWith(`/inventory/receivings/${receiving.id}/void`, { reason: 'Returned to supplier' });
     expect(supplierReceivingsApi).not.toHaveProperty('delete');
     expect(supplierReceivingsApi).not.toHaveProperty('remove');
   });
@@ -350,3 +349,8 @@ describe('supplier receiving frontend', () => {
     expect(apiMock.get).toHaveBeenCalledWith('/inventory/receivings/duplicate-check', { params: { supplierId: 'supplier-1', referenceNumber: 'INV-1' } });
   });
 });
+
+function renderToStaticMarkup(node: ReactNode) {
+  const branch = { id: 'branch-a', name: 'Fixture branch A', code: 'A', isActive: true, address: null, phone: null };
+  return renderMarkup(<BranchScopeContext.Provider value={{ ready: true, branches: [branch], selectedBranch: branch, selection: { kind: 'branch', branchId: branch.id }, select: () => undefined }}>{node}</BranchScopeContext.Provider>);
+}

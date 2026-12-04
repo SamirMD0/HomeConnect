@@ -1,3 +1,4 @@
+import { createClientIdempotencyKey } from '../../customer-financial/utils/idempotency-key';
 import { api } from '../../../services/api';
 import type {
   BatchOnboardingInput,
@@ -37,7 +38,7 @@ export const inventoryApi = {
   product: async (productId: string): Promise<ProductInventory> =>
     (await api.get(`/products/${productId}/inventory`)).data.data,
   createMovement: async (productId: string, input: CreateStockMovementInput): Promise<StockMovementResult> =>
-    (await api.post(`/products/${productId}/stock-movements`, input)).data.data,
+    (await api.post(`/products/${productId}/stock-movements`, { ...input, stockScope: 'BRANCH', idempotencyKey: input.idempotencyKey ?? createClientIdempotencyKey('stock') })).data.data,
   verifyOpeningCount: async (productId: string, input: VerifyOpeningCountInput): Promise<StockMovementResult> =>
     (await api.post(`/products/${productId}/opening-count`, input)).data.data,
 };

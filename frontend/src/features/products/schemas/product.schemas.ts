@@ -40,7 +40,6 @@ export const productFormSchema = z.object({
 
 export const productCorrectionSchema = z.object({
   reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(1000),
-  accountPassword: z.string().min(1, 'Account password is required'),
 });
 
 export const productPricingModeFormSchema = z.object({

@@ -14,7 +14,7 @@ export type ReportSlice =
 
 export interface ReportRowsEnvelope<Row = ReportRow> {
   meta: MonthlyReviewMeta;
-  data: { summary: Record<string, string | number | boolean | Record<string, unknown>>; rows: Row[]; operationalSnapshot?: boolean; categorySource?: 'CURRENT_CATALOGUE' };
+  data: { summary: Record<string, string | number | boolean | Record<string, unknown>>; rows: Row[]; inTransit?: Array<{ productId: string; product: { name: string; sku: string }; quantity: number; transfer: { id: string; number: string; fromBranch: { name: string }; toBranch: { name: string } } }>; operationalSnapshot?: boolean; categorySource?: 'CURRENT_CATALOGUE' };
 }
 
 export interface NamedParty { id: string; name: string; phone?: string; companyName?: string | null }

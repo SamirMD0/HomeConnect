@@ -75,7 +75,7 @@ export class ReportRowsService {
     }) } : payload;
     return {
       meta: { ...period, generatedAt, currency: 'USD' as const },
-      data: CATEGORY_REPORTS.has(slice) ? {...data, inventoryScope: 'all-branches' as const} : data,
+      data: CATEGORY_REPORTS.has(slice) ? {...data, inventoryScope: slice.startsWith('inventory-') && scope.mode === 'single' ? 'branch' as const : 'all-branches' as const} : data,
     };
   }
 
@@ -401,9 +401,9 @@ export class ReportRowsService {
     }
 
     if (slice === 'inventory-movements') {
-      const records = await ReportRowsRepository.stockMovements(period);
+      const records = await ReportRowsRepository.stockMovements(period, scope);
       const rows = records.map((record) => ({
-        ...record, createdAt: record.createdAt.toISOString(),
+        ...record, branchName: record.branch?.name ?? 'Before branch stock / قبل مخزون الفروع', createdAt: record.createdAt.toISOString(),
       }));
       const movementsByType = Object.fromEntries(Object.values(StockMovementType).map((type) => [type, {
         count: records.filter((record) => record.movementType === type).length,
@@ -473,7 +473,7 @@ export class ReportRowsService {
       return { operationalSnapshot: true, summary: financialIntegritySummary(rows, 'reportedBalance', 'independentBalance'), rows };
     }
 
-    const records = await ReportRowsRepository.receivingReconciliation(period);
+    const records = await ReportRowsRepository.receivingReconciliation(period, scope);
     const rows = records.flatMap((receiving) => receiving.items.map((item) => {
       const issues = reconciliationIssues(receiving, item);
       return {

@@ -17,8 +17,9 @@ describe('pricing preset validation', () => {
     expect(() => createPricingPresetSchema.parse({ ...valid, defaultInstallmentMonths: 0 })).toThrow();
   });
 
-  it('requires a password only when an update changes formula fields', () => {
+  it('takes any change with a reason alone, and drops a password an older client sends', () => {
     expect(updatePricingPresetSchema.parse({ name: 'AC Premium', reason: 'Rename the formula' })).toBeTruthy();
-    expect(() => updatePricingPresetSchema.parse({ profitPercent: '8', reason: 'Change margin' })).toThrow('password');
+    expect(updatePricingPresetSchema.parse({ profitPercent: '8', reason: 'Change margin' })).toBeTruthy();
+    expect(JSON.stringify(updatePricingPresetSchema.parse({ profitPercent: '8', reason: 'Change margin', accountPassword: 'secret' }))).not.toContain('secret');
   });
 });

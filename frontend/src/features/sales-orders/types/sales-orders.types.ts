@@ -81,7 +81,8 @@ export interface ReturnSalesOrderInput {
   reason: string;
   overrideReturnWindow: boolean;
   windowOverrideReason?: string | null;
-  accountPassword: string;
+  /** Staff only. */
+  accountPassword?: string;
 }
 
 export interface SalesReturn extends DocumentBranchData {
@@ -153,7 +154,7 @@ export interface CreateSalesOrderInput extends CreditLimitOverride {
   deliveryAddressSnapshot?: string | null; deliveryNotes?: string | null; notes?: string | null;
   items: SalesOrderLineInput[];
 }
-export type UpdateSalesOrderInput = Partial<Omit<CreateSalesOrderInput, 'items' | 'paidAmount' | 'fulfillmentStatus'>> & { reason?: string; accountPassword?: string };
+export type UpdateSalesOrderInput = Partial<Omit<CreateSalesOrderInput, 'items' | 'paidAmount' | 'fulfillmentStatus'>> & { reason?: string };
 
 export interface SalesOrderCancelPreview {
   orderNumber: string;

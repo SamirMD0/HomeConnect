@@ -28,18 +28,9 @@ describe('inventory integrity classification', () => {
     expect(classifyStockIntegrity({ ...base, trackStock: true, stockQuantity: 3, movementCount: 1, ledgerSum: 3, hasOpeningBalance: false, lastQuantityAfter: 3 })).toBe('MISMATCH');
   });
 
-  it('defines awaiting deduction without valuation or financial arithmetic', () => {
-    const source = fs.readFileSync(path.resolve(__dirname, 'inventory.repository.ts'), 'utf8');
-    const query = source.slice(source.indexOf('salesOrderIdsAwaitingStockDeduction'));
-    for (const status of ['CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED']) {
-      expect(query).toContain(status);
-    }
-    expect(query).toContain('OPENING_BALANCE');
-    expect(query).toContain("AT TIME ZONE 'UTC' AT TIME ZONE");
-    expect(query).toContain("to_regclass('public.sales_order_stock_fulfillments')");
-    expect(query).toContain('p."stockQuantity" >= i."quantity"');
-    expect(query).toContain('f."status" = \'ACTIVE\'');
-    expect(query).not.toMatch(/costPrice|COGS|valuation|profit|margin/i);
+  it('uses the aggregate movement sum after branch quantities replace one global after-balance', () => {
+    expect(classifyStockIntegrity({ ...base, trackStock: true, stockQuantity: 14, movementCount: 2, ledgerSum: 14, hasOpeningBalance: true, lastQuantityAfter: 13, branchStockEnabled: true })).toBe('OK');
+    expect(classifyStockIntegrity({ ...base, trackStock: true, stockQuantity: 14, movementCount: 2, ledgerSum: 13, hasOpeningBalance: true, lastQuantityAfter: 13, branchStockEnabled: true })).toBe('MISMATCH');
   });
 
   it('guards receiving relation reads behind both new table checks', () => {

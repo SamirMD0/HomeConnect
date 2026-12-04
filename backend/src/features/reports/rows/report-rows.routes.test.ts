@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../inventory/stock-read.service', () => ({ StockReadService: { policy: vi.fn(async () => ({ admin: true, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] })) } }));
 import { app } from '../../../app';
 
 const { service } = vi.hoisted(() => ({ service: { get: vi.fn(), exportCsv: vi.fn() } }));

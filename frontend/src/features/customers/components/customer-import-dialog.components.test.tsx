@@ -90,7 +90,6 @@ function render(
       preview={preview}
       mapping={preview.columnMapping}
       result={{ ...preview.planned, reportCsv: 'Row,Reason' }}
-      password=""
       dueDate=""
       busy={false}
       error=""
@@ -100,7 +99,6 @@ function render(
       onMapping={vi.fn()}
       onDecision={vi.fn()}
       onMissing={vi.fn()}
-      onPassword={vi.fn()}
       onDueDate={vi.fn()}
       onRowBranches={vi.fn()}
       onNext={vi.fn()}
@@ -157,12 +155,12 @@ describe('customer CSV import dialog', () => {
     expect(render(1, { hasFile: false })).toMatch(/<button[^>]*disabled=""[^>]*>Continue/);
     expect(render(2, { mapping: { name: 0 } })).toMatch(/<button[^>]*disabled=""[^>]*>Continue/);
   });
-  it('gates opening-debt commits with an account password and displays USD totals', () => {
+  it('asks for no password on opening-debt commits and displays USD totals', () => {
     const html = render(5);
-    expect(html).toContain('type="password"');
+    expect(html).not.toContain('type="password"');
     expect(html).toContain('$10.00');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Commit import/);
-    expect(render(5, { password: 'synthetic-password', dueDate: '2027-01-15' })).not.toMatch(
+    expect(render(5, { dueDate: '2027-01-15' })).not.toMatch(
       /<button[^>]*disabled=""[^>]*>Commit import/
     );
     const noDebt = {
@@ -177,9 +175,9 @@ describe('customer CSV import dialog', () => {
     expect(render(5, { preview: noDebt })).not.toContain('type="password"');
     expect(render(5, { preview: noDebt })).not.toContain('Due date for new debts');
   });
-  it('requires a due date before committing new debts, and a password for any money change', () => {
+  it('requires a due date before committing new debts, and never a password', () => {
     expect(render(5)).toContain('Due date for new debts');
-    expect(render(5, { password: 'synthetic-password' })).toMatch(
+    expect(render(5)).toMatch(
       /<button[^>]*disabled=""[^>]*>Commit import/
     );
     const paymentsOnly = {
@@ -192,7 +190,7 @@ describe('customer CSV import dialog', () => {
       },
     };
     const html = render(5, { preview: paymentsOnly });
-    expect(html).toContain('type="password"');
+    expect(html).not.toContain('type="password"');
     expect(html).not.toContain('Due date for new debts');
   });
   it('states each balance change plainly and lists changed rows first', () => {
@@ -503,7 +501,7 @@ describe('grouped preview, deposits and branch totals', () => {
       },
     });
     expect(confirm).toContain('Not in this file (1)');
-    expect(confirm).toContain('aria-label="Account password"');
+    expect(confirm).not.toContain('type="password"');
     expect(
       renderToStaticMarkup(
         <CustomerImportSummary

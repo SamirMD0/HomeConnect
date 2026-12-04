@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiSession, HcApiError } from '../api/hc-client';
 import { setSelectedBranch } from '../branches/branch-selection';
-import { createReceiving, postMovement } from './stock-api';
+import { createReceiving, OLD_PC_MESSAGE, postMovement } from './stock-api';
 import {
   addCountScan,
   addReceiveScan,
@@ -23,10 +23,18 @@ import {
   setReceiveQuantity,
 } from './stock-logic';
 
-const drill = { id: 'p1', name: 'Fixture drill', sku: 'QA-1', stockQuantity: 12, trackStock: true };
-const saw = { id: 'p2', name: 'Fixture saw', sku: 'QA-2', stockQuantity: 3, trackStock: true };
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'stock-test-key' }));
+
+const drill = { id: 'p1', name: 'Fixture drill', sku: 'QA-1', stockQuantity: 12, trackStock: true, branchQuantities: [] };
+const saw = { id: 'p2', name: 'Fixture saw', sku: 'QA-2', stockQuantity: 3, trackStock: true, branchQuantities: [] };
 
 describe('movement rules mirror the desktop', () => {
+  it('does not submit an old saved count measured against the shop total', () => {
+    const form = addCountScan(initialCount(), drill);
+    const legacy = { ...form.lines[0]!, stockScope: undefined };
+    expect(() => countPayload(form, legacy)).toThrow('Sync stock data');
+    expect(() => addCountScan(initialCount(), { ...drill, branchQuantities: undefined })).toThrow('Sync stock data');
+  });
   it('lets employees add or return stock only; admins also remove, count and write off', () => {
     expect(movementTypesFor('EMPLOYEE')).toEqual(['MANUAL_ADD', 'RETURN_TO_STOCK']);
     expect(movementTypesFor('ADMIN')).toEqual([
@@ -39,24 +47,23 @@ describe('movement rules mirror the desktop', () => {
     expect(movementTypesFor(undefined)).toEqual(['MANUAL_ADD', 'RETURN_TO_STOCK']);
   });
 
-  it('always sends expectedBefore and only sends a password for guarded types', () => {
+  it('always sends expectedBefore and never a password', () => {
     const add = buildMovementPayload({
-      type: 'MANUAL_ADD', quantity: '5', expectedBefore: 12, reason: ' Delivery ', note: '', password: 'secret',
+      type: 'MANUAL_ADD', quantity: '5', expectedBefore: 12, reason: ' Delivery ', note: '',
     });
-    expect(add).toEqual({ movementType: 'MANUAL_ADD', quantity: 5, expectedBefore: 12, reason: 'Delivery', note: null });
+    expect(add).toEqual({ stockScope: 'BRANCH', movementType: 'MANUAL_ADD', quantity: 5, expectedBefore: 12, reason: 'Delivery', note: null });
     const remove = buildMovementPayload({
-      type: 'MANUAL_REMOVE', quantity: '2', expectedBefore: 12, reason: 'Broken', note: 'shelf 3', password: 'secret',
+      type: 'MANUAL_REMOVE', quantity: '2', expectedBefore: 12, reason: 'Broken', note: 'shelf 3',
     });
-    expect(remove).toMatchObject({ expectedBefore: 12, accountPassword: 'secret', note: 'shelf 3' });
+    expect(remove).toEqual({ stockScope: 'BRANCH', movementType: 'MANUAL_REMOVE', quantity: 2, expectedBefore: 12, reason: 'Broken', note: 'shelf 3' });
   });
 
   it('rejects bad input before it reaches the PC', () => {
-    const base = { expectedBefore: 3, reason: 'x', note: '', password: 'p' };
+    const base = { expectedBefore: 3, reason: 'x', note: '' };
     expect(() => buildMovementPayload({ ...base, type: 'MANUAL_ADD', quantity: '0' })).toThrow(/greater than zero/);
     expect(() => buildMovementPayload({ ...base, type: 'MANUAL_ADD', quantity: '1.5' })).toThrow(/whole number/);
     expect(() => buildMovementPayload({ ...base, type: 'MANUAL_ADD', quantity: '100001' })).toThrow(/100,000/);
     expect(() => buildMovementPayload({ ...base, type: 'MANUAL_REMOVE', quantity: '4' })).toThrow(/only 3 in stock/);
-    expect(() => buildMovementPayload({ ...base, type: 'MANUAL_REMOVE', quantity: '1', password: '' })).toThrow(/password/);
     expect(() => buildMovementPayload({ ...base, type: 'STOCK_COUNT', quantity: '3' })).toThrow(/matches/);
     expect(() => buildMovementPayload({ ...base, type: 'MANUAL_ADD', quantity: '1', reason: '  ' })).toThrow(/Reason/);
     expect(buildMovementPayload({ ...base, type: 'STOCK_COUNT', quantity: '0' }).quantity).toBe(0);
@@ -91,10 +98,9 @@ describe('stock count', () => {
     form = setCounted(form, 'p2', 3); // matches
     expect(linesToSubmit(form).map((line) => line.productId)).toEqual(['p1']);
     expect(countSummary(form)).toMatchObject({ total: 2, changed: 1, matching: 1, submitted: 0 });
-    expect(countPayload(form, form.lines.find((l) => l.productId === 'p1')!, 'pw')).toEqual({
-      movementType: 'STOCK_COUNT', quantity: 10, expectedBefore: 12, reason: 'Stock count', note: null, accountPassword: 'pw',
+    expect(countPayload(form, form.lines.find((l) => l.productId === 'p1')!)).toEqual({
+      stockScope: 'BRANCH', movementType: 'STOCK_COUNT', quantity: 10, expectedBefore: 12, reason: 'Stock count', note: null,
     });
-    expect(() => countPayload(form, form.lines[0]!, '')).toThrow(/password/);
   });
 
   it('treats a stale reply as done when the PC already shows the count (lost response)', () => {
@@ -151,14 +157,14 @@ describe('receiving', () => {
 
 describe('stock routes through the LAN gateway', () => {
   const client = { baseUrl: 'http://shop-pc:3011', token: 'access' };
-  let fetchMock: ReturnType<typeof vi.fn>;
+  let fetchMock: ReturnType<typeof vi.fn<(url: string, init: any) => Promise<any>>>;
   const reply = (status: number, body: object) => ({ status, json: async () => body });
   let signOut: ReturnType<typeof vi.fn<() => Promise<void>>>,
     refresh: ReturnType<typeof vi.fn<() => Promise<string | null>>>;
   beforeEach(() => {
     setSelectedBranch('branch-a');
     fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => url.endsWith('/system/client-compat') ? Promise.resolve(reply(200, { success: true, data: { capabilities: { branchStock: true } } })) : fetchMock(url, init));
     signOut = vi.fn(async () => undefined);
     refresh = vi.fn(async (): Promise<string | null> => 'fresh');
     configureApiSession({ baseUrl: client.baseUrl, getToken: () => 'access', refresh, signOut });
@@ -169,7 +175,14 @@ describe('stock routes through the LAN gateway', () => {
     vi.unstubAllGlobals();
   });
 
-  const guarded = { movementType: 'STOCK_COUNT' as const, quantity: 10, expectedBefore: 12, reason: 'Count', note: null, accountPassword: 'typo' };
+  const guarded = { stockScope: 'BRANCH' as const, movementType: 'STOCK_COUNT' as const, quantity: 10, expectedBefore: 12, reason: 'Count', note: null };
+  it('blocks stock writes to an old PC with the stock sync message', async () => {
+    const old = vi.fn(async (_url: string) => reply(200, { success: true, data: { apiVersion: 'old' } }));
+    vi.stubGlobal('fetch', old);
+    await expect(postMovement(client, 'p1', guarded)).rejects.toThrow('Sync stock data');
+    expect(old).toHaveBeenCalledTimes(1);
+    expect(old.mock.calls[0]?.[0]).toContain('client-compat');
+  });
 
   it('posts to the desktop stock-movements route with the branch header', async () => {
     fetchMock.mockResolvedValue(reply(201, { success: true, data: { changed: true, product: { id: 'p1', stockQuantity: 10 }, movement: null } }));
@@ -180,17 +193,27 @@ describe('stock routes through the LAN gateway', () => {
     expect(init.headers['X-Branch-Scope']).toBe('branch-a');
   });
 
-  it('a wrong account password is a form error: no refresh, no sign-out', async () => {
-    fetchMock.mockResolvedValue(reply(401, { success: false, error: { code: 'UNAUTHORIZED', message: 'Account password is incorrect' } }));
+  it('keeps the action branch and idempotency key when the selected branch changes', async () => {
+    fetchMock.mockResolvedValue(reply(201, { success: true, data: { changed: true } }));
+    const payload = buildMovementPayload({ type: 'MANUAL_ADD', quantity: '1', expectedBefore: 1, reason: 'Shelf', note: '' });
+    const sending = postMovement(client, 'p1', payload, 'branch-a');
+    setSelectedBranch('branch-b');
+    await sending;
+    await postMovement(client, 'p1', payload, 'branch-a');
+    expect(fetchMock.mock.calls.map(call => call[1].headers['X-Branch-Scope'])).toEqual(['branch-a', 'branch-a']);
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).idempotencyKey).toBe(JSON.parse(fetchMock.mock.calls[1]![1].body).idempotencyKey);
+  });
+
+  it('an older PC that still wants a password asks for an update, without signing out', async () => {
+    fetchMock.mockResolvedValue(reply(400, { success: false, error: { code: 'VALIDATION_ERROR', message: 'Account password is required' } }));
     const error = await postMovement(client, 'p1', guarded).catch((e) => e);
     expect(error).toBeInstanceOf(HcApiError);
-    expect(error.code).toBe('ACCOUNT_PASSWORD');
+    expect(error).toMatchObject({ code: 'OLD_PC', message: OLD_PC_MESSAGE });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(refresh).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
   });
 
-  it('an expired login on a password request refreshes once and retries', async () => {
+  it('an expired login refreshes once and retries', async () => {
     fetchMock
       .mockResolvedValueOnce(reply(401, { success: false, error: { code: 'UNAUTHORIZED', message: 'Session expired' } }))
       .mockResolvedValueOnce(reply(201, { success: true, data: { changed: true, product: { id: 'p1', stockQuantity: 10 }, movement: null } }));

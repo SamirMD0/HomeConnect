@@ -70,7 +70,6 @@ interface WizardProps {
   preview: CustomerImportPreview | null;
   mapping: ImportMapping;
   result: CustomerImportResult | null;
-  password: string;
   dueDate: string;
   busy: boolean;
   error: string;
@@ -80,7 +79,6 @@ interface WizardProps {
   onMapping: (mapping: ImportMapping) => void;
   onDecision: (decision: CustomerImportDecision) => void;
   onMissing: (customerId: string, action: MissingDecision) => void;
-  onPassword: (password: string) => void;
   onDueDate: (dueDate: string) => void;
   onRowBranches: (rowNumbers: number[], branchId: string | null) => void;
   onNext: () => void;
@@ -291,15 +289,6 @@ export function rowsPerBranch(preview: CustomerImportPreview) {
     counts.set(row.branchId, { ...entry, rows: entry.rows + 1 });
   }
   return [...counts].map(([id, entry]) => ({ id, ...entry }));
-}
-export function importChangesMoney(result: CustomerImportResult): boolean {
-  return Boolean(
-    result.openingDebts ||
-    result.balanceIncreases ||
-    result.balancePayments ||
-    result.deposits ||
-    result.settledMissing
-  );
 }
 /** What a missing customer owes, in every currency. */
 export function missingOwedText(item: MissingCustomer): string {
@@ -890,7 +879,6 @@ export function CustomerImportWizard(props: WizardProps) {
   const [chosenGroup, setGroup] = useState<RowGroup | 'all' | null>(null);
   const group =
     chosenGroup && (chosenGroup === 'all' || counts.get(chosenGroup)) ? chosenGroup : firstGroup;
-  const needsPassword = step === 5 && Boolean(preview && importChangesMoney(preview.planned));
   const needsDueDate = step === 5 && Boolean(preview?.planned.dueDateRequired);
   const choosableBranches = preview?.branches ?? [];
   const unresolved = preview ? importNeedsResolution(preview) : false;
@@ -902,8 +890,7 @@ export function CustomerImportWizard(props: WizardProps) {
       (props.mapping.name == null ||
         (props.mapping.phone == null && props.mapping.accountCode == null))) ||
     (step === 4 && unresolved) ||
-    (needsDueDate && !props.dueDate) ||
-    (needsPassword && !props.password);
+    (needsDueDate && !props.dueDate);
   const visibleRows = preview
     ? rowsChangedFirst(
         group === 'all' ? preview.rows : preview.rows.filter((row) => rowGroup(row) === group)
@@ -1374,22 +1361,6 @@ export function CustomerImportWizard(props: WizardProps) {
                 />
               </label>
             )}
-            {needsPassword && (
-              <label className="block text-sm">
-                <span className="font-medium text-slate-800">Account password</span>
-                <span className="block text-xs text-slate-500">
-                  Required because this import changes money.
-                </span>
-                <input
-                  aria-label="Account password"
-                  className={control + ' mt-2 block w-full'}
-                  type="password"
-                  autoComplete="current-password"
-                  value={props.password}
-                  onChange={(event) => props.onPassword(event.target.value)}
-                />
-              </label>
-            )}
           </div>
         </div>
       )}
@@ -1443,7 +1414,6 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
   const [preview, setPreview] = useState<CustomerImportPreview | null>(null);
   const [mapping, setMapping] = useState<ImportMapping>({});
   const [result, setResult] = useState<CustomerImportResult | null>(null);
-  const [password, setPassword] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [pendingMove, setPendingMove] = useState<{
     rowNumbers: number[];
@@ -1539,12 +1509,10 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
           await customerImportsApi.commit(
             preview.id,
             preview.rows.map((row) => row.decision),
-            password,
             preview.planned.dueDateRequired ? dueDate : undefined,
             missingChoices(preview)
           )
         );
-        setPassword('');
         void queryClient.invalidateQueries({
           predicate: (query) => isBranchDependentQuery(query.queryKey),
         });
@@ -1573,7 +1541,6 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
           preview={preview}
           mapping={mapping}
           result={result}
-          password={password}
           dueDate={dueDate}
           busy={busy}
           error={error}
@@ -1581,7 +1548,6 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
           onBranch={setBranchId}
           onFile={setFile}
           onMapping={setMapping}
-          onPassword={setPassword}
           onDueDate={setDueDate}
           onRowBranches={(rowNumbers, chosenBranchId) => {
             if (!preview) return;

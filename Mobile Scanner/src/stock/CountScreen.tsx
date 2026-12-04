@@ -1,3 +1,4 @@
+import { BranchStockNote } from './BranchStockNote';
 import { useEffect, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, View } from 'react-native';
@@ -57,10 +58,8 @@ export function CountScreen() {
   const { client, scope, session } = useLookup();
   const queryClient = useQueryClient();
   const draft = useStockDraft<CountStore>(scope, 'count');
-  // Over the cloud the admin phone's PIN confirms the count; no password.
   const cloud = session.mode === 'cloud';
   const [banner, setBanner] = useState<Banner>(null),
-    [password, setPassword] = useState(''),
     [submitting, setSubmitting] = useState(false),
     [searching, setSearching] = useState(false),
     [reviewing, setReviewing] = useState(false),
@@ -122,9 +121,10 @@ export function CountScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Stock count' }} />
+      <BranchStockNote />
         <EmptyState
           title="Administrators only"
-          message="A stock count corrects stock totals, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
+          message="A stock count corrects this branch’s stock, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
         />
       </>
     );
@@ -138,12 +138,14 @@ export function CountScreen() {
       try {
         for (const line of linesToSubmit(form)) {
           const latest = store.current.form!;
+          countPayload(latest, line);
           const payload = buildCloudMovementPayload({
             productId: line.productId, type: 'STOCK_COUNT', quantity: String(line.counted),
             reason: latest.reason, note: latest.note,
           });
           await enqueueCloudAction({
             type: 'stock_movement.create',
+            branchId: scope.branchId,
             submissionKey: (await import('expo-crypto')).randomUUID(),
             payload,
             summary: `Stock count · ${line.name} → ${line.counted}`,
@@ -165,14 +167,14 @@ export function CountScreen() {
         const current = latest.lines.find((row) => row.productId === line.productId);
         if (!current) continue;
         try {
-          const result = await postMovement(client, line.productId, countPayload(latest, current, password));
+          const result = await postMovement(client, line.productId, countPayload(latest, current), scope.branchId);
           await update((f) =>
             markLine(f, line.productId, { status: result.changed ? 'done' : 'matched', message: null })
           );
           saved += 1;
         } catch (error) {
           if (!(error instanceof HcApiError)) throw error;
-          if (error.code === 'ACCOUNT_PASSWORD') {
+          if (error.code === 'OLD_PC') {
             setBanner({ tone: 'danger', message: englishMessage(error.message) });
             return;
           }
@@ -206,7 +208,6 @@ export function CountScreen() {
           ? { tone: 'warning', message: 'Some lines need attention. Review them below.' }
           : { tone: 'success', message: 'Count saved on the PC.' }
       );
-      setPassword('');
     } catch (error) {
       setBanner({ tone: 'danger', message: error instanceof Error ? error.message : 'Submit failed.' });
     } finally {
@@ -219,6 +220,7 @@ export function CountScreen() {
     return (
       <>
         <Stack.Screen options={{ title: 'Stock count' }} />
+      <BranchStockNote />
         {draft.error ? <InlineError message={draft.error} /> : null}
       </>
     );
@@ -248,6 +250,7 @@ export function CountScreen() {
   return (
     <>
       <Stack.Screen options={{ title: 'Stock count' }} />
+      <BranchStockNote />
       <View className="flex-1 bg-background">
         <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
           {banner ? <BannerLine banner={banner} /> : null}
@@ -303,7 +306,7 @@ export function CountScreen() {
               testID="count-submit"
               label={toSend ? `Submit ${toSend}` : 'Nothing to send'}
               loading={submitting}
-              disabled={!toSend || (!cloud && !password) || !form.reason.trim()}
+              disabled={!toSend || !form.reason.trim()}
               onPress={() => void submit()}
             />
           </>
@@ -331,9 +334,6 @@ export function CountScreen() {
           </View>
           <AppInput label="Reason" value={form.reason} maxLength={1000} onChangeText={(reason) => void update((f) => ({ ...f, reason }))} />
           <AppInput label="Note (optional)" value={form.note} maxLength={2000} onChangeText={(note) => void update((f) => ({ ...f, note }))} />
-          {!cloud ? (
-            <AppInput label="Your account password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoCorrect={false} />
-          ) : null}
         </View>
       </BottomSheet>
     </>

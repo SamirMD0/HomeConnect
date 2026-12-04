@@ -121,6 +121,10 @@ export function createRelayApp(options: RelayOptions = {}) {
       return next(new RelayError(401, 'UNAUTHORIZED', 'Worker authentication required.'));
     next();
   };
+  app.get('/relay/v1/worker/capabilities', workerAuth, validate(emptyInput, 'query'), (_req, res) => {
+    res.locals.health = true;
+    res.set('Cache-Control', 'no-store').json({ branchStock: true });
+  });
 
   /*
    * Wake signal for the shop PC, held in memory only. The PC keeps one long

@@ -28,6 +28,8 @@ vi.mock('../../lib/prisma', () => ({
   activityLogModel: {},
 }));
 
+vi.mock('../../middleware/branch-scope.middleware', () => ({ branchScopeMiddleware: (req: { branchScope?: unknown }, _res: unknown, next: () => void) => { req.branchScope = { mode: 'single', branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] }; next(); } }));
+
 import { app } from '../../app';
 
 const secret = process.env.JWT_SECRET!;
@@ -93,7 +95,7 @@ describe('inventory routes', () => {
     expect(pending.status).toBe(200);
     expect(service.getPendingOnboarding).toHaveBeenCalledWith(expect.objectContaining({
       search: 'Fan', includeArchived: false, page: 2, pageSize: 50,
-    }));
+    }), expect.objectContaining({ role: 'EMPLOYEE' }), expect.objectContaining({ mode: 'single' }));
   });
 
   it('protects batch onboarding at the route and service boundary and uses dry-run status 200', async () => {
@@ -149,17 +151,15 @@ describe('inventory routes', () => {
     expect(service[method as keyof typeof service]).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves the password rule to the service and rejects reserved or zero-change types', async () => {
+  it('needs no password from an admin, drops one an older client sends, and rejects reserved or zero-change types', async () => {
     const url = `/api/v1/products/${productId}/stock-movements`;
-    // The service requires the password unless a paired admin phone's PIN
-    // confirmed the cloud action (inventory.service.test covers both).
-    service.removeStock.mockResolvedValueOnce({ changed: true });
-    expect((await request(app).post(url).set('Authorization', as(admin)).send({
-      movementType: StockMovementType.MANUAL_REMOVE, quantity: 1, reason: 'Correction',
-    })).status).toBe(201);
-    expect(service.removeStock).toHaveBeenLastCalledWith(
-      productId, expect.objectContaining({ accountPassword: undefined }), expect.anything(), expect.anything()
-    );
+    for (const extra of [{}, { accountPassword: 'old-client-secret' }, { accountPassword: '' }]) {
+      service.removeStock.mockResolvedValueOnce({ changed: true });
+      expect((await request(app).post(url).set('Authorization', as(admin)).send({
+        movementType: StockMovementType.MANUAL_REMOVE, quantity: 1, reason: 'Correction', ...extra,
+      })).status).toBe(201);
+      expect(service.removeStock.mock.lastCall![1]).not.toHaveProperty('accountPassword');
+    }
     expect((await request(app).post(url).set('Authorization', as(admin)).send({
       movementType: StockMovementType.PURCHASE_RECEIPT, quantity: 1, reason: 'Not wired',
     })).status).toBe(400);

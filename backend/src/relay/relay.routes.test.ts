@@ -29,6 +29,14 @@ const workerAuth = 'Bearer ' + workerSecret;
 const deviceAuth = 'Bearer ' + deviceSecret;
 
 describe('isolated relay routes', () => {
+  it('advertises branch stock only to the worker without touching the database', async () => {
+    const app = makeApp();
+    expect((await request(app).get('/relay/v1/worker/capabilities').set('Authorization', deviceAuth)).status).toBe(401);
+    const response = await request(app).get('/relay/v1/worker/capabilities').set('Authorization', workerAuth);
+    expect(response.body).toEqual({ branchStock: true });
+    expect(store.touchWorker).not.toHaveBeenCalled();
+    expect(store.upkeep).not.toHaveBeenCalled();
+  });
   it('authenticates all snapshot replacement operations as worker-only', async () => {
     const app = makeApp();
     const operations = [

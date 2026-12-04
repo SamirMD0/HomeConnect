@@ -1,4 +1,6 @@
-import { renderToStaticMarkup } from 'react-dom/server';
+import { BranchScopeContext } from '../branches/scope/BranchScopeProvider';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProductStockSection } from '../products/components/ProductStockSection';
@@ -15,6 +17,7 @@ import { validateOpeningCountForm, VerifyOpeningCountDialog } from './components
 const { apiMock } = vi.hoisted(() => ({ apiMock: { get: vi.fn(), post: vi.fn() } }));
 vi.mock('../../services/api', () => ({ api: apiMock }));
 vi.mock('./hooks/useInventory', () => ({
+  useStockMovements: () => ({ data: { items: [], pagination: { page: 1, totalPages: 1 } }, isLoading: false, isError: false }),
   useInventorySummary: () => ({ data: { trackedProducts: 2, lowStockProducts: 1, outOfStockProducts: 1, movementsToday: 2, ordersAwaitingStockDeduction: 3, totalUnits: 4, recentMovements: [] }, isLoading: false }),
   useLowStockProducts: () => ({ data: { items: [{ id: 'p1', sku: 'HC-1', name: 'Low fan', barcode: null, stockQuantity: 1, lowStockThreshold: 2, stockStatus: 'LOW_STOCK' }] } }),
   usePendingOnboarding: () => ({ data: { items: [], pagination: { page: 1, pageSize: 25, totalItems: 309, totalPages: 13 } }, isLoading: false, isError: false }),
@@ -83,12 +86,12 @@ describe('inventory frontend', () => {
 
   it('shows the opening-count action in the pending warning and unlocks actions after onboarding', () => {
     const pending = renderToStaticMarkup(<ProductInventoryPanel productId="pending" />);
-    expect(pending).toContain('This product needs a verified opening count');
+    expect(pending).toContain('This branch needs a verified count');
     expect(pending).toContain('Verify Opening Count / تأكيد الجرد الافتتاحي');
     expect(pending).toContain('disabled=""');
 
     const onboarded = renderToStaticMarkup(<ProductInventoryPanel productId="p1" />);
-    expect(onboarded).not.toContain('This product needs a verified opening count');
+    expect(onboarded).not.toContain('This branch needs a verified count');
     expect(onboarded).not.toContain('disabled=""');
   });
 
@@ -118,9 +121,9 @@ describe('inventory frontend', () => {
     expect(movementAfter('DAMAGE_LOSS', 12, 5)).toBe(7);
     expect(movementAfter('RETURN_TO_STOCK', 12, 5)).toBe(17);
     expect(movementAfter('STOCK_COUNT', 12, 5)).toBe(5);
-    expect(validateMovementForm('MANUAL_ADD', 0, '', '')).toMatchObject({ quantity: expect.any(String), reason: expect.any(String) });
-    expect(validateMovementForm('STOCK_COUNT', 0, 'Counted shelf', '')).toMatchObject({ accountPassword: expect.any(String) });
-    expect(validateMovementForm('MANUAL_REMOVE', 1, 'Correction', '')).toMatchObject({ accountPassword: expect.any(String) });
+    expect(validateMovementForm('MANUAL_ADD', 0, '')).toMatchObject({ quantity: expect.any(String), reason: expect.any(String) });
+    expect(validateMovementForm('STOCK_COUNT', 0, 'Counted shelf')).toEqual({});
+    expect(validateMovementForm('MANUAL_REMOVE', 1, 'Correction')).toEqual({});
   });
 
   it('omits the reason field and Arabic action labels from the stock-count dialog', () => {
@@ -188,3 +191,8 @@ describe('inventory frontend', () => {
     expect(apiMock.post).toHaveBeenCalledWith('/products/p1/opening-count', openingCountInput);
   });
 });
+
+function renderToStaticMarkup(node: ReactNode) {
+  const branch = { id: 'branch-a', name: 'Fixture branch A', code: 'A', isActive: true, address: null, phone: null };
+  return renderMarkup(<BranchScopeContext.Provider value={{ ready: true, branches: [branch], selectedBranch: branch, selection: { kind: 'branch', branchId: branch.id }, select: () => undefined }}>{node}</BranchScopeContext.Provider>);
+}

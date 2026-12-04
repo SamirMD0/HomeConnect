@@ -1,4 +1,4 @@
-import React, { FormEvent, useState } from 'react';
+import React, { FormEvent, useEffect, useState } from 'react';
 import axios from 'axios';
 import { ArrowLeft, ClipboardCheck, Search, ShieldCheck, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -25,6 +25,7 @@ import {
   updateOnboardingSelection,
   validateOnboardingSelection,
 } from '../../features/inventory/utils/onboarding-batch';
+import { StockScopeNote, useStockBranch } from '../../features/inventory/components/BranchStock';
 import { useAuth } from '../../hooks/useAuth';
 
 interface PreviewSnapshot {
@@ -35,6 +36,7 @@ interface PreviewSnapshot {
 
 export const InventoryOnboardingPage: React.FC = () => {
   const { user } = useAuth();
+  const scope = useStockBranch();
   const [search, setSearch] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [page, setPage] = useState(1);
@@ -49,6 +51,7 @@ export const InventoryOnboardingPage: React.FC = () => {
   const worklist = usePendingOnboarding({ search, includeArchived, page, pageSize });
   const previewMutation = useBatchOnboarding();
   const writeMutation = useBatchOnboarding();
+  useEffect(() => { setSelection(new Map()); setPreview(null); setWriteResult(null); setServerError(''); }, [scope.branchId]);
   const counts = onboardingSelectionCounts(selection);
   const invalidIds = new Set(issues.map((issue) => issue.productId));
   const currentPreview = preview && onboardingPreviewMatches(selection, preview.signature) ? preview : null;
@@ -122,6 +125,7 @@ export const InventoryOnboardingPage: React.FC = () => {
     }
   };
 
+  if (!scope.canWrite) return <StockScopeNote />;
   if (user?.role !== 'ADMIN') return <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-amber-900">Administrators only / للمسؤولين فقط</div>;
 
   const nameFor = (productId: string) => selection.get(productId)?.product.name ?? resultNames.get(productId) ?? productId;
@@ -137,7 +141,7 @@ export const InventoryOnboardingPage: React.FC = () => {
       <Pagination currentPage={page} totalPages={worklist.data?.pagination.totalPages ?? 1} onPageChange={setPage} />
     </section>
 
-    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold tabular-nums">{counts.selected} selected / محدد · {counts.entered} counts entered / جرد مُدخل · {counts.incomplete} incomplete / غير مكتمل</p><div className="flex flex-wrap gap-2"><button type="button" disabled={!selection.size} onClick={() => changeSelection(setAllOnboardingCountsToZero(selection))} className="rounded-lg border border-emerald-600 px-3 py-2 text-sm font-semibold text-emerald-700 disabled:opacity-40">Set all selected to 0 / تعيين المحدد إلى 0</button><button type="button" disabled={!selection.size || previewMutation.isPending} onClick={previewBatch} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{previewMutation.isPending ? 'Previewing… / جارٍ العرض' : 'Preview batch / معاينة الدفعة'}</button></div></div>
+    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3"><p className="font-semibold tabular-nums">{counts.selected} selected / محدد · {counts.entered} counts entered / جرد مُدخل · {counts.incomplete} incomplete / غير مكتمل</p><div className="flex flex-wrap gap-2"><button type="button" disabled={!selection.size} onClick={() => changeSelection(setAllOnboardingCountsToZero(selection))} className="rounded-lg border border-brand-600 px-3 py-2 text-sm font-semibold text-brand-700 disabled:opacity-40">Set all selected to 0 / تعيين المحدد إلى 0</button><button type="button" disabled={!selection.size || previewMutation.isPending} onClick={previewBatch} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">{previewMutation.isPending ? 'Previewing… / جارٍ العرض' : 'Preview batch / معاينة الدفعة'}</button></div></div>
       {selectionMessage && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{selectionMessage}</p>}
       {selection.size > 0 && <div className="flex flex-wrap gap-2">{[...selection].map(([id, entry]) => <button key={id} type="button" onClick={() => changeSelection(removeOnboardingSelection(selection, id))} className="user-text inline-flex max-w-64 items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs" dir="auto"><span className="truncate">{entry.product.name}</span><X className="h-3 w-3 shrink-0" /></button>)}</div>}
       {issues.length > 0 && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3"><p className="font-semibold text-red-800">Fix invalid or blank counts before preview / صحح الجرد غير الصالح أو الفارغ قبل المعاينة</p><ul className="mt-2 space-y-1 text-sm text-red-700">{issues.map((issue) => <li key={issue.productId}><a href={`#opening-count-${issue.productId}`} className="underline" dir="auto">{issue.name}</a> — {issue.message}</li>)}</ul></div>}

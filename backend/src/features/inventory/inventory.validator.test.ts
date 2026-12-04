@@ -7,9 +7,15 @@ import {
   inventoryProductParamsSchema,
   normalizeRequiredReason,
   onboardingWorklistSchema,
+  stockMovementSchema,
 } from './inventory.validator';
 
 describe('inventory validation', () => {
+  it('refuses reserved movement types on the public manual movement path', () => {
+    for (const movementType of ['OPENING_BALANCE', 'BRANCH_OPENING', 'SALE_FULFILLMENT', 'PURCHASE_RECEIPT', 'TRANSFER_IN', 'UNASSIGNED_REMOVE']) {
+      expect(() => stockMovementSchema.parse({ movementType, quantity: 1, reason: 'Wrong writer' })).toThrow();
+    }
+  });
   it('accepts positive whole movement quantities and a zero stock-count target', () => {
     expect(() => assertMovementQuantity(1)).not.toThrow();
     expect(() => assertStockCountTarget(0)).not.toThrow();

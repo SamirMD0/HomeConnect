@@ -296,6 +296,14 @@ enum LabelSecretEncodingMode {
 }
 
 enum StockMovementType {
+  BRANCH_OPENING
+  STOCK_PLACEMENT
+  UNASSIGNED_ADD
+  UNASSIGNED_REMOVE
+  UNASSIGNED_WRITE_OFF
+  TRANSFER_OUT
+  TRANSFER_IN
+  TRANSFER_CANCEL
   OPENING_BALANCE
   MANUAL_ADD
   MANUAL_REMOVE
@@ -395,6 +403,12 @@ enum RepairStatus {
 }
 
 model User {
+  transfersCreated StockTransfer[] @relation("TransferCreatedBy")
+  transfersSent StockTransfer[] @relation("TransferSentBy")
+  transfersReceived StockTransfer[] @relation("TransferReceivedBy")
+  transfersCancelled StockTransfer[] @relation("TransferCancelledBy")
+  stockActionReceipts StockActionReceipt[]
+  branchStockOpenings ProductBranchStock[] @relation("BranchStockOpenedBy")
   id                  String    @id @default(uuid()) @db.Uuid
   username            String    @unique
   password            String
@@ -483,6 +497,10 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  transfersFrom StockTransfer[] @relation("TransferFrom")
+  transfersTo StockTransfer[] @relation("TransferTo")
+  productStock ProductBranchStock[]
+  stockMovements StockMovement[]
   id          String   @id @default(uuid()) @db.Uuid
   code        String   @unique
   name        String   @unique
@@ -1009,6 +1027,10 @@ model Category {
 }
 
 model Product {
+  transferLines StockTransferLine[]
+  unassignedQuantity Int @default(0)
+  unassignedStartingQuantity Int @default(0)
+  branchStock ProductBranchStock[]
   id                             String                  @id @default(uuid()) @db.Uuid
   sku                            String                  @unique
   name                           String
@@ -1141,7 +1163,41 @@ model ProductPricingCardFeature {
   @@map("product_pricing_card_features")
 }
 
+/// Starting balances and opening metadata are protected by protect_branch_stock_baseline.
+model ProductBranchStock {
+  productId String @db.Uuid
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  quantity Int @default(0)
+  startingQuantity Int @default(0)
+  openedAt DateTime?
+  openedById String? @db.Uuid
+  openedBy User? @relation("BranchStockOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  migrationAssigned Boolean @default(false)
+
+  @@id([productId, branchId])
+  @@index([branchId])
+  @@map("product_branch_stock")
+}
+
+model StockActionReceipt {
+  id String @id
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  fingerprint String
+  result Json
+  createdAt DateTime @default(now())
+
+  @@map("stock_action_receipts")
+}
+
 model StockMovement {
+  transferOut StockTransferLine? @relation("TransferOut")
+  transferIn StockTransferLine? @relation("TransferIn")
+  transferCancel StockTransferLine? @relation("TransferCancel")
+  branchId String? @db.Uuid
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: Restrict)
   id             String            @id @default(uuid()) @db.Uuid
   productId      String            @db.Uuid
   product        Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -1164,6 +1220,7 @@ model StockMovement {
   salesReturnItem                  SalesReturnItem?            @relation("SalesReturnItemStockMovement")
 
   @@index([productId, createdAt])
+  @@index([branchId, productId, createdAt])
   @@index([movementType, createdAt])
   @@index([createdAt])
   @@map("stock_movements")
@@ -1171,6 +1228,59 @@ model StockMovement {
 
 /// Uploaded product image bytes. Kept in a separate table so product queries
 /// never load image payloads unless the bytes are explicitly requested.
+model StockTransfer {
+  id String @id @default(uuid()) @db.Uuid
+  number String @unique
+  idempotencyKey String @unique
+  requestFingerprint String
+  fromBranchId String @db.Uuid
+  fromBranch Branch @relation("TransferFrom", fields: [fromBranchId], references: [id], onDelete: Restrict)
+  toBranchId String @db.Uuid
+  toBranch Branch @relation("TransferTo", fields: [toBranchId], references: [id], onDelete: Restrict)
+  status String @default("DRAFT")
+  notes String?
+  createdById String @db.Uuid
+  createdBy User @relation("TransferCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  sentById String? @db.Uuid
+  sentBy User? @relation("TransferSentBy", fields: [sentById], references: [id], onDelete: Restrict)
+  sentAt DateTime?
+  receivedById String? @db.Uuid
+  receivedBy User? @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  receivedAt DateTime?
+  shortReason String?
+  receiveFingerprint String?
+  cancelledById String? @db.Uuid
+  cancelledBy User? @relation("TransferCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt DateTime?
+  cancelReason String?
+  items StockTransferLine[]
+
+  @@index([fromBranchId, status])
+  @@index([toBranchId, status])
+  @@map("stock_transfers")
+}
+
+model StockTransferLine {
+  id String @id @default(uuid()) @db.Uuid
+  transferId String @db.Uuid
+  transfer StockTransfer @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  productId String @db.Uuid
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity Int
+  receivedQuantity Int?
+  shortQuantity Int?
+  outMovementId String? @unique @db.Uuid
+  outMovement StockMovement? @relation("TransferOut", fields: [outMovementId], references: [id], onDelete: Restrict)
+  inMovementId String? @unique @db.Uuid
+  inMovement StockMovement? @relation("TransferIn", fields: [inMovementId], references: [id], onDelete: Restrict)
+  cancelMovementId String? @unique @db.Uuid
+  cancelMovement StockMovement? @relation("TransferCancel", fields: [cancelMovementId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, productId])
+  @@map("stock_transfer_lines")
+}
+
 model ProductImage {
   productId String   @id @db.Uuid
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -2297,6 +2407,7 @@ model SyncChange {
 }
 
 model SyncWorkerState {
+  branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")
   figureSnapshots       Json      @default("{}") @map("figure_snapshots")
   id                    Int       @id @default(1)
   enabled               Boolean   @default(false)

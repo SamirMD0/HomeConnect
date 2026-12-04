@@ -7,6 +7,7 @@ import { reportKey } from './cloud-figures';
 import { listOutbox, type OutboxRow } from './outbox';
 import type { ReportFilters } from '@shared/report-request';
 import { REPORT_CATALOG } from '@shared/report-catalog';
+import { hasBranchStockSnapshot, STOCK_SYNC_MESSAGE } from '@shared/branch-stock-projection';
 let pairing: CloudPairing | null = null;
 let saves: Promise<unknown> = Promise.resolve();
 const reportFlights = new Map<string, Promise<OutboxRow>>();
@@ -68,6 +69,14 @@ export function enqueueCloudAction(
     const db = await openLocalDb();
     if (pairing !== owner)
       throw new Error('The phone pairing changed. Check Waiting before saving again.');
+    const payload = input.payload as any;
+    const stockIds: string[] = input.type === 'stock_movement.create' ? [payload.productId]
+      : input.type === 'stock_receiving.create' ? (payload.items ?? []).map((line: any) => line.productId)
+      : input.type === 'supplier_purchase.create' && payload.receiveStock ? (payload.lines ?? []).filter((line: any) => line.kind === 'EXISTING_PRODUCT').map((line: any) => line.productId) : [];
+    for (const id of new Set(stockIds)) {
+      const rows = await db.query<{ data: string }>("SELECT data FROM records WHERE entity='product' AND id=?", [id]);
+      if (!hasBranchStockSnapshot(rows[0] ? JSON.parse(rows[0].data) : null)) throw new Error(STOCK_SYNC_MESSAGE);
+    }
     const row = await saveAction(db, { ...input, owner: ownerKey(owner), branchId });
     // Save resolves from SQLite, independently of connectivity or the relay's response.
     void requestCloudSync();

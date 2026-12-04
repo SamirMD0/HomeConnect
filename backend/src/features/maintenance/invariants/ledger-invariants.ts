@@ -3,6 +3,7 @@ import { prisma as defaultClient } from '../../../lib/prisma';
 import { getBusinessTimezone } from '../../financial/domain/business-date';
 import { InventoryService } from '../../inventory/inventory.service';
 import { ReportRowsService } from '../../reports/rows/report-rows.service';
+import { branchStockChecks, type BranchStockCheckKey } from './branch-stock-invariants';
 
 /**
  * Ledger invariants: facts that must always hold between the documents and
@@ -15,6 +16,7 @@ import { ReportRowsService } from '../../reports/rows/report-rows.service';
  *    delivered sale whose stock was never deducted).
  */
 export type InvariantKey =
+  | BranchStockCheckKey
   | 'STOCK_EQUALS_MOVEMENTS'
   | 'CUSTOMER_BALANCE_EQUALS_DOCUMENTS'
   | 'CANCELLED_ORDER_HAS_CANCELLED_AT'
@@ -50,6 +52,7 @@ export class LedgerInvariantsService {
   static async getReport(client: Client = defaultClient): Promise<LedgerInvariantReport> {
     const checks: InvariantCheck[] = [
       await stockEqualsMovements(),
+      ...await branchStockChecks(client),
       await customerBalanceEqualsDocuments(client),
       await cancelledOrdersHaveCancelledAt(client),
       await openRemaindersHaveSettlement(client),

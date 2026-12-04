@@ -1,0 +1,11 @@
+> home-connect@2.4.13 test
+> vitest run
+
+
+ RUN  v4.1.10 D:/User/Documents/HomeConnect-phase2a
+
+[backend] DATABASE_URL=[REDACTED] starting
+ Test Files  461 passed | 45 skipped (506)
+      Tests  3758 passed | 562 skipped (4320)
+   Start at  10:39:02
+   Duration  253.75s (transform 34.85s, setup 9.60s, import 302.77s, tests 49.17s, environment 18.31s)

@@ -1,3 +1,4 @@
+import { BranchStockService } from '../../inventory/branch-stock.service';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
@@ -17,7 +18,7 @@ import {
   StockMovementType,
 } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { NotFoundError, ValidationError } from '../../../lib/errors';
 import {
   businessDateToPrisma,
@@ -104,7 +105,7 @@ export class SalesReturnsService {
 
     try {
       return await runFinancialTransaction(async (tx) => {
-        await verifyAdminPassword(user.userId, input.accountPassword, {
+        await requireCurrentAdmin(user.userId, {
           action: 'RETURN_SALES_ORDER',
           recordType: 'SALES_ORDER',
           recordId: salesOrderId,
@@ -227,7 +228,7 @@ export async function prepareReturn(
 
   preflightStock(preparedLines);
   return {
-    order, actor, settings, processedAt, returnDate, deadline, expired, preparedLines, delivery, subtotalExVat, vatAmount, totalIncVat, baseSubtotalExVat, baseVatAmount, baseTotalIncVat, currentOutstanding, settlement, baseReceivableRelief, baseRefundable, allocations,
+    scope, order, actor, settings, processedAt, returnDate, deadline, expired, preparedLines, delivery, subtotalExVat, vatAmount, totalIncVat, baseSubtotalExVat, baseVatAmount, baseTotalIncVat, currentOutstanding, settlement, baseReceivableRelief, baseRefundable, allocations,
   };
 }
 
@@ -321,23 +322,17 @@ export async function postReturn(
     if (line.item.product?.trackStock && line.disposition === SalesReturnStockDisposition.SELLABLE) {
       const product = await InventoryRepository.findProduct(line.item.product.id, tx);
       if (!product) throw new NotFoundError('Product not found');
-      const before = product.stockQuantity;
-      const after = before + line.quantity;
-      assertStockCeiling(after);
-      const changed = await InventoryRepository.compareAndSetQuantity(product.id, before, after, tx);
-      if (changed.count !== 1) throw new SalesConflictError('Stock changed; retry the return');
-      const movement = await InventoryRepository.createMovement({
-        productId: product.id,
-        movementType: StockMovementType.SALE_RETURN_SELLABLE,
-        quantityChange: line.quantity,
-        quantityBefore: before,
-        quantityAfter: after,
+      const handlingBranchId = BranchStockService.writeBranch(prepared.scope);
+      if (handlingBranchId !== order.branchId) throw new NotFoundError('Select the order branch to handle this return');
+      const original = line.item.stockFulfillments.find(row => row.id === line.fulfillmentId);
+      if (!original) throw new NotFoundError('Original stock deduction not found');
+      const result = await BranchStockService.change(tx, {
+        productId: product.id, branchId: handlingBranchId, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
+        movementType: StockMovementType.SALE_RETURN_SELLABLE, userId: user.userId,
         reason: `Sellable return ${header.returnNumber} / مرتجع صالح للبيع ${header.returnNumber}`,
-        note: line.conditionNote,
-        referenceType: 'SALES_RETURN_ITEM',
-        referenceId: returnItem.id,
-        createdById: user.userId,
-      }, tx);
+        note: line.conditionNote, referenceType: 'SALES_RETURN_ITEM', referenceId: returnItem.id,
+      });
+      const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
       movementId = movement.id;
       await tx.salesReturnItem.update({ where: { id: returnItem.id }, data: { stockMovementId: movement.id } });
       stockResults.push({ itemId: line.item.id, productId: product.id, quantity: line.quantity, before, after, movementId });

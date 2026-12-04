@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { branchFixture } from '../../../test/branch-fixture';
 import { isIsolatedTestDatabase } from '../../../test/database';
-import { daysAgo, FIXTURE_PASSWORD, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
+import { daysAgo, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
 import { CustomerStatementService } from '../../financial/customer-statement/customer-statement.service';
 import { DebtsService } from '../../financial/debts/debts.service';
 import { todayInBusinessTimezone } from '../../financial/domain/business-date';
@@ -26,12 +26,14 @@ async function post(sale: Sale, overrides: Parameters<ReturnPolicyFixture['input
   return result.salesReturn;
 }
 const reverse = async (id: string, overrides: Partial<ReverseReturnInput> = {}, user: { userId: string; role: string } = fx.admin) =>
-  SalesReturnReversalsService.reverse(id, { reason: 'Accountant posted it by mistake', accountPassword: FIXTURE_PASSWORD, ...overrides }, user, {}, await fx.scope());
+  SalesReturnReversalsService.reverse(id, { reason: 'Accountant posted it by mistake', ...overrides }, user, {}, await fx.scope());
 const debtRemaining = async (debtId: string) => (await DebtsService.getDebt(debtId)).remainingBalance;
 async function move(productId: string, type: StockMovementType, change: number) {
+  const branchId = (await fx.scope()).branchIds[0];
   const before = await stock(productId);
   await db.product.update({ where: { id: productId }, data: { stockQuantity: before + change } });
-  await db.stockMovement.create({ data: { productId, movementType: type, quantityChange: change, quantityBefore: before, quantityAfter: before + change, reason: 'Later movement', createdById: fx.admin.userId, createdAt: new Date(Date.now() + 1000) } });
+  await db.productBranchStock.update({ where: { productId_branchId: { productId, branchId } }, data: { quantity: before + change } });
+  await db.stockMovement.create({ data: { productId, branchId, movementType: type, quantityChange: change, quantityBefore: before, quantityAfter: before + change, reason: 'Later movement', createdById: fx.admin.userId, createdAt: new Date(Date.now() + 1000) } });
 }
 
 describeDb('sales return review and reversal (section 12.3)', () => {
@@ -185,7 +187,7 @@ describeDb('sales return review and reversal (section 12.3)', () => {
     const sale = await fx.sale();
     const posted = await post(sale);
     await expect(reverse(posted.id, { cashRefundRecovered: true }, fx.accountant)).rejects.toMatchObject({ statusCode: 403 });
-    await expect(reverse(posted.id, { cashRefundRecovered: true, accountPassword: 'wrong-password' })).rejects.toMatchObject({ statusCode: 401 });
+    await expect(reverse(posted.id, { cashRefundRecovered: true }, { ...fx.accountant, role: 'ADMIN' })).rejects.toMatchObject({ statusCode: 403 });
     const results = await Promise.allSettled([1, 2].map(() => reverse(posted.id, { cashRefundRecovered: true })));
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     expect(await stock(sale.productId)).toBe(0);

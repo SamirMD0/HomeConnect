@@ -8,7 +8,7 @@ vi.mock('../../../lib/prisma', async () => ({ prisma: {
 ...(await import('../../../test/branch-scope-fixture.js')).singleBranchRouteModels(), $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]) }, transactionModel: {}, activityLogModel: {} }));
 
 import { app } from '../../../app';
-const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
+const phase3bScope = { mode: 'single' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
 vi.mock('../../branches/parent-branch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../branches/parent-branch')>()),
   assertRecordInScope: vi.fn().mockResolvedValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
@@ -50,7 +50,7 @@ describe('supplier receiving routes', () => {
   it('registers duplicate-check before the id route and requires supplier plus reference', async () => {
     const url = `/api/v1/inventory/receivings/duplicate-check?supplierId=${supplierId}&referenceNumber=INV-1`;
     expect((await request(app).get(url).set(auth(employee))).status).toBe(200);
-    expect(service.duplicateCheck).toHaveBeenCalledWith({ supplierId, referenceNumber: 'INV-1' }, expect.any(Object), phase3bScope);
+    expect(service.duplicateCheck).toHaveBeenCalledWith({ supplierId, referenceNumber: 'INV-1' }, expect.any(Object), { ...phase3bScope, mode: 'all' });
     expect((await request(app).get('/api/v1/inventory/receivings/duplicate-check').set(auth(employee))).status).toBe(400);
     expect(service.get).not.toHaveBeenCalled();
   });
@@ -88,15 +88,18 @@ describe('supplier receiving routes', () => {
     expect(service.updateMetadata).not.toHaveBeenCalled();
   });
 
-  it('lets an admin void with a reason and a password', async () => {
-    const body = { reason: 'Delivery returned to the supplier', accountPassword: 'secret' };
-    const response = await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send(body);
-    expect(response.status).toBe(200);
+  it('lets an admin void with a reason alone, and drops a password an older client sends', async () => {
+    const body = { reason: 'Delivery returned to the supplier' };
+    for (const extra of [{}, { accountPassword: 'secret' }]) {
+      const response = await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send({ ...body, ...extra });
+      expect(response.status).toBe(200);
+    }
+    expect(JSON.stringify(service.void.mock.calls)).not.toContain('secret');
     expect(service.void).toHaveBeenCalledWith(receivingId, body, expect.objectContaining({ userId: expect.any(String) }), expect.any(Object));
   });
 
-  it('rejects a void with a missing reason or password', async () => {
-    for (const body of [{ accountPassword: 'secret' }, { reason: 'Delivery returned to the supplier' }, { reason: 'bad', accountPassword: 'secret' }]) {
+  it('rejects a void with a missing reason', async () => {
+    for (const body of [{ accountPassword: 'secret' }, { reason: 'bad', accountPassword: 'secret' }]) {
       expect((await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send(body)).status).toBe(400);
     }
     expect(service.void).not.toHaveBeenCalled();

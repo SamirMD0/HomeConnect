@@ -103,6 +103,8 @@ describe('desktop payload parity', () => {
               : undefined,
           {
             credit: { payload: {} },
+            user: { role: 'EMPLOYEE' },
+            overrideReason: '',
             receiptKey: { current: key },
             currency: 'USD',
             customerId: 'customer',

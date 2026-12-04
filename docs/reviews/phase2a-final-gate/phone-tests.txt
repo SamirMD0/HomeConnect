@@ -1,0 +1,11 @@
+> mobile-scanner@2.5.0 test
+> vitest run
+
+
+ RUN  v4.1.10 D:/User/Documents/HomeConnect-phase2a/Mobile Scanner
+
+
+ Test Files  73 passed (73)
+      Tests  531 passed (531)
+   Start at  10:54:08
+   Duration  22.19s (transform 66.78s, setup 0ms, import 90.21s, tests 10.13s, environment 13ms)

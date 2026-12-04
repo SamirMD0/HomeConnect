@@ -1,6 +1,7 @@
 import type { Product, ProductActor, ProductStockStatus } from '../../products/types/product.types';
 
 export type StockMovementType =
+  | 'BRANCH_OPENING' | 'STOCK_PLACEMENT' | 'UNASSIGNED_ADD' | 'UNASSIGNED_REMOVE' | 'UNASSIGNED_WRITE_OFF' | 'TRANSFER_OUT' | 'TRANSFER_IN' | 'TRANSFER_CANCEL'
   | 'OPENING_BALANCE'
   | 'MANUAL_ADD'
   | 'MANUAL_REMOVE'
@@ -15,12 +16,15 @@ export type StockMovementType =
   | 'SALE_RETURN_REVERSAL'
   | 'SERVICE_PART_USED';
 
-export type WiredStockMovementType = Exclude<StockMovementType,
-  'OPENING_BALANCE' | 'PURCHASE_RECEIPT' | 'PURCHASE_RECEIPT_REVERSAL' | 'SALE_FULFILLMENT' | 'SALE_CANCEL_RESTORE' | 'SALE_RETURN_SELLABLE' | 'SALE_RETURN_REVERSAL' | 'SERVICE_PART_USED'>;
+export type WiredStockMovementType = 'MANUAL_ADD' | 'MANUAL_REMOVE' | 'STOCK_COUNT' | 'DAMAGE_LOSS' | 'RETURN_TO_STOCK';
+
+export interface StockView { quantity: number; total: number; unassigned?: number; inTransit?: number; branches: Array<{ branchId: string; name: string; isActive: boolean; quantity: number; openedAt: string | null }> }
 
 export interface StockMovement {
   id: string;
   productId: string;
+  branchId?: string | null;
+  branch?: { id: string; name: string } | null;
   movementType: StockMovementType;
   quantityChange: number;
   quantityBefore: number;
@@ -47,6 +51,7 @@ export interface StockMovement {
 }
 
 export interface ProductInventory {
+  stock?: StockView;
   product: Pick<Product, 'id' | 'sku' | 'name' | 'isActive' | 'trackStock' | 'stockQuantity' | 'lowStockThreshold'> & {
     stockStatus: ProductStockStatus;
   };
@@ -55,6 +60,7 @@ export interface ProductInventory {
 }
 
 export interface InventorySummary {
+  unassignedUnits?: number;
   trackedProducts: number;
   lowStockProducts: number;
   outOfStockProducts: number;
@@ -77,6 +83,8 @@ export interface LowStockProduct {
 export interface PaginationMeta { page: number; pageSize: number; totalItems: number; totalPages: number }
 
 export interface CreateStockMovementInput {
+  stockScope?: 'BRANCH';
+  idempotencyKey?: string;
   movementType: WiredStockMovementType;
   quantity: number;
   expectedBefore: number;
@@ -84,7 +92,6 @@ export interface CreateStockMovementInput {
   note?: string | null;
   referenceType?: string | null;
   referenceId?: string | null;
-  accountPassword?: string;
 }
 
 export interface VerifyOpeningCountInput {
@@ -101,6 +108,7 @@ export interface StockMovementResult {
 }
 
 export interface MovementFilters {
+  branchId?: string;
   productId?: string;
   movementType?: StockMovementType;
   createdById?: string;
@@ -144,7 +152,7 @@ export interface BatchOnboardingInput {
 export type BatchOnboardingSkipReason =
   | 'ALREADY_ONBOARDED'
   | 'PRODUCT_NOT_FOUND'
-  | 'PRODUCT_ARCHIVED';
+  | 'PRODUCT_ARCHIVED' | 'UNASSIGNED_STOCK' | 'BRANCH_HAS_STOCK';
 
 export interface BatchOnboardingSkippedItem {
   productId: string;
@@ -157,7 +165,7 @@ export interface BatchOnboardingValidItem {
 }
 
 export interface BatchOnboardingWrittenItem extends BatchOnboardingValidItem {
-  movementId: string;
+  movementId: string | null;
 }
 
 export interface BatchOnboardingDryRunResult {

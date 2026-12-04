@@ -195,8 +195,8 @@ export function useUpdateProductImport() {
 export function useCommitProductImport() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, decisions, accountPassword }: { id: string; decisions: ProductImportDecision[]; accountPassword?: string }) =>
-      productsApi.commitImport(id, { decisions, accountPassword }),
+    mutationFn: ({ id, decisions }: { id: string; decisions: ProductImportDecision[] }) =>
+      productsApi.commitImport(id, { decisions }),
     onSuccess: () => Promise.all([
       refreshProducts(queryClient),
       queryClient.invalidateQueries({ queryKey: ['categories'] }),

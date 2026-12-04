@@ -5,7 +5,7 @@ import {
   SalesReturnRequestStatus,
 } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin, verifyAdminPassword } from '../../../lib/admin-verification';
 import { AuthorizationError, NotFoundError, ValidationError } from '../../../lib/errors';
 import { prisma } from '../../../lib/prisma';
 import { assertInScope, scopeWhere, writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -80,10 +80,13 @@ export class SalesReturnRequestsService {
       return { outcome: 'REQUESTED', request: serializeRequest(request) };
     };
 
+    const password = input.accountPassword;
+    if (!password) throw new ValidationError('Account password is required');
+
     try {
       return await refreshAfter(runFinancialTransaction(async (tx): Promise<SubmittedReturn> => {
         // Re-read the role: the token may be older than a role change.
-        await verifyAdminPassword(user.userId, input.accountPassword, {
+        await verifyAdminPassword(user.userId, password, {
           action: 'SUBMIT_SALES_RETURN', recordType: 'SALES_ORDER', recordId: salesOrderId,
           ipAddress: context.ipAddress, domainLabel: 'sales order returns',
           allowedRoles: [Role.ACCOUNTANT, Role.EMPLOYEE],
@@ -154,7 +157,7 @@ export class SalesReturnRequestsService {
 
   static async approve(
     id: string,
-    input: { accountPassword: string; reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod },
+    input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod },
     user: SalesMutationUser,
     context: SalesRequestContext,
     scope: BranchScope
@@ -163,7 +166,7 @@ export class SalesReturnRequestsService {
     writeBranch(scope);
     return refreshAfter(runFinancialTransaction(async (tx) => {
       const request = await requirePending(id, scope, tx);
-      await verify(user, input.accountPassword, 'APPROVE_SALES_RETURN_REQUEST', id, context, tx);
+      await verify(user, 'APPROVE_SALES_RETURN_REQUEST', id, context, tx);
       const idempotencyKey = `return-request:${id}`;
       const returnInput = returnSalesOrderSchema.parse({
         ...(request.payload as Prisma.JsonObject),
@@ -171,7 +174,6 @@ export class SalesReturnRequestsService {
         idempotencyKey,
         overrideReturnWindow: Boolean(input.windowOverrideReason),
         windowOverrideReason: input.windowOverrideReason ?? null,
-        accountPassword: 'verified',
       });
       const prepared = await prepareReturn(request.salesOrderId, returnInput, user, scope, { enforceWindow: true }, tx);
       const salesReturn = await postReturn(prepared, returnInput, user, context, {
@@ -184,7 +186,7 @@ export class SalesReturnRequestsService {
 
   static async reject(
     id: string,
-    input: { accountPassword: string; reason: string },
+    input: { reason: string },
     user: SalesMutationUser,
     context: SalesRequestContext,
     scope: BranchScope
@@ -193,7 +195,7 @@ export class SalesReturnRequestsService {
     writeBranch(scope);
     return refreshAfter(runFinancialTransaction(async (tx) => {
       await requirePending(id, scope, tx);
-      await verify(user, input.accountPassword, 'REJECT_SALES_RETURN_REQUEST', id, context, tx);
+      await verify(user, 'REJECT_SALES_RETURN_REQUEST', id, context, tx);
       const actor = await SalesReturnsRepository.findActor(user.userId, tx);
       if (!actor) throw new NotFoundError('User not found');
       await decide(id, SalesReturnRequestStatus.REJECTED, input.reason, actor.fullName, user.userId, null, tx);
@@ -246,8 +248,8 @@ async function decide(
   if (changed.count !== 1) throw new SalesConflictError('This return request was already decided');
 }
 
-function verify(user: SalesMutationUser, password: string, action: string, id: string, context: SalesRequestContext, tx: Prisma.TransactionClient) {
-  return verifyAdminPassword(user.userId, password, {
+function verify(user: SalesMutationUser, action: string, id: string, context: SalesRequestContext, tx: Prisma.TransactionClient) {
+  return requireCurrentAdmin(user.userId, {
     action, recordType: 'SALES_RETURN_REQUEST', recordId: id, ipAddress: context.ipAddress, domainLabel: 'sales order returns',
   }, tx);
 }

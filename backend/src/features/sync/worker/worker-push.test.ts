@@ -18,6 +18,15 @@ describe('worker push', () => {
     request.mockImplementation(async path => path === '/state' ? { lastPcSeq: '100' } : { completed: false });
   });
   const run = () => pushRecords(state, { request }, Date.now() + 10000, deps as PushDependencies);
+  it('resends a full snapshot once when the relay gains branch stock support', async () => {
+    request.mockImplementation(async path => path === '/capabilities' ? { branchStock: true } : path === '/state' ? { lastPcSeq: '5' } : { completed: false });
+    await run();
+    expect(request).toHaveBeenCalledWith('/snapshot/begin', expect.anything());
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ branchStockSupported: true, snapshotDone: false }));
+    state.branchStockSupported = true; request.mockClear();
+    await run();
+    expect(request.mock.calls.some(call => call[0] === '/snapshot/begin')).toBe(false);
+  });
   it('takes max sequence before enumeration, stages all pages with that cursor, then acknowledges completion', async () => {
     state.snapshotDone = false;
     await run();
@@ -31,7 +40,7 @@ describe('worker push', () => {
   });
   it('advances delta cursor only after relay 200', async () => {
     deps.feed.mockResolvedValue({ records: [], nextSeq: '9', hasMore: false });
-    request.mockRejectedValueOnce(new RelayFailure(503));
+    request.mockImplementation(async path => { if (path === '/records') throw new RelayFailure(503); return {}; });
     await expect(run()).rejects.toThrow();
     expect(deps.save).not.toHaveBeenCalled();
     request.mockResolvedValue({});

@@ -1,3 +1,4 @@
+import { deviceStockProjection, selectedBranchProduct } from '@shared/branch-stock-projection';
 import type { LocalDb, SqlValue } from './local-db';
 import { normalizeScanCode } from '@shared/scan-code';
 import { cloudReport, reportAtPath } from './cloud-figures';
@@ -45,7 +46,11 @@ export class CloudDataSource {
         `SELECT data FROM records WHERE entity=? AND ${scope}${where ? ' AND (' + where + ')' : ''} ORDER BY ${order}${limit === undefined ? '' : ' LIMIT ? OFFSET ?'}`,
         [entity, ...branches, ...values, ...(limit === undefined ? [] : [limit, offset])]
       );
-      return rows.map((row) => JSON.parse(row.data));
+      return rows.map((row) => {
+        const value = JSON.parse(row.data);
+        if (entity !== 'product') return value;
+        return selectedBranchProduct(deviceStockProjection(value, this.branchIds, this.role), selected ?? (branches.length === 1 ? branches[0]! : null));
+      });
     };
     const detail = async (entity: string, id: string) => {
       const row = (await query(entity, "id=? OR json_extract(data,'$.id')=?", [id, id]))[0];

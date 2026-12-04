@@ -7,6 +7,7 @@
  * Stock is one shared quantity per product; nothing here is per-branch.
  */
 
+import { hasBranchStockSnapshot, STOCK_SYNC_MESSAGE } from '@shared/branch-stock-projection';
 export type MovementType =
   | 'MANUAL_ADD'
   | 'MANUAL_REMOVE'
@@ -25,7 +26,7 @@ export const movementLabels: Record<MovementType, string> = {
   RETURN_TO_STOCK: 'Return to stock',
 };
 
-/** Need ADMIN and the account password on the server. */
+/** Need ADMIN on the server. */
 export const guardedMovementTypes: MovementType[] = ['MANUAL_REMOVE', 'STOCK_COUNT', 'DAMAGE_LOSS'];
 
 export function movementTypesFor(role: string | undefined): MovementType[] {
@@ -40,12 +41,13 @@ export function movementAfter(type: MovementType, before: number, quantity: numb
 }
 
 export interface MovementPayload {
+  stockScope: 'BRANCH';
+  idempotencyKey?: string;
   movementType: MovementType;
   quantity: number;
   expectedBefore: number;
   reason: string;
   note: string | null;
-  accountPassword?: string;
 }
 
 export function parseWholeQuantity(value: string, allowZero: boolean): number {
@@ -69,34 +71,31 @@ export function buildMovementPayload(input: {
   expectedBefore: number;
   reason: string;
   note: string;
-  password: string;
 }): MovementPayload {
   const quantity = parseWholeQuantity(input.quantity, input.type === 'STOCK_COUNT');
   const reason = input.reason.trim();
   if (!reason) throw new Error('Reason is required.');
   if (reason.length > 1000) throw new Error('Reason is too long.');
-  const guarded = guardedMovementTypes.includes(input.type);
-  if (guarded && !input.password) throw new Error('Enter your account password.');
   const after = movementAfter(input.type, input.expectedBefore, quantity);
   if (after < 0)
     throw new Error(`Cannot remove ${quantity}; only ${input.expectedBefore} in stock.`);
   if (input.type === 'STOCK_COUNT' && after === input.expectedBefore)
     throw new Error('The count matches the current stock. Nothing to change.');
   return {
+    stockScope: 'BRANCH' as const,
     movementType: input.type,
     quantity,
     expectedBefore: input.expectedBefore,
     reason,
     note: input.note.trim() || null,
-    ...(guarded ? { accountPassword: input.password } : {}),
   };
 }
 
 /**
  * The same change, queued for the shop PC over the cloud. No expectedBefore:
  * the phone's copy can be minutes old, so the PC applies the change to its
- * own current stock (a count sets the total). No password: an admin phone's
- * PIN confirms it, and the PC still refuses staff for guarded changes.
+ * own current stock (a count sets the total). An admin phone's PIN confirms
+ * it, and the PC still refuses staff for guarded changes.
  */
 export function buildCloudMovementPayload(input: {
   productId: string;
@@ -111,6 +110,7 @@ export function buildCloudMovementPayload(input: {
   if (reason.length > 1000) throw new Error('Reason is too long.');
   return {
     productId: input.productId,
+    stockScope: 'BRANCH' as const,
     movementType: input.type,
     quantity,
     reason,
@@ -124,11 +124,12 @@ export function englishMessage(message: string): string {
 }
 
 export function isStaleStockMessage(message: string): boolean {
-  return /^Stock changed from expected/i.test(message);
+  return /^Stock changed/i.test(message);
 }
 
+/** Only a PC older than this app still asks for the account password. */
 export function isAccountPasswordMessage(message: string): boolean {
-  return /^(Account password|Too many failed correction password)/i.test(message);
+  return /^Account password/i.test(message);
 }
 
 // ---------------------------------------------------------------- stock count
@@ -136,6 +137,7 @@ export function isAccountPasswordMessage(message: string): boolean {
 export type CountLineStatus = 'pending' | 'done' | 'matched' | 'conflict' | 'error';
 
 export interface CountLine {
+  stockScope?: 'BRANCH';
   productId: string;
   name: string;
   sku: string;
@@ -161,9 +163,10 @@ export function initialCount(): CountForm {
 /** A scan of a new product adds it with count 1; a repeat scan adds 1. */
 export function addCountScan(
   form: CountForm,
-  product: { id: string; name: string; sku: string; stockQuantity: number; trackStock: boolean }
+  product: { id: string; name: string; sku: string; stockQuantity: number; trackStock: boolean; branchQuantities?: unknown[]; stock?: unknown }
 ): CountForm {
   if (!product.trackStock) throw new Error(`${product.name} does not track stock.`);
+  if (!hasBranchStockSnapshot(product)) throw new Error(STOCK_SYNC_MESSAGE);
   const existing = form.lines.find((line) => line.productId === product.id);
   if (existing) {
     if (existing.status === 'done' || existing.status === 'matched')
@@ -177,6 +180,7 @@ export function addCountScan(
     lines: [
       {
         productId: product.id,
+        stockScope: 'BRANCH',
         name: product.name,
         sku: product.sku,
         expected: product.stockQuantity,
@@ -241,17 +245,17 @@ export function linesToSubmit(form: CountForm): CountLine[] {
   );
 }
 
-export function countPayload(form: CountForm, line: CountLine, password: string): MovementPayload {
+export function countPayload(form: CountForm, line: CountLine): MovementPayload {
+  if (line.stockScope !== 'BRANCH') throw new Error(STOCK_SYNC_MESSAGE);
   const reason = form.reason.trim();
   if (!reason) throw new Error('Reason is required.');
-  if (!password) throw new Error('Enter your account password.');
   return {
+    stockScope: 'BRANCH' as const,
     movementType: 'STOCK_COUNT',
     quantity: line.counted,
     expectedBefore: line.expected,
     reason,
     note: form.note.trim() || null,
-    accountPassword: password,
   };
 }
 

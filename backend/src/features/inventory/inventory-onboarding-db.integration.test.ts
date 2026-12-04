@@ -1,3 +1,4 @@
+import { branchFixture } from '../../test/branch-fixture';
 import { Role, StockMovementType } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { config } from 'dotenv';
@@ -16,6 +17,8 @@ describeDatabase('batch inventory onboarding database contract', () => {
       import('./inventory.repository.js'),
       import('../service/products/products.repository.js'),
     ]);
+    const branchId = await branchFixture(prisma);
+    const context = { branchScope: { mode: 'single' as const, branchIds: [branchId] } };
     const adminId = randomUUID();
     const scaleProducts = Array.from({ length: 100 }, (_, index) => ({
       id: randomUUID(),
@@ -53,12 +56,13 @@ describeDatabase('batch inventory onboarding database contract', () => {
       });
       await prisma.stockMovement.create({
         data: {
-          productId: alreadyId, movementType: StockMovementType.OPENING_BALANCE,
+          productId: alreadyId, branchId, movementType: StockMovementType.OPENING_BALANCE,
           quantityChange: 9, quantityBefore: 0, quantityAfter: 9,
           reason: 'Existing opening balance', createdById: adminId,
         },
       });
 
+      await prisma.productBranchStock.create({ data: { productId: alreadyId, branchId, quantity: 9, openedAt: new Date(), openedById: adminId } });
       const firstPage = await InventoryRepository.listPendingOnboarding({ search: 'CPRW3', page: 1, pageSize: 50 });
       const secondPage = await InventoryRepository.listPendingOnboarding({ search: 'CPRW3', page: 2, pageSize: 50 });
       expect(firstPage.total).toBe(101);
@@ -76,7 +80,7 @@ describeDatabase('batch inventory onboarding database contract', () => {
       const startedAt = Date.now();
       const scaleResult = await InventoryService.batchVerifyOpeningCount({
         items: scaleProducts.map((product, index) => ({ productId: product.id, openingCount: index === 0 ? 0 : index })),
-      }, { userId: adminId, role: Role.ADMIN });
+      }, { userId: adminId, role: Role.ADMIN }, context);
       expect(Date.now() - startedAt).toBeLessThan(5_000);
       expect(scaleResult).toMatchObject({ dryRun: false, counts: { written: 100, skipped: 0 } });
       if (scaleResult.dryRun) throw new Error('Expected a write result');
@@ -108,7 +112,7 @@ describeDatabase('batch inventory onboarding database contract', () => {
           { productId: archivedId, openingCount: 2 },
           { productId: randomUUID(), openingCount: 3 },
         ],
-      }, { userId: adminId, role: Role.ADMIN });
+      }, { userId: adminId, role: Role.ADMIN }, context);
       expect(skipped.skipped.map((item) => item.reason)).toEqual(['ALREADY_ONBOARDED', 'PRODUCT_ARCHIVED', 'PRODUCT_NOT_FOUND']);
       expect({
         product: await prisma.product.findUniqueOrThrow({ where: { id: alreadyId } }),
@@ -118,15 +122,16 @@ describeDatabase('batch inventory onboarding database contract', () => {
       const overlapping = await Promise.allSettled([
         InventoryService.batchVerifyOpeningCount({
           items: [{ productId: overlapId, openingCount: 4 }],
-        }, { userId: adminId, role: Role.ADMIN }),
+        }, { userId: adminId, role: Role.ADMIN }, context),
         InventoryService.batchVerifyOpeningCount({
           items: [{ productId: overlapId, openingCount: 4 }],
-        }, { userId: adminId, role: Role.ADMIN }),
+        }, { userId: adminId, role: Role.ADMIN }, context),
       ]);
       expect(overlapping.some((result) => result.status === 'fulfilled')).toBe(true);
       expect(await prisma.stockMovement.count({ where: { productId: overlapId, movementType: StockMovementType.OPENING_BALANCE } })).toBe(1);
     } finally {
       await prisma.stockMovement.deleteMany({ where: { productId: { in: allProductIds } } });
+      await prisma.productBranchStock.deleteMany({ where: { productId: { in: allProductIds } } });
       await prisma.product.deleteMany({ where: { id: { in: allProductIds } } });
       await prisma.adminVerificationLog.deleteMany({ where: { userId: adminId } });
       await prisma.user.deleteMany({ where: { id: adminId } });

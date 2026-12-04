@@ -1,6 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import { StockScopeNote, useStockBranch } from './BranchStock';
 import { Modal } from '../../../components/ui/Modal';
 import { useVerifyOpeningCount } from '../hooks/useInventory';
 
@@ -22,6 +23,7 @@ export function validateOpeningCountForm(
 }
 
 export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productName, open, onClose }) => {
+  const scope = useStockBranch();
   const mutation = useVerifyOpeningCount();
   const [verifiedCount, setVerifiedCount] = useState<number | ''>('');
   const [reason, setReason] = useState('Physical opening count / جرد افتتاحي فعلي');
@@ -41,6 +43,7 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
   if (!open) return null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!scope.canWrite) return;
     const parsedCount = verifiedCount === '' ? Number.NaN : verifiedCount;
     const nextErrors = validateOpeningCountForm(parsedCount, reason);
     setErrors(nextErrors);
@@ -63,13 +66,14 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
 
   return <Modal isOpen onClose={onClose} title="Verify Opening Count / تأكيد الجرد الافتتاحي" description={productName}>
     <form onSubmit={submit} className="space-y-4">
+      <StockScopeNote />
       {serverError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" dir="auto">{serverError}</p>}
       <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">Physically count this product before confirming. Zero is valid for an empty shelf / عدّ هذا المنتج فعليًا قبل التأكيد. الصفر صالح للرف الفارغ.</p>
       <label className="block text-sm font-semibold text-slate-700">Verified count / الجرد المؤكد<input aria-label="Verified count / الجرد المؤكد" type="number" min="0" step="1" value={verifiedCount} onChange={(event) => setVerifiedCount(event.target.value === '' ? '' : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />{errors.verifiedCount && <span className="mt-1 block text-xs text-red-600">{errors.verifiedCount}</span>}</label>
       <div className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-center text-lg font-bold tabular-nums">0 → {verifiedCount === '' ? '—' : verifiedCount}</div>
       <label className="block text-sm font-semibold text-slate-700">Reason / السبب<textarea dir="auto" value={reason} onChange={(event) => setReason(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" />{errors.reason && <span className="mt-1 block text-xs text-red-600">{errors.reason}</span>}</label>
       <label className="block text-sm font-semibold text-slate-700">Note (optional) / ملاحظة (اختياري)<textarea dir="auto" value={note} onChange={(event) => setNote(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" /></label>
-      <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2">Cancel</button><button disabled={mutation.isPending} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{mutation.isPending ? 'Verifying…' : 'Verify Opening Count'}</button></div>
+      <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2">Cancel</button><button disabled={!scope.canWrite || mutation.isPending} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{mutation.isPending ? 'Verifying…' : 'Verify Opening Count'}</button></div>
     </form>
   </Modal>;
 };

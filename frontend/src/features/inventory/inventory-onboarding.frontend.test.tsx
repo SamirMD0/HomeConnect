@@ -1,4 +1,6 @@
-import { renderToStaticMarkup } from 'react-dom/server';
+import { BranchScopeContext } from '../branches/scope/BranchScopeProvider';
+import { renderToStaticMarkup as renderMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { InventoryOnboardingOutcome, InventoryOnboardingPreview } from './components/InventoryOnboardingPreview';
@@ -32,6 +34,7 @@ vi.mock('./hooks/useInventory', () => ({
     isError: false,
   }),
   useBatchOnboarding: () => ({ mutateAsync: mutation, isPending: false }),
+  useStockMovements: () => ({ data: { items: [], pagination: { page: 1, totalPages: 1 } }, isLoading: false, isError: false }),
   useInventorySummary: () => ({ data: { trackedProducts: 96, lowStockProducts: 2, outOfStockProducts: 1, movementsToday: 3, recentMovements: [] }, isLoading: false }),
   useLowStockProducts: () => ({ data: { items: [], pagination: { page: 1, pageSize: 25, totalItems: 3, totalPages: 1 } } }),
 }));
@@ -174,3 +177,8 @@ describe('inventory onboarding frontend', () => {
     expect(html).toContain('309</span>');
   });
 });
+
+function renderToStaticMarkup(node: ReactNode) {
+  const branch = { id: 'branch-a', name: 'Fixture branch A', code: 'A', isActive: true, address: null, phone: null };
+  return renderMarkup(<BranchScopeContext.Provider value={{ ready: true, branches: [branch], selectedBranch: branch, selection: { kind: 'branch', branchId: branch.id }, select: () => undefined }}>{node}</BranchScopeContext.Provider>);
+}

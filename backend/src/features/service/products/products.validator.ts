@@ -1,5 +1,6 @@
 import { Currency, LabelBarcodeSource, PricingCalculationMode } from '@prisma/client';
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../../validators/ignored-account-password';
 import { compareMoney } from '../../financial/domain/money';
 import { isDecimalAtMost } from '../../../validators/decimal-bounds';
 import { userTextSchema } from '../../../validators/user-text';
@@ -104,18 +105,6 @@ const productValues = {
   }).strict()).max(MAX_PRODUCT_FEATURES).transform(normalizeProductPricingCardFeatures).optional(),
 };
 
-const accountPassword = z.string().min(1, 'Account password is required').optional();
-
-function validatePricingCardPassword(values: { featureHighlights?: unknown; pricingCardTemplateId?: unknown; accountPassword?: string }, context: z.RefinementCtx) {
-  const changesPricingCardConfiguration = values.featureHighlights !== undefined || values.pricingCardTemplateId !== undefined;
-  if (changesPricingCardConfiguration && !values.accountPassword) {
-    context.addIssue({ code: 'custom', path: ['accountPassword'], message: 'Account password is required' });
-  }
-  if (!changesPricingCardConfiguration && values.accountPassword !== undefined) {
-    context.addIssue({ code: 'custom', path: ['accountPassword'], message: 'Account password is only accepted with pricing-card assignments or feature highlights' });
-  }
-}
-
 export const productSkuSchema = z.string().trim().toUpperCase().min(4).max(32)
   .regex(PRODUCT_SKU_PATTERN, 'SKU may contain only uppercase letters, numbers, and hyphens');
 
@@ -138,13 +127,12 @@ export const createProductSchema = z.object({
   ...productTaxValues,
   trackStock: z.boolean().optional(),
   lowStockThreshold: z.number().int('Low stock threshold must be an integer').min(0).nullable().optional(),
-  accountPassword,
+  accountPassword: ignoredAccountPassword,
 }).strict().superRefine((values, context) => {
   validateDiscount(values, context);
   validateCustomPricing(values, context);
   validateLabelBarcodeSource(values, context);
   validateCurrencyMoney(values, context);
-  validatePricingCardPassword(values, context);
 });
 
 export const updateProductSchema = z
@@ -163,30 +151,29 @@ export const updateProductSchema = z
     specifications: productValues.specifications,
     specificationNotes: productValues.specificationNotes,
     featureHighlights: productValues.featureHighlights,
-    accountPassword,
+    accountPassword: ignoredAccountPassword,
   })
   // Strict so that a pricing field posted here is a 400 rather than a silent
   // strip. Cost and the pricing percentages belong to updateProductPricingSchema,
-  // which keeps the admin-password guard; this endpoint must never look like a
+  // which is admin-only; this endpoint must never look like a
   // way around it.
   .strict()
   .superRefine((values, context) => {
     validateDiscount(values, context);
-    validatePricingCardPassword(values, context);
-  });
+    });
 
 export const updateProductFeaturesSchema = z.object({
   featureHighlights: productValues.featureHighlights.unwrap(),
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 }).strict();
 
 /**
  * Archive and restore stay in the strict tier: they are destructive-adjacent and
- * still demand an explicit justification and an admin password re-check.
+ * still demand an explicit justification and a fresh check that the user is an admin.
  */
 export const productActionSchema = z.object({
   reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }),
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 });
 
 export const normalizeProductBrandsSchema = z.object({
@@ -264,7 +251,7 @@ export const updateProductPricingSchema = z.object({
   ...productPricingValues,
   ...productTaxValues,
   reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }),
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 }).strict().superRefine((values, context) => {
   const fields = Object.keys(values).filter((field) => !['reason', 'accountPassword'].includes(field));
   if (fields.length === 0) context.addIssue({ code: 'custom', message: 'At least one pricing field is required' });
@@ -356,7 +343,7 @@ const labelSecretOverrideFields = {
   hiddenPricingPresetId: z.string().uuid(),
   encodingPresetId: z.string().uuid(),
   manualDiscountStages: z.array(z.number().int().min(1).max(99)).min(1).max(12).optional(),
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 };
 
 export const productLabelOverrideSchema = z.object(labelSecretOverrideFields).strict();

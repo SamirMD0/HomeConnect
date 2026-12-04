@@ -202,7 +202,8 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
       ) : (
         <>
           <ReportTotals items={summariesFor(slice, report.data.data.summary)} />
-          {slice === 'suppliers-aging' && <SupplierAgingSummary summary={report.data.data.summary} />}
+          {slice === 'inventory-valuation' && <section className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="font-semibold">In transit — outside on-hand / بالطريق — خارج المتوفر</h2><ul className="mt-3 divide-y divide-slate-100 text-sm">{report.data.data.inTransit?.map((line, index) => <li key={`${line.transfer.id}-${line.productId}-${index}`} className="flex flex-wrap justify-between gap-2 py-2"><span><bdi>{line.product.name}</bdi> · <bdi>{line.transfer.fromBranch.name}</bdi> → <bdi>{line.transfer.toBranch.name}</bdi> · <Link className="text-brand-700 underline" to={`/inventory/transfers/${line.transfer.id}`}>{line.transfer.number}</Link></span><strong className="tabular-nums">{line.quantity}</strong></li>)}</ul>{!report.data.data.inTransit?.length && <p className="mt-2 text-sm text-slate-500">No goods in transit / لا بضاعة بالطريق</p>}</section>}
+          {slice === 'suppliers-aging'  && <SupplierAgingSummary summary={report.data.data.summary} />}
           {slice === 'cash-flow' && <CashByMethod summary={report.data.data.summary} />}
           {slice === 'inventory-movements' && (
             <StockMovementsByTypeChart data={movementSummaryRows(report.data.data.summary.movementsByType)} />

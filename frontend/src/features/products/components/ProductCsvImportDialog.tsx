@@ -92,7 +92,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const [classificationFamilies, setClassificationFamilies] = useState<Record<number, string>>({});
   const [classificationDirty, setClassificationDirty] = useState(false);
   const [decisions, setDecisions] = useState<Record<number, ProductImportDecision>>({});
-  const [accountPassword, setAccountPassword] = useState('');
   const [error, setError] = useState('');
 
   const reset = () => {
@@ -102,7 +101,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     setPreview(null);
     setMappings({});
     setDecisions({});
-    setAccountPassword('');
     setError('');
     setClassificationFamilies({});
     setClassificationDirty(false);
@@ -173,14 +171,10 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const allConflictsResolved =
     !hasPendingCategoryMappings &&
     conflictRows.every((row) => validProductImportDecision(row, decisions[row.rowNumber]));
-  const needsPassword = Object.values(decisions).some(
-    (decision) => decision.inventoryAction === 'RECONCILE'
-  );
   const canCommit = Boolean(
     preview &&
     invalidRows.length === 0 &&
-    allConflictsResolved &&
-    (!needsPassword || accountPassword.trim())
+    allConflictsResolved
   );
 
   const commit = async () => {
@@ -190,7 +184,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
       const result = await commitImport.mutateAsync({
         id: preview.id,
         decisions: Object.values(decisions),
-        accountPassword: accountPassword || undefined,
       });
       toast.success(
         `Import complete: ${result.summary.created} created, ${result.summary.merged} merged`
@@ -511,17 +504,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
               </details>
             )}
 
-            {needsPassword && (
-              <label className="block max-w-md text-sm font-medium text-slate-700">
-                Account password for stock reconciliation
-                <input
-                  className={`${control} mt-1`}
-                  type="password"
-                  value={accountPassword}
-                  onChange={(event) => setAccountPassword(event.target.value)}
-                />
-              </label>
-            )}
           </>
         )}
       </div>

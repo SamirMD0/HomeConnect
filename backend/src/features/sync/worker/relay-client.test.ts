@@ -1,5 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkerRelay } from './relay-client';
+describe('branch stock rollout', () => {
+  const product = { stockQuantity: 14, unassignedQuantity: 2, inTransitQuantity: 3,
+    branchQuantities: [{ branchId: 'a', quantity: 14 }], inventory: { recentMovements: [{ branchId: 'a', quantityAfter: 14 }] } };
+  it.each([undefined, {}, { branchStock: false }])('new PC sends only legacy stock until an affirmative capability reply: %j', async reply => {
+    const fetcher = vi.fn(async (url: any) => new Response(JSON.stringify(url.endsWith('/capabilities') ? reply ?? {} : {}), { status: reply === undefined && url.endsWith('/capabilities') ? 404 : 200 }));
+    const relay = new WorkerRelay('https://relay.example', 'secret', Date.now() + 120000, fetcher);
+    await relay.request('/capabilities').catch(() => {});
+    await relay.request('/records', { records: [{ entity: 'product', data: product }] });
+    const data = JSON.parse((fetcher.mock.calls[1] as any)[1].body).records[0].data;
+    expect(data).toEqual({ stockQuantity: 14, inventory: { recentMovements: [] } });
+  });
+  it('new PC sends branch quantities only to a relay advertising branch stock', async () => {
+    const fetcher = vi.fn(async () => new Response('{"branchStock":true}'));
+    const relay = new WorkerRelay('https://relay.example', 'secret', Date.now() + 120000, fetcher);
+    await relay.request('/capabilities');
+    await relay.request('/snapshot/page', { records: [{ entity: 'product', data: product }] });
+    expect(JSON.parse((fetcher.mock.calls[1] as any)[1].body).records[0].data).toEqual(product);
+  });
+});
 describe('relay batch size', () => {
   it('splits large record batches and acknowledges only after every part succeeds', async () => {
     const fetcher = vi.fn().mockImplementation(async () => new Response('{}'));

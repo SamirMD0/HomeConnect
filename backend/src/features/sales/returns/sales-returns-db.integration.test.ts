@@ -22,7 +22,7 @@ import { financialLedgerQuerySchema } from '../../financial/ledger/financial-led
 import { DebtsService } from '../../financial/debts/debts.service';
 import { PaymentsService } from '../../financial/payments/payments.service';
 import { CustomerStatementService } from '../../financial/customer-statement/customer-statement.service';
-const phase3bScope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(prisma)] });
+const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
 
 const runDatabaseTests = process.env.RUN_SALES_RETURN_DB_TESTS === '1' && Boolean(process.env.DATABASE_URL);
@@ -71,7 +71,7 @@ describeDatabase('atomic sales return database integration', () => {
     expect(first.cashRefund?.amount).toBe('50.00');
     expect(await prisma.salesReturn.count({ where: { salesOrderId: fixture.orderId } })).toBe(1);
     expect(await prisma.salesReturnReceivableAllocation.count({ where: { debtId: fixture.debtId } })).toBe(1);
-    expect(await prisma.stockMovement.count({ where: { referenceType: 'SALES_RETURN_ITEM' } })).toBe(1);
+    expect(await prisma.stockMovement.count({ where: { productId: fixture.productId, referenceType: 'SALES_RETURN_ITEM' } })).toBe(1);
     expect((await prisma.product.findUniqueOrThrow({ where: { id: fixture.productId } })).stockQuantity).toBe(10);
     expect((await prisma.salesOrder.findUniqueOrThrow({ where: { id: fixture.orderId } })).fulfillmentStatus).toBe(SalesOrderFulfillmentStatus.RETURNED);
     expect((await prisma.debt.findUniqueOrThrow({ where: { id: fixture.debtId } })).status).toBe('PAID');
@@ -204,6 +204,7 @@ describeDatabase('atomic sales return database integration', () => {
   it.each([[1, 1, 1], [2, 1], [1, 2]])('reverses LBP and base snapshots exactly across quantity sequence %j', async (...quantities) => {
     const fixture = await createFixture();
     await prisma.product.update({ where: { id: fixture.productId }, data: { stockQuantity: 7 } });
+    await prisma.productBranchStock.update({ where: { productId_branchId: { productId: fixture.productId, branchId: await branchFixture(prisma) } }, data: { quantity: 7 } });
     await prisma.stockMovement.updateMany({ where: { productId: fixture.productId, movementType: StockMovementType.SALE_FULFILLMENT }, data: { quantityChange: -3, quantityAfter: 7 } });
     await prisma.salesOrderStockFulfillment.update({ where: { id: fixture.fulfillmentId }, data: { quantity: 3 } });
     await prisma.salesOrder.update({ where: { id: fixture.orderId }, data: {
@@ -294,13 +295,15 @@ async function createFixture(): Promise<Fixture> {
   const saleMovementId = randomUUID();
   const fulfillmentId = randomUUID();
   const today = businessDateToPrisma(todayInBusinessTimezone());
+  const branchId = await branchFixture(prisma);
 
   await prisma.user.create({ data: { id: userId, username: `return-${userId}`, password: await bcrypt.hash('correct-password', 4), fullName: 'Return Test Admin', role: 'ADMIN' } });
   await prisma.customer.create({ data: { branchId: await branchFixture(prisma), id: customerId, name: 'Return Test Customer', phone: `return-${customerId}`, createdBy: userId } });
   await prisma.product.create({ data: { id: productId, sku: `RET-${productId}`, name: 'Return Test Product', model: 'RET-1', trackStock: true, stockQuantity: 8, createdById: userId } });
+  await prisma.productBranchStock.create({ data: { productId, branchId, quantity: 8, openedAt: today, openedById: userId } });
   await prisma.stockMovement.createMany({ data: [
-    { id: openingMovementId, productId, movementType: StockMovementType.OPENING_BALANCE, quantityChange: 10, quantityBefore: 0, quantityAfter: 10, reason: 'Return fixture opening', createdById: userId },
-    { id: saleMovementId, productId, movementType: StockMovementType.SALE_FULFILLMENT, quantityChange: -2, quantityBefore: 10, quantityAfter: 8, reason: 'Return fixture sale', referenceType: 'SALES_ORDER_ITEM', referenceId: itemId, createdById: userId },
+    { id: openingMovementId, productId, branchId, movementType: StockMovementType.OPENING_BALANCE, quantityChange: 10, quantityBefore: 0, quantityAfter: 10, reason: 'Return fixture opening', createdById: userId },
+    { id: saleMovementId, productId, branchId, movementType: StockMovementType.SALE_FULFILLMENT, quantityChange: -2, quantityBefore: 10, quantityAfter: 8, reason: 'Return fixture sale', referenceType: 'SALES_ORDER_ITEM', referenceId: itemId, createdById: userId },
   ] });
   await prisma.debt.create({ data: { branchId: await branchFixture(prisma), id: debtId, customerId, description: 'Return fixture receivable', originalAmount: '50.00', baseOriginalAmount: '50.00', dueDate: today, createdById: userId } });
   await prisma.salesOrder.create({ data: { branchId: await branchFixture(prisma),
@@ -340,6 +343,7 @@ async function cleanup(fixture: Fixture) {
   await prisma.paymentAllocation.deleteMany({ where: { payment: { createdById: fixture.userId } } });
   await prisma.payment.deleteMany({ where: { createdById: fixture.userId } });
   await prisma.debt.deleteMany({ where: { id: fixture.debtId } });
+  await prisma.productBranchStock.deleteMany({ where: { productId: fixture.productId } });
   await prisma.product.deleteMany({ where: { id: fixture.productId } });
   await prisma.customer.deleteMany({ where: { id: fixture.customerId } });
   await prisma.adminVerificationLog.deleteMany({ where: { userId: fixture.userId } });

@@ -1,4 +1,5 @@
 import { Role, StockMovementType } from '@prisma/client';
+import type { BranchScope } from '../branches/branch-scope';
 
 export const INVENTORY_QUANTITY_LIMIT = 100_000;
 
@@ -28,11 +29,15 @@ export interface InventoryUser {
 }
 
 export interface InventoryRequestContext {
+  branchScope?: BranchScope;
+  phoneAction?: boolean;
   requestId?: string | null;
   ipAddress?: string | null;
 }
 
 export interface StockMovementBaseInput {
+  stockScope?: 'BRANCH';
+  idempotencyKey?: string;
   quantity: number;
   expectedBefore?: number;
   reason: string;
@@ -41,12 +46,7 @@ export interface StockMovementBaseInput {
   referenceId?: string | null;
 }
 
-export interface GuardedStockMovementInput extends StockMovementBaseInput {
-  /** Required unless a paired admin phone's PIN confirmed the cloud action. */
-  accountPassword?: string;
-}
-
-export interface StockCountInput extends Omit<GuardedStockMovementInput, 'quantity'> {
+export interface StockCountInput extends Omit<StockMovementBaseInput, 'quantity'> {
   targetTotal: number;
 }
 
@@ -57,6 +57,7 @@ export interface VerifyOpeningCountInput {
 }
 
 export interface MovementListInput {
+  branchId?: string;
   productId?: string;
   movementType?: StockMovementType;
   createdById?: string;
@@ -105,6 +106,8 @@ export interface BatchVerifyOpeningCountInput {
 }
 
 export type BatchOnboardingSkipReason =
+  | 'UNASSIGNED_STOCK'
+  | 'BRANCH_HAS_STOCK'
   | 'ALREADY_ONBOARDED'
   | 'PRODUCT_NOT_FOUND'
   | 'PRODUCT_ARCHIVED';
@@ -120,7 +123,7 @@ export interface BatchOnboardingValidItem {
 }
 
 export interface BatchOnboardingWrittenItem extends BatchOnboardingValidItem {
-  movementId: string;
+  movementId: string | null;
 }
 
 export interface BatchOnboardingDryRunResult {

@@ -80,6 +80,9 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
   it('asks staff for their own password and refuses a window override', async () => {
     const sale = await fx.sale();
     await expect(submit(sale, fx.accountant, { accountPassword: 'wrong-password' })).rejects.toMatchObject({ statusCode: 401 });
+    for (const user of [fx.accountant, fx.employee]) {
+      await expect(submit(sale, user, { accountPassword: undefined })).rejects.toThrow('Account password is required');
+    }
     await expect(submit(sale, fx.employee, { overrideReturnWindow: true, windowOverrideReason: 'Please allow it' })).rejects.toMatchObject({ statusCode: 403 });
     // A token that still says ADMIN is not enough: the stored role is checked.
     await expect(submit(sale, { userId: fx.accountant.userId, role: 'ADMIN' })).rejects.toMatchObject({ statusCode: 403 });
@@ -92,8 +95,10 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
     if (requested.outcome !== 'REQUESTED') throw new Error('expected a request');
     const id = requested.request.id;
     const approve = async (user: { userId: string; role: string }, extra: object = {}) =>
-      SalesReturnRequestsService.approve(id, { accountPassword: FIXTURE_PASSWORD, ...extra }, user, {}, await fx.scope());
+      SalesReturnRequestsService.approve(id, extra, user, {}, await fx.scope());
     await expect(approve(fx.accountant)).rejects.toMatchObject({ statusCode: 403 });
+    // A token that still says ADMIN is not enough: the stored role is checked.
+    await expect(approve({ ...fx.employee, role: 'ADMIN' })).rejects.toMatchObject({ statusCode: 403 });
     const approved = await approve(fx.admin, { reason: 'Checked the unit' });
     expect(approved.request).toMatchObject({ status: 'APPROVED', decisionReason: 'Checked the unit', salesReturn: { id: approved.salesReturn.id } });
     expect(approved.salesReturn).toMatchObject({ receivableReliefAmount: '150.00', refundableAmount: '50.00', reviewStatus: 'NOT_REQUIRED', processedByRole: 'ADMIN' });
@@ -109,7 +114,7 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
     if (requested.outcome !== 'REQUESTED') throw new Error('expected a request');
     expect(requested.request.approvalReasons).toEqual(['AFTER_TWO_DAYS', 'WINDOW_EXPIRED']);
     const id = requested.request.id;
-    const approve = async (extra: object) => SalesReturnRequestsService.approve(id, { accountPassword: FIXTURE_PASSWORD, ...extra }, fx.admin, {}, await fx.scope());
+    const approve = async (extra: object) => SalesReturnRequestsService.approve(id, extra, fx.admin, {}, await fx.scope());
     await expect(approve({})).rejects.toMatchObject({ statusCode: 409 });
     expect((await db.salesReturnRequest.findUniqueOrThrow({ where: { id } })).status).toBe('PENDING');
     expect((await approve({ windowOverrideReason: 'Long-standing customer' })).salesReturn.windowOverrideReason).toBe('Long-standing customer');
@@ -119,7 +124,7 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
     const sale = await fx.sale();
     const requested = await submit(sale, fx.employee);
     if (requested.outcome !== 'REQUESTED') throw new Error('expected a request');
-    const rejected = await SalesReturnRequestsService.reject(requested.request.id, { accountPassword: FIXTURE_PASSWORD, reason: 'Item was used' }, fx.admin, {}, await fx.scope());
+    const rejected = await SalesReturnRequestsService.reject(requested.request.id, { reason: 'Item was used' }, fx.admin, {}, await fx.scope());
     expect(rejected).toMatchObject({ status: 'REJECTED', decisionReason: 'Item was used', salesReturn: null });
     expect(await returns(sale.orderId)).toBe(0);
     expect(await stock(sale.productId)).toBe(0);
@@ -177,10 +182,9 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
 
   it('never lets an employee or an accountant cancel a sale', async () => {
     const sale = await fx.sale();
-    const action = { reason: 'Trying to cancel', accountPassword: FIXTURE_PASSWORD };
     for (const user of [fx.employee, fx.accountant]) {
-      await expect(SalesOrdersService.cancel(sale.orderId, action, user, {})).rejects.toMatchObject({ statusCode: 403 });
-      await expect(SalesOrdersService.changeStatus(sale.orderId, { status: 'CANCELLED', ...action }, user, {})).rejects.toMatchObject({ statusCode: 409 });
+      await expect(SalesOrdersService.cancel(sale.orderId, {}, user, {})).rejects.toMatchObject({ statusCode: 403 });
+      await expect(SalesOrdersService.changeStatus(sale.orderId, { status: 'CANCELLED', reason: 'Trying to cancel' }, user, {})).rejects.toMatchObject({ statusCode: 409 });
     }
   }, 30_000);
 });

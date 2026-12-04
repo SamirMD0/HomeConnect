@@ -1,8 +1,8 @@
 import { PricingCalculationMode, PricingRoundingMode } from '@prisma/client';
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../../validators/ignored-account-password';
 import { isDecimalAtMost } from '../../../validators/decimal-bounds';
 import { userTextSchema } from '../../../validators/user-text';
-import { containsSensitivePricingPresetFields } from '../authorization/pricing-policy';
 
 const emptyToNull = (value: unknown) => typeof value === 'string' && value.trim() === '' ? null : value;
 const percentPattern = /^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/;
@@ -32,7 +32,7 @@ export const createPricingPresetSchema = z.object({
   ...formulaFields,
   notes: optionalText('Notes', 2000),
   reason,
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 }).strict();
 
 export const updatePricingPresetSchema = z.object({
@@ -48,16 +48,13 @@ export const updatePricingPresetSchema = z.object({
   roundingMode: z.nativeEnum(PricingRoundingMode).optional(),
   notes: optionalText('Notes', 2000),
   reason,
-  accountPassword: z.string().min(1, 'Account password is required').optional(),
+  accountPassword: ignoredAccountPassword,
 }).strict().superRefine((values, context) => {
   const fields = mutationFields(values);
   if (fields.length === 0) context.addIssue({ code: 'custom', message: 'At least one preset field is required' });
-  if (containsSensitivePricingPresetFields(fields) && !values.accountPassword) {
-    context.addIssue({ code: 'custom', path: ['accountPassword'], message: 'Account password is required for formula changes' });
-  }
 });
 
-export const pricingPresetActionSchema = z.object({ reason, accountPassword: z.string().min(1, 'Account password is required') }).strict();
+export const pricingPresetActionSchema = z.object({ reason, accountPassword: ignoredAccountPassword }).strict();
 export const pricingPresetPasswordActionSchema = z.object({ accountPassword: z.string().min(1, 'Account password is required') }).strict();
 export const pricingPresetParamsSchema = z.object({ presetId: z.string().uuid('Invalid pricing preset ID') });
 export const pricingPresetListQuerySchema = z.object({

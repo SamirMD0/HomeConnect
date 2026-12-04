@@ -22,7 +22,7 @@ describe('public client compatibility handshake', () => {
   it('returns package version and minimum mobile version without auth or a DB probe', async () => {
     const response = await request(app).get('/api/v1/system/client-compat');
     expect(response.status).toBe(200);
-    expect(response.body.data).toEqual({ apiVersion: version, minMobileVersion: '1.2.0' });
+    expect(response.body.data).toEqual({ apiVersion: version, minMobileVersion: '1.2.0', capabilities: { branchStock: true } });
     expect(response.headers['cache-control']).toBe('no-store');
   });
   it('works through the LAN gateway without a JWT', async () => {

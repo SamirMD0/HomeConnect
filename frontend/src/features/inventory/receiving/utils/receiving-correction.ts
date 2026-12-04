@@ -36,13 +36,8 @@ export const receivingStatusLabel: Record<SupplierReceivingStatus, string> = {
 };
 
 const REASON_REQUIRED = 'A reason of at least 5 characters is required / يجب ذكر سبب من 5 أحرف على الأقل';
-const PASSWORD_REQUIRED = 'Your account password is required / كلمة مرور حسابك مطلوبة';
 
 /** The same minimum the server enforces, so an admin is told before the round trip. */
 export function correctionReasonError(reason: string): string | null {
   return reason.trim().length < 5 ? REASON_REQUIRED : null;
-}
-
-export function voidRequestError(reason: string, accountPassword: string): string | null {
-  return correctionReasonError(reason) ?? (accountPassword ? null : PASSWORD_REQUIRED);
 }

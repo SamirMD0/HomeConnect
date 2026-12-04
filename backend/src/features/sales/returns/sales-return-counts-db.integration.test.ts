@@ -4,7 +4,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../../../app';
 import { isIsolatedTestDatabase } from '../../../test/database';
-import { FIXTURE_PASSWORD, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
+import { ReturnPolicyFixture } from '../../../test/return-policy-fixture';
 import { DashboardAnalyticsService } from '../../dashboard/dashboard.service';
 import { SalesReturnRequestsService } from './sales-return-requests.service';
 import { SalesReturnReversalsService } from './sales-return-reversals.service';
@@ -43,7 +43,7 @@ describeDb('returns waiting for an admin', () => {
     };
     await expectWaiting(2, 2);
     expect(await alert('ADMIN')).toMatchObject({ route: '/sales-returns', offenders: [] });
-    const admin = { accountPassword: FIXTURE_PASSWORD, reason: 'Decided by the admin' };
+    const admin = { reason: 'Decided by the admin' };
     await SalesReturnRequestsService.approve(approve.request.id, admin, fx.admin, {}, await fx.scope());
     await expectWaiting(1, 2);
     await SalesReturnRequestsService.reject(reject.request.id, admin, fx.admin, {}, await fx.scope());
@@ -63,7 +63,7 @@ describeDb('returns waiting for an admin', () => {
       .set('Authorization', `Bearer ${jwt.sign(user, process.env.JWT_SECRET!)}`);
     expect((await request(app).get('/api/v1/sales-returns/counts')).status).toBe(401);
     for (const user of [fx.employee, fx.accountant]) {
-      await db.userBranchAccess.create({ data: { userId: user.userId, branchId: (await fx.scope()).branchIds[0], grantedById: fx.admin.userId } });
+      expect(await db.userBranchAccess.findUnique({ where: { userId_branchId: { userId: user.userId, branchId: (await fx.scope()).branchIds[0] } } })).not.toBeNull();
       const response = await get(user);
       expect(response.status).toBe(403);
       expect(JSON.stringify(response.body)).not.toContain('pendingRequests');

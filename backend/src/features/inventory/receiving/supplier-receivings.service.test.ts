@@ -4,18 +4,18 @@ import {
 } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const tx = { id: 'tx' };
-const { receivingRepository, inventoryRepository, verifyAdminPassword } = vi.hoisted(() => ({
+const tx = { id: 'tx', productBranchStock: { findUnique: vi.fn() } };
+const { receivingRepository, inventoryRepository, requireCurrentAdmin } = vi.hoisted(() => ({
   receivingRepository: {
     findSupplier: vi.fn(), create: vi.fn(), createItem: vi.fn(), findById: vi.fn(), findByIdempotencyKey: vi.fn(), findDuplicate: vi.fn(), list: vi.fn(),
     findForCorrection: vi.fn(), costChangeCount: vi.fn(), updateMetadata: vi.fn(), markVoided: vi.fn(), reverseItem: vi.fn(), createAudit: vi.fn(), findActor: vi.fn(),
   },
   inventoryRepository: { findProduct: vi.fn(), findOpeningBalance: vi.fn(), compareAndSetQuantity: vi.fn(), createMovement: vi.fn() },
-  verifyAdminPassword: vi.fn(),
+  requireCurrentAdmin: vi.fn(),
 }));
 vi.mock('./supplier-receivings.repository', () => ({ SupplierReceivingsRepository: receivingRepository }));
 vi.mock('../inventory.repository', () => ({ InventoryRepository: inventoryRepository }));
-vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword }));
+vi.mock('../../../lib/admin-verification', () => ({ requireCurrentAdmin }));
 const { runFinancialTransaction } = vi.hoisted(() => ({ runFinancialTransaction: vi.fn() }));
 vi.mock('../../financial/infrastructure/transaction', () => ({
   runFinancialTransaction,
@@ -23,14 +23,34 @@ vi.mock('../../financial/infrastructure/transaction', () => ({
 }));
 vi.mock('../../../lib/prisma', () => ({ prisma: { id: 'root-client' } }));
 
+
+// The stock service owns CAS and append-only movements. These document tests
+// substitute that boundary; branch balances/races/provenance use real DB tests.
+vi.mock('../branch-stock.service', async importOriginal => {
+  const actual = await importOriginal<typeof import('../branch-stock.service')>();
+  return { BranchStockService: class extends actual.BranchStockService {
+    static async quantity(_client: any, id: string) { return (await inventoryRepository.findProduct(id, _client)).stockQuantity; }
+    static async location() { return 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; }
+    static async change(client: any, input: any) {
+      const product = await inventoryRepository.findProduct(input.productId, client);
+      const before = product.stockQuantity, after = before + input.quantityChange;
+      const changed = await inventoryRepository.compareAndSetQuantity(input.productId, before, after, client);
+      if (changed.count !== 1) throw Object.assign(new Error('Stock changed'), { statusCode: 409, code: 'STOCK_CHANGED' });
+      const movement = await inventoryRepository.createMovement({ ...input, createdById: input.userId, quantityBefore: before, quantityAfter: after }, client);
+      return { changed: true, branchId: input.branchId ?? null, quantityBefore: before, quantityAfter: after, movement };
+    }
+  } };
+});
+
 import { SupplierReceivingsService } from './supplier-receivings.service';
-const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
+const phase3bScope = { mode: 'single' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
 vi.mock('../../branches/parent-branch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../branches/parent-branch')>()),
   assertRecordInScope: vi.fn().mockResolvedValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
 }));
 
 
+const context = { branchScope: phase3bScope };
 const user = { userId: '11111111-1111-4111-8111-111111111111', role: Role.EMPLOYEE };
 const supplierId = '22222222-2222-4222-8222-222222222222';
 const firstId = '33333333-3333-4333-8333-333333333333';
@@ -41,10 +61,15 @@ const product = (id: string, quantity = 4) => ({ id, sku: `SKU-${id[0]}`, name: 
 describe('SupplierReceivingsService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tx.productBranchStock.findUnique.mockImplementation(async ({ where }: any) => {
+      const opening = await inventoryRepository.findOpeningBalance(where.productId_branchId.productId, tx);
+      const product = await inventoryRepository.findProduct(where.productId_branchId.productId, tx);
+      return { openedAt: opening?.createdAt ?? null, quantity: product?.stockQuantity ?? 0 };
+    });
     runFinancialTransaction.mockImplementation((operation: (client: unknown) => unknown) => operation(tx));
     process.env.BUSINESS_TIMEZONE = 'Asia/Beirut';
     receivingRepository.findSupplier.mockResolvedValue({ id: supplierId, name: 'Supplier One', isActive: true });
-    receivingRepository.create.mockResolvedValue({ id: '55555555-5555-4555-8555-555555555555' });
+    receivingRepository.create.mockResolvedValue({ id: '55555555-5555-4555-8555-555555555555', branchId: phase3bScope.branchIds[0] });
     receivingRepository.createItem.mockResolvedValue({});
     receivingRepository.findByIdempotencyKey.mockResolvedValue(null);
     receivingRepository.findById.mockResolvedValue({ id: '55555555-5555-4555-8555-555555555555', receivedOn: new Date('2026-08-14T00:00:00.000Z'), items: [] });
@@ -158,13 +183,11 @@ describe('SupplierReceivingsService', () => {
     await expect(SupplierReceivingsService.create({ supplierId, receivedOn: '2026-08-14', items: [{ productId: firstId, quantity: 1 }] }, user, phase3bScope)).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it('rejects untracked and not-onboarded products before creating the document', async () => {
+  it('rejects untracked goods but accepts an unopened branch without opening it', async () => {
     inventoryRepository.findProduct.mockResolvedValueOnce({ ...product(firstId), trackStock: false });
     await expect(SupplierReceivingsService.create({ receivedOn: '2026-08-14', items: [{ productId: firstId, quantity: 1 }] }, user, phase3bScope)).rejects.toThrow('Stock tracking is disabled');
-    inventoryRepository.findProduct.mockResolvedValueOnce(product(firstId));
-    inventoryRepository.findOpeningBalance.mockResolvedValueOnce(null);
-    await expect(SupplierReceivingsService.create({ receivedOn: '2026-08-14', items: [{ productId: firstId, quantity: 1 }] }, user, phase3bScope)).rejects.toThrow('verified opening count');
-    expect(receivingRepository.create).not.toHaveBeenCalled();
+    inventoryRepository.findOpeningBalance.mockResolvedValue(null);
+    await expect(SupplierReceivingsService.create({ receivedOn: '2026-08-14', items: [{ productId: firstId, quantity: 1 }] }, user, phase3bScope)).resolves.toBeTruthy();
   });
 
   it('compares receiving and opening timestamps in the Beirut business date', async () => {
@@ -227,6 +250,11 @@ const posted = (overrides: Record<string, unknown> = {}) => ({
 describe('SupplierReceivingsService admin correction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tx.productBranchStock.findUnique.mockImplementation(async ({ where }: any) => {
+      const opening = await inventoryRepository.findOpeningBalance(where.productId_branchId.productId, tx);
+      const product = await inventoryRepository.findProduct(where.productId_branchId.productId, tx);
+      return { openedAt: opening?.createdAt ?? null, quantity: product?.stockQuantity ?? 0 };
+    });
     process.env.BUSINESS_TIMEZONE = 'Asia/Beirut';
     receivingRepository.findForCorrection.mockResolvedValue(posted());
     receivingRepository.findById.mockResolvedValue({ id: receivingId, receivedOn: new Date('2026-08-14T00:00:00.000Z'), items: [] });
@@ -239,7 +267,7 @@ describe('SupplierReceivingsService admin correction', () => {
     inventoryRepository.findProduct.mockImplementation(async (id: string) => product(id, 10));
     inventoryRepository.compareAndSetQuantity.mockResolvedValue({ count: 1 });
     inventoryRepository.createMovement.mockImplementation(async () => ({ id: `reversal-${inventoryRepository.createMovement.mock.calls.length}` }));
-    verifyAdminPassword.mockResolvedValue(undefined);
+    requireCurrentAdmin.mockResolvedValue(undefined);
   });
 
   describe('updateMetadata', () => {
@@ -262,7 +290,7 @@ describe('SupplierReceivingsService admin correction', () => {
 
     it('asks for no account password, because paperwork moves no stock', async () => {
       await SupplierReceivingsService.updateMetadata(receivingId, { referenceNumber: 'INV-10', note: null, reason: 'Wrong invoice number typed' }, admin);
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
     });
 
     it('refuses employees, unknown documents, and voided documents', async () => {
@@ -279,12 +307,12 @@ describe('SupplierReceivingsService admin correction', () => {
   });
 
   describe('void', () => {
-    const voidInput = { reason: 'Delivery returned to the supplier', accountPassword: 'secret' };
+    const voidInput = { reason: 'Delivery returned to the supplier' };
 
     it('writes one negative reversal movement per line and marks the document voided', async () => {
-      await SupplierReceivingsService.void(receivingId, voidInput, admin);
+      await SupplierReceivingsService.void(receivingId, voidInput, admin, context);
 
-      expect(verifyAdminPassword).toHaveBeenCalledWith(admin.userId, 'secret', expect.objectContaining({ action: 'VOID_SUPPLIER_RECEIVING', recordId: receivingId }), tx);
+      expect(requireCurrentAdmin).toHaveBeenCalledWith(admin.userId, expect.objectContaining({ action: 'VOID_SUPPLIER_RECEIVING', recordId: receivingId }), tx);
       expect(inventoryRepository.createMovement).toHaveBeenCalledTimes(2);
       expect(inventoryRepository.createMovement).toHaveBeenNthCalledWith(1, expect.objectContaining({
         productId: firstId,
@@ -303,7 +331,7 @@ describe('SupplierReceivingsService admin correction', () => {
     });
 
     it('keeps the original document and its original movements exactly as posted', async () => {
-      await SupplierReceivingsService.void(receivingId, voidInput, admin);
+      await SupplierReceivingsService.void(receivingId, voidInput, admin, context);
       // Nothing deletes, and no call rewrites the movement the receipt originally wrote.
       expect(receivingRepository.createItem).not.toHaveBeenCalled();
       for (const call of inventoryRepository.createMovement.mock.calls) {
@@ -313,7 +341,7 @@ describe('SupplierReceivingsService admin correction', () => {
     });
 
     it('audits the void with the before/after balances of every reversal', async () => {
-      await SupplierReceivingsService.void(receivingId, voidInput, admin);
+      await SupplierReceivingsService.void(receivingId, voidInput, admin, context);
       const audit = receivingRepository.createAudit.mock.calls[0][0];
       expect(audit).toMatchObject({ action: SupplierReceivingAuditAction.VOID, reason: voidInput.reason, changedById: admin.userId });
       expect(audit.afterValues.reversals).toEqual([
@@ -325,7 +353,7 @@ describe('SupplierReceivingsService admin correction', () => {
     it('reports how many product costs need review without reverting any cost', async () => {
       receivingRepository.costChangeCount.mockResolvedValue(2);
 
-      const result = await SupplierReceivingsService.void(receivingId, voidInput, admin);
+      const result = await SupplierReceivingsService.void(receivingId, voidInput, admin, context);
 
       expect(result).toMatchObject({ costPriceReviewCount: 2 });
       expect(receivingRepository.costChangeCount).toHaveBeenCalledWith(receivingId, tx);
@@ -333,8 +361,8 @@ describe('SupplierReceivingsService admin correction', () => {
 
     it('refuses to drive stock negative and names every product that is short', async () => {
       inventoryRepository.findProduct.mockImplementation(async (id: string) => product(id, 1));
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toMatchObject({ code: 'REVERSAL_WOULD_GO_NEGATIVE', statusCode: 409 });
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toThrow(/already been sold or used/);
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).rejects.toMatchObject({ code: 'REVERSAL_WOULD_GO_NEGATIVE', statusCode: 409 });
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).rejects.toThrow(/already been sold or used/);
       // Refused before anything was written, so the shelf is untouched.
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
       expect(inventoryRepository.createMovement).not.toHaveBeenCalled();
@@ -343,14 +371,14 @@ describe('SupplierReceivingsService admin correction', () => {
 
     it('rejects a second void of the same document', async () => {
       receivingRepository.findForCorrection.mockResolvedValue(posted({ status: SupplierReceivingStatus.VOIDED }));
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toMatchObject({ code: 'RECEIVING_ALREADY_VOIDED', statusCode: 409 });
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).rejects.toMatchObject({ code: 'RECEIVING_ALREADY_VOIDED', statusCode: 409 });
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
     });
 
     it('loses a compare-and-set race cleanly, before any movement is written', async () => {
       inventoryRepository.compareAndSetQuantity.mockResolvedValueOnce({ count: 0 });
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toMatchObject({ code: 'STOCK_CHANGED', statusCode: 409 });
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).rejects.toMatchObject({ code: 'STOCK_CHANGED', statusCode: 409 });
       expect(inventoryRepository.createMovement).not.toHaveBeenCalled();
       expect(receivingRepository.markVoided).not.toHaveBeenCalled();
     });
@@ -362,14 +390,14 @@ describe('SupplierReceivingsService admin correction', () => {
      */
     it('refuses while an active supplier debt is still posted, and changes no ledger row', async () => {
       receivingRepository.findForCorrection.mockResolvedValue(posted({ transactions: [{ id: 'debt-1', status: SupplierTransactionStatus.ACTIVE }] }));
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toMatchObject({ code: 'RECEIVING_HAS_ACTIVE_DEBT', statusCode: 409 });
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).rejects.toMatchObject({ code: 'RECEIVING_HAS_ACTIVE_DEBT', statusCode: 409 });
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
     });
 
     it('proceeds once the linked debt has already been removed in the ledger', async () => {
       receivingRepository.findForCorrection.mockResolvedValue(posted({ transactions: [{ id: 'debt-1', status: SupplierTransactionStatus.REMOVED }] }));
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).resolves.toBeTruthy();
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).resolves.toBeTruthy();
       expect(receivingRepository.markVoided).toHaveBeenCalled();
     });
 
@@ -380,27 +408,27 @@ describe('SupplierReceivingsService admin correction', () => {
           { id: secondItemId, productId: secondId, quantity: 3, status: SupplierReceivingItemStatus.ACTIVE, stockMovementId: 'movement-2' },
         ],
       }));
-      await SupplierReceivingsService.void(receivingId, voidInput, admin);
+      await SupplierReceivingsService.void(receivingId, voidInput, admin, context);
       expect(inventoryRepository.createMovement).toHaveBeenCalledTimes(1);
       expect(receivingRepository.reverseItem).toHaveBeenCalledWith(secondItemId, expect.any(Object), tx);
     });
 
     it('refuses an employee before touching the document', async () => {
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, user)).rejects.toMatchObject({ statusCode: 403 });
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, user, context)).rejects.toMatchObject({ statusCode: 403 });
       expect(receivingRepository.findForCorrection).not.toHaveBeenCalled();
-      expect(verifyAdminPassword).not.toHaveBeenCalled();
+      expect(requireCurrentAdmin).not.toHaveBeenCalled();
     });
 
-    it('stops when the account password fails, before any stock moves', async () => {
-      verifyAdminPassword.mockRejectedValueOnce(Object.assign(new Error('Account password is incorrect'), { statusCode: 401 }));
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toThrow('Account password is incorrect');
+    it('stops when the user is no longer an admin, before any stock moves', async () => {
+      requireCurrentAdmin.mockRejectedValueOnce(Object.assign(new Error('This account can no longer confirm changes'), { statusCode: 401 }));
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).rejects.toThrow('can no longer confirm changes');
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
       expect(receivingRepository.markVoided).not.toHaveBeenCalled();
     });
 
     it('refuses when stock tracking was turned off for one of the products', async () => {
       inventoryRepository.findProduct.mockImplementation(async (id: string) => ({ ...product(id, 10), trackStock: id === secondId ? false : true }));
-      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin)).rejects.toMatchObject({ code: 'STOCK_TRACKING_DISABLED', statusCode: 409 });
+      await expect(SupplierReceivingsService.void(receivingId, voidInput, admin, context)).rejects.toMatchObject({ code: 'STOCK_TRACKING_DISABLED', statusCode: 409 });
       expect(inventoryRepository.compareAndSetQuantity).not.toHaveBeenCalled();
     });
   });

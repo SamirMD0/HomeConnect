@@ -8,6 +8,8 @@ interface Props {
 
 const skipLabel: Record<BatchOnboardingSkipReason, string> = {
   ALREADY_ONBOARDED: 'Already onboarded — skipped, never overwritten / مُدرج سابقًا — تم التخطي دون استبدال',
+  UNASSIGNED_STOCK: 'Place unassigned stock first / وزّع المخزون غير الموزع أولًا',
+  BRANCH_HAS_STOCK: 'Use a branch stock count for existing goods / استخدم جرد الفرع للبضاعة الموجودة',
   PRODUCT_ARCHIVED: 'Archived — skipped / مؤرشف — تم التخطي',
   PRODUCT_NOT_FOUND: 'Missing — skipped / غير موجود — تم التخطي',
 };

@@ -1,7 +1,8 @@
+import { BranchStockService } from '../../inventory/branch-stock.service';
 import { Prisma, ServiceAuditAction, ServiceAuditRecordType, StockMovementType } from '@prisma/client';
-import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
+import { AppError, NotFoundError } from '../../../lib/errors';
 import { prisma } from '../../../lib/prisma';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { CategoriesService } from '../../categories/categories.service';
 import { assertServiceAdmin } from '../authorization/service-policy';
@@ -97,6 +98,7 @@ export class ProductImportService {
     context: RequestContext
   ) {
     assertServiceAdmin(user);
+    const branchId = BranchStockService.writeBranch(context.branchScope);
     const result = await runFinancialTransaction(async (tx) => {
       const draft = await tx.productImport.findUnique({ where: { id } });
       if (!draft) throw new NotFoundError('Product import not found');
@@ -106,8 +108,7 @@ export class ProductImportService {
       const preview = await buildPreview(draft, tx);
       const decisions = new Map(input.decisions.map((decision) => [decision.rowNumber, decision]));
       if (input.decisions.some((decision) => decision.inventoryAction === 'RECONCILE')) {
-        if (!input.accountPassword) throw new ValidationError('Account password is required to reconcile existing inventory');
-        await verifyAdminPassword(user.userId, input.accountPassword, {
+        await requireCurrentAdmin(user.userId, {
           action: 'COMMIT_PRODUCT_CSV_IMPORT',
           recordType: 'PRODUCT_IMPORT',
           recordId: id,
@@ -181,12 +182,12 @@ export class ProductImportService {
               costPrice: row.costUsd == null ? null : new Prisma.Decimal(row.costUsd),
               priceCurrency: 'USD',
               trackStock: true,
-              stockQuantity: importQuantity,
+              stockQuantity: 0,
               createdById: user.userId,
             },
           });
           await attachExternalIdentifier(product.id, draft, externalCode, normalizedCode, tx);
-          await createStockMovement(product.id, StockMovementType.OPENING_BALANCE, 0, importQuantity, draft.id, user.userId, tx);
+          await BranchStockService.open(tx, { productId: product.id, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           await writeServiceAudit({
             recordType: ServiceAuditRecordType.PRODUCT,
             recordId: product.id,
@@ -226,22 +227,12 @@ export class ProductImportService {
         await attachExternalIdentifier(targetId, draft, externalCode, normalizedCode, tx);
 
         const inventoryAction = decision?.inventoryAction ?? 'KEEP';
-        const opening = await tx.stockMovement.findFirst({
-          where: { productId: targetId, movementType: StockMovementType.OPENING_BALANCE },
-          select: { id: true },
-        });
         if (inventoryAction === 'OPENING') {
-          if (opening) throw unresolved(row, 'The selected product already has an opening balance');
-          await tx.product.update({ where: { id: targetId }, data: { trackStock: true, stockQuantity: importQuantity, updatedById: user.userId } });
-          await createStockMovement(targetId, StockMovementType.OPENING_BALANCE, 0, importQuantity, draft.id, user.userId, tx);
+          await BranchStockService.open(tx, { productId: targetId, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           summary.openingCounts += 1;
         } else if (inventoryAction === 'RECONCILE') {
-          if (!opening) throw unresolved(row, 'Use opening count for a product that has not been onboarded');
-          if (existing.stockQuantity !== importQuantity) {
-            await tx.product.update({ where: { id: targetId }, data: { trackStock: true, stockQuantity: importQuantity, updatedById: user.userId } });
-            await createStockMovement(targetId, StockMovementType.STOCK_COUNT, existing.stockQuantity, importQuantity, draft.id, user.userId, tx);
-            summary.reconciled += 1;
-          }
+          const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: importQuantity, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
+          if (result.changed) summary.reconciled += 1;
         }
 
         await writeServiceAudit({
@@ -427,21 +418,6 @@ async function attachExternalIdentifier(productId: string, draft: ImportDraft, e
     return existing;
   }
   return tx.productExternalIdentifier.create({ data: { productId, sourceSystem: draft.sourceSystem, externalCode, normalizedCode, importId: draft.id } });
-}
-
-function createStockMovement(productId: string, movementType: StockMovementType, before: number, after: number, importId: string, userId: string, tx: DbClient) {
-  return tx.stockMovement.create({ data: {
-    productId,
-    movementType,
-    quantityChange: after - before,
-    quantityBefore: before,
-    quantityAfter: after,
-    reason: movementType === StockMovementType.OPENING_BALANCE ? 'CSV import opening count' : 'CSV import inventory reconciliation',
-    note: 'Imported from inventory CSV',
-    referenceType: 'PRODUCT_IMPORT',
-    referenceId: importId,
-    createdById: userId,
-  } });
 }
 
 function importProductSnapshot(product: { id: string; sku: string; name: string; model: string; brand: string | null; categoryId: string | null; stockQuantity: number }, externalCode: string | null): Prisma.InputJsonObject {

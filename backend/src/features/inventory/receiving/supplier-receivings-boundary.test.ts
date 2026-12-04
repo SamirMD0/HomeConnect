@@ -6,11 +6,15 @@ const sourceDirectory = path.join(process.cwd(), 'backend', 'src', 'features', '
 const serviceSource = readFileSync(path.join(sourceDirectory, 'supplier-receivings.service.ts'), 'utf8');
 const routesSource = readFileSync(path.join(sourceDirectory, 'supplier-receivings.routes.ts'), 'utf8');
 const repositorySource = readFileSync(path.join(sourceDirectory, 'supplier-receivings.repository.ts'), 'utf8');
+const writerSource = readFileSync(path.join(sourceDirectory, '..', 'branch-stock.service.ts'), 'utf8');
 
 describe('supplier receiving business boundaries', () => {
   it('keeps creation inside the serializable financial transaction boundary', () => {
     expect(serviceSource).toContain('runFinancialTransaction(async (tx)');
-    expect(serviceSource).toContain('compareAndSetQuantity');
+    expect(serviceSource).toContain('BranchStockService.change(tx,');
+    expect(writerSource).toContain('productBranchStock.updateMany');
+    expect(writerSource).toContain('quantity: before');
+    expect(writerSource).toContain('if (changed.count !== 1) throw conflict()');
   });
 
   it('does not create or change supplier/customer financial records', () => {

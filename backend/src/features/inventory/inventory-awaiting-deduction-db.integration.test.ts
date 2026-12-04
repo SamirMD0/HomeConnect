@@ -1,4 +1,4 @@
-import { branchFixtureRows } from "../../test/branch-fixture";
+import { branchFixture, branchFixtureRows } from "../../test/branch-fixture";
 import { PrismaClient, StockMovementType } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { describe, expect, it } from 'vitest';
@@ -16,6 +16,7 @@ describeDatabase('orders awaiting stock deduction database query', () => {
     const openingMovementId = randomUUID();
     const previousDayOrderId = randomUUID();
     const openingDayOrderId = randomUUID();
+    const branchId = await branchFixture(prisma);
 
     try {
       await prisma.user.create({
@@ -41,7 +42,7 @@ describeDatabase('orders awaiting stock deduction database query', () => {
       await prisma.stockMovement.create({
         data: {
           id: openingMovementId,
-          productId,
+          productId, branchId,
           movementType: StockMovementType.OPENING_BALANCE,
           quantityChange: 10,
           quantityBefore: 0,
@@ -52,6 +53,8 @@ describeDatabase('orders awaiting stock deduction database query', () => {
           createdAt: new Date('2026-08-12T22:30:00.000Z'),
         },
       });
+
+      await prisma.productBranchStock.create({ data: { productId, branchId, quantity: 10, openedAt: new Date('2026-08-12T22:30:00.000Z'), openedById: userId } });
 
       await prisma.salesOrder.createMany({
         data: await branchFixtureRows(prisma, [
@@ -103,6 +106,7 @@ describeDatabase('orders awaiting stock deduction database query', () => {
         where: { id: { in: [previousDayOrderId, openingDayOrderId] } },
       });
       await prisma.stockMovement.deleteMany({ where: { id: openingMovementId } });
+      await prisma.productBranchStock.deleteMany({ where: { productId } });
       await prisma.product.deleteMany({ where: { id: productId } });
       await prisma.user.deleteMany({ where: { id: userId } });
       await prisma.$disconnect();

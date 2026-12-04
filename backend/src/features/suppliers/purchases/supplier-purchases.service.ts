@@ -1,3 +1,4 @@
+import { BranchStockService } from '../../inventory/branch-stock.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import {
@@ -67,7 +68,7 @@ export class SupplierPurchasesService {
     user: SupplierMutationUser,
     context: SupplierRequestContext, scope: BranchScope
   ) {
-    writeBranch(scope);
+    BranchStockService.writeBranch(scope);
     assertSupplierAdmin(user);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     const receiptNumber = input.receiptNumber ?? null;
@@ -121,7 +122,7 @@ export class SupplierPurchasesService {
         }
 
         const productId = line.kind === 'NEW_PRODUCT'
-          ? await createQuickAddProduct(line, currency, user, context, tx)
+          ? await createQuickAddProduct(line, currency, user, context, tx, supplier.branchId)
           : line.productId;
         const product = await InventoryRepository.findProduct(productId, tx);
         if (!product) throw new NotFoundError('Product not found / المنتج غير موجود');
@@ -436,7 +437,8 @@ async function createQuickAddProduct(
   currency: Currency,
   user: SupplierMutationUser,
   context: SupplierRequestContext,
-  tx: Prisma.TransactionClient
+  tx: Prisma.TransactionClient,
+  branchId: string
 ): Promise<string> {
   if (line.barcode && (await ProductsRepository.findByBarcode(line.barcode, tx))) {
     throw new AppError('A product with this barcode already exists / يوجد منتج بهذا الباركود', 409, 'PRODUCT_BARCODE_CONFLICT');
@@ -456,18 +458,10 @@ async function createQuickAddProduct(
     createdById: user.userId,
   }, tx);
 
-  await InventoryRepository.createMovement({
-    productId: product.id,
-    movementType: StockMovementType.OPENING_BALANCE,
-    quantityChange: 0,
-    quantityBefore: 0,
-    quantityAfter: 0,
+  await BranchStockService.open(tx, {
+    productId: product.id, branchId, quantity: 0, userId: user.userId,
     reason: 'Opening count of zero for a product created on a supplier purchase / جرد افتتاحي صفر لمنتج أُنشئ ضمن فاتورة مورد',
-    note: null,
-    referenceType: 'SUPPLIER_PURCHASE_QUICK_ADD',
-    referenceId: null,
-    createdById: user.userId,
-  }, tx);
+  });
 
   const actor = await loadActor(user.userId, tx);
   await writeServiceAudit({

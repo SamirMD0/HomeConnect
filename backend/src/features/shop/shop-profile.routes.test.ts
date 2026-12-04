@@ -57,20 +57,18 @@ describe('shop profile routes', () => {
     expect(service.updateShopProfile).toHaveBeenCalledWith(input, expect.objectContaining({ role: 'ADMIN' }), expect.objectContaining({ requestId: 'shop-profile-update' }));
   });
 
-  it('no longer accepts an account password field', async () => {
+  it('drops an account password an older client sends', async () => {
     const response = await request(app)
       .patch('/api/v1/shop-profile')
       .set('Authorization', `Bearer ${admin}`)
       .send({ name: 'Home Connect Beirut', accountPassword: 'secret' });
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
+    expect(service.updateShopProfile).toHaveBeenLastCalledWith({ name: 'Home Connect Beirut' }, expect.anything(), expect.anything());
   });
 
-  it('requires a password for nullable category template assignments', async () => {
+  it('takes nullable category template assignments without a password', async () => {
     const templateId = '20000000-0000-4000-8000-000000000002';
-    expect((await request(app).patch('/api/v1/shop-profile').set('Authorization', `Bearer ${admin}`)
-      .send({ categoryDefaultTemplates: { TV: templateId, Appliance: null } })).status).toBe(400);
-
-    const input = { categoryDefaultTemplates: { TV: templateId, Appliance: null }, accountPassword: 'secret' };
+    const input = { categoryDefaultTemplates: { TV: templateId, Appliance: null } };
     const response = await request(app).patch('/api/v1/shop-profile').set('Authorization', `Bearer ${admin}`).send(input);
     expect(response.status).toBe(200);
     expect(service.updateShopProfile).toHaveBeenLastCalledWith(input, expect.anything(), expect.anything());

@@ -40,10 +40,10 @@ const enabled =
           'execute',
           '--file',
           migration,
-          '--url',
-          url.toString(),
+          '--schema',
+          path.resolve('backend/prisma/schema.prisma'),
         ],
-        { encoding: 'utf8', windowsHide: true, timeout: 60000, stdio: 'pipe' }
+        { env: { ...process.env, DATABASE_URL: url.toString() }, encoding: 'utf8', windowsHide: true, timeout: 60000, stdio: 'pipe' }
       );
     const branch = randomUUID(),
       supplier = randomUUID(),

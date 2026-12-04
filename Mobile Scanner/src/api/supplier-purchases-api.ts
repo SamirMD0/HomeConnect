@@ -1,4 +1,5 @@
 import { AuthedClient, authedHeaders, HcApiError, requestJson } from './hc-client';
+import { requirePcBranchStock } from '../stock/branch-stock-ready';
 
 /**
  * Thrown when the shop PC's backend is too old to answer a receipt-duplicate
@@ -101,8 +102,10 @@ export async function recordSupplierPurchase(
   input: CreateSupplierPurchaseInput,
 ): Promise<RecordedSupplierPurchase> {
   const { supplierId, ...body } = input;
+  const headers = authedHeaders(client);
+  if (input.receiveStock) await requirePcBranchStock(client, headers);
   return requestJson<RecordedSupplierPurchase>(
     `${client.baseUrl}/api/v1/suppliers/${encodeURIComponent(supplierId)}/purchases`,
-    { method: 'POST', headers: authedHeaders(client), body: JSON.stringify(body) },
+    { method: 'POST', headers, body: JSON.stringify(body) },
   );
 }

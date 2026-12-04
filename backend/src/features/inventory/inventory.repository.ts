@@ -1,3 +1,4 @@
+import type { BranchScope } from '../branches/branch-scope';
 import { Prisma, StockMovementType, SupplierReceivingStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { getBusinessTimezone } from '../financial/domain/business-date';
@@ -24,7 +25,7 @@ const movementInclude = {
   },
 } satisfies Prisma.StockMovementInclude;
 
-const receivingMovementRelation = {
+export const receivingMovementRelation = {
   select: {
     id: true,
     receiving: {
@@ -108,6 +109,7 @@ interface IntegrityRow {
   movementCount: bigint;
   hasOpeningBalance: boolean;
   lastQuantityAfter: number | null;
+  branchStockEnabled?: boolean;
 }
 
 interface OnboardingWorklistRow {
@@ -129,13 +131,15 @@ export function classifyStockIntegrity(row: {
   ledgerSum: number;
   hasOpeningBalance: boolean;
   lastQuantityAfter: number | null;
+  branchStockEnabled?: boolean;
 }) {
   if (row.movementCount === 0) {
     return !row.trackStock && row.stockQuantity === 0 ? 'NOT_IN_INVENTORY' as const : 'PENDING_ONBOARDING' as const;
   }
+  if (row.branchStockEnabled && !row.hasOpeningBalance) return 'PENDING_ONBOARDING' as const;
   return row.hasOpeningBalance
     && row.ledgerSum === row.stockQuantity
-    && row.lastQuantityAfter === row.stockQuantity
+    && (row.branchStockEnabled || row.lastQuantityAfter === row.stockQuantity)
     ? 'OK' as const
     : 'MISMATCH' as const;
 }
@@ -174,36 +178,6 @@ export class InventoryRepository {
       where: { productId: { in: productIds }, movementType: StockMovementType.OPENING_BALANCE },
       select: { id: true, productId: true },
     });
-  }
-
-  static compareAndSetQuantity(
-    productId: string,
-    quantityBefore: number,
-    quantityAfter: number,
-    tx: Prisma.TransactionClient
-  ) {
-    return tx.product.updateMany({
-      where: { id: productId, trackStock: true, stockQuantity: quantityBefore },
-      data: { stockQuantity: quantityAfter },
-    });
-  }
-
-  static setVerifiedOpeningCount(
-    productId: string,
-    verifiedCount: number,
-    updatedById: string,
-    tx: Prisma.TransactionClient
-  ) {
-    return tx.product.update({
-      where: { id: productId },
-      data: { trackStock: true, stockQuantity: verifiedCount, updatedById },
-      select: inventoryProductSelect,
-    });
-  }
-
-  /** Append-only by construction: this repository exposes create, never update or delete. */
-  static createMovement(data: CreateMovementData, tx: Prisma.TransactionClient) {
-    return tx.stockMovement.create({ data, include: movementInclude });
   }
 
   static async listMovements(input: MovementListInput = {}) {
@@ -364,9 +338,9 @@ export class InventoryRepository {
     };
   }
 
-  static async salesOrderIdsAwaitingStockDeduction(): Promise<string[]> {
+  static async salesOrderIdsAwaitingStockDeduction(scope?: BranchScope): Promise<string[]> {
     if (!(await this.salesOrderStockFulfillmentTableExists())) return [];
-    return this.querySalesOrderIdsAwaitingStockDeduction();
+    return this.querySalesOrderIdsAwaitingStockDeduction(scope);
   }
 
   private static async salesOrderStockFulfillmentTableExists(): Promise<boolean> {
@@ -399,27 +373,27 @@ export class InventoryRepository {
     };
   }
 
-  private static async querySalesOrderIdsAwaitingStockDeduction(): Promise<string[]> {
+  private static async querySalesOrderIdsAwaitingStockDeduction(scope?: BranchScope): Promise<string[]> {
     const timezone = getBusinessTimezone();
     const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT DISTINCT o."id"
       FROM "sales_orders" o
       JOIN "sales_order_items" i ON i."salesOrderId" = o."id"
       JOIN "products" p ON p."id" = i."productId"
-      JOIN "stock_movements" opening
-        ON opening."productId" = p."id"
-       AND opening."movementType" = 'OPENING_BALANCE'
+      JOIN "product_branch_stock" opening ON opening."productId" = p."id" AND opening."branchId" = o."branchId"
       WHERE o."fulfillmentStatus"::text IN (
         'CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED'
       )
         AND p."trackStock" = true
-        AND p."stockQuantity" >= i."quantity"
-        AND o."orderDate" >= (opening."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timezone})::date
+        AND opening."quantity" >= i."quantity"
+        AND opening."openedAt" IS NOT NULL
+        AND o."orderDate" >= (opening."openedAt" AT TIME ZONE 'UTC' AT TIME ZONE ${timezone})::date
         AND NOT EXISTS (
           SELECT 1
           FROM "sales_order_stock_fulfillments" f
           WHERE f."salesOrderItemId" = i."id" AND f."status" = 'ACTIVE'
         )
+      ${scope ? Prisma.sql`AND o."branchId" = ANY(${scope.branchIds}::uuid[])` : Prisma.empty}
       ORDER BY o."id"
     `);
     return rows.map((row) => row.id);
@@ -444,8 +418,9 @@ export class InventoryRepository {
       )
       SELECT
         p."id" AS "productId", p."sku", p."name", p."trackStock", p."stockQuantity",
-        l."ledgerSum", l."movementCount", COALESCE(l."hasOpeningBalance", false) AS "hasOpeningBalance",
-        latest."lastQuantityAfter"
+        l."ledgerSum", l."movementCount", (COALESCE(l."hasOpeningBalance", false) OR EXISTS (SELECT 1 FROM "product_branch_stock" bs WHERE bs."productId" = p."id" AND bs."openedAt" IS NOT NULL)) AS "hasOpeningBalance",
+        latest."lastQuantityAfter",
+        EXISTS (SELECT 1 FROM "product_branch_stock" bs WHERE bs."productId" = p."id") AS "branchStockEnabled"
       FROM "products" p
       JOIN ledger l ON l."productId" = p."id"
       LEFT JOIN latest ON latest."productId" = p."id"
@@ -474,7 +449,7 @@ export interface ReceivingMovementMetadata {
 type ReceivingRelationKey = 'supplierReceivingItem' | 'supplierReceivingItemReversal';
 type WithReceivingRelations<T> = T & Partial<Record<ReceivingRelationKey, ReceivingRelationPayload | null>>;
 
-function serializeMovement<T extends object>(movement: T): Omit<T, ReceivingRelationKey> & { receivingMetadata: ReceivingMovementMetadata | null } {
+export function serializeMovement<T extends object>(movement: T): Omit<T, ReceivingRelationKey> & { receivingMetadata: ReceivingMovementMetadata | null } {
   const source = movement as WithReceivingRelations<T>;
   const relation = source.supplierReceivingItem ?? source.supplierReceivingItemReversal;
   const rest = { ...source } as WithReceivingRelations<T>;

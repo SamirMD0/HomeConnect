@@ -8,6 +8,8 @@ export const syntheticBusiness: BusinessSettings = {
   taxNumber: 'QA-VAT',
   logoUrl: null,
   returnWindowDays: 7,
+  accountantReturnMaxUsd: '200.00',
+  accountantDailyReturnMaxUsd: '500.00',
   updatedAt: null,
 };
 export const syntheticReceipt: PaymentReceipt = {

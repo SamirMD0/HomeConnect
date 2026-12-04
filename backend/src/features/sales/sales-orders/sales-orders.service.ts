@@ -17,7 +17,7 @@ import {
   SalesOrderSettlement,
   SalesOrderStockFulfillmentStatus,
 } from '@prisma/client';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../../lib/errors';
 import { checkPriceFloors, type BelowFloorLine } from './sale-price-floor';
 import {
@@ -78,6 +78,9 @@ const INVENTORY_DEDUCTIBLE_STATUSES = new Set<SalesOrderFulfillmentStatus>([
   SalesOrderFulfillmentStatus.OUT_FOR_DELIVERY,
   SalesOrderFulfillmentStatus.DELIVERED,
 ]);
+
+/** Cancelling asks for no reason; the columns that need one get this. */
+const CANCEL_REASON = 'Cancelled by admin';
 
 export class SalesOrdersService {
   static async create(input: CreateSalesOrderInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
@@ -260,7 +263,7 @@ export class SalesOrdersService {
         throw new ValidationError('Debt due date is not allowed for this change');
       }
       const sensitive = existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT && containsSensitiveSalesOrderFields(fields);
-      if (sensitive) await requireAdminVerification(input, user, context, id, 'UPDATE_SALES_ORDER', tx);
+      if (sensitive) await requireAdminWithReason(input, user, context, id, 'UPDATE_SALES_ORDER', tx);
 
       if (input.customerId) {
         const customer = await SalesOrdersRepository.findActiveCustomer(input.customerId, tx);
@@ -319,7 +322,7 @@ export class SalesOrdersService {
       assertEditable(existing);
       assertNoFinancialLink(existing);
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
-        await requireAdminVerification(input, user, context, id, 'ADD_SALES_ORDER_ITEM', tx);
+        await requireAdminWithReason(input, user, context, id, 'ADD_SALES_ORDER_ITEM', tx);
       }
       const belowFloor = await checkPriceFloors([input], user, input.reason, existing.orderDate, tx);
       const prepared = (await prepareItems([input], existing.orderDate, tx, existing.currency, existing.exchangeRate))[0];
@@ -350,7 +353,7 @@ export class SalesOrdersService {
         throw activeStockLineConflict();
       }
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
-        await requireAdminVerification(input, user, context, orderId, 'UPDATE_SALES_ORDER_ITEM', tx);
+        await requireAdminWithReason(input, user, context, orderId, 'UPDATE_SALES_ORDER_ITEM', tx);
       }
       const merged = {
         productId: input.productId === undefined ? item.productId : input.productId,
@@ -391,7 +394,7 @@ export class SalesOrdersService {
         throw activeStockLineConflict();
       }
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
-        await requireAdminVerification(input, user, context, orderId, 'REMOVE_SALES_ORDER_ITEM', tx);
+        await requireAdminWithReason(input, user, context, orderId, 'REMOVE_SALES_ORDER_ITEM', tx);
       }
       await SalesOrdersRepository.removeItem(itemId, tx);
       const updated = await this.recalculateOrder(orderId, input.debtDueDate, user, context, tx, input);
@@ -416,7 +419,7 @@ export class SalesOrdersService {
       assertSalesOrderStatusTransitionAllowed(existing.salesChannel, existing.fulfillmentStatus, input.status);
       if (input.status === SalesOrderFulfillmentStatus.DRAFT) await assertCanReturnToDraft(existing, tx);
       const sensitive = !isRoutineForwardSalesOrderTransition(existing.fulfillmentStatus, input.status);
-      if (sensitive) await requireAdminVerification(input, user, context, id, 'CHANGE_SALES_ORDER_STATUS', tx);
+      if (sensitive) await requireAdminWithReason(input, user, context, id, 'CHANGE_SALES_ORDER_STATUS', tx);
       if (input.status === SalesOrderFulfillmentStatus.CONFIRMED && compareMoney(existing.remainingAmount, '0.00') > 0 && !existing.debtId && !existing.installmentPlanId) {
         throw new SalesConflictError('Create a debt or installment plan before confirming an unpaid draft order');
       }
@@ -454,7 +457,7 @@ export class SalesOrdersService {
       await assertRecordInScope('salesOrder', id, scope, tx);
       assertEditable(existing);
       assertNoFinancialLink({ ...existing, counterPayments: [] });
-      await requireAdminVerification(input, user, context, id, 'CHANGE_SALES_ORDER_PAYMENT', tx);
+      await requireAdminWithReason(input, user, context, id, 'CHANGE_SALES_ORDER_PAYMENT', tx);
       const totals = calculateVatAwareOrderTotals(existing.items, deliverySnapshot(existing), input.paidAmount, existing.currency);
       const delta = subtractMoney(totals.paidAmount, existing.paidAmount, existing.currency);
       if (delta.greaterThan(0) && !key) throw new ValidationError('Idempotency key is required for a counter receipt');
@@ -520,13 +523,15 @@ export class SalesOrdersService {
           409, 'CANCEL_DECISION_REQUIRED', assessment
         );
       }
-      await requireAdminVerification(input, user, context, id, 'CANCEL_SALES_ORDER', tx);
+      await requireCurrentAdmin(user.userId, {
+        action: 'CANCEL_SALES_ORDER', recordType: 'SALES_ORDER', recordId: id, ipAddress: context.ipAddress, domainLabel: 'sales order changes',
+      }, tx);
 
       const now = new Date();
       let cancelledFinancial: { type: 'DEBT' | 'INSTALLMENT_PLAN'; id: string } | null = null;
       if (assessment.decisionRequired && assessment.linkedFinancial) {
         const linked = assessment.linkedFinancial;
-        const cancelReason = `Cancelled with sales order ${existing.orderNumber}: ${input.reason}`;
+        const cancelReason = `Cancelled with sales order ${existing.orderNumber}`;
         if (linked.type === 'DEBT') {
           const changed = await tx.debt.updateMany({
             where: { id: linked.id, status: { not: DebtStatus.CANCELLED } },
@@ -562,17 +567,17 @@ export class SalesOrdersService {
       }
 
       const restoredStock = await SalesOrderInventoryService.restoreAllActiveInTransaction(
-        id, `Sales order ${existing.orderNumber} cancelled: ${input.reason}`, user, context, tx
+        id, `Sales order ${existing.orderNumber} cancelled`, user, context, tx
       );
 
       const updated = await SalesOrdersRepository.update(id, {
         fulfillmentStatus: SalesOrderFulfillmentStatus.CANCELLED,
         updatedById: user.userId,
-        cancelledAt: now, cancelledById: user.userId, cancelledReason: input.reason,
+        cancelledAt: now, cancelledById: user.userId, cancelledReason: CANCEL_REASON,
       }, tx);
       await auditMutation(updated, {
         action: SalesAuditAction.CANCEL,
-        reason: input.reason,
+        reason: CANCEL_REASON,
         beforeValues: { fulfillmentStatus: existing.fulfillmentStatus, debtStatus: existing.debt?.status ?? null, installmentPlanStatus: existing.installmentPlan?.status ?? null },
         afterValues: {
           fulfillmentStatus: SalesOrderFulfillmentStatus.CANCELLED,
@@ -618,7 +623,7 @@ export class SalesOrdersService {
       if (dropLink && input.status !== SalesOrderFulfillmentStatus.DRAFT && compareMoney(existing.remainingAmount, '0.00') > 0) {
         throw new SalesConflictError('Its debt was cancelled with the order. Restore it as a draft, then create a new debt or plan. / أُلغي دينه مع الطلب. أعده كمسودة ثم أنشئ ديناً جديداً.');
       }
-      await requireAdminVerification(input, user, context, id, 'RESTORE_SALES_ORDER', tx);
+      await requireAdminWithReason(input, user, context, id, 'RESTORE_SALES_ORDER', tx);
       const updated = await SalesOrdersRepository.update(id, {
         fulfillmentStatus: input.status,
         ...(dropLink ? { debtId: null, installmentPlanId: null, settlement: SalesOrderSettlement.NONE } : {}),
@@ -751,7 +756,7 @@ export class SalesOrdersService {
           'Cancel the linked debt or installment plan before unlinking it. / ألغِ الدين أو خطة التقسيط المرتبطة قبل فك الارتباط.'
         );
       }
-      await requireAdminVerification(input, user, context, id, 'UNLINK_SALES_ORDER_FINANCIAL', tx);
+      await requireAdminWithReason(input, user, context, id, 'UNLINK_SALES_ORDER_FINANCIAL', tx);
       const beforeValues = { debtId: existing.debtId, installmentPlanId: existing.installmentPlanId, settlement: existing.settlement };
       const updated = await SalesOrdersRepository.update(id, {
         debtId: null,
@@ -893,8 +898,8 @@ function assertCanConvert(order: SalesOrderRecord): void {
   if (order.debtId || order.installmentPlanId) throw new SalesConflictError('Sales order already has a financial link');
 }
 
-async function requireAdminVerification(
-  input: { accountPassword?: string; reason?: string },
+async function requireAdminWithReason(
+  input: { reason?: string },
   user: SalesMutationUser,
   context: SalesRequestContext,
   recordId: string,
@@ -902,9 +907,8 @@ async function requireAdminVerification(
   tx: Prisma.TransactionClient
 ) {
   if (user.role !== Role.ADMIN) assertSalesAdmin(user);
-  if (!input.accountPassword) throw new ValidationError('Account password is required');
   if (!input.reason) throw new ValidationError('Reason is required');
-  await verifyAdminPassword(user.userId, input.accountPassword, {
+  await requireCurrentAdmin(user.userId, {
     action,
     recordType: 'SALES_ORDER',
     recordId,
@@ -1328,8 +1332,9 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
     baseRemainingAmount: moneyToApiString(order.baseRemainingAmount),
     items: order.items.map((item) => {
       const stockFulfillments = item.stockFulfillments ?? [];
-      const openingCount = item.product?.stockMovements?.[0] ?? null;
-      const product = item.product ? serializeSalesOrderProduct(item.product) : null;
+      const branchStock = item.product?.branchStock?.find(row => row.branchId === order.branchId);
+      const openingCount = branchStock?.openedAt ? { createdAt: branchStock.openedAt } : null;
+      const product = item.product ? serializeSalesOrderProduct({ ...item.product, stockQuantity: branchStock?.quantity ?? 0 }) : null;
       return {
         ...item,
         returnedQuantity: (item.returnItems ?? []).reduce((total, returned) => total + returned.quantity, 0),
@@ -1343,7 +1348,7 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
         lineTotalIncVat: moneyToApiString(item.lineTotalIncVat ?? item.lineTotal, order.currency),
         product,
         stockFulfillments,
-        inventory: salesOrderItemInventoryState(order, item, openingCount?.createdAt ?? null, stockFulfillments),
+        inventory: salesOrderItemInventoryState(order, { ...item, product: item.product ? { ...item.product, stockQuantity: branchStock?.quantity ?? 0 } : null }, openingCount?.createdAt ?? null, stockFulfillments),
       };
     }),
     debt: order.debt ? {
@@ -1421,5 +1426,5 @@ function salesOrderItemInventoryState(
 
 
 function creditOverrideInput(input: import('../../financial/credit-limits/credit-limit.service').CreditLimitOverrideInput) {
-  return input.overrideCreditLimit ? { overrideCreditLimit: true, creditLimitOverrideReason: input.creditLimitOverrideReason, accountPassword: input.accountPassword } : {};
+  return input.overrideCreditLimit ? { overrideCreditLimit: true, creditLimitOverrideReason: input.creditLimitOverrideReason } : {};
 }

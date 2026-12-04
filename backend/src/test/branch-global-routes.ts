@@ -32,8 +32,7 @@ export const globalRouteGroups = [
   "GET /api/v1/admin/exchange-rates",
   "POST /api/v1/admin/exchange-rates"
 ] },
-  { group: "products", reason: "Shared product catalog, stock and pricing under D3.", routes: [
-  "GET /api/v1/products",
+  { group: "products", reason: "Shared product catalog and pricing; quantity-bearing responses are explicitly scoped.", routes: [
   "POST /api/v1/products",
   "POST /api/v1/products/imports",
   "GET /api/v1/products/imports/:importId",
@@ -54,22 +53,8 @@ export const globalRouteGroups = [
   "GET /api/v1/products/:productId/pricing-cards/prints",
   "POST /api/v1/products/:productId/label/secret-preview",
   "GET /api/v1/products/:productId/image",
-  "PUT /api/v1/products/:productId/image",
-  "DELETE /api/v1/products/:productId/image",
   "GET /api/v1/products/:productId/audit",
-  "GET /api/v1/products/:productId/inventory",
-  "POST /api/v1/products/:productId/opening-count",
-  "POST /api/v1/products/:productId/stock-movements",
   "GET /api/v1/products/:productId/pricing-preview",
-  "PATCH /api/v1/products/:productId/pricing",
-  "PATCH /api/v1/products/:productId/sku",
-  "POST /api/v1/products/:productId/regenerate-sku",
-  "PATCH /api/v1/products/:productId/stock",
-  "PATCH /api/v1/products/:productId/features",
-  "POST /api/v1/products/:productId/archive",
-  "POST /api/v1/products/:productId/restore",
-  "PATCH /api/v1/products/:productId",
-  "GET /api/v1/products/:productId"
 ] },
   { group: "categories", reason: "Shared product categories under D3.", routes: [
   "GET /api/v1/categories",
@@ -78,12 +63,7 @@ export const globalRouteGroups = [
   "PATCH /api/v1/categories/:categoryId",
   "DELETE /api/v1/categories/:categoryId"
 ] },
-  { group: "inventory", reason: "Shared stock counts, onboarding and movements under D3; receivings are scoped.", routes: [
-  "GET /api/v1/inventory/onboarding/pending",
-  "POST /api/v1/inventory/onboarding/batch",
-  "GET /api/v1/inventory/summary",
-  "GET /api/v1/inventory/low-stock",
-  "GET /api/v1/inventory/movements"
+  { group: "inventory", reason: "Stock surfaces are scoped in the explicit security registry.", routes: [
 ] },
   { group: "pricing-presets", reason: "Shared pricing configuration.", routes: [
   "GET /api/v1/pricing-presets",

@@ -1,5 +1,6 @@
 import { CurrencyDisplayMode, PricingCardRolloutMode } from '@prisma/client';
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../validators/ignored-account-password';
 import { userTextSchema } from '../../validators/user-text';
 
 export const MAX_LOGO_BYTES = 512 * 1024;
@@ -17,16 +18,10 @@ export const updateShopProfileSchema = z.object({
   defaultCardValidityDays: z.coerce.number().int().min(0).max(3650).optional(),
   snapshotPrintedCards: z.boolean().optional(),
   pricingCardRolloutMode: z.nativeEnum(PricingCardRolloutMode).optional(),
-  accountPassword: z.string().min(1, 'Account password is required').optional(),
+  accountPassword: ignoredAccountPassword,
 }).strict().superRefine((value, context) => {
   const fields = Object.keys(value).filter((field) => field !== 'accountPassword');
   if (fields.length === 0) context.addIssue({ code: 'custom', message: 'At least one shop profile field is required' });
-  if (value.categoryDefaultTemplates !== undefined && !value.accountPassword) {
-    context.addIssue({ code: 'custom', path: ['accountPassword'], message: 'Account password is required for template assignments' });
-  }
-  if (value.categoryDefaultTemplates === undefined && value.accountPassword !== undefined) {
-    context.addIssue({ code: 'custom', path: ['accountPassword'], message: 'Account password is only accepted with category template assignments' });
-  }
 });
 
 export const updateShopProfileLogoSchema = z.object({

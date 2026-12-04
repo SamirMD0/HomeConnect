@@ -29,7 +29,6 @@ export const ProductLabelsPage: React.FC = () => {
   const [showPriceCode, setShowPriceCode] = useState(true);
   const [pricingPresetId, setPricingPresetId] = useState('');
   const [encodingPresetId, setEncodingPresetId] = useState('');
-  const [password, setPassword] = useState('');
   const [manualStages, setManualStages] = useState('');
   const [manualStagesEnabled, setManualStagesEnabled] = useState(false);
 
@@ -51,9 +50,7 @@ export const ProductLabelsPage: React.FC = () => {
   const applyOverride = () => override.mutate({
     ids, includeArchived: false, includePriceCode: showPriceCode, includePrice: showPrice, hiddenPricingPresetId: pricingPresetId, encodingPresetId,
     ...(manualStagesEnabled ? { manualDiscountStages: parseManualDiscountStages(manualStages) ?? undefined } : {}),
-    accountPassword: password,
   }, { onSuccess: (data) => {
-    setPassword('');
     if (data.labels.some((label) => label.staffLabelCode)) toast.success('Staff price code updated for this print run');
     else toast('Applied, but no staff code was generated. See the warning below.', { icon: '⚠️' });
   }, onError: () => toast.error('Unable to apply the staff price selection') });
@@ -97,7 +94,7 @@ export const ProductLabelsPage: React.FC = () => {
         onShowPriceCodeChange={setShowPriceCode}
       />
 
-      {user?.role === 'ADMIN' && showPriceCode && config.data && config.data.settings?.showCodeOnLabel && <LabelSecretPrintControls config={config.data} pricingPresetId={pricingPresetId} encodingPresetId={encodingPresetId} password={password} manualStages={manualStages} manualStagesEnabled={manualStagesEnabled} onPricingPresetChange={setPricingPresetId} onEncodingPresetChange={setEncodingPresetId} onPasswordChange={setPassword} onManualStagesChange={setManualStages} onManualStagesEnabledChange={setManualStagesEnabled} onApply={applyOverride} pending={override.isPending} preview={items[0]} />}
+      {user?.role === 'ADMIN' && showPriceCode && config.data && config.data.settings?.showCodeOnLabel && <LabelSecretPrintControls config={config.data} pricingPresetId={pricingPresetId} encodingPresetId={encodingPresetId} manualStages={manualStages} manualStagesEnabled={manualStagesEnabled} onPricingPresetChange={setPricingPresetId} onEncodingPresetChange={setEncodingPresetId} onManualStagesChange={setManualStages} onManualStagesEnabledChange={setManualStagesEnabled} onApply={applyOverride} pending={override.isPending} preview={items[0]} />}
 
       {ids.length >= MAX_LABEL_SELECTION && (
         <p role="status" className="no-print rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">

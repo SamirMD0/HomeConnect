@@ -1,0 +1,36 @@
+import { assertPhase2aDatabase, retirePhase2aBranches } from '../../test/phase2a-database';
+import { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { BranchStockService } from '../inventory/branch-stock.service';
+import { StockTransfersService } from '../stock-transfers/stock-transfers.service';
+import { runFinancialTransaction } from '../financial/infrastructure/transaction';
+import { buildSyncRecord } from './sync-feed.service';
+import { deviceStockProjection } from '../../../../shared/branch-stock-projection';
+const fixtureOwners: string[] = [];
+const db = new PrismaClient(); afterAll(async () => { try { await retirePhase2aBranches(db, fixtureOwners); } finally { await db.$disconnect(); } });
+const database = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1' ? describe : describe.skip;
+database('branch stock sync fan-out', () => {
+  it('publishes stock and transfer changes as product updates with optional branch balances', async () => {
+    assertPhase2aDatabase();
+    const userId = randomUUID(), a = randomUUID(), b = randomUUID(), productId = randomUUID();
+    fixtureOwners.push(userId);
+    await db.user.create({ data: { id: userId, username: userId, password: 'unused', fullName: 'Sync fixture admin', role: 'ADMIN' } });
+    await db.branch.createMany({ data: [a,b].map(id => ({ id, code: id, name: id, createdById: userId })) });
+    await db.product.create({ data: { id: productId, sku: productId, name: 'Made-up sync product', model: 'P2A', trackStock: true, createdById: userId } });
+    await runFinancialTransaction(tx => BranchStockService.open(tx, { productId, branchId: a, quantity: 1, userId, reason: 'A' }));
+    await runFinancialTransaction(tx => BranchStockService.open(tx, { productId, branchId: b, quantity: 2, userId, reason: 'B' }));
+    const before = (await db.syncChange.aggregate({ _max: { seq: true } }))._max.seq ?? 0n;
+    const transfer = await StockTransfersService.create({ fromBranchId: a, toBranchId: b, items: [{ productId, quantity: 1 }], idempotencyKey: randomUUID() }, { userId, role: 'ADMIN' }, { mode: 'single', branchIds: [a] });
+    await StockTransfersService.send(transfer.id, { userId, role: 'ADMIN' }, { mode: 'single', branchIds: [a] });
+    expect(await db.syncChange.count({ where: { seq: { gt: before }, entity: 'product', entityId: productId } })).toBeGreaterThan(0);
+    const record = await buildSyncRecord({ entity: 'product', entityId: productId, branchId: null }, { mode: 'all', branchIds: [a,b] });
+    if (!record || record.op !== 'upsert') throw new Error('Missing product snapshot');
+    const data = record.data as any;
+    expect(data.stockQuantity).toBe(2); expect(data.inTransitQuantity).toBe(1);
+    expect(data.branchQuantities.find((row: any) => row.branchId === a).quantity).toBe(0);
+    const staff = deviceStockProjection(data, [a], 'ACCOUNTANT');
+    expect(staff.stockQuantity).toBe(0); expect(staff.branchQuantities).toHaveLength(1);
+    expect(staff.inventory.recentMovements.every((row: any) => row.branchId === a)).toBe(true);
+  }, 30_000);
+});
