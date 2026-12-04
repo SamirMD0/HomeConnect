@@ -1,5 +1,5 @@
 import { BranchStockService } from '../../inventory/branch-stock.service';
-import { allocateSavedCost, applyInventoryCost, unitCostForDisplay, type CostBasis } from '../../inventory/inventory-cost';
+import { allocateSavedCost, currentCostShare, unitCostForDisplay, type CostBasis } from '../../inventory/inventory-cost';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
@@ -306,8 +306,7 @@ export async function postReturn(
       costBasis = original.costBasis as CostBasis ?? 'ESTIMATED';
     } else if (line.item.productId) {
       const product = await tx.product.findUniqueOrThrow({where: {id: line.item.productId}});
-      costUsd = applyInventoryCost({valuedQuantity: product.valuedQuantity, inventoryValueUsd: product.inventoryValueUsd,
-        costBasis: product.costBasis as CostBasis}, line.quantity, {kind: 'SAVED', costUsd: null}).costUsd;
+      costUsd = currentCostShare({...product, costBasis: product.costBasis as CostBasis}, line.quantity);
     }
     const returnItem = await SalesReturnsRepository.createItem({
       salesReturnId: header.id,

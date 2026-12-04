@@ -133,7 +133,7 @@ export class BranchStockService {
     }
     if (valuation.kind === 'TRANSFER_LOSS') {
       if (!input.referenceId || branchId === null) throw new ValidationError('A transfer line and source branch are required for its loss');
-      await tx.inventoryCostAdjustment.create({data:{ productId:product.id,branchId,kind:'TRANSFER_LOSS',quantityDelta:-valuation.quantity,amountUsd:cost.costUsd,referenceId:input.referenceId,reason,createdById:input.userId }});
+      await tx.inventoryCostAdjustment.create({data:{ productId:product.id,branchId,kind:'TRANSFER_LOSS',quantityDelta:-valuation.quantity,amountUsd:cost.costUsd,costBasis:cost.movementCostBasis,referenceId:input.referenceId,reason,createdById:input.userId }});
       return { changed:true,movement:null,branchId,quantityBefore:before,quantityAfter:after };
     }
     // New null-branch rows have dedicated types; old history remains distinguishable.

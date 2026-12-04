@@ -9,6 +9,7 @@ const { services } = vi.hoisted(() => ({
     sales: vi.fn(),
     inventory: vi.fn(),
     risk: vi.fn(),
+    profit: vi.fn(),
   },
 }));
 
@@ -19,6 +20,7 @@ vi.mock('../../dashboard/supplier/supplier-analytics.service', () => ({ Supplier
 vi.mock('../../dashboard/sales/sales-analytics.service', () => ({ SalesAnalyticsService: { get: services.sales } }));
 vi.mock('../../inventory/inventory.service', () => ({ InventoryService: { getInventorySummary: services.inventory } }));
 vi.mock('../../dashboard/alerts/dashboard-alerts.service', () => ({ DashboardAlertsService: { get: services.risk } }));
+vi.mock('../shared/period-profit', () => ({getPeriodProfit: services.profit}));
 
 import { MonthlyReviewService } from './monthly-review.service';
 
@@ -30,8 +32,10 @@ describe('MonthlyReviewService', () => {
       { period: 'custom', from: '2026-07-10', to: '2026-07-20' },
       { businessDate: '2026-08-17', generatedAt: new Date('2026-08-17T08:00:00.000Z') }, phase3cScope
     );
+    expect(report.data.sales.profit).toEqual(profitFixture);
 
     expect(report.meta).toEqual({
+      branchScope: phase3cScope,
       from: '2026-07-10', to: '2026-07-20', previousFrom: '2026-06-29',
       previousTo: '2026-07-09', preset: 'custom', generatedAt: '2026-08-17T08:00:00.000Z', currency: 'USD',
     });
@@ -101,6 +105,7 @@ function arrangeServices() {
   });
   services.inventory.mockResolvedValue({ trackedProducts: 4, lowStockProducts: 1, outOfStockProducts: 1, totalUnits: 20, movementsToday: 2, ordersAwaitingStockDeduction: 0, recentMovements: [] });
   services.risk.mockResolvedValue({ alerts: [], total: 0 });
+  services.profit.mockResolvedValue(profitFixture);
 }
 
 function movement(closing: string) {
@@ -111,6 +116,8 @@ function movement(closing: string) {
 }
 
 const phase3cScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
+const profitFixture = {currency: 'USD', costOfGoods: '100.00', netSales: '300.00', grossProfit: '200.00', costBasis: 'MIXED',
+  estimatedLineCount: 1, estimatedSalesValue: '50.00', productsWithoutCost: 0, losses: {totalLossUsd: '10.00', rows: []}};
 
 vi.mock('../../branches/branch-breakdown', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../branches/branch-breakdown')>(),

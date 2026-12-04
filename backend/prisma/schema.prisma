@@ -1202,6 +1202,7 @@ model InventoryCostAdjustment {
   kind String
   quantityDelta Int @default(0)
   amountUsd Decimal @db.Decimal(18, 6)
+  costBasis String @default("ESTIMATED")
   referenceId String @db.Uuid
   reason String @db.Text
   createdById String @db.Uuid

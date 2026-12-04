@@ -34,6 +34,12 @@ export function unitCostForDisplay(costUsd: Decimal | string, quantity: number):
   if (!whole(quantity) || !quantity) throw invalid();
   return six(amount(costUsd).div(quantity));
 }
+/** Prices a provisional share without pretending those units enter stock. */
+export function currentCostShare(state: CostState, quantity: number): Decimal {
+  const value = amount(state.inventoryValueUsd);
+  if (!whole(state.valuedQuantity) || !whole(quantity) || (!state.valuedQuantity && !value.isZero())) throw invalid();
+  return state.valuedQuantity ? six(value.mul(quantity).div(state.valuedQuantity)) : new D(0);
+}
 export function purchaseCostUsd(unitPriceExVat: Decimal | string, quantity: number, currency: 'USD'|'LBP', exchangeRate: Decimal | string): Decimal {
   const price=amount(unitPriceExVat),rate=amount(exchangeRate);
   if (!whole(quantity) || !quantity || rate.isZero() || !['USD','LBP'].includes(currency) || (currency==='USD' && !rate.equals(1))) throw invalid();

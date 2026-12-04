@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { Decimal } from '@prisma/client/runtime/library';
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
@@ -11,6 +12,11 @@ import { SalesOrderInventoryService } from '../sales-orders/sales-order-inventor
 import { returnSalesOrderSchema } from '../sales-orders/sales-orders.validator';
 import { SalesReturnsService } from './sales-returns.service';
 import { SalesReturnReversalsService } from './sales-return-reversals.service';
+import { loadErpReport } from '../../reports/rows/erp-reports';
+import { resolveReportsPeriod } from '../../reports/shared/reports-period';
+import { DebtsService } from '../../financial/debts/debts.service';
+import { StockTransfersService } from '../../stock-transfers/stock-transfers.service';
+import { InstallmentPlansService } from '../../financial/installment-plans/installment-plans.service';
 
 const db = new PrismaClient();
 const admin = {userId: randomUUID(), role: 'ADMIN'};
@@ -18,6 +24,7 @@ const branchId = randomUUID();
 const scope = {mode: 'single' as const, branchIds: [branchId]};
 const context = {branchScope: scope};
 const reason = 'Made-up saved cost acceptance fixture';
+const period = () => resolveReportsPeriod({period: 'today'}, todayInBusinessTimezone());
 const balance = async (id: string) => {
   const row = await db.product.findUniqueOrThrow({where: {id}});
   return [row.valuedQuantity, row.inventoryValueUsd.toFixed(6), row.averageCostUsd?.toFixed(6) ?? null];
@@ -58,7 +65,7 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     await db.businessSettings.upsert({where: {id: 'primary'}, create: {id: 'primary', returnWindowDays: 14}, update: {}});
   });
   afterAll(async () => {
-    await db.branch.updateMany({where: {id: branchId, createdById: admin.userId}, data: {isActive: false}});
+    await db.branch.updateMany({where: {createdById: admin.userId}, data: {isActive: false}});
     await db.$disconnect();
   });
 
@@ -206,4 +213,104 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     expect((await recover()).status).toBe(409);
     expect(await db.stockMovement.count({where: {referenceType: 'DAMAGED_RETURN_RECOVERY', referenceId: item.id}})).toBe(1);
   }, 90000);
+
+  it('keeps reported saved COGS unchanged after a purchase, subtracts returned totals and labels estimates', async () => {
+    const fx = await sale();
+    const row = async () => (await loadErpReport('profit', period(), scope)).rows.find((row: any) => row.productId === fx.productId) as any;
+    expect(await row()).toMatchObject({costOfGoods: '1000.00', grossProfit: '500.00', costBasis: 'ACTUAL', estimatedLineCount: 0});
+    await buy(fx.productId, 1, '600');
+    expect(await row()).toMatchObject({costOfGoods: '1000.00', grossProfit: '500.00'});
+    await post(fx);
+    expect(await row()).toMatchObject({costOfGoods: '666.67', grossProfit: '333.33', costBasis: 'ACTUAL'});
+    await db.salesOrderStockFulfillment.update({where: {id: fx.fulfillment.id}, data: {costUsd: null, unitCostUsd: null, costBasis: null}});
+    expect(await row()).toMatchObject({costBasis: 'MIXED', estimatedLineCount: 1, estimatedSalesValue: '1500.00'});
+  });
+
+  it('shows damage separately from COGS and clears the outstanding loss after recovery', async () => {
+    const fx = await sale(1, '100');
+    const before = await loadErpReport('profit', period(), scope) as any;
+    const returned = await post(fx, 1, 'DAMAGED');
+    const report = await loadErpReport('profit', period(), scope) as any;
+    expect(report.rows.find((row: any) => row.productId === fx.productId)).toMatchObject({costOfGoods: '0.00', grossProfit: '0.00'});
+    expect(new Decimal(report.losses.totalLossUsd).minus(before.losses.totalLossUsd).toFixed(2)).toBe('100.00');
+    expect(report.losses.rows.find((row: any) => row.productId === fx.productId)).toMatchObject({kind: 'DAMAGED_RETURN_LOSS', amountUsd: '100.00'});
+    const {DamagedReturnRecoveryService} = await import('./damaged-return-recovery.service.js');
+    const item = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: returned.id}});
+    await DamagedReturnRecoveryService.recover(returned.id, item.id, reason, admin, context, scope);
+    const recovered = await loadErpReport('profit', period(), scope) as any;
+    expect(recovered.losses.totalLossUsd).toBe(before.losses.totalLossUsd);
+  });
+
+  it('includes LBP stock, unassigned and transit in USD valuation without using last price', async () => {
+    const fx = await sale(1, '100');
+    await db.product.update({where: {id: fx.productId}, data: {priceCurrency: 'LBP', costPrice: '8950000'}});
+    await buy(fx.productId, 3, '1000');
+    const destination = randomUUID();
+    await db.branch.create({data: {id: destination, code: destination, name: destination, createdById: admin.userId}});
+    const transfer = await StockTransfersService.create({fromBranchId: branchId, toBranchId: destination,
+      items: [{productId: fx.productId, quantity: 1}], idempotencyKey: randomUUID()}, admin, scope);
+    await StockTransfersService.send(transfer.id, admin, scope);
+    await runFinancialTransaction(async tx => {
+      await BranchStockService.change(tx, {productId: fx.productId, branchId, quantityChange: -1,
+        valuation: {kind: 'LOCATION'}, movementType: 'TRANSFER_OUT', userId: admin.userId, reason});
+      await BranchStockService.change(tx, {productId: fx.productId, branchId: null, quantityChange: 1,
+        valuation: {kind: 'LOCATION'}, movementType: 'UNASSIGNED_ADD', userId: admin.userId, reason});
+    });
+    const report = await loadErpReport('inventory-valuation', period(), {mode: 'all', branchIds: [branchId, destination], includeUnassigned: true}) as any;
+    expect(report.rows.find((row: any) => row.productId === fx.productId && row.location === 'BRANCH')).toMatchObject({onHand: 1, unitCost: '333.33', stockValue: '333.33', costBasis: 'ACTUAL'});
+    expect(report.rows.find((row: any) => row.productId === fx.productId && row.location === 'UNASSIGNED')).toMatchObject({stockValue: '333.33'});
+    expect(report.inTransit.find((row: any) => row.productId === fx.productId)).toMatchObject({quantity: 1, stockValue: '333.33'});
+  });
+
+  it('shows current debt after payment while keeping owed-at-sale unchanged and unlinked sales at zero', async () => {
+    const fx = await sale(1, '100'), customerId = randomUUID(), debtId = randomUUID();
+    await db.customer.create({data: {id: customerId, branchId, name: 'Made-up current debt customer', phone: customerId, createdBy: admin.userId}});
+    await db.debt.create({data: {id: debtId, branchId, customerId, originalAmount: '500', baseOriginalAmount: '500',
+      description: reason, dueDate: businessDateToPrisma(todayInBusinessTimezone()), createdById: admin.userId}});
+    await db.salesOrder.update({where: {id: fx.orderId}, data: {customerId, debtId, settlement: 'DEBT', paidAmount: '0', basePaidAmount: '0', remainingAmount: '500', baseRemainingAmount: '500', paymentStatus: 'UNPAID'}});
+    const row = async () => (await loadErpReport('sales-by-customer', period(), scope)).rows.find((row: any) => row.customer.id === customerId) as any;
+    expect(await row()).toMatchObject({paid: '0.00', stillOwed: '500.00', owedNow: '500.00'});
+    await DebtsService.recordDebtPayment(debtId, {amount: '100', paymentDate: todayInBusinessTimezone()}, admin, scope);
+    expect(await row()).toMatchObject({paid: '0.00', stillOwed: '500.00', owedNow: '400.00'});
+    const report = await loadErpReport('sales-by-customer', period(), scope) as any;
+    expect(report.rows.find((row: any) => row.customer.id === null).owedNow).toBe('0.00');
+    await post(fx);
+    expect(await row()).toMatchObject({paid: '0.00', stillOwed: '500.00', owedNow: '0.00'});
+  });
+
+  it('deducts existing credit applications from current linked debt without changing sale snapshots', async () => {
+    const fx = await sale(1, '100'), source = await sale(1, '100'), customerId = randomUUID(), debtId = randomUUID();
+    await db.customer.create({data: {id: customerId, branchId, name: 'Credit report fixture', phone: customerId, createdBy: admin.userId}});
+    await db.debt.create({data: {id: debtId, branchId, customerId, originalAmount: '500', baseOriginalAmount: '500',
+      description: reason, dueDate: businessDateToPrisma(todayInBusinessTimezone()), createdById: admin.userId}});
+    await db.salesOrder.update({where: {id: fx.orderId}, data: {customerId, debtId, settlement: 'DEBT', paidAmount: '0', basePaidAmount: '0', remainingAmount: '500', baseRemainingAmount: '500', paymentStatus: 'UNPAID'}});
+    await db.salesOrder.update({where: {id: source.orderId}, data: {customerId}});
+    const returned = await SalesReturnsService.create(source.orderId, returnSalesOrderSchema.parse({idempotencyKey: randomUUID(),
+      items: [{salesOrderItemId: source.itemId, quantity: 1, stockDisposition: 'SELLABLE'}], refundMethod: 'STORE_CREDIT', reason}), admin, context, scope);
+    const credit = await db.customerCredit.findUniqueOrThrow({where: {salesReturnId: returned.id}});
+    // This ledger model exists, but there is no credit-application API to call.
+    // Seed its authoritative row to verify the report can read existing applications.
+    await db.customerCreditApplication.create({data: {customerCreditId: credit.id, customerId, salesOrderId: fx.orderId, debtId,
+      amount: '50', baseAmount: '50', exchangeRate: '1', idempotencyKey: randomUUID(), requestFingerprint: randomUUID(),
+      appliedById: admin.userId, appliedByName: 'Test admin', appliedByUsername: admin.userId, reason}});
+    const report = await loadErpReport('sales-by-customer', period(), scope) as any;
+    expect(report.rows.find((row: any) => row.customer.id === customerId)).toMatchObject({paid: '500.00', stillOwed: '500.00', owedNow: '450.00'});
+  });
+
+  it('reads current linked installment balances after allocations and excludes voided payments', async () => {
+    const fx = await sale(1, '100'), customerId = randomUUID(), planId = randomUUID();
+    const today = businessDateToPrisma(todayInBusinessTimezone());
+    await db.customer.create({data: {id: customerId, branchId, name: 'Plan current-debt fixture', phone: customerId, createdBy: admin.userId}});
+    await db.installmentPlan.create({data: {id: planId, branchId, customerId, description: reason, totalAmount: '500', baseTotalAmount: '500',
+      startDate: today, installmentCount: 2, createdById: admin.userId,
+      installments: {create: [1, 2].map(installmentNumber => ({installmentNumber, dueDate: today, amountDue: '250', baseAmountDue: '250'}))}}});
+    await db.salesOrder.update({where: {id: fx.orderId}, data: {customerId, installmentPlanId: planId, settlement: 'INSTALLMENT',
+      paidAmount: '0', basePaidAmount: '0', remainingAmount: '500', baseRemainingAmount: '500', paymentStatus: 'UNPAID'}});
+    await InstallmentPlansService.recordPlanPayment(planId, {amount: '100', paymentDate: todayInBusinessTimezone(), paymentMethod: 'CASH'}, admin, scope);
+    const row = async () => (await loadErpReport('sales-by-customer', period(), scope)).rows.find((row: any) => row.customer.id === customerId) as any;
+    expect(await row()).toMatchObject({stillOwed: '500.00', owedNow: '400.00'});
+    const allocation = await db.paymentAllocation.findFirstOrThrow({where: {installment: {installmentPlanId: planId}}});
+    await db.payment.update({where: {id: allocation.paymentId}, data: {voidedAt: new Date(), voidedById: admin.userId, voidReason: reason}});
+    expect(await row()).toMatchObject({stillOwed: '500.00', owedNow: '500.00'});
+  });
 });

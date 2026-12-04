@@ -1,6 +1,6 @@
 import { Decimal } from '@prisma/client/runtime/library';
 import { describe, expect, it } from 'vitest';
-import { applyInventoryCost, allocateSavedCost, purchaseCostUsd, type CostState, type CostValuation } from './inventory-cost';
+import { applyInventoryCost, allocateSavedCost, currentCostShare, purchaseCostUsd, type CostState, type CostValuation } from './inventory-cost';
 
 const initial = (quantity: number, value: string, basis: CostState['costBasis'] = 'ACTUAL'): CostState => ({ valuedQuantity: quantity, inventoryValueUsd: value, costBasis: basis });
 const state = (result: ReturnType<typeof applyInventoryCost>): CostState => result;
@@ -10,6 +10,11 @@ const view = (result: ReturnType<typeof applyInventoryCost>) => ({
 });
 
 describe('authoritative USD inventory cost', () => {
+  it('values a provisional share without adding physical units or overflowing the stock limit', () => {
+    expect(currentCostShare(initial(2147483647, '2147483647'), 3).toFixed(6)).toBe('3.000000');
+    expect(currentCostShare(initial(3, '1000'), 1).toFixed(6)).toBe('333.333333');
+    expect(currentCostShare(initial(0, '0', 'MISSING'), 5).toFixed(6)).toBe('0.000000');
+  });
   it('converts the full ex-VAT purchase amount at its own rate before rounding', () => {
     expect(purchaseCostUsd('1000',3,'LBP','89500').toFixed(6)).toBe('0.033520');
     expect(purchaseCostUsd('895000',2,'LBP','89500').toFixed(6)).toBe('20.000000');

@@ -74,7 +74,7 @@ describe.runIf(enabled)('inventory cost inside the real stock transaction', () =
     expect(await balance(id)).toMatchObject({quantity:4,value:'800.000000',stock:4});
     const entries=await db.inventoryCostAdjustment.findMany({where:{productId:id}});
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({kind:'TRANSFER_LOSS',quantityDelta:-1,branchId:a});
+    expect(entries[0]).toMatchObject({kind:'TRANSFER_LOSS',quantityDelta:-1,branchId:a,costBasis:'ACTUAL'});
     expect(entries[0].amountUsd.toFixed(6)).toBe('-200.000000');
     const next=await StockTransfersService.create({fromBranchId:a,toBranchId:b,items:[{productId:id,quantity:1}],idempotencyKey:randomUUID()},admin,scope());
     await StockTransfersService.send(next.id,admin,scope());
