@@ -42,7 +42,7 @@ describeDb('signed-in admins are not asked for a password', () => {
     await fx.setup({ perReturn: '1000', daily: '5000' });
     // Every user may open the branch, so a refusal below is about the role.
     const branchId = await branchFixture(db);
-    await db.userBranchAccess.createMany({ data: [fx.admin, fx.employee, fx.accountant].map(({ userId }) => ({ userId, branchId, grantedById: fx.admin.userId })) });
+    await db.userBranchAccess.createMany({ skipDuplicates: true, data: [fx.admin, fx.employee, fx.accountant].map(({ userId }) => ({ userId, branchId, grantedById: fx.admin.userId })) });
   });
   afterEach(async () => {
     const actors = { in: [fx.admin.userId, fx.employee.userId, fx.accountant.userId] };
@@ -60,7 +60,10 @@ describeDb('signed-in admins are not asked for a password', () => {
     const order = await db.salesOrder.findUniqueOrThrow({ where: { id: sale.orderId } });
     expect(order).toMatchObject({ fulfillmentStatus: 'CANCELLED', cancelledById: fx.admin.userId, cancelledReason: 'Cancelled by admin' });
     expect(await db.salesAudit.findFirst({ where: { salesOrderId: sale.orderId, action: 'CANCEL' } })).toMatchObject({ reason: 'Cancelled by admin', changedById: fx.admin.userId });
-    expect(await db.adminVerificationLog.findMany({ where: { userId: fx.admin.userId } })).toMatchObject([{ action: 'CANCEL_SALES_ORDER', outcome: 'SUCCESS' }]);
+    expect(await db.adminVerificationLog.findMany({ where: { userId: fx.admin.userId }, select: { action: true, outcome: true }, orderBy: { action: 'asc' } })).toEqual([
+      { action: 'CANCEL_SALES_ORDER', outcome: 'SUCCESS' },
+      { action: 'SALE_CANCEL_RESTORE', outcome: 'SUCCESS' },
+    ]);
   }, 30_000);
 
   it('still accepts, and ignores, the reason an older client sends with a cancel', async () => {

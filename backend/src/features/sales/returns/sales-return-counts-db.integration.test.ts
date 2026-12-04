@@ -63,7 +63,7 @@ describeDb('returns waiting for an admin', () => {
       .set('Authorization', `Bearer ${jwt.sign(user, process.env.JWT_SECRET!)}`);
     expect((await request(app).get('/api/v1/sales-returns/counts')).status).toBe(401);
     for (const user of [fx.employee, fx.accountant]) {
-      await db.userBranchAccess.create({ data: { userId: user.userId, branchId: (await fx.scope()).branchIds[0], grantedById: fx.admin.userId } });
+      expect(await db.userBranchAccess.findUnique({ where: { userId_branchId: { userId: user.userId, branchId: (await fx.scope()).branchIds[0] } } })).not.toBeNull();
       const response = await get(user);
       expect(response.status).toBe(403);
       expect(JSON.stringify(response.body)).not.toContain('pendingRequests');

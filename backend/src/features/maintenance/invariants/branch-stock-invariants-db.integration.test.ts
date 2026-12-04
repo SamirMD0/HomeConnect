@@ -1,14 +1,15 @@
+import { assertPhase2aDatabase, retirePhase2aBranches } from '../../../test/phase2a-database';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 const database = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1' ? describe : describe.skip;
-const db = new PrismaClient(); afterAll(() => db.$disconnect());
+const db = new PrismaClient(); afterAll(async () => { try { await retirePhase2aBranches(db, [userId]); } finally { await db.$disconnect(); } });
 const userId = randomUUID(), branchId = randomUUID(), destination = randomUUID(), productId = randomUUID();
 database('branch stock invariants catch planted bad data', () => {
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!); expect(url.pathname).toBe('/homeconnect_test_phase2a'); expect(['localhost','127.0.0.1']).toContain(url.hostname);
+    assertPhase2aDatabase();
     await db.user.create({ data: { id: userId, username: userId, password: 'unused', fullName: 'Invariant admin', role: 'ADMIN' } });
     await db.branch.createMany({ data: [branchId,destination].map((id) => ({ id, code: id, name: id, createdById: userId })) });
     await db.product.create({ data: { id: productId, sku: productId, name: 'Made-up invariant product', model: 'P2A', trackStock: true, createdById: userId } });

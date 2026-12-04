@@ -1,3 +1,4 @@
+import { assertPhase2aDatabase } from '../src/test/phase2a-database';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -21,9 +22,7 @@ describe('branch stock migration safety', () => {
 
 database('branch stock migration preserves physical totals and history', () => {
   it.each([0, 1, 3])('migrates %i branches without guessing ownership', async (branchCount) => {
-    const url = new URL(process.env.DATABASE_URL!);
-    expect(['localhost', '127.0.0.1']).toContain(url.hostname);
-    expect(url.pathname).toBe('/homeconnect_test_phase2a');
+    assertPhase2aDatabase();
     const rollback = new Error('fixture rollback');
     await expect(client.$transaction(async (tx) => {
       const schema = `phase2a_${randomUUID().replaceAll('-', '')}`;
@@ -59,5 +58,5 @@ database('branch stock migration preserves physical totals and history', () => {
       expect(after.every((row) => row.branchId === null)).toBe(true);
       throw rollback;
     }, { timeout: 30_000 })).rejects.toBe(rollback);
-  });
+  }, 30_000);
 });

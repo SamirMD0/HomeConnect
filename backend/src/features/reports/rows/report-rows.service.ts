@@ -75,7 +75,7 @@ export class ReportRowsService {
     }) } : payload;
     return {
       meta: { ...period, generatedAt, currency: 'USD' as const },
-      data: CATEGORY_REPORTS.has(slice) ? {...data, inventoryScope: scope.mode === 'single' ? 'branch' as const : 'all-branches' as const} : data,
+      data: CATEGORY_REPORTS.has(slice) ? {...data, inventoryScope: slice.startsWith('inventory-') && scope.mode === 'single' ? 'branch' as const : 'all-branches' as const} : data,
     };
   }
 

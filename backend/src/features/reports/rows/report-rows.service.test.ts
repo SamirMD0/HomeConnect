@@ -182,6 +182,9 @@ describe('ReportRowsService', () => {
     }]);
 
     const report = await ReportRowsService.get('products-cost-changes', { period: 'thisMonth' }, options, phase3cScope);
+    const selected = await ReportRowsService.get('products-cost-changes', { period: 'thisMonth' }, options, { mode: 'single', branchIds: [phase3cScope.branchIds[0]] });
+    expect(selected.data).toEqual(report.data);
+    expect(selected.data).toMatchObject({ inventoryScope: 'all-branches' });
 
     expect(report.data.summary).toEqual({ count: 1, increases: 1, decreases: 0, fromPurchases: 1 });
     expect(report.data.rows[0]).toMatchObject({

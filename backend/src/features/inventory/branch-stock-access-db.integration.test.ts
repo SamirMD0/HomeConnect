@@ -1,3 +1,4 @@
+import { assertPhase2aDatabase, retirePhase2aBranches } from '../../test/phase2a-database';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -9,14 +10,14 @@ import { BranchStockService } from './branch-stock.service';
 
 const database = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1' ? describe : describe.skip;
 const db = new PrismaClient();
-afterAll(() => db.$disconnect());
+afterAll(async () => { try { await retirePhase2aBranches(db, [admin]); } finally { await db.$disconnect(); } });
 const admin = randomUUID(), staff = randomUUID(), a = randomUUID(), b = randomUUID(), productId = randomUUID();
 let app: typeof import('../../app')['app'];
 const single = (branchId: string) => ({ mode: 'single' as const, branchIds: [branchId] });
 
 database('branch stock access and disclosure', () => {
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!); expect(url.pathname).toBe('/homeconnect_test_phase2a'); expect(['localhost', '127.0.0.1']).toContain(url.hostname);
+    assertPhase2aDatabase();
     await db.user.createMany({ data: [
       { id: admin, username: admin, password: 'unused', fullName: 'Stock access admin', role: 'ADMIN' },
       { id: staff, username: staff, password: 'unused', fullName: 'Stock access accountant', role: 'ACCOUNTANT' },

@@ -1,0 +1,27 @@
+{
+  "success": false,
+  "numTotalTests": 4320,
+  "numPassedTests": 4285,
+  "numFailedTests": 30,
+  "numPendingTests": 5,
+  "numTodoTests": 0,
+  "files": {
+    "passed": 493,
+    "failed": 13
+  },
+  "failedFiles": [
+    "backend/prisma/branch-stock-migration-db.integration.test.ts",
+    "backend/src/features/inventory/inventory-awaiting-deduction-db.integration.test.ts",
+    "backend/src/features/inventory/inventory-db.integration.test.ts",
+    "backend/src/features/inventory/supplier-receiving-db.integration.test.ts",
+    "backend/src/features/sync/sync-db.integration.test.ts",
+    "frontend/src/features/sync/PhoneCloudSyncPanel.test.tsx",
+    "backend/src/features/sales/returns/admin-without-password-db.integration.test.ts",
+    "backend/src/features/sales/returns/sales-return-counts-db.integration.test.ts",
+    "backend/src/features/sales/returns/sales-return-reversals-db.integration.test.ts",
+    "backend/src/features/sales/returns/sales-returns-db.integration.test.ts",
+    "backend/src/features/sales/sales-orders/sales-order-cancel-db.integration.test.ts",
+    "backend/src/features/suppliers/payables/supplier-payables-db.integration.test.ts",
+    "backend/src/features/suppliers/purchases/supplier-purchase-db.integration.test.ts"
+  ]
+}

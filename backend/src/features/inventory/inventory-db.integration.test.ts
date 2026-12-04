@@ -1,3 +1,4 @@
+import { branchFixture } from '../../test/branch-fixture';
 import { StockMovementType } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
@@ -19,6 +20,8 @@ describeDatabase('inventory database contract', () => {
       import('./inventory.repository.js'),
       import('../../app.js'),
     ]);
+    const branchId = await branchFixture(prisma);
+    const context = { branchScope: { mode: 'single' as const, branchIds: [branchId] } };
     const adminId = randomUUID();
     const employeeId = randomUUID();
     const productId = randomUUID();
@@ -45,6 +48,7 @@ describeDatabase('inventory database contract', () => {
           },
         ],
       });
+      await prisma.userBranchAccess.create({ data: { userId: employeeId, branchId, grantedById: adminId } });
       await prisma.product.createMany({
         data: [
           {
@@ -80,9 +84,13 @@ describeDatabase('inventory database contract', () => {
         ],
       });
 
+      await prisma.productBranchStock.createMany({ data: [
+        { productId, branchId, quantity: 0, openedAt: new Date('2026-01-01T00:00:00Z'), openedById: adminId },
+        { productId: pendingProductId, branchId, quantity: 7, openedAt: null },
+      ] });
       const opening = await prisma.stockMovement.create({
         data: {
-          productId,
+          productId, branchId,
           movementType: StockMovementType.OPENING_BALANCE,
           quantityChange: 0,
           quantityBefore: 0,
@@ -96,7 +104,7 @@ describeDatabase('inventory database contract', () => {
 
       await expect(prisma.stockMovement.create({
         data: {
-          productId,
+          productId, branchId,
           movementType: StockMovementType.OPENING_BALANCE,
           quantityChange: 0,
           quantityBefore: 0,
@@ -142,14 +150,14 @@ describeDatabase('inventory database contract', () => {
         quantity: 1,
         expectedBefore: 7,
         reason: 'Must not become an implicit opening balance',
-      }, { userId: employeeId, role: 'EMPLOYEE' })).rejects.toThrow(/verified opening count/);
+      }, { userId: employeeId, role: 'EMPLOYEE' }, context)).rejects.toThrow('This branch needs an opening count / يحتاج هذا الفرع جردًا افتتاحيًا');
       expect(await prisma.stockMovement.count({ where: { productId: pendingProductId } })).toBe(0);
 
       const secret = process.env.JWT_SECRET!;
       const employeeToken = jwt.sign({ userId: employeeId, role: 'EMPLOYEE' }, secret);
       const adminToken = jwt.sign({ userId: adminId, role: 'ADMIN' }, secret);
       const movementUrl = `/api/v1/products/${productId}/stock-movements`;
-      const added = await request(app).post(movementUrl).set('Authorization', `Bearer ${employeeToken}`).send({
+      const added = await request(app).post(movementUrl).set('Authorization', `Bearer ${employeeToken}`).set('X-Branch-Scope', branchId).send({
         movementType: StockMovementType.MANUAL_ADD,
         quantity: 1,
         expectedBefore: 0,
@@ -162,7 +170,7 @@ describeDatabase('inventory database contract', () => {
         targetTotal: 0,
         expectedBefore: 1,
         reason: 'Verified empty again',
-      }, { userId: adminId, role: 'ADMIN' });
+      }, { userId: adminId, role: 'ADMIN' }, context);
       expect(counted).toMatchObject({ changed: true, product: { stockQuantity: 0 } });
 
       const movementCountBeforeNoOp = await prisma.stockMovement.count({ where: { productId } });
@@ -170,21 +178,22 @@ describeDatabase('inventory database contract', () => {
         targetTotal: 0,
         expectedBefore: 0,
         reason: 'Second shelf verification',
-      }, { userId: adminId, role: 'ADMIN' });
+      }, { userId: adminId, role: 'ADMIN' }, context);
       expect(noOp).toMatchObject({ changed: false, movement: null });
       expect(await prisma.stockMovement.count({ where: { productId } })).toBe(movementCountBeforeNoOp);
 
-      const invalidRemoval = await request(app).post(movementUrl).set('Authorization', `Bearer ${adminToken}`).send({
+      const invalidRemoval = await request(app).post(movementUrl).set('Authorization', `Bearer ${adminToken}`).set('X-Branch-Scope', branchId).send({
         movementType: StockMovementType.MANUAL_REMOVE,
         quantity: 2,
         expectedBefore: 0,
         reason: 'Impossible removal',
         accountPassword: password,
       });
-      expect(invalidRemoval.status).toBe(400);
-      expect(invalidRemoval.body.error.message).toMatch(/2.*0/);
+      expect(invalidRemoval.status).toBe(409);
+      expect(invalidRemoval.body.error.code).toBe('INSUFFICIENT_BRANCH_STOCK');
+      expect(invalidRemoval.body.error.message).toBe('Insufficient stock in this location; 0 units available. / المخزون في هذا الموقع غير كافٍ؛ المتوفر 0.');
 
-      const employeeRemoval = await request(app).post(movementUrl).set('Authorization', `Bearer ${employeeToken}`).send({
+      const employeeRemoval = await request(app).post(movementUrl).set('Authorization', `Bearer ${employeeToken}`).set('X-Branch-Scope', branchId).send({
         movementType: StockMovementType.MANUAL_REMOVE,
         quantity: 1,
         expectedBefore: 0,
@@ -194,7 +203,7 @@ describeDatabase('inventory database contract', () => {
       expect(employeeRemoval.status).toBe(403);
 
       const untrackedMovement = await request(app).post(`/api/v1/products/${untrackedProductId}/stock-movements`)
-        .set('Authorization', `Bearer ${employeeToken}`).send({
+        .set('Authorization', `Bearer ${employeeToken}`).set('X-Branch-Scope', branchId).send({
           movementType: StockMovementType.MANUAL_ADD,
           quantity: 1,
           expectedBefore: 0,
@@ -203,7 +212,7 @@ describeDatabase('inventory database contract', () => {
       expect(untrackedMovement.status).toBe(400);
 
       const legacyWrite = await request(app).patch(`/api/v1/products/${productId}/stock`)
-        .set('Authorization', `Bearer ${adminToken}`).send({
+        .set('Authorization', `Bearer ${adminToken}`).set('X-Branch-Scope', branchId).send({
           trackStock: true,
           stockQuantity: 99,
           lowStockThreshold: 0,
@@ -219,7 +228,7 @@ describeDatabase('inventory database contract', () => {
       // `accountPassword` were dropped from the payload. The schema is strict,
       // so sending either now returns 400.
       const settingsOnly = await request(app).patch(`/api/v1/products/${productId}/stock`)
-        .set('Authorization', `Bearer ${adminToken}`).send({
+        .set('Authorization', `Bearer ${adminToken}`).set('X-Branch-Scope', branchId).send({
           trackStock: true,
           lowStockThreshold: 0,
         });
@@ -288,9 +297,11 @@ describeDatabase('inventory database contract', () => {
       expect(JSON.stringify(verificationLogs)).not.toContain(password);
     } finally {
       await prisma.stockMovement.deleteMany({ where: { productId: { in: [productId, pendingProductId, untrackedProductId] } } });
+      await prisma.productBranchStock.deleteMany({ where: { productId: { in: [productId, pendingProductId, untrackedProductId] } } });
       await prisma.product.deleteMany({ where: { id: { in: [productId, pendingProductId, untrackedProductId] } } });
       await prisma.serviceAudit.deleteMany({ where: { changedById: { in: [adminId, employeeId] } } });
       await prisma.adminVerificationLog.deleteMany({ where: { userId: { in: [adminId, employeeId] } } });
+      await prisma.userBranchAccess.deleteMany({ where: { userId: { in: [adminId, employeeId] } } });
       await prisma.user.deleteMany({ where: { id: { in: [adminId, employeeId] } } });
       await prisma.$disconnect();
     }

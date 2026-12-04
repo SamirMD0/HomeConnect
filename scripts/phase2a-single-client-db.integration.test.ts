@@ -1,3 +1,4 @@
+import { assertPhase2aDatabase, retirePhase2aBranches } from '../backend/src/test/phase2a-database';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -18,13 +19,14 @@ const db = new PrismaClient();
 const admin = randomUUID(), branchId = randomUUID();
 let oldActive: string[] = [], desktop: typeof import('../backend/src/app')['app'], phone: express.Express, server: http.Server;
 afterAll(async () => {
+  await retirePhase2aBranches(db, [admin]);
   if (oldActive.length) await db.branch.updateMany({ where: { id: { in: oldActive } }, data: { isActive: true } });
   if (server) await new Promise<void>(resolve => server.close(() => resolve()));
   setBranchScopeHeader(null); setSelectedBranch(null); await db.$disconnect();
 });
 database('one active branch with real client headers', () => {
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!); expect(url.pathname).toBe('/homeconnect_test_phase2a'); expect(['localhost', '127.0.0.1']).toContain(url.hostname);
+    assertPhase2aDatabase();
     await db.user.create({ data: { id: admin, username: admin, password: 'unused', fullName: 'Single branch client fixture', role: 'ADMIN' } });
     oldActive = (await db.branch.findMany({ where: { isActive: true }, select: { id: true } })).map(row => row.id);
     await db.branch.updateMany({ where: { id: { in: oldActive } }, data: { isActive: false } });
@@ -33,6 +35,28 @@ database('one active branch with real client headers', () => {
     server = http.createServer(desktop); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     phone = express(); phone.use(createMobileApiGateway((server.address() as import('node:net').AddressInfo).port));
   }, 90000);
+  it('keeps admin missing-header reads inclusive of unassigned and inactive branch stock', async () => {
+    const inactive = randomUUID(), id = randomUUID();
+    await db.branch.create({ data: { id: inactive, code: inactive, name: inactive, isActive: false, createdById: admin } });
+    await db.product.create({ data: { id, sku: id, name: `Admin stock visibility ${id}`, model: 'P2A', trackStock: true, stockQuantity: 17, unassignedQuantity: 2, createdById: admin } });
+    await db.productBranchStock.createMany({ data: [{ productId: id, branchId, quantity: 1, openedAt: new Date(), openedById: admin }, { productId: id, branchId: inactive, quantity: 14, openedAt: new Date(), openedById: admin }] });
+    await db.stockMovement.createMany({ data: [
+      { productId: id, branchId, movementType: 'OPENING_BALANCE', quantityBefore: 0, quantityChange: 1, quantityAfter: 1, reason: 'Fixture active opening', createdById: admin },
+      { productId: id, branchId: inactive, movementType: 'BRANCH_OPENING', quantityBefore: 0, quantityChange: 14, quantityAfter: 14, reason: 'Fixture inactive opening', createdById: admin },
+      { productId: id, branchId: null, movementType: 'UNASSIGNED_ADD', quantityBefore: 0, quantityChange: 2, quantityAfter: 2, reason: 'Fixture legacy unassigned', createdById: admin },
+    ] });
+    const headers = { Authorization: 'Bearer ' + jwt.sign({ userId: admin, role: 'ADMIN' }, process.env.JWT_SECRET!) };
+    for (const app of [desktop, phone]) {
+      const product = await request(app).get(`/api/v1/products/${id}`).set(headers);
+      expect(product.status).toBe(200); expect(product.body.data.stockQuantity).toBe(17);
+      expect(product.body.data.stock.unassigned).toBe(2);
+      expect(product.body.data.stock.branches.find((row: any) => row.branchId === inactive)).toMatchObject({ quantity: 14, isActive: false });
+      const history = await request(app).get(`/api/v1/inventory/movements?productId=${id}`).set(headers);
+      expect(history.status).toBe(200); expect(history.body.data).toHaveLength(3);
+      const unassigned = await request(app).get(`/api/v1/inventory/movements?productId=${id}&branchId=unassigned`).set(headers);
+      expect(unassigned.status).toBe(200); expect(unassigned.body.data).toHaveLength(1);
+    }
+  });
   for (const client of ['desktop', 'phone'] as const) for (const selection of ['selected', 'missing', 'all'] as const) {
     it(`${client} ${selection} headers sell, receive and count only in the sole branch`, async () => {
       const token = jwt.sign({ userId: admin, role: 'ADMIN' }, process.env.JWT_SECRET!);

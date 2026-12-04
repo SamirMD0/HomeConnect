@@ -50,7 +50,7 @@ describe('supplier receiving routes', () => {
   it('registers duplicate-check before the id route and requires supplier plus reference', async () => {
     const url = `/api/v1/inventory/receivings/duplicate-check?supplierId=${supplierId}&referenceNumber=INV-1`;
     expect((await request(app).get(url).set(auth(employee))).status).toBe(200);
-    expect(service.duplicateCheck).toHaveBeenCalledWith({ supplierId, referenceNumber: 'INV-1' }, expect.any(Object), phase3bScope);
+    expect(service.duplicateCheck).toHaveBeenCalledWith({ supplierId, referenceNumber: 'INV-1' }, expect.any(Object), { ...phase3bScope, mode: 'all' });
     expect((await request(app).get('/api/v1/inventory/receivings/duplicate-check').set(auth(employee))).status).toBe(400);
     expect(service.get).not.toHaveBeenCalled();
   });

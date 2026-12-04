@@ -1,3 +1,4 @@
+import { assertPhase2aDatabase, retirePhase2aBranches } from '../../test/phase2a-database';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -6,12 +7,14 @@ import { StockTransfersService } from '../stock-transfers/stock-transfers.servic
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { buildSyncRecord } from './sync-feed.service';
 import { deviceStockProjection } from '../../../../shared/branch-stock-projection';
-const db = new PrismaClient(); afterAll(() => db.$disconnect());
+const fixtureOwners: string[] = [];
+const db = new PrismaClient(); afterAll(async () => { try { await retirePhase2aBranches(db, fixtureOwners); } finally { await db.$disconnect(); } });
 const database = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1' ? describe : describe.skip;
 database('branch stock sync fan-out', () => {
   it('publishes stock and transfer changes as product updates with optional branch balances', async () => {
-    const url = new URL(process.env.DATABASE_URL!); expect(url.pathname).toBe('/homeconnect_test_phase2a'); expect(['localhost','127.0.0.1']).toContain(url.hostname);
+    assertPhase2aDatabase();
     const userId = randomUUID(), a = randomUUID(), b = randomUUID(), productId = randomUUID();
+    fixtureOwners.push(userId);
     await db.user.create({ data: { id: userId, username: userId, password: 'unused', fullName: 'Sync fixture admin', role: 'ADMIN' } });
     await db.branch.createMany({ data: [a,b].map(id => ({ id, code: id, name: id, createdById: userId })) });
     await db.product.create({ data: { id: productId, sku: productId, name: 'Made-up sync product', model: 'P2A', trackStock: true, createdById: userId } });

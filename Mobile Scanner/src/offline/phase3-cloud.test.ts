@@ -43,7 +43,7 @@ describe('phase 3: bills linkable away from the shop', () => {
 describe('phase 3: cloud stock change payload', () => {
   it('sends no expected-before stock and no password, and checks quantity and reason', () => {
     expect(buildCloudMovementPayload({ productId: 'p', type: 'STOCK_COUNT', quantity: '0', reason: ' Shelf ', note: '' }))
-      .toEqual({ productId: 'p', movementType: 'STOCK_COUNT', quantity: 0, reason: 'Shelf', note: null });
+      .toEqual({ productId: 'p', stockScope: 'BRANCH', movementType: 'STOCK_COUNT', quantity: 0, reason: 'Shelf', note: null });
     expect(() => buildCloudMovementPayload({ productId: 'p', type: 'MANUAL_ADD', quantity: '0', reason: 'x', note: '' })).toThrow();
     expect(() => buildCloudMovementPayload({ productId: 'p', type: 'MANUAL_ADD', quantity: '2', reason: '  ', note: '' })).toThrow('Reason');
   });

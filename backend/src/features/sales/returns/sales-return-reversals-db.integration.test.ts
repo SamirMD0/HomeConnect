@@ -29,9 +29,11 @@ const reverse = async (id: string, overrides: Partial<ReverseReturnInput> = {}, 
   SalesReturnReversalsService.reverse(id, { reason: 'Accountant posted it by mistake', ...overrides }, user, {}, await fx.scope());
 const debtRemaining = async (debtId: string) => (await DebtsService.getDebt(debtId)).remainingBalance;
 async function move(productId: string, type: StockMovementType, change: number) {
+  const branchId = (await fx.scope()).branchIds[0];
   const before = await stock(productId);
   await db.product.update({ where: { id: productId }, data: { stockQuantity: before + change } });
-  await db.stockMovement.create({ data: { productId, movementType: type, quantityChange: change, quantityBefore: before, quantityAfter: before + change, reason: 'Later movement', createdById: fx.admin.userId, createdAt: new Date(Date.now() + 1000) } });
+  await db.productBranchStock.update({ where: { productId_branchId: { productId, branchId } }, data: { quantity: before + change } });
+  await db.stockMovement.create({ data: { productId, branchId, movementType: type, quantityChange: change, quantityBefore: before, quantityAfter: before + change, reason: 'Later movement', createdById: fx.admin.userId, createdAt: new Date(Date.now() + 1000) } });
 }
 
 describeDb('sales return review and reversal (section 12.3)', () => {

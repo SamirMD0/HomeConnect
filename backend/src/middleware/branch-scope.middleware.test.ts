@@ -10,9 +10,10 @@ import { branchScopeMiddleware } from './branch-scope.middleware';
 const a = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const b = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const user = { userId: 'employee', role: 'EMPLOYEE' };
-async function resolve(header?: string | string[]) {
+async function resolve(header?: string | string[], method = 'GET') {
   const req = {
     user,
+    method,
     headers: header === undefined ? {} : { 'x-branch-scope': header },
   } as Request;
   const next = vi.fn();
@@ -45,9 +46,11 @@ describe('request branch scope', () => {
       expect(accessible).not.toHaveBeenCalled();
     }
   );
-  it('resolves a missing header to the sole accessible branch', async () => {
-    expect((await resolve()).scope).toEqual({ mode: 'single', branchIds: [a] });
+  it('preserves missing-header reads and selects the sole accessible branch only for writes', async () => {
+    for (const method of ['GET', 'HEAD', 'OPTIONS']) expect((await resolve(undefined, method)).scope).toEqual({ mode: 'all', branchIds: [a] });
+    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) expect((await resolve(undefined, method)).scope).toEqual({ mode: 'single', branchIds: [a] });
     expect((await resolve('all')).scope).toEqual({ mode: 'all', branchIds: [a] });
+    expect((await resolve('all', 'POST')).scope).toEqual({ mode: 'all', branchIds: [a] });
     accessible.mockResolvedValue([{ id: a }, { id: b }]);
     expect((await resolve()).scope).toEqual({ mode: 'all', branchIds: [a, b] });
   });

@@ -32,7 +32,7 @@ export class InventoryService {
       await requireCurrentAdmin(user.userId, { action: 'BATCH_OPEN_BRANCH_STOCK' }, tx);
       const valid: Array<{ productId: string; openingCount: number; note?: string | null }> = [];
       const skipped: BatchOnboardingWriteResult['skipped'] = [];
-      for (const item of [...input.items].sort((a,b) => a.productId.localeCompare(b.productId))) {
+      for (const item of input.items) {
         const product = await tx.product.findUnique({ where: { id: item.productId }, include: { branchStock: { where: { branchId } } } });
         const row = product?.branchStock[0];
         const reason = !product ? 'PRODUCT_NOT_FOUND' : !product.isActive ? 'PRODUCT_ARCHIVED' : product.unassignedQuantity > 0 ? 'UNASSIGNED_STOCK' : row?.openedAt ? 'ALREADY_ONBOARDED' : row?.quantity ? 'BRANCH_HAS_STOCK' : null;
@@ -41,10 +41,12 @@ export class InventoryService {
       if (input.dryRun) return { dryRun: true, batchId: null, valid: valid.map(({productId,openingCount}) => ({productId,openingCount})), skipped, counts: { valid: valid.length, skipped: skipped.length } };
       const written: BatchOnboardingWriteResult['written'] = [];
       const batchId = randomUUID();
-      for (const item of valid) {
+      for (const item of [...valid].sort((a,b) => a.productId.localeCompare(b.productId))) {
         const result = await BranchStockService.open(tx, { ...item, quantity: item.openingCount, branchId, userId: user.userId, reason: BATCH_ONBOARDING_REASON, referenceType: 'MANUAL_BATCH', referenceId: batchId });
         written.push({ productId: item.productId, openingCount: item.openingCount, movementId: result.movement?.id ?? null });
       }
+      const positions = new Map(input.items.map((item, index) => [item.productId, index]));
+      written.sort((a,b) => positions.get(a.productId)! - positions.get(b.productId)!);
       return { dryRun: false, batchId, written, skipped, counts: { written: written.length, skipped: skipped.length } };
     });
   }

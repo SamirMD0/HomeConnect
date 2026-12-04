@@ -1,3 +1,4 @@
+import { assertPhase2aDatabase, retirePhase2aBranches } from '../../test/phase2a-database';
 import bcrypt from 'bcrypt';
 import { ProductsService } from '../service/products/products.service';
 import { SalesOrdersService } from '../sales/sales-orders/sales-orders.service';
@@ -19,7 +20,7 @@ import { SupplierPurchasesService } from '../suppliers/purchases/supplier-purcha
 
 const database = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1' ? describe : describe.skip;
 const db = new PrismaClient();
-afterAll(() => db.$disconnect());
+afterAll(async () => { try { await retirePhase2aBranches(db, [fx.admin.userId]); } finally { await db.$disconnect(); } });
 const fx = new ReturnPolicyFixture(db);
 const a = randomUUID(), b = randomUUID();
 const scope = (branchId: string) => ({ mode: 'single' as const, branchIds: [branchId] });
@@ -27,8 +28,7 @@ const balance = async (id: string, branchId: string) => (await db.productBranchS
 
 database('branch provenance through document stock writers', () => {
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!);
-    expect(['localhost', '127.0.0.1']).toContain(url.hostname); expect(url.pathname).toBe('/homeconnect_test_phase2a');
+    assertPhase2aDatabase();
     await db.user.create({ data: { id: fx.admin.userId, username: fx.admin.userId, password: 'unused', fullName: 'Document fixture admin', role: 'ADMIN' } });
     await db.branch.createMany({ data: [a, b].map((id) => ({ id, code: id, name: `Document branch ${id}`, createdById: fx.admin.userId })) });
     await db.businessSettings.upsert({ where: { id: 'primary' }, create: { id: 'primary', returnWindowDays: 14 }, update: {} });

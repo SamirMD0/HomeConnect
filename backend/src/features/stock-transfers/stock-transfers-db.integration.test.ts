@@ -1,10 +1,11 @@
+import { assertPhase2aDatabase, retirePhase2aBranches } from '../../test/phase2a-database';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BranchStockService } from '../inventory/branch-stock.service';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 const database = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1' ? describe : describe.skip;
-const db = new PrismaClient(); afterAll(() => db.$disconnect());
+const db = new PrismaClient(); afterAll(async () => { try { await retirePhase2aBranches(db, [admin.userId]); } finally { await db.$disconnect(); } });
 const admin = { userId: randomUUID(), role: 'ADMIN' }, sender = { userId: randomUUID(), role: 'EMPLOYEE' }, receiver = { userId: randomUUID(), role: 'ACCOUNTANT' };
 const a = randomUUID(), b = randomUUID();
 const scope = (id: string) => ({ mode: 'single' as const, branchIds: [id] });
@@ -13,7 +14,7 @@ const quantity = async (id: string, branchId: string) => (await db.productBranch
 
 database('stock transfers without money effects', () => {
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL!); expect(url.pathname).toBe('/homeconnect_test_phase2a'); expect(['localhost', '127.0.0.1']).toContain(url.hostname);
+    assertPhase2aDatabase();
     await db.user.createMany({ data: [admin, sender, receiver].map((user) => ({ id: user.userId, username: user.userId, password: 'unused', fullName: user.role, role: user.role as 'ADMIN' })) });
     await db.branch.createMany({ data: [a,b].map((id) => ({ id, code: id, name: `Transfer ${id}`, createdById: admin.userId })) });
     await db.userBranchAccess.createMany({ data: [{ userId: sender.userId, branchId: a, grantedById: admin.userId }, { userId: receiver.userId, branchId: b, grantedById: admin.userId }] });

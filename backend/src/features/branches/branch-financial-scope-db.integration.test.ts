@@ -651,7 +651,10 @@ describe.runIf(enabled)('Phase 3B financial and sales branch isolation (real dat
         where: { correctedById: { in: [admin, employee] } },
       });
       await db.stockMovement.deleteMany({ where: { createdById: { in: [admin, employee] } } });
-      if (product) await db.product.deleteMany({ where: { id: product } });
+      if (product) {
+        await db.productBranchStock.deleteMany({ where: { productId: product } });
+        await db.product.deleteMany({ where: { id: product } });
+      }
       await db.taxProfile.deleteMany({ where: { id: taxProfileId } });
       await db.taxRate.deleteMany({ where: { id: taxRateId } });
       await db.customer.deleteMany({ where: { branchId: branch } });

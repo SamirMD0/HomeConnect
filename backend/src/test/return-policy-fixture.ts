@@ -25,7 +25,7 @@ export class ReturnPolicyFixture {
   constructor(private readonly db: PrismaClient) {}
 
   async scope() {
-    return { mode: 'all' as const, branchIds: [await branchFixture(this.db)] };
+    return { mode: 'single' as const, branchIds: [await branchFixture(this.db)] };
   }
 
   async setup(limits: { perReturn?: string; daily?: string } = {}) {
@@ -33,7 +33,9 @@ export class ReturnPolicyFixture {
     await this.db.user.createMany({ data: [this.admin, this.accountant, this.employee].map(({ userId, role }) => ({
       id: userId, username: `rp-${role}-${userId}`, fullName: `Policy ${role}`, password, role: role as 'ADMIN',
     })) });
-    await this.db.customer.create({ data: { branchId: await branchFixture(this.db), id: this.customerId, name: 'Policy Customer', phone: `rp-${this.customerId}`, createdBy: this.admin.userId } });
+    const branchId = await branchFixture(this.db);
+    await this.db.userBranchAccess.createMany({ data: [this.accountant, this.employee].map(actor => ({ userId: actor.userId, branchId, grantedById: this.admin.userId })) });
+    await this.db.customer.create({ data: { branchId, id: this.customerId, name: 'Policy Customer', phone: `rp-${this.customerId}`, createdBy: this.admin.userId } });
     const settings = { returnWindowDays: 14, accountantReturnMaxUsd: limits.perReturn ?? '200', accountantDailyReturnMaxUsd: limits.daily ?? '500' };
     await this.db.businessSettings.upsert({ where: { id: 'primary' }, create: { id: 'primary', ...settings }, update: settings });
   }
@@ -54,8 +56,9 @@ export class ReturnPolicyFixture {
     this.orders.push(orderId); this.products.push(productId);
     await this.db.product.create({ data: { id: productId, sku: `RP-${productId}`, name: 'Policy Product', model: 'RP', trackStock: true, stockQuantity: stockAfterSale, createdById } });
     const opening = stockAfterSale + quantity;
-    await this.db.stockMovement.create({ data: { productId, movementType: StockMovementType.OPENING_BALANCE, quantityChange: opening, quantityBefore: 0, quantityAfter: opening, reason: 'Opening', createdById, createdAt: daysAgo(40) } });
-    await this.db.stockMovement.create({ data: { id: movementId, productId, movementType: StockMovementType.SALE_FULFILLMENT, quantityChange: -quantity, quantityBefore: opening, quantityAfter: stockAfterSale, reason: 'Sale', createdById, createdAt: new Date(Date.now() - 60_000) } });
+    await this.db.productBranchStock.create({ data: { productId, branchId, quantity: stockAfterSale, openedAt: daysAgo(40), openedById: createdById } });
+    await this.db.stockMovement.create({ data: { productId, branchId, movementType: StockMovementType.OPENING_BALANCE, quantityChange: opening, quantityBefore: 0, quantityAfter: opening, reason: 'Opening', createdById, createdAt: daysAgo(40) } });
+    await this.db.stockMovement.create({ data: { id: movementId, productId, branchId, movementType: StockMovementType.SALE_FULFILLMENT, quantityChange: -quantity, quantityBefore: opening, quantityAfter: stockAfterSale, reason: 'Sale', createdById, createdAt: new Date(Date.now() - 60_000) } });
     if (debtId) {
       await this.db.debt.create({ data: {
         branchId, id: debtId, customerId: this.customerId, description: 'Policy debt', currency, exchangeRate: String(rate),
@@ -111,9 +114,11 @@ export class ReturnPolicyFixture {
     await this.db.installment.deleteMany({ where: { installmentPlan: { customerId: this.customerId } } });
     await this.db.installmentPlan.deleteMany({ where: { customerId: this.customerId } });
     await this.db.debt.deleteMany({ where: { customerId: this.customerId } });
+    await this.db.productBranchStock.deleteMany({ where: { productId: { in: this.products } } });
     await this.db.product.deleteMany({ where: { id: { in: this.products } } });
     await this.db.customer.deleteMany({ where: { id: this.customerId } });
     await this.db.adminVerificationLog.deleteMany({ where: { userId: { in: users } } });
+    await this.db.userBranchAccess.deleteMany({ where: { userId: { in: users } } });
     await this.db.user.deleteMany({ where: { id: { in: users } } });
   }
 }
