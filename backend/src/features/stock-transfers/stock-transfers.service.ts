@@ -73,7 +73,7 @@ export class StockTransfersService {
       const changed = await tx.stockTransfer.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'SENT', sentAt: new Date(), sentById: user.userId } });
       if (changed.count !== 1) throw conflict('This transfer changed. Refresh and try again.');
       for (const line of document.items) {
-        const result = await BranchStockService.change(tx, { productId: line.productId, branchId: document.fromBranchId, quantityChange: -line.quantity, movementType: 'TRANSFER_OUT', userId: user.userId, reason: `Sent transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
+        const result = await BranchStockService.change(tx, { productId: line.productId, branchId: document.fromBranchId, quantityChange: -line.quantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_OUT', userId: user.userId, reason: `Sent transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { outMovementId: result.movement!.id } });
       }
       return load(tx, id);
@@ -106,7 +106,8 @@ export class StockTransfersService {
       if (changed.count !== 1) throw conflict('This transfer changed. Refresh and try again.');
       for (const line of document.items) {
         const amount = input.items.find((item) => item.lineId === line.id)!;
-        const result = amount.receivedQuantity > 0 ? await BranchStockService.change(tx, { productId: line.productId, branchId: document.toBranchId, quantityChange: amount.receivedQuantity, movementType: 'TRANSFER_IN', userId: user.userId, reason: `Received transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id }) : null;
+        const result = amount.receivedQuantity > 0 ? await BranchStockService.change(tx, { productId: line.productId, branchId: document.toBranchId, quantityChange: amount.receivedQuantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_IN', userId: user.userId, reason: `Received transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id }) : null;
+        if(amount.shortQuantity>0)await BranchStockService.change(tx,{productId:line.productId,branchId:document.fromBranchId,originalMovementId:line.outMovementId??undefined,quantityChange:0,valuation:{kind:'TRANSFER_LOSS',quantity:amount.shortQuantity},movementType:'TRANSFER_OUT',userId:user.userId,reason:input.shortReason!.trim(),referenceType:'STOCK_TRANSFER_LINE',referenceId:line.id});
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { receivedQuantity: amount.receivedQuantity, shortQuantity: amount.shortQuantity, inMovementId: result?.movement?.id ?? null } });
       }
       return load(tx, id);
@@ -126,7 +127,7 @@ export class StockTransfersService {
       if (changed.count !== 1) throw conflict('This transfer changed. Refresh and try again.');
       if (document.status === 'SENT') for (const line of document.items) {
         if (!line.outMovementId) throw conflict('The transfer is missing its original stock movement');
-        const result = await BranchStockService.change(tx, { productId: line.productId, originalMovementId: line.outMovementId, quantityChange: line.quantity, movementType: 'TRANSFER_CANCEL', userId: user.userId, reason, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
+        const result = await BranchStockService.change(tx, { productId: line.productId, originalMovementId: line.outMovementId, quantityChange: line.quantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_CANCEL', userId: user.userId, reason, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { cancelMovementId: result.movement!.id } });
       }
       return load(tx, id);

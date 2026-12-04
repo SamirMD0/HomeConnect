@@ -1,4 +1,5 @@
 import { BranchStockService } from '../../inventory/branch-stock.service';
+import { purchaseCostUsd } from '../../inventory/inventory-cost';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import {
@@ -166,7 +167,7 @@ export class SupplierPurchasesService {
           referenceNumber: receiptNumber,
           note: input.notes ?? null,
           receivedOn: input.transactionDate,
-          items: stockLines.map((line) => ({ productId: line.productId!, quantity: line.quantity! })),
+          items: stockLines.map((line) => ({ productId: line.productId!, quantity: line.quantity!, valuation:{kind:'PURCHASE' as const,costUsd:purchaseCostUsd(line.unitPriceExVat,line.quantity!,currency,exchangeRate)} })),
           userId: user.userId,
         }, tx, scope);
         receivingId = posted.receivingId;

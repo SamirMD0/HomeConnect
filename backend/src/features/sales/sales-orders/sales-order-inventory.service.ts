@@ -115,6 +115,7 @@ export class SalesOrderInventoryService {
           if (!product) throw new NotFoundError('Product not found');
           const result = await BranchStockService.change(tx, {
             productId, branchId: order.branchId, quantityChange: -item.quantity,
+            valuation:{kind:'AVERAGE'},
             movementType: StockMovementType.SALE_FULFILLMENT, userId: user.userId,
             requireOpened: true, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: item.id,
           });

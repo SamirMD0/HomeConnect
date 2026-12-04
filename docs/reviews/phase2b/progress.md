@@ -17,3 +17,12 @@ The owner's approved rule makes inventory value authoritative. All shares round 
 The later authoritative-average rule also applies to MISSING stock: positive valued quantity with zero value has average `0.000000` and basis MISSING; zero quantity has a null average. Missing cost remains explicitly flagged.
 
 The strict purchase API accepts no existing receiving ID/item ID. Phase 2B will test that boundary rather than add a late-invoice linking workflow.
+
+## 2. Central inventory costing
+
+- Local Decimal context uses precision 50 and HALF_UP; product value is authoritative. Central product compare-and-set updates quantity, value, average and basis together inside the existing Serializable transaction.
+- Purchases use their own ex-VAT price and FX; standalone receiving and manual/count/opening changes use the value ratio. Location transfers and placement change no value; transfer shortages write a separate signed TRANSFER_LOSS inventory entry.
+- Receiving voids use their original movement total. Sale/return snapshot wiring follows in step 3.
+- Real database tests cover the fridge, approved three-sale ordering, last-unit dust, concurrent cross-branch sales, transfer send/receive/short/cancel and idempotence, exact saved costs, refusal of negative/orphan value, LBP own-rate conversion, and strict refusal of an earlier-receiving link.
+- Targeted seven-file run: 108 passed, 0 failed, 0 skipped. Backend no-emit typecheck exited 0.
+- One mock assertion compared Decimal constructors instead of money. It now compares the exact `630.000000` value while retaining all argument and transaction assertions.

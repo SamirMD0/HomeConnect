@@ -116,12 +116,17 @@ describe('SupplierPurchasesService.create', () => {
     await SupplierPurchasesService.create(supplierId, purchase(), admin, context, phase3bScope);
 
     expect(receiving.postSupplierReceiving).toHaveBeenCalledTimes(1);
-    expect(receiving.postSupplierReceiving).toHaveBeenCalledWith(expect.objectContaining({
+    const [receivingInput, receivingTx, receivingScope] = receiving.postSupplierReceiving.mock.calls[0];
+    expect({ ...receivingInput, items: receivingInput.items.map((line: {productId: string; quantity: number; valuation: {kind: string; costUsd: Decimal}}) => ({
+      ...line, valuation: { ...line.valuation, costUsd: line.valuation.costUsd.toFixed(6) },
+    })) }).toEqual(expect.objectContaining({
       supplier: expect.objectContaining({ id: supplierId }),
       referenceNumber: 'INV-2291',
-      items: [{ productId, quantity: 3 }],
+      items: [{ productId, quantity: 3, valuation: {kind: 'PURCHASE', costUsd: '630.000000'} }],
       userId: admin.userId,
-    }), tx, phase3bScope);
+    }));
+    expect(receivingTx).toBe(tx);
+    expect(receivingScope).toEqual(phase3bScope);
 
     expect(transactionsRepository.create).toHaveBeenCalledWith(expect.objectContaining({
       supplierId,
