@@ -1,4 +1,5 @@
 import { BranchStockService } from '../../inventory/branch-stock.service';
+import type { CostBasis } from '../../inventory/inventory-cost';
 import {
   DebtStatus,
   InstallmentPlanStatus,
@@ -273,17 +274,24 @@ async function takeUnitsBackOut(
   const results: Array<Record<string, unknown>> = [];
   for (const item of original.items) {
     let stockMovementId: string | null = null;
+    let costUsd = item.costUsd?.negated() ?? new Prisma.Decimal(0);
+    let unitCostUsd = item.unitCostUsd ?? new Prisma.Decimal(0);
+    let costBasis = item.costBasis ?? 'ESTIMATED';
     if (item.stockMovementId && item.productId) {
       const product = await InventoryRepository.findProduct(item.productId, tx);
       if (!product) throw new NotFoundError('Product not found');
       const result = await BranchStockService.change(tx, {
         productId: product.id, originalMovementId: item.stockMovementId, quantityChange: -item.quantity,
         movementType: StockMovementType.SALE_RETURN_REVERSAL, userId: user.userId,
+        valuation: {kind: 'SAVED', costUsd: item.costUsd?.abs(), costBasis: item.costBasis as CostBasis | null},
         reason: `Return reversed ${header.returnNumber} / عكس مرتجع ${header.returnNumber}`,
         referenceType: 'SALES_RETURN_ITEM', referenceId: item.id,
       });
       const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
       stockMovementId = movement.id;
+      costUsd = movement.costUsd!;
+      unitCostUsd = movement.unitCostUsd!;
+      costBasis = movement.costBasis!;
       results.push({ productId: product.id, quantity: -item.quantity, before, after, movementId: movement.id });
     }
     await SalesReturnsRepository.createItem({
@@ -292,6 +300,9 @@ async function takeUnitsBackOut(
       salesOrderStockFulfillmentId: item.salesOrderStockFulfillmentId,
       productId: item.productId,
       quantity: -item.quantity,
+      costUsd,
+      unitCostUsd,
+      costBasis,
       productNameSnapshot: item.productNameSnapshot,
       productModelSnapshot: item.productModelSnapshot,
       skuSnapshot: item.skuSnapshot,

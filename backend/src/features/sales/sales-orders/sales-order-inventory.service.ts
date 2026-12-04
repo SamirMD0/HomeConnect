@@ -1,4 +1,5 @@
 import { BranchStockService } from '../../inventory/branch-stock.service';
+import type { CostBasis } from '../../inventory/inventory-cost';
 import {
   Prisma,
   Role,
@@ -127,6 +128,9 @@ export class SalesOrderInventoryService {
             quantity: item.quantity,
             status: SalesOrderStockFulfillmentStatus.ACTIVE,
             stockMovementId: movement.id,
+            costUsd: movement.costUsd!.abs(),
+            unitCostUsd: movement.unitCostUsd,
+            costBasis: movement.costBasis,
             createdById: user.userId,
           }, tx);
           results.push({
@@ -255,6 +259,7 @@ async function restoreFulfillments(
     const result = await BranchStockService.change(tx, {
       productId: fulfillment.productId, branchId: handlingBranchId, originalMovementId: fulfillment.stockMovementId,
       quantityChange: fulfillment.quantity, movementType: StockMovementType.SALE_CANCEL_RESTORE,
+      valuation: {kind: 'SAVED', costUsd: fulfillment.costUsd, costBasis: fulfillment.costBasis as CostBasis | null},
       userId: user.userId, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: fulfillment.salesOrderItemId,
     });
     const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;

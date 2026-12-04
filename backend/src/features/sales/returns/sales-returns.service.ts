@@ -1,4 +1,5 @@
 import { BranchStockService } from '../../inventory/branch-stock.service';
+import { allocateSavedCost, applyInventoryCost, unitCostForDisplay, type CostBasis } from '../../inventory/inventory-cost';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
@@ -293,12 +294,30 @@ export async function postReturn(
 
   const stockResults = [] as Array<Record<string, unknown>>;
   for (const line of preparedLines) {
+    const original = line.item.stockFulfillments.find(row => row.id === line.fulfillmentId);
+    let costUsd = new Decimal(0);
+    let costBasis: CostBasis = 'ESTIMATED';
+    if (original?.costUsd != null) {
+      const previous = line.item.returnItems.filter(item => item.salesOrderStockFulfillmentId === original.id);
+      // Negative mirror items offset both quantity and cost after a reversal.
+      costUsd = allocateSavedCost(original.costUsd, original.quantity, line.quantity,
+        previous.reduce((sum, item) => sum + item.quantity, 0),
+        previous.reduce((sum, item) => sum.plus(item.costUsd ?? 0), new Decimal(0)));
+      costBasis = original.costBasis as CostBasis ?? 'ESTIMATED';
+    } else if (line.item.productId) {
+      const product = await tx.product.findUniqueOrThrow({where: {id: line.item.productId}});
+      costUsd = applyInventoryCost({valuedQuantity: product.valuedQuantity, inventoryValueUsd: product.inventoryValueUsd,
+        costBasis: product.costBasis as CostBasis}, line.quantity, {kind: 'SAVED', costUsd: null}).costUsd;
+    }
     const returnItem = await SalesReturnsRepository.createItem({
       salesReturnId: header.id,
       salesOrderItemId: line.item.id,
       salesOrderStockFulfillmentId: line.fulfillmentId,
       productId: line.item.productId,
       quantity: line.quantity,
+      costUsd,
+      unitCostUsd: unitCostForDisplay(costUsd, line.quantity),
+      costBasis,
       productNameSnapshot: line.item.productNameSnapshot,
       productModelSnapshot: line.item.productModelSnapshot,
       skuSnapshot: line.item.skuSnapshot,
@@ -324,11 +343,11 @@ export async function postReturn(
       if (!product) throw new NotFoundError('Product not found');
       const handlingBranchId = BranchStockService.writeBranch(prepared.scope);
       if (handlingBranchId !== order.branchId) throw new NotFoundError('Select the order branch to handle this return');
-      const original = line.item.stockFulfillments.find(row => row.id === line.fulfillmentId);
       if (!original) throw new NotFoundError('Original stock deduction not found');
       const result = await BranchStockService.change(tx, {
         productId: product.id, branchId: handlingBranchId, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
         movementType: StockMovementType.SALE_RETURN_SELLABLE, userId: user.userId,
+        valuation: {kind: 'SAVED', costUsd, costBasis},
         reason: `Sellable return ${header.returnNumber} / مرتجع صالح للبيع ${header.returnNumber}`,
         note: line.conditionNote, referenceType: 'SALES_RETURN_ITEM', referenceId: returnItem.id,
       });

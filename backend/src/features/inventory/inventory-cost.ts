@@ -30,6 +30,10 @@ export interface CostResult extends CostState {
   unitCostUsd: Decimal;
   movementCostBasis: CostBasis;
 }
+export function unitCostForDisplay(costUsd: Decimal | string, quantity: number): Decimal {
+  if (!whole(quantity) || !quantity) throw invalid();
+  return six(amount(costUsd).div(quantity));
+}
 export function purchaseCostUsd(unitPriceExVat: Decimal | string, quantity: number, currency: 'USD'|'LBP', exchangeRate: Decimal | string): Decimal {
   const price=amount(unitPriceExVat),rate=amount(exchangeRate);
   if (!whole(quantity) || !quantity || rate.isZero() || !['USD','LBP'].includes(currency) || (currency==='USD' && !rate.equals(1))) throw invalid();

@@ -26,3 +26,11 @@ The strict purchase API accepts no existing receiving ID/item ID. Phase 2B will 
 - Real database tests cover the fridge, approved three-sale ordering, last-unit dust, concurrent cross-branch sales, transfer send/receive/short/cancel and idempotence, exact saved costs, refusal of negative/orphan value, LBP own-rate conversion, and strict refusal of an earlier-receiving link.
 - Targeted seven-file run: 108 passed, 0 failed, 0 skipped. Backend no-emit typecheck exited 0.
 - One mock assertion compared Decimal constructors instead of money. It now compares the exact `630.000000` value while retaining all argument and transaction assertions.
+
+## 3. Saved sale costs and returns
+
+- Fulfillments save the deduction's positive total, display unit cost and basis. Manual restoration and cancellation use the complete saved total.
+- Partial returns allocate from the original fulfillment total; the final net units consume the exact remaining cost. Negative reversal items offset both prior quantity and cost. Later purchases do not change these snapshots.
+- Legacy null-cost fulfillments/returns use the current value share and save ESTIMATED snapshots on the newly posted item and movement.
+- New real-service tests first failed for missing snapshots and restoration at the later average. After implementation: seven database cases passed, including three returns totaling exactly 1,000, a reversal followed by full return, cancellation and receiving voids.
+- Targeted four-file verification: 69 passed, 0 failed, 0 skipped. Backend typecheck exited 0. The stock unit-test fixture now returns the real movement's mandatory cost shape; production has no compatibility fallback for missing new movement cost.
