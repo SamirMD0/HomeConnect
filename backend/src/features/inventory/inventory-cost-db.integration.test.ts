@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma as db } from '../../lib/prisma';
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
@@ -10,7 +10,6 @@ import { SupplierPurchasesService } from '../suppliers/purchases/supplier-purcha
 import { BranchStockService } from './branch-stock.service';
 
 const enabled = process.env.RUN_AVERAGE_COST_DB_TESTS === '1';
-const db = new PrismaClient();
 const admin = { userId: randomUUID(), role: 'ADMIN' };
 const a = randomUUID(), b = randomUUID();
 const scope = (id = a) => ({ mode:'single' as const, branchIds:[id] });

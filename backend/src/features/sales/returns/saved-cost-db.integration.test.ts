@@ -1,9 +1,10 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma as db } from '../../../lib/prisma';
 import { Decimal } from '@prisma/client/runtime/library';
 import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+vi.unmock('../../../lib/user-session-status');
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { BranchStockService } from '../../inventory/branch-stock.service';
@@ -18,7 +19,6 @@ import { DebtsService } from '../../financial/debts/debts.service';
 import { StockTransfersService } from '../../stock-transfers/stock-transfers.service';
 import { InstallmentPlansService } from '../../financial/installment-plans/installment-plans.service';
 
-const db = new PrismaClient();
 const admin = {userId: randomUUID(), role: 'ADMIN'};
 const branchId = randomUUID();
 const scope = {mode: 'single' as const, branchIds: [branchId]};
@@ -313,4 +313,48 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     await db.payment.update({where: {id: allocation.paymentId}, data: {voidedAt: new Date(), voidedById: admin.userId, voidReason: reason}});
     expect(await row()).toMatchObject({stillOwed: '500.00', owedNow: '500.00'});
   });
+
+  it.each(['EMPLOYEE', 'ACCOUNTANT', 'DEMOTED_ADMIN'])('never returns cost fields over real HTTP to %s', async role => {
+    const fx = await sale(1, '100');
+    const returned = await post(fx);
+    const readerId = randomUUID();
+    const currentRole = role === 'ACCOUNTANT' ? 'ACCOUNTANT' : 'EMPLOYEE';
+    await db.user.create({data: {id: readerId, username: readerId, password: 'unused', fullName: role, role: currentRole}});
+    await db.userBranchAccess.create({data: {userId: readerId, branchId, grantedById: admin.userId}});
+    const token = jwt.sign({userId: readerId, role: role === 'DEMOTED_ADMIN' ? 'ADMIN' : role}, process.env.JWT_SECRET!);
+    const {app} = await import('../../../app.js');
+    const hidden = new Set(['costPrice', 'averageCostUsd', 'inventoryValueUsd', 'unitCostUsd', 'costUsd', 'damagedLossUsd', 'costBasis', 'costStartingValueUsd', 'valuedQuantity']);
+    function verify(value: unknown, path = '') {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        expect(hidden.has(key), path + '.' + key).toBe(false);
+        verify(child, path + '.' + key);
+      }
+    }
+    for (const path of [`/api/v1/products/${fx.productId}`, `/api/v1/products/${fx.productId}/inventory`,
+      `/api/v1/inventory/movements?productId=${fx.productId}`, `/api/v1/sales-orders/${fx.orderId}`, `/api/v1/sales-returns/${returned.id}`]) {
+      const response = await request(app).get(path).set('Authorization', 'Bearer ' + token).set('X-Branch-Scope', branchId);
+      expect(response.status, path).toBe(200);
+      verify(response.body);
+    }
+    for (const path of ['/api/v1/reports/sales/profit', '/api/v1/reports/sales/profit/export.csv', '/api/v1/reports/inventory/valuation', '/api/v1/sync/changes']) {
+      const response = await request(app).get(path).set('Authorization', 'Bearer ' + token).set('X-Branch-Scope', branchId);
+      expect(response.status, path).toBe(403);
+      verify(response.body);
+    }
+  }, 90000);
+
+  it('gives admins exact USD value and average without changing the last purchase price', async () => {
+    const fx = await sale(1, '100');
+    await buy(fx.productId, 3, '1000');
+    const {app} = await import('../../../app.js');
+    const response = await request(app).get(`/api/v1/products/${fx.productId}`).set('Authorization', 'Bearer ' + jwt.sign(admin, process.env.JWT_SECRET!))
+      .set('X-Branch-Scope', branchId);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toMatchObject({averageCostUsd: '333.333333', inventoryValueUsd: '1000.000000', valuedQuantity: 3, costBasis: 'ACTUAL'});
+    const order = await request(app).get(`/api/v1/sales-orders/${fx.orderId}`).set('Authorization', 'Bearer ' + jwt.sign(admin, process.env.JWT_SECRET!))
+      .set('X-Branch-Scope', branchId);
+    expect(order.status).toBe(200);
+    expect(order.body.data.items[0].stockFulfillments[0]).toHaveProperty('costUsd', '100');
+  }, 90000);
 });

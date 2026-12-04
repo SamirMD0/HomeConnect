@@ -41,6 +41,18 @@ function createProtectedApp() {
 }
 
 describe('requireAuth user status', () => {
+  it('rechecks an admin on every request and removes costs immediately after demotion even with a warm cache', async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({role: 'ADMIN', isActive: true, deletedAt: null} as never)
+      .mockResolvedValue({role: 'EMPLOYEE', isActive: true, deletedAt: null} as never);
+    const app = express();
+    app.get('/costs', requireAuth, (req, res) => res.json({role: req.user!.role, averageCostUsd: '100.000000', items: [{costUsd: '100'}]}));
+    const adminToken = jwt.sign({userId, role: 'ADMIN'}, process.env.JWT_SECRET!);
+    const first = await request(app).get('/costs').set('Authorization', 'Bearer ' + adminToken);
+    expect(first.body.averageCostUsd).toBe('100.000000');
+    const demoted = await request(app).get('/costs').set('Authorization', 'Bearer ' + adminToken);
+    expect(demoted.body).toEqual({role: 'EMPLOYEE', items: [{}]});
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     clearUserSessionStatusCache();

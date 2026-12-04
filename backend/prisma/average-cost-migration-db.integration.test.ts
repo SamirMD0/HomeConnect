@@ -13,7 +13,7 @@ const statements = () => splitSqlStatements(migration()).filter(statement => !/^
 
 describe('average cost migration safety', () => {
   it('adds the cost backfill without a violation from the unchanged SQL scanner', () => {
-    expect(names).toEqual(['20261204010000_average_cost', '20261204020000_average_cost_adjustment_basis']);
+    expect(names).toEqual(['20261204010000_average_cost', '20261204020000_average_cost_adjustment_basis', '20261204030000_average_cost_sync_capability']);
     for (const name of names) expect(scanSqlForUnsafeStatements(readFileSync(join(directory, name, 'migration.sql'), 'utf8')).violations).toEqual([]);
   });
 });

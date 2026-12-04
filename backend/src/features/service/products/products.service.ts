@@ -1500,6 +1500,10 @@ function serializeProduct(product: ProductRecord, defaultPreset: Prisma.PricingP
     ...(isAdmin ? { costPrice: preview.inputs.costPrice, configuration: pricingConfiguration(product) } : {}), warnings: preview.warnings,
   } : { ...preview, mode, pricingPresetId: product.pricingPresetId, presetName: product.pricingPreset?.name ?? null, useCustomPricing: product.useCustomPricing, installmentEnabled: product.installmentEnabled, ...(isAdmin ? { costPrice: product.costPrice ? moneyToApiString(product.costPrice, product.priceCurrency) : null, configuration: pricingConfiguration(product) } : {}) };
   return {
+    ...(isAdmin ? {averageCostUsd: product.averageCostUsd?.toFixed(6) ?? null,
+      inventoryValueUsd: product.inventoryValueUsd?.toFixed(6) ?? '0.000000',
+      valuedQuantity: product.valuedQuantity ?? 0, costBasis: product.costBasis ?? 'MISSING',
+      costPrice: product.costPrice ? moneyToApiString(product.costPrice, product.priceCurrency) : null} : {}),
     id: product.id,
     name: product.name,
     model: product.model,

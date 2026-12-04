@@ -1,3 +1,5 @@
+import { projectCostVisibility } from './cost-visibility';
+
 export interface BranchQuantity { branchId: string; quantity: number; openedAt?: string | null; name?: string }
 type Data = Record<string, any>;
 const status = (product: Data, quantity: number) => !product.trackStock ? 'NOT_TRACKED' : quantity === 0 ? 'OUT_OF_STOCK' : product.lowStockThreshold != null && quantity <= product.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK';
@@ -22,6 +24,7 @@ export function legacyStockProjection(value: unknown): unknown {
 /** The relay retains the PC's total. Per-device projection removes balances and
  * history outside that device's grants, including for ACCOUNTANT. */
 export function deviceStockProjection<T>(value: T, branchIds: readonly string[], role: string): T {
+  value = projectCostVisibility(value, role);
   if (!value || typeof value !== 'object' || !Array.isArray((value as Data).branchQuantities)) return value;
   const source = value as Data;
   const branches = (source.branchQuantities as BranchQuantity[]).filter((row) => branchIds.includes(row.branchId));

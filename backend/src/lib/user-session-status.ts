@@ -14,9 +14,9 @@ type CachedActiveUserSession = {
 
 const activeUserCache = new Map<string, CachedActiveUserSession>();
 
-export async function requireActiveUserSession(userId: string): Promise<ActiveUserSession> {
+export async function requireActiveUserSession(userId: string, options: {fresh?: boolean} = {}): Promise<ActiveUserSession> {
   const cached = activeUserCache.get(userId);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (!options.fresh && cached && cached.expiresAt > Date.now()) {
     return cached.user;
   }
 

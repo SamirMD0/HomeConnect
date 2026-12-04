@@ -68,6 +68,10 @@ interface ReceivingRelationPayload {
 }
 
 const inventoryProductSelect = {
+  averageCostUsd: true,
+  inventoryValueUsd: true,
+  valuedQuantity: true,
+  costBasis: true,
   id: true,
   sku: true,
   name: true,

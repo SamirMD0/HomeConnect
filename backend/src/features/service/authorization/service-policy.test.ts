@@ -4,9 +4,21 @@ import {
   SERVICE_JOB_FIELD_POLICY,
   containsSensitiveProductFields,
   containsSensitiveServiceJobFields,
+  projectCostVisibility,
 } from './service-policy';
 
 describe('service mutation policy', () => {
+  it.each(['EMPLOYEE', 'ACCOUNTANT', undefined])('hides every nested cost snapshot from %s without changing dates or sale amounts', role => {
+    const createdAt = new Date('2026-12-04T00:00:00Z');
+    const source = {createdAt, amount: '500.00', averageCostUsd: '100.000000', inventoryValueUsd: '1000.000000',
+      valuedQuantity: 10, costBasis: 'ACTUAL', product: {costPrice: '100', costStartingValueUsd: '900', costBackfilledAt: createdAt},
+      fulfillments: [{quantity: 1, unitCostUsd: '100', costUsd: '100', costBasis: 'ACTUAL'}],
+      returns: [{quantity: 1, damagedLossUsd: '100', costUsd: '100'}], profit: {grossProfit: '400'}, losses: {totalLossUsd: '100'}};
+    expect(projectCostVisibility(source, role)).toEqual({createdAt, amount: '500.00', product: {},
+      fulfillments: [{quantity: 1}], returns: [{quantity: 1}]});
+    expect(source.inventoryValueUsd).toBe('1000.000000');
+    expect(projectCostVisibility(source, 'ADMIN')).toBe(source);
+  });
   it('classifies every planned product field', () => {
     expect(Object.keys(PRODUCT_FIELD_POLICY).sort()).toEqual(
       [

@@ -41,6 +41,9 @@ export const salesOrderInclude = {
       },
       stockFulfillments: {
         select: {
+          unitCostUsd: true,
+          costUsd: true,
+          costBasis: true,
           id: true,
           quantity: true,
           status: true,

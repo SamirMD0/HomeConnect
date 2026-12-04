@@ -123,7 +123,7 @@ export function createRelayApp(options: RelayOptions = {}) {
   };
   app.get('/relay/v1/worker/capabilities', workerAuth, validate(emptyInput, 'query'), (_req, res) => {
     res.locals.health = true;
-    res.set('Cache-Control', 'no-store').json({ branchStock: true });
+    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true });
   });
 
   /*
