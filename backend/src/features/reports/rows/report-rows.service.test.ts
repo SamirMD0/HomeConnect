@@ -256,18 +256,30 @@ describe('ReportRowsService monthly collection reports', () => {
     for (const row of rows) {
       expect(new Decimal(row.paid).plus(row.remaining).toFixed(2)).toBe(row.total);
       expect(row).toMatchObject({ branchId: 'b1', branchName: 'Main' });
-      expect(Object.keys(row).sort()).toEqual(['branchId', 'branchName', 'customer', 'paid', 'remaining', 'total', 'lastPaymentDate', ...(slice === 'customers-paid' ? ['status'] : [])].sort());
+      expect(row).toHaveProperty('lastPaymentDate');
+      expect('status' in row).toBe(slice === 'customers-paid');
+      // Legacy movement fields stay for phones on the old bundle (OTA on hold).
+      expect(row.paidInPeriod).toBe(row.paid);
+      expect(Decimal.max(new Decimal(row.closingBalance), 0).toFixed(2)).toBe(row.remaining);
+      expect(row).toMatchObject({ openingBalance: '100.10', newDebt: '0.00', unpaidDebtCount: 1 });
+      expect(Array.isArray(row.riskLabels)).toBe(true);
     }
     if (slice === 'customers-paid') {
       expect(rows.map(row => row.status)).toEqual(['PARTLY_PAID', 'PARTLY_PAID', 'PAID_IN_FULL']);
-      expect(report.data.summary).toEqual({ count: 3, total: '300.30', paid: '149.90', remaining: '150.40' });
+      expect(rows.map(row => row.paymentCount)).toEqual([1, 1, 1]);
+      expect(report.data.summary).toMatchObject({ count: 3, total: '300.30', paid: '149.90', remaining: '150.40',
+        openingBalance: '300.30', paidInPeriod: '149.90', closingBalance: '150.40', paymentCount: 3 });
     } else {
       expect(rows.map(row => row.lastPaymentDate)).toEqual([null, '2026-06-15']);
-      expect(report.data.summary).toEqual({ count: 2, remaining: '200.20' });
+      expect(rows.map(row => row.paymentCount)).toEqual([0, 0]);
+      expect(report.data.summary).toMatchObject({ count: 2, remaining: '200.20',
+        openingBalance: '200.20', paidInPeriod: '0.00', closingBalance: '200.20' });
+      expect(report.data.summary).toHaveProperty('withOldBalance');
+      expect(report.data.summary).not.toHaveProperty('total');
     }
     const csv = await ReportRowsService.exportCsv(slice, query, options, phase3cScope);
     expect(csv.csv.replace('\uFEFF', '').split('\r\n')[0]).toBe(slice === 'customers-paid' ? 'Branch,Customer,Phone,Total,Paid,Remaining,Last payment,Status' : 'Branch,Customer,Phone,Remaining,Last payment');
-    expect(csv.csv).toContain(slice === 'customers-paid' ? 'Main,Full,0,100.10,100.10,0.00,2026-07-12,PAID_IN_FULL' : 'Main,Nothing,2,100.10,Never');
+    expect(csv.csv).toContain(slice === 'customers-paid' ? 'Main,Full,0,100.10,100.10,0.00,2026-07-12,Paid in full' : 'Main,Nothing,2,100.10,Never');
     expect(debts.getFinancialActivityForRange).toHaveBeenCalledWith(expect.anything(), '2026-07-01', '2026-07-31', phase3cScope);
     expect(debts.getDebtReportForRange).toHaveBeenCalledWith(expect.anything(), '2026-06-30', '2026-06-30', phase3cScope);
   });

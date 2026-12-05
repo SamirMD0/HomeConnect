@@ -169,6 +169,22 @@ export class ReportRowsService {
       || left.customer.name.localeCompare(right.customer.name));
   }
 
+  /** Old summary keys for phones on the pre-7419b4d8 bundle (OTA on hold); remove after the next OTA. */
+  private static legacyMovementSummary(slice: ReportSlice, rows: CustomerMovementRow[]) {
+    const total = (key: keyof CustomerMovementRow) =>
+      moneyToApiString(sumMoney(rows.map((row) => new Decimal(row[key] as string))));
+    return {
+      openingBalance: total('openingBalance'),
+      newDebt: total('newDebt'),
+      returnCredits: moneyToApiString(sumMoney(rows.map((row) => row.returnCredits ?? ZERO_MONEY))),
+      paidInPeriod: total('paidInPeriod'),
+      closingBalance: total('closingBalance'),
+      ...(slice === 'customers-paid'
+        ? { paymentCount: rows.reduce((sum, row) => sum + row.paymentCount, 0) }
+        : { withOldBalance: rows.filter((row) => row.riskLabels.includes('OLD_UNPAID_BALANCE')).length }),
+    };
+  }
+
   private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope) {
     if (isErpReportSlice(slice)) return loadErpReport(slice, period, scope);
     if (slice === 'customers-new') {
@@ -216,6 +232,9 @@ export class ReportRowsService {
           const paid = new Decimal(row.paidInPeriod);
           const remaining = Decimal.max(new Decimal(row.closingBalance), ZERO_MONEY);
           return {
+            // Legacy movement fields kept for phones on the pre-7419b4d8 bundle (OTA on hold),
+            // which still render Opening/Paid/Closing from these keys; remove after the next OTA.
+            ...row,
             customer: row.customer, ...branchFields(row),
             paid: moneyToApiString(paid), remaining: moneyToApiString(remaining),
             total: moneyToApiString(sumMoney([paid, remaining])), lastPaymentDate: row.lastPaymentDate,
@@ -224,7 +243,14 @@ export class ReportRowsService {
         })
         .sort((left, right) => new Decimal(right.remaining).comparedTo(left.remaining) || left.customer.name.localeCompare(right.customer.name));
       const total = (key: 'paid' | 'remaining' | 'total') => moneyToApiString(sumMoney(rows.map(row => row[key])));
-      return { summary: { count: rows.length, remaining: total('remaining'), ...(slice === 'customers-paid' ? { total: total('total'), paid: total('paid') } : {}) }, rows };
+      return {
+        summary: {
+          ...this.legacyMovementSummary(slice, rows),
+          count: rows.length, remaining: total('remaining'),
+          ...(slice === 'customers-paid' ? { total: total('total'), paid: total('paid') } : {}),
+        },
+        rows,
+      };
     }
 
     if (slice === 'products-bought') {
@@ -579,7 +605,8 @@ function collectionCsvRow(row: Record<string, unknown>, paid: boolean): CsvValue
   const customer = row.customer as Record<string, unknown>;
   return [customer.name as string, customer.phone as string,
     ...(paid ? [row.total as string, row.paid as string] : []), row.remaining as string,
-    (row.lastPaymentDate as string | null) ?? 'Never', ...(paid ? [row.status as string] : [])];
+    (row.lastPaymentDate as string | null) ?? 'Never',
+    ...(paid ? [row.status === 'PAID_IN_FULL' ? 'Paid in full' : 'Partly paid'] : [])];
 }
 
 function nextDayAfter(businessDate: string): Date {
