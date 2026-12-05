@@ -1,3 +1,5 @@
+import { CollectionsService } from '../collections/collections.service';
+import { followUpFilters } from '../collections/collections.domain';
 import type { BranchScope } from '../../branches/branch-scope';
 import { Currency, DebtKind, DebtStatus, InstallmentPlanStatus, InstallmentStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -76,6 +78,7 @@ function isWithinRange(businessDate: string, range: MonthRange | null): boolean 
 
 export class ReceivablesService {
   static async getReceivables(query: ReceivablesQueryInput, scope: BranchScope): Promise<ReceivablesResponseView> {
+    await CollectionsService.safeRefresh(scope);
     const matchedIds = await findSearchMatchIds('customer', query.search, undefined, scope);
     const matchedCustomerIds = matchedIds === null ? null : new Set(matchedIds);
     const records = await ReceivablesRepository.loadReceivableRecords({
@@ -89,7 +92,7 @@ export class ReceivablesService {
     const plansByCustomer = groupBy(records.plans, (plan) => plan.customerId);
     const paymentsByCustomer = groupBy(records.payments.filter((payment): payment is typeof payment & { customerId: string } => payment.customerId !== null), (payment) => payment.customerId);
 
-    const computations = records.customers.map((customer) =>
+    let computations = records.customers.map((customer) =>
       this.computeCustomer(
         customer,
         debtsByCustomer.get(customer.id) ?? [],
@@ -100,17 +103,21 @@ export class ReceivablesService {
       )
     );
 
+    const enriched = await CollectionsService.enrich(computations.map(c => c.item), scope, businessDate);
+    computations = computations.map((computation, index) => ({ ...computation, item: enriched[index] }));
     const baseFiltered = computations.filter((computation) =>
       this.matchesBaseFilters(computation, query, matchedCustomerIds)
     );
     // Tier counts intentionally ignore the tier filter so the filter chips keep
     // showing how many customers sit in each tier while a tier is selected.
     const tierCounts = this.countTiers(baseFiltered);
-    const filtered =
+    const tierFiltered =
       query.tier.length > 0
         ? baseFiltered.filter((computation) => query.tier.includes(computation.item.tier))
         : baseFiltered;
 
+    const followUpCounts = Object.fromEntries(followUpFilters.map(key => [key, tierFiltered.filter(c => (c.item as typeof enriched[number]).matches[key]).length])) as Record<typeof followUpFilters[number], number>;
+    const filtered = query.followUp ? tierFiltered.filter(c => (c.item as typeof enriched[number]).matches[query.followUp!]) : tierFiltered;
     const sorted = this.sortComputations(filtered, query);
     const total = sorted.length;
     const totalPages = total === 0 ? 0 : Math.ceil(total / query.limit);
@@ -119,8 +126,12 @@ export class ReceivablesService {
 
     return {
       businessDate,
-      summary: this.buildSummary(filtered),
+      // The follow-up chip only narrows the list; the cards keep the totals the
+      // tier and base filters give, so opening on "Contact today" never makes
+      // receivables look smaller.
+      summary: this.buildSummary(tierFiltered),
       tierCounts,
+      followUpCounts,
       items,
       pagination: {
         page: query.page,
@@ -178,6 +189,7 @@ export class ReceivablesService {
       );
 
       projections.set(customer.id, {
+        nextDueAmount: item.nextDueAmount,
         customerId: customer.id,
         tier: item.tier,
         tierReason: item.tierReason,
@@ -222,6 +234,7 @@ export class ReceivablesService {
     const overdueAmounts: Decimal[] = [];
     const overdueDueDates: string[] = [];
     const nextDueDates: string[] = [];
+    const upcoming: Array<{ date: string; amount: string; createdOn: string }> = [];
 
     let billsTotal = 0;
     let billsPaid = 0;
@@ -267,6 +280,7 @@ export class ReceivablesService {
       if (balance.remainingBalance.greaterThan(ZERO_MONEY)) {
         openDebtCount += 1;
         nextDueDates.push(dueDate);
+        if (dueDate >= businessDate) upcoming.push({ date: dueDate, amount: moneyToApiString(baseBalance.remainingBalance), createdOn: todayInBusinessTimezone(undefined, debt.createdAt) });
 
         if (status === DebtStatus.OVERDUE) {
           overdueItemCount += 1;
@@ -328,6 +342,7 @@ export class ReceivablesService {
 
         if (balance.remainingBalance.greaterThan(ZERO_MONEY)) {
           nextDueDates.push(dueDate);
+          if (dueDate >= businessDate && !planIsCancelled) upcoming.push({ date: dueDate, amount: moneyToApiString(baseBalance.remainingBalance), createdOn: todayInBusinessTimezone(undefined, plan.createdAt) });
 
           if (status === InstallmentStatus.OVERDUE) {
             overdueItemCount += 1;
@@ -370,6 +385,7 @@ export class ReceivablesService {
       outstandingAmounts.push(subtractMoney(baseTotal, basePaid));
     }
 
+    upcoming.sort((a, b) => a.date.localeCompare(b.date));
     const totalObligated = sumMoney(obligatedAmounts);
     const totalPaid = sumMoney(paidAmounts);
     const outstanding = sumMoney(outstandingAmounts);
@@ -390,6 +406,9 @@ export class ReceivablesService {
       outstanding,
       overdueAmount,
       item: {
+        nextDueAmount: upcoming[0]?.amount ?? '0.00',
+        obligationCreatedOn: upcoming[0]?.createdOn ?? null,
+        followUpDueDate: upcoming[0]?.date ?? null,
         branchId: customer.branchId,
         customer: {
           id: customer.id,

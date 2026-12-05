@@ -1,0 +1,99 @@
+import { normalizeFinancialError } from '../customer-financial/utils/financial-form-errors';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../hooks/useAuth';
+import { Modal } from '../../components/ui/Modal';
+import { formatMoney } from '../customer-financial/utils/financial-format';
+import { collectionFilters, collectionsApi, outcomes, type CollectionFilter, type CollectionMetadata, type FollowUpPayload, type Outcome } from './collections.api';
+import { useWhatsAppMessage } from '../customer-communication/hooks/useWhatsAppMessage';
+import { WhatsAppMessageComposer } from '../customer-communication/components/WhatsAppMessageComposer';
+
+export const businessToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Beirut', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const cents = (amount: string) => { const [whole, fraction = ''] = amount.split('.'); return BigInt(whole || '0') * 100n + BigInt(fraction.padEnd(2, '0')); };
+const futureDate = () => { const date = new Date(`${businessToday()}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 7); return date.toISOString().slice(0, 10); };
+const button = 'min-h-11 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50';
+export const scoreLabel = (score: CollectionMetadata['promiseScore']) => score ? `${score.kept}/${score.total} kept` : 'No promises yet';
+export function FollowUpChip({ label = 'Not contacted' }: { label?: string }) {
+  const tone = /Broke promise|Unreachable/.test(label) ? 'bg-red-50 text-red-800' : /No answer|Call back|Disputed/.test(label) ? 'bg-amber-50 text-amber-800' : /Promised|Promise kept/.test(label) ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700';
+  return <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{label}</span>;
+}
+export function FollowUpFilters({ counts, selected, onChange }: { counts?: Partial<Record<CollectionFilter, number>>; selected?: CollectionFilter; onChange: (value?: CollectionFilter) => void }) {
+  return <nav aria-label="Follow-up filters" className="flex flex-wrap gap-2">
+    <button className={button} type="button" aria-pressed={!selected} onClick={() => onChange(undefined)}>All customers</button>
+    {collectionFilters.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key} onClick={() => onChange(key)} className={`${button} ${selected === key ? 'border-brand-600 bg-brand-50 text-brand-800' : ''}`}>{label} <span className="tabular-nums">{counts?.[key] ?? 0}</span></button>)}
+  </nav>;
+}
+export interface FollowUpCustomer { id: string; name: string; phone: string; branchId?: string }
+export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outstanding, onClose, onSaved }: {
+  customer: FollowUpCustomer; overdueAmount: string; nextDueAmount?: string; outstanding: string; onClose: () => void; onSaved: () => void;
+}) {
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [amount, setAmount] = useState(overdueAmount !== '0.00' ? overdueAmount : nextDueAmount ?? '0.00');
+  const [date, setDate] = useState(futureDate);
+  const [note, setNote] = useState('');
+  const [channel, setChannel] = useState<FollowUpPayload['channel']>('CALL');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [composer, setComposer] = useState(false);
+  const [openedWhatsApp, setOpenedWhatsApp] = useState(false);
+  const [confirmSent, setConfirmSent] = useState(false);
+  const save = async (value: Outcome, selectedChannel = channel) => {
+    setError('');
+    if (value === 'PROMISED' && (!/^\d+(\.\d{1,2})?$/.test(amount) || cents(amount) <= 0n || cents(amount) > cents(outstanding))) { setError('Enter a Promise to Pay amount greater than zero and no more than outstanding.'); return; }
+    if (['PROMISED', 'CALL_BACK'].includes(value) && (!date || date < businessToday())) { setError('Choose today or a later date.'); return; }
+    setBusy(true);
+    try {
+      await collectionsApi.log({ customerId: customer.id, outcome: value, channel: selectedChannel, note: note || undefined,
+        ...(value === 'PROMISED' ? { promise: { amount, date } } : {}), ...(value === 'CALL_BACK' ? { callBackOn: date } : {}) }, customer.branchId);
+      onSaved(); onClose();
+    } catch (failure) { setError(normalizeFinancialError(failure).message); }
+    finally { setBusy(false); }
+  };
+  const closeComposer = () => { setComposer(false); if (openedWhatsApp) setConfirmSent(true); };
+  return <>
+    <Modal isOpen={!composer} onClose={() => { if (!busy) onClose(); }} title={`Log result · ${customer.name}`} size="md" description="Choose the customer's answer. No answer and Reminded save immediately.">
+      {confirmSent ? <div className="space-y-3"><p>Did you send it?</p><button type="button" className={button} disabled={busy} onClick={() => void save('REMINDED', 'WHATSAPP')}>Yes</button> <button type="button" className={button} onClick={() => setConfirmSent(false)}>No</button></div> : <>
+      <div className="grid grid-cols-2 gap-2">{outcomes.map(([value, label]) => <button key={value} type="button" className={`${button} min-h-14 ${value === outcome ? 'border-brand-600 bg-brand-50' : ''}`} disabled={busy} aria-pressed={outcome === value} onClick={() => {
+        if (value === 'NO_ANSWER' || value === 'REMINDED') void save(value);
+        else { setOutcome(value); if (value === 'CALL_BACK') setDate(businessToday()); }
+      }}>{label}</button>)}</div>
+      {outcome && <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void save(outcome); }}>
+        {outcome === 'PROMISED' && <label className="block text-sm">Promise to Pay (USD)<input autoFocus className="mt-1 block w-full rounded-lg border p-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>}
+        {['PROMISED', 'CALL_BACK'].includes(outcome) && <label className="block text-sm">{outcome === 'PROMISED' ? 'Promised date' : 'Call back on'}<input className="mt-1 block w-full rounded-lg border p-2" type="date" min={businessToday()} value={date} onChange={event => setDate(event.target.value)} required /></label>}
+        <button className={`${button} bg-brand-600 text-white`} type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</button>
+      </form>}
+      <details className="mt-4 text-sm"><summary className="cursor-pointer">Note and channel (optional)</summary><label className="mt-2 block">Note<textarea className="mt-1 block w-full rounded-lg border p-2" maxLength={4000} value={note} onChange={event => setNote(event.target.value)} /></label><label className="mt-2 block">Channel<select className="ml-2 rounded-lg border p-2" value={channel} onChange={event => setChannel(event.target.value as FollowUpPayload['channel'])}><option value="CALL">Call</option><option value="WHATSAPP">WhatsApp</option><option value="IN_PERSON">In person</option><option value="OTHER">Other</option></select></label></details>
+      <button className="mt-4 text-sm font-semibold text-brand-700 underline" type="button" onClick={() => setComposer(true)}>Send WhatsApp reminder</button>
+      </>}
+      {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+    </Modal>
+    {composer && <ReminderComposer customer={customer} onOpened={() => setOpenedWhatsApp(true)} onClose={closeComposer} />}
+  </>;
+}
+function ReminderComposer({ customer, onOpened, onClose }: { customer: FollowUpCustomer; onOpened: () => void; onClose: () => void }) {
+  const { state, actions } = useWhatsAppMessage({ customer, presetType: 'DEBT_REMINDER', onWhatsAppOpened: onOpened });
+  return <Modal isOpen onClose={onClose} title="Send WhatsApp reminder" size="xl"><WhatsAppMessageComposer state={state} actions={actions} /></Modal>;
+}
+export function FollowUpButton({ customer, overdueAmount = '0.00', nextDueAmount, outstanding = '0.00' }: { customer: FollowUpCustomer; overdueAmount?: string; nextDueAmount?: string; outstanding?: string }) {
+  const { user } = useAuth();
+  const [open, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const refresh = () => { for (const key of ['collections', 'receivables', 'dashboard', 'report-rows']) void queryClient.invalidateQueries({ queryKey: [key] }); };
+  if (!['ADMIN', 'ACCOUNTANT'].includes(user?.role ?? '')) return null;
+  return <><button className={button} type="button" onClick={() => setOpen(true)}>Log result</button>{open && <LogResultDialog customer={customer} overdueAmount={overdueAmount} nextDueAmount={nextDueAmount} outstanding={outstanding} onClose={() => setOpen(false)} onSaved={refresh} />}</>;
+}
+export function FollowUpSection({ customer, limit = 10 }: { customer: FollowUpCustomer; limit?: number }) {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [error, setError] = useState('');
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['collections', customer.id, customer.branchId], queryFn: () => collectionsApi.customer(customer.id, customer.branchId) });
+  return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" aria-label={`Follow-up for ${customer.name}`}>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-slate-900">Follow-up</h2>{data && <FollowUpButton customer={customer} overdueAmount={data.overdueAmount} nextDueAmount={data.nextDueAmount} outstanding={data.outstanding} />}</div>
+    {isLoading && <p role="status">Loading follow-up…</p>}{isError && <button type="button" className={button} onClick={() => void refetch()}>Retry follow-up history</button>}
+    {data && <><div className="flex flex-wrap gap-3 text-sm"><FollowUpChip label={data.followUpLabel} /><span>{scoreLabel(data.promiseScore)}</span></div>
+      <ol className="divide-y divide-slate-100">{data.followUps.slice(0, limit).map(contact => <li key={contact.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{contact.businessDate.slice(0, 10)} · {outcomes.find(([value]) => value === contact.outcome)?.[1]} · {contact.channel.replaceAll('_', ' ')}{contact.voidedAt ? ' · Voided' : ''}{contact.note ? ` · ${contact.note}` : ''}</span>{user?.role === 'ADMIN' && !contact.voidedAt && <button type="button" className="text-red-700 underline" onClick={async () => { try { await collectionsApi.void(contact.id, customer.branchId); await queryClient.invalidateQueries({ queryKey: ['collections'] }); await queryClient.invalidateQueries({ queryKey: ['receivables'] }); } catch { setError('Could not void follow-up. Try again.'); } }}>Void</button>}</li>)}</ol>
+      {!data.followUps.length && <p className="text-sm text-slate-500">No follow-ups yet.</p>}
+      <h3 className="text-sm font-semibold">Promises to Pay</h3><ul className="space-y-2 text-sm">{data.promises.map(promise => <li key={promise.id}>{formatMoney(promise.promisedAmount)} · {promise.promisedDate.slice(0, 10)} · {({ OPEN: 'Open', KEPT: 'Kept', PARTLY_KEPT: 'Partly kept', BROKEN: 'Broken', REPLACED: 'Replaced' } as Record<string, string>)[promise.status]} · {formatMoney(promise.paidTowardAmount)} paid</li>)}</ul>
+    </>}{error && <p role="alert" className="text-red-700">{error}</p>}
+  </section>;
+}

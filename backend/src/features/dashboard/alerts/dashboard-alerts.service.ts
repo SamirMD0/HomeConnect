@@ -1,3 +1,5 @@
+import { ReceivablesService } from '../../financial/receivables/receivables.service';
+import { receivablesQuerySchema } from '../../financial/receivables/receivables.validator';
 import { type BranchScope } from '../../branches/branch-scope';
 import { ServiceJobStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -20,7 +22,7 @@ export class DashboardAlertsService {
     options: { includeArchived: boolean; includeAdminData: boolean; businessDate?: string }, scope: BranchScope
   ): Promise<DashboardAlertsData> {
     const businessDate = options.businessDate ?? todayInBusinessTimezone();
-    const [customer, supplier, service, productRecords, serviceJobs, payables, returnsWaiting] = await Promise.all([
+    const [customer, supplier, service, productRecords, serviceJobs, payables, returnsWaiting, followUps] = await Promise.all([
       CustomerAnalyticsService.get(range, { ...options, businessDate }, scope),
       SupplierAnalyticsService.get(range, options.includeArchived, businessDate, scope),
       ServiceAnalyticsService.get(range, businessDate, scope),
@@ -28,8 +30,16 @@ export class DashboardAlertsService {
       ServiceAnalyticsRepository.load(scope),
       options.includeAdminData ? SupplierPayablesService.get(businessDate, scope) : Promise.resolve(null),
       options.includeAdminData ? returnsWaitingForAdmin(scope) : Promise.resolve(null),
+      followUpCounts(scope),
     ]);
     const alerts: DashboardAlert[] = [];
+    if (followUps) {
+      const { contactToday, brokePromise } = followUps;
+      const customers = contactToday === 1 ? 'customer' : 'customers';
+      push(alerts, { key: 'collections-contact-today', severity: brokePromise ? 'serious' : 'warning',
+        label: { en: `${contactToday} ${customers} to contact today · ${brokePromise} broke a promise`, ar: `${contactToday} زبائن للمتابعة اليوم · ${brokePromise} لم يفوا بوعد الدفع` },
+        count: contactToday, route: '/receivables?followUp=contactToday', offenders: [] });
+    }
     if (returnsWaiting) push(alerts, {
       key: 'returns-waiting', severity: 'serious', label: { en: 'Returns waiting for you', ar: 'مرتجعات بانتظارك' },
       count: returnsWaiting.total, route: '/sales-returns', offenders: [],
@@ -90,6 +100,16 @@ export class DashboardAlertsService {
     pushProduct(alerts, 'products-missing-cost', 'Products missing cost price', 'منتجات دون سعر تكلفة', activeProducts.filter((p) => !p.costPrice), '/products?cost=missing');
 
     return { inventoryScope: 'all-branches' as const, alerts: alerts.sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || Number(b.amount ?? 0) - Number(a.amount ?? 0) || b.count - a.count), total: alerts.reduce((sum, alert) => sum + alert.count, 0) };
+  }
+}
+
+/** The dashboard must still load when the follow-up counts cannot be worked out. */
+async function followUpCounts(scope: BranchScope) {
+  try {
+    return (await ReceivablesService.getReceivables(receivablesQuerySchema.parse({ onlyWithBalance: 'true', limit: '1' }), scope)).followUpCounts;
+  } catch (error) {
+    console.error('Dashboard follow-up counts failed', error instanceof Error ? error.name : 'UnknownError');
+    return null;
   }
 }
 

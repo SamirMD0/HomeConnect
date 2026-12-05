@@ -117,6 +117,11 @@ export const REPORT_CATALOG = [
     slice: 'customers-not-paid',
   },
   {
+    id: 'collections-follow-up', title: 'Collections Follow-up',
+    description: 'Customer contacts, Promises to Pay and collections in the chosen month.',
+    category: 'customers', kind: 'rows', slice: 'collections-follow-up',
+  },
+  {
     id: 'customers-paid',
     title: 'Customers Who Paid',
     description:
@@ -276,6 +281,7 @@ export const REPORT_PATHS = {
   'customers-aging': 'customers/receivables-aging',
   'customers-not-paid': 'customers/not-paid',
   'customers-paid': 'customers/paid',
+  'collections-follow-up': 'customers/collections-follow-up',
   'suppliers-debts': 'suppliers/debts',
   'suppliers-aging': 'suppliers/payables-aging',
   'suppliers-receiving': 'suppliers/receiving',

@@ -403,6 +403,9 @@ enum RepairStatus {
 }
 
 model User {
+  collectionFollowUpsCreated CollectionFollowUp[] @relation("FollowUpCreator")
+  collectionFollowUpsVoided CollectionFollowUp[] @relation("FollowUpVoider")
+  paymentPromisesCreated PaymentPromise[]
   transfersCreated StockTransfer[] @relation("TransferCreatedBy")
   transfersSent StockTransfer[] @relation("TransferSentBy")
   transfersReceived StockTransfer[] @relation("TransferReceivedBy")
@@ -497,6 +500,8 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  collectionFollowUps CollectionFollowUp[]
+  paymentPromises PaymentPromise[]
   transfersFrom StockTransfer[] @relation("TransferFrom")
   transfersTo StockTransfer[] @relation("TransferTo")
   productStock ProductBranchStock[]
@@ -644,6 +649,8 @@ model CustomerImportAccount {
 }
 
 model Customer {
+  collectionFollowUps CollectionFollowUp[]
+  paymentPromises PaymentPromise[]
   branchId String @db.Uuid
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
@@ -2436,4 +2443,67 @@ model SyncAppliedAction {
   appliedAt DateTime @default(now()) @map("applied_at") @db.Timestamptz(6)
 
   @@map("sync_applied_actions")
+}
+
+
+enum FollowUpChannel {
+  CALL
+  WHATSAPP
+  IN_PERSON
+  OTHER
+}
+enum FollowUpOutcome {
+  REMINDED
+  PROMISED
+  NO_ANSWER
+  CALL_BACK
+  DISPUTED
+  REFUSED
+}
+enum PaymentPromiseStatus {
+  OPEN
+  KEPT
+  PARTLY_KEPT
+  BROKEN
+  REPLACED
+}
+model CollectionFollowUp {
+  id String @id @default(uuid()) @db.Uuid
+  customerId String @db.Uuid
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  contactedAt DateTime @default(now())
+  businessDate DateTime @db.Date
+  channel FollowUpChannel @default(CALL)
+  outcome FollowUpOutcome
+  callBackOn DateTime? @db.Date
+  note String? @db.Text
+  createdById String @db.Uuid
+  createdBy User @relation("FollowUpCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  voidedAt DateTime?
+  voidedById String? @db.Uuid
+  voidedBy User? @relation("FollowUpVoider", fields: [voidedById], references: [id], onDelete: Restrict)
+  promises PaymentPromise[]
+  @@index([customerId, contactedAt])
+  @@index([branchId, businessDate])
+}
+model PaymentPromise {
+  id String @id @default(uuid()) @db.Uuid
+  customerId String @db.Uuid
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  followUpId String @db.Uuid
+  followUp CollectionFollowUp @relation(fields: [followUpId], references: [id], onDelete: Restrict)
+  promisedAmount Decimal @db.Decimal(12, 2)
+  promisedDate DateTime @db.Date
+  status PaymentPromiseStatus @default(OPEN)
+  paidTowardAmount Decimal @default(0) @db.Decimal(12, 2)
+  resolvedOn DateTime? @db.Date
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  @@index([customerId, status])
+  @@index([branchId, promisedDate])
 }

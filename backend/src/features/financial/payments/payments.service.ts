@@ -1,3 +1,4 @@
+import { CollectionsService } from '../collections/collections.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import {
@@ -211,7 +212,7 @@ export class PaymentsService {
       throw new NotFoundError('Correcting user not found');
     }
 
-    return runFinancialTransaction(async (tx) => {
+    const result = await runFinancialTransaction(async (tx) => {
       const payment = await PaymentsRepository.findPaymentById(paymentId, tx);
       if (!payment) {
         throw new NotFoundError('Payment not found');
@@ -270,6 +271,8 @@ export class PaymentsService {
         voidedAt: voidedAt.toISOString(),
       };
     });
+    await CollectionsService.refreshAfterPayment(scope);
+    return result;
   }
 
   static async correctPayment(
@@ -289,7 +292,7 @@ export class PaymentsService {
     const correctedAmountInput = input.amount ?? null;
     const paymentDate = parseBusinessDate(input.paymentDate);
 
-    return runFinancialTransaction(async (tx) => {
+    const result = await runFinancialTransaction(async (tx) => {
       const payment = await PaymentsRepository.findPaymentById(paymentId, tx);
       if (!payment) {
         throw new NotFoundError('Payment not found');
@@ -346,6 +349,8 @@ export class PaymentsService {
         voidedAt: null,
       };
     });
+    await CollectionsService.refreshAfterPayment(scope);
+    return result;
   }
 
   static async reallocatePayment(

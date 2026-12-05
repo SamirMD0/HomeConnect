@@ -1,3 +1,4 @@
+vi.mock('../collections/collections.service', () => ({ CollectionsService: { refreshAfterPayment: vi.fn().mockResolvedValue(undefined) } }));
 import {
   FinancialCorrectionAction,
   FinancialCorrectionRecordType,

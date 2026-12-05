@@ -244,3 +244,17 @@ function render(reportId: string) {
     </QueryClientProvider>
   );
 }
+
+it('renders Collections Follow-up with the month and the agreed printable columns', () => {
+  auth.user.role = 'ADMIN';
+  vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+  try {
+    rows.value = withRows({ customersContacted: 1, promisedAmount: '100.00', keptAmount: '0.00', brokePromise: 1, unreachable: 0 },
+      [{ customer: { id: 'c1', name: 'Rami', phone: '70' }, contacts: 3, noAnswer: 2, promised: '100.00', kept: '0.00', broken: 1, collected: '40.00', status: 'Broke promise · 2026-12-03' }]);
+    const html = render('collections-follow-up');
+    expect(html).toContain('Collections Follow-up — December 2026</h1>');
+    expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map(match => match[1])).toEqual(['Customer', 'Phone', 'Contacts', 'No answer', 'Promised', 'Kept', 'Broken', 'Collected', 'Status at month end']);
+    expect(html).toContain('Broke promise · 2026-12-03');
+    expect(html).toContain('Customers contacted');
+  } finally { vi.useRealTimers(); }
+});

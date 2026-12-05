@@ -11,6 +11,7 @@ vi.mock('../supplier/supplier-analytics.service', () => ({ SupplierAnalyticsServ
 vi.mock('../service/service-analytics.service', () => ({ ServiceAnalyticsService: { get: vi.fn().mockResolvedValue({ totals: { aging: 0 }, agingJobs: [] }) } }));
 vi.mock('../product/product-analytics.repository', () => ({ ProductAnalyticsRepository: { load: vi.fn().mockResolvedValue({ products: [] }) } }));
 vi.mock('../service/service-analytics.repository', () => ({ ServiceAnalyticsRepository: { load: vi.fn().mockResolvedValue([]) } }));
+vi.mock('../../financial/receivables/receivables.service', () => ({ ReceivablesService: { getReceivables: vi.fn().mockResolvedValue({ followUpCounts: { contactToday: 0, brokePromise: 0 } }) } }));
 const range = { from: '2026-09-01', to: '2026-09-14', previousFrom: '2026-08-01', previousTo: '2026-08-14', preset: 'month' as const, granularity: 'day' as const };
 
 describe('supplier payable dashboard alerts', () => {

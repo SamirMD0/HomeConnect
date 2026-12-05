@@ -1,3 +1,4 @@
+import type { FollowUpFilter } from '../collections/collections.domain';
 export type ReceivableTier =
   | 'NO_ACTIVITY'
   | 'CURRENT'
@@ -17,6 +18,14 @@ export interface ReceivableCustomerView {
 }
 
 export interface ReceivableItemView {
+  followUpLabel?: string;
+  followUpReason?: string | null;
+  openPromise?: { amount: string; date: string } | null;
+  promiseScore?: { kept: number; total: number } | null;
+  nextDueAmount?: string;
+  obligationCreatedOn?: string | null;
+  followUpDueDate?: string | null;
+
   branchId: string;
   customer: ReceivableCustomerView;
   tier: ReceivableTier;
@@ -48,6 +57,7 @@ export interface ReceivableItemView {
  * by widening the projection, never by computing a second answer.
  */
 export interface ReceivableCustomerProjection {
+  nextDueAmount?: string;
   customerId: string;
   tier: ReceivableTier;
   tierReason: string;
@@ -79,6 +89,7 @@ export interface ReceivablesResponseView {
   businessDate: string;
   summary: ReceivablesSummaryView;
   tierCounts: ReceivableTierCounts;
+  followUpCounts: Record<FollowUpFilter, number>;
   items: ReceivableItemView[];
   pagination: {
     page: number;

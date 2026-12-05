@@ -1,6 +1,7 @@
 import type { MonthlyReviewMeta, MonthlyReviewQuery } from './monthly-review.types';
 
 export type ReportSlice =
+  | 'collections-follow-up'
   | 'customers-new' | 'customers-debts' | 'customers-payments'
   | 'customers-aging' | 'customers-not-paid' | 'customers-paid'
   | 'suppliers-debts' | 'suppliers-receiving' | 'suppliers-aging'

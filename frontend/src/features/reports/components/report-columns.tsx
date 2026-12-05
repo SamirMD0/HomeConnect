@@ -113,6 +113,7 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
     agingBucketColumn(), text('Last payment', 'lastPaymentDate'),
     statusBadge('Status', 'status', (value) => value === 'PARTIALLY_PAID'),
   ];
+  if (slice === 'collections-follow-up') return [partyLink('Customer', 'customer', '/customers/'), nestedText('Phone', 'customer', 'phone'), count('Contacts', 'contacts'), count('No answer', 'noAnswer'), money('Promised', 'promised'), money('Kept', 'kept'), count('Broken', 'broken'), money('Collected', 'collected'), text('Status at month end', 'status')];
   if (slice === 'customers-not-paid' || slice === 'customers-paid') return [
     partyLink('Customer', 'customer', '/customers/'), nestedText('Phone', 'customer', 'phone'),
     ...(slice === 'customers-paid' ? [money('Total', 'total'), money('Paid', 'paid')] : []),
@@ -236,6 +237,7 @@ export function summariesFor(
   summary: Record<string, string | number | boolean | Record<string, unknown>>
 ): ReportSummaryItem[] {
   const definitions: Partial<Record<ReportSlice, Array<[string, string, boolean?]>>> = {
+    'collections-follow-up': [['Customers contacted', 'customersContacted'], ['Promised amount', 'promisedAmount', true], ['Kept amount', 'keptAmount', true], ['Broke a promise', 'brokePromise'], ['Unreachable', 'unreachable']],
     'customers-new': [['New customers', 'count']],
     'customers-debts': [['Customers with debt', 'customerCount'], ['Outstanding', 'totalOutstanding', true], ['Due', 'totalAmountDueByCutoff', true], ['Overdue', 'totalOverdueAtCutoff', true]],
     'customers-payments': [['Payments', 'count'], ['Collected', 'totalAmount', true]],

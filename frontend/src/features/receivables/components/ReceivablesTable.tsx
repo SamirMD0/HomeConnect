@@ -29,7 +29,6 @@ interface ColumnDefinition {
 }
 
 const columns: ColumnDefinition[] = [
-  { key: 'expand', header: '', className: 'w-12 px-2' },
   { key: 'customer', header: 'Customer', sortKey: 'name', className: 'px-3' },
   { key: 'standing', header: 'Standing', sortKey: 'standing', className: 'px-3' },
   {
@@ -46,9 +45,8 @@ const columns: ColumnDefinition[] = [
     className: 'px-3',
     headerClassName: 'text-right',
   },
-  { key: 'bills', header: 'Bills paid', className: 'px-3' },
-  { key: 'lastPayment', header: 'Last payment', sortKey: 'lastPayment', className: 'px-3' },
-  { key: 'nextDue', header: 'Next due', className: 'hidden px-3 lg:table-cell' },
+  { key: 'followUp', header: 'Follow-up', className: 'px-3' },
+  { key: 'promise', header: 'Promise', className: 'px-3' },
   { key: 'actions', header: '', className: 'w-14 px-2' },
 ];
 
@@ -65,7 +63,7 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const showBranch = useShowBranchColumn();
   const visibleColumns = showBranch
-    ? [...columns.slice(0, 2), { key: 'branch', header: BRANCH_COLUMN_LABEL, className: 'px-3' } as ColumnDefinition, ...columns.slice(2)]
+    ? [...columns.slice(0, 1), { key: 'branch', header: BRANCH_COLUMN_LABEL, className: 'px-3' } as ColumnDefinition, ...columns.slice(1)]
     : columns;
 
   return (

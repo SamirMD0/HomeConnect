@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { FollowUpFilters } from '../features/collections/FollowUp';
+import { collectionFilters, defaultCollectionFilter, type CollectionFilter } from '../features/collections/collections.api';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
@@ -40,10 +43,15 @@ const emptyTierCounts = {
 };
 
 export const AccountsReceivablePage: React.FC = () => {
+  const [params] = useSearchParams();
+  const initialFollowUp = params.get('followUp');
+  const hasInitial = collectionFilters.some(([key]) => key === initialFollowUp);
+  const decided = useRef(hasInitial);
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const canMutate = isFinancialAdmin(user?.role);
   const [filters, setFilters] = useState<ReceivableFilters>({
+    followUp: hasInitial ? initialFollowUp as CollectionFilter : undefined,
     tier: [],
     onlyWithBalance: false,
     includeInactive: false,
@@ -57,6 +65,13 @@ export const AccountsReceivablePage: React.FC = () => {
   const { expandedRows, toggleRow } = useExpandedRows();
 
   const { data, isLoading, isError, refetch } = useReceivables(filters);
+
+  useEffect(() => {
+    if (!data || decided.current) return;
+    decided.current = true;
+    const selected = defaultCollectionFilter(data.followUpCounts?.contactToday ?? 0, filters.followUp);
+    if (selected) setFilters(current => ({ ...current, followUp: selected, page: 1 }));
+  }, [data, filters.followUp]);
 
   const goToPage = (page: number) => setFilters((current) => ({ ...current, page }));
 
@@ -98,6 +113,7 @@ export const AccountsReceivablePage: React.FC = () => {
       ) : (
         <>
           <ReceivablesSummaryCards summary={data.summary} />
+          <FollowUpFilters counts={data.followUpCounts} selected={filters.followUp} onChange={followUp => { decided.current = true; setFilters(current => ({ ...current, followUp, page: 1 })); }} />
           <ReceivablesFilters
             filters={filters}
             tierCounts={data.tierCounts ?? emptyTierCounts}

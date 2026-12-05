@@ -1,3 +1,4 @@
+import { FollowUpButton, FollowUpChip, FollowUpSection } from '../../collections/FollowUp';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -29,6 +30,7 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
 
   return (
     <div className={`rounded-lg border border-slate-200 shadow-sm ${style.rowClass} ${style.rowAccentClass}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3"><FollowUpChip label={item.followUpLabel} /><FollowUpButton customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} /></div>
       <div className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0">
           <Link
@@ -118,6 +120,7 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
 
       {isExpanded && (
         <div id={panelId} className="border-t border-slate-100 bg-slate-50/70 px-4 py-4">
+          <FollowUpSection customer={{ ...item.customer, branchId: item.branchId }} />
           <ReceivableExpandedPanel
             customerId={item.customer.id}
             customerName={item.customer.name}

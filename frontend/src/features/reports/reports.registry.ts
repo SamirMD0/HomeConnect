@@ -174,6 +174,12 @@ export const reportDefinitions: ReportDefinition[] = [
     headline: (data) => ({ label: 'Did not pay', value: String(data.customers.didNotPayCount) }),
   },
   {
+    id: 'collections-follow-up', title: 'Collections Follow-up',
+    description: 'Customer contacts, Promises to Pay and collections in the chosen month.',
+    category: 'customers', kind: 'rows', slice: 'collections-follow-up',
+    icon: UserCheck,
+  },
+  {
     id: 'customers-paid',
     title: 'Customers Who Paid',
     description: 'Customers who paid in the chosen month: what they owed, what they paid and what is left.',

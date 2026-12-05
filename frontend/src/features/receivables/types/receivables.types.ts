@@ -1,3 +1,4 @@
+import type { CollectionMetadata, CollectionFilter } from '../../collections/collections.api';
 export type ReceivableTier =
   | 'NO_ACTIVITY'
   | 'CURRENT'
@@ -10,6 +11,7 @@ export type ReceivableSortBy = 'standing' | 'outstanding' | 'overdue' | 'name' |
 export type ReceivableSortOrder = 'asc' | 'desc';
 
 export interface ReceivableFilters {
+  followUp?: CollectionFilter;
   search?: string;
   /** YYYY-MM. Scopes amounts to obligations due and payments made in that month. */
   month?: string;
@@ -29,7 +31,7 @@ export interface ReceivableCustomer {
   isActive: boolean;
 }
 
-export interface ReceivableItem {
+export interface ReceivableItem extends CollectionMetadata {
   branchId?: string;
   customer: ReceivableCustomer;
   tier: ReceivableTier;
@@ -64,6 +66,7 @@ export type ReceivableTierCounts = Record<ReceivableTier, number>;
 
 export interface ReceivablesResponseData {
   businessDate: string;
+  followUpCounts?: Partial<Record<CollectionFilter, number>>;
   summary: ReceivablesSummary;
   tierCounts: ReceivableTierCounts;
   items: ReceivableItem[];

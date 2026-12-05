@@ -34,6 +34,8 @@ const invalidateCustomerSurfaces = (queryClient: ReturnType<typeof useQueryClien
     queryClient.invalidateQueries({ queryKey: customerFinancialSummaryMutationQueryKey(customerId) }),
     queryClient.invalidateQueries({ queryKey: ['customers'] }),
     queryClient.invalidateQueries({ queryKey: ['receivables'] }),
+    queryClient.invalidateQueries({ queryKey: ['collections', customerId] }),
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
     queryClient.invalidateQueries({ queryKey: ['customer-activity', customerId] }),
     queryClient.invalidateQueries({ queryKey: prepaidQueryKeyPrefix }),
   ]);

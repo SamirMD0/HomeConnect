@@ -1,3 +1,4 @@
+import { followUpFilters } from '../collections/collections.domain';
 import { z } from 'zod';
 
 const tierEnum = z.enum(['NO_ACTIVITY', 'CURRENT', 'WATCH', 'LATE', 'SEVERE', 'CRITICAL']);
@@ -17,6 +18,7 @@ const tierQuerySchema = z
   });
 
 export const receivablesQuerySchema = z.object({
+  followUp: z.enum(followUpFilters).optional(),
   search: z.string().trim().max(100).optional(),
   /** YYYY-MM. Scopes amounts to obligations due and payments made in that month. */
   month: z

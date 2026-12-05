@@ -88,6 +88,7 @@ export function reportColumns(slice: string): ReportColumnSpec[] {
     case 'customers-debts': return [party('Customer', 'customer'), money('Outstanding', 'totalOutstanding'), money('Due', 'amountDueByCutoff'), money('Overdue', 'overdueAmountAtCutoff'), text('Last payment', 'lastPaymentDate')];
     case 'customers-payments': return [text('Date', 'paymentDate'), party('Customer', 'customer'), { label: 'Amount', kind: 'money', key: 'amount', currencyKey: 'currency', numeric: true }, text('Currency', 'currency'), text('Method', 'paymentMethod'), text('Reference', 'reference')];
     case 'customers-aging': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), text('Reference', 'reference'), text('Created', 'createdOn'), money('Original', 'originalAmount'), money('Paid', 'paidAmount'), money('Remaining', 'remainingAmount'), count('Days unpaid', 'daysUnpaid'), { label: 'Age', kind: 'aging', key: 'bucket' }, text('Last payment', 'lastPaymentDate'), status('Status', 'status', ['PARTIALLY_PAID'])];
+    case 'collections-follow-up': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), count('Contacts', 'contacts'), count('No answer', 'noAnswer'), money('Promised', 'promised'), money('Kept', 'kept'), count('Broken', 'broken'), money('Collected', 'collected'), text('Status at month end', 'status')];
     case 'customers-not-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Remaining', 'remaining'), { label: 'Last payment', kind: 'collectionDate', key: 'lastPaymentDate' }];
     case 'customers-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Total', 'total'), money('Paid', 'paid'), money('Remaining', 'remaining'), { label: 'Last payment', kind: 'collectionDate', key: 'lastPaymentDate' }, { label: 'Status', kind: 'collectionStatus', key: 'status' }];
     case 'products-bought': return [category(), text('Date', 'receivedOn'), nestedText('Product', 'product', 'name'), text('SKU', 'sku'), party('Supplier', 'supplier'), text('Reference', 'referenceNumber'), count('Received', 'quantity'), count('Current stock', 'currentStock'), count('Sold in period', 'soldInPeriod'), status('Line', 'status', ['ACTIVE']), nestedMoney('Linked bill', 'linkedDebt', 'amount')];
@@ -116,6 +117,7 @@ const s = (label: string, key: string, isMoney = false): SummarySpec => ({ label
 
 /** The headline figures per slice, as the PC's summary cards show them. */
 export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = {
+  'collections-follow-up': [s('Customers contacted', 'customersContacted'), s('Promised amount', 'promisedAmount', true), s('Kept amount', 'keptAmount', true), s('Broke a promise', 'brokePromise'), s('Unreachable', 'unreachable')],
   'customers-new': [s('New customers', 'count')],
   'customers-debts': [s('Customers with debt', 'customerCount'), s('Outstanding', 'totalOutstanding', true), s('Due', 'totalAmountDueByCutoff', true), s('Overdue', 'totalOverdueAtCutoff', true)],
   'customers-payments': [s('Payments', 'count'), s('Collected', 'totalAmount', true)],

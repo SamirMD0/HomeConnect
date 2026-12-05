@@ -1,6 +1,6 @@
 /** Calendar months for the two collection reports; dates travel as custom ranges. */
 export function isCollectionReport(slice: string) {
-  return slice === 'customers-paid' || slice === 'customers-not-paid';
+  return slice === 'collections-follow-up' || slice === 'customers-paid' || slice === 'customers-not-paid';
 }
 
 export function currentBusinessMonth(now = new Date(), timeZone = 'Asia/Beirut'): string {

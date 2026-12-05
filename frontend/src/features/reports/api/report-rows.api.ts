@@ -2,6 +2,7 @@ import { api } from '../../../services/api';
 import type { ReportRowsEnvelope, ReportRowsQuery, ReportSlice } from '../types/report-rows.types';
 
 const paths: Record<ReportSlice, string> = {
+  'collections-follow-up': 'customers/collections-follow-up',
   'customers-new': 'customers/new', 'customers-debts': 'customers/debts',
   'customers-payments': 'customers/payments', 'customers-aging': 'customers/receivables-aging',
   'customers-not-paid': 'customers/not-paid', 'customers-paid': 'customers/paid',

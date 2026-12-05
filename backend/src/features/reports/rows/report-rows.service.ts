@@ -1,3 +1,4 @@
+import { CollectionsService } from '../../financial/collections/collections.service';
 import { branchFields } from '../../branches/branch-breakdown';
 import { withEnvelopeBranchBreakdown } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
@@ -186,6 +187,7 @@ export class ReportRowsService {
   }
 
   private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope) {
+    if (slice === 'collections-follow-up') return CollectionsService.monthlyReport(period.from, period.to, scope);
     if (isErpReportSlice(slice)) return loadErpReport(slice, period, scope);
     if (slice === 'customers-new') {
       const records = await ReportRowsRepository.newCustomers(period, scope);
@@ -576,6 +578,7 @@ function financialIntegritySummary<Row extends { status: 'OK' | 'MISMATCH' }>(
 
 function csvDefinition(slice: ReportSlice, rows: Array<Record<string, unknown>>): { headers: CsvValue[]; rows: CsvValue[][] } {
   const definitions: Record<ReportSlice, { headers: string[]; values: (row: Record<string, unknown>) => CsvValue[] }> = {
+    'collections-follow-up': { headers: ['Customer', 'Phone', 'Contacts', 'No answer', 'Promised', 'Kept', 'Broken', 'Collected', 'Status at month end'], values: row => { const customer = row.customer as { name: string; phone: string }; return [customer.name, customer.phone, row.contacts as number, row.noAnswer as number, row.promised as string, row.kept as string, row.broken as number, row.collected as string, row.status as string]; } },
     'customers-new': { headers: ['Date', 'Customer', 'Phone', 'Active'], values: (r) => [r.createdOn as string, r.name as string, r.phone as string, r.isActive as boolean] },
     'customers-debts': { headers: ['Customer', 'Phone', 'Outstanding', 'Due by cutoff', 'Overdue', 'Last payment'], values: (r) => { const c = r.customer as Record<string, unknown>; return [c.name as string, c.phone as string, r.totalOutstanding as string, r.amountDueByCutoff as string, r.overdueAmountAtCutoff as string, r.lastPaymentDate as string | null]; } },
     'customers-payments': { headers: ['Date', 'Customer', 'Phone', 'Amount', 'Currency', 'Exchange rate', 'Base USD', 'Method', 'Reference'], values: (r) => { const c = r.customer as Record<string, unknown> | null; return [r.paymentDate as string, c?.name as string ?? 'Walk-in / زبون عابر', c?.phone as string ?? '', r.amount as string, r.currency as string, r.exchangeRate as string, r.baseAmount as string, r.paymentMethod as string, r.reference as string | null]; } },
