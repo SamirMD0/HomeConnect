@@ -110,3 +110,8 @@ describe('row counts', () => {
     expect(countLabel('analysis', 3)).toBeUndefined();
   });
 });
+
+it('orders monthly collections by the balance still owed', () => {
+  expect(orderColumns('customers-paid', reportColumns('customers-paid')).map(c => c.label)).toEqual(['Customer', 'Remaining', 'Paid', 'Total', 'Status', 'Last payment', 'Phone']);
+  expect(orderColumns('customers-not-paid', reportColumns('customers-not-paid')).map(c => c.label)).toEqual(['Customer', 'Remaining', 'Last payment', 'Phone']);
+});

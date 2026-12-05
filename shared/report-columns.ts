@@ -20,6 +20,7 @@ export interface Cell {
 type Row = Record<string, unknown>;
 
 export type ColumnKind =
+  | { kind: 'collectionDate' | 'collectionStatus'; key: string }
   | { kind: 'text'; key: string }
   | { kind: 'money'; key: string; nullable?: boolean; currencyKey?: string }
   | { kind: 'count'; key: string }
@@ -87,8 +88,8 @@ export function reportColumns(slice: string): ReportColumnSpec[] {
     case 'customers-debts': return [party('Customer', 'customer'), money('Outstanding', 'totalOutstanding'), money('Due', 'amountDueByCutoff'), money('Overdue', 'overdueAmountAtCutoff'), text('Last payment', 'lastPaymentDate')];
     case 'customers-payments': return [text('Date', 'paymentDate'), party('Customer', 'customer'), { label: 'Amount', kind: 'money', key: 'amount', currencyKey: 'currency', numeric: true }, text('Currency', 'currency'), text('Method', 'paymentMethod'), text('Reference', 'reference')];
     case 'customers-aging': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), text('Reference', 'reference'), text('Created', 'createdOn'), money('Original', 'originalAmount'), money('Paid', 'paidAmount'), money('Remaining', 'remainingAmount'), count('Days unpaid', 'daysUnpaid'), { label: 'Age', kind: 'aging', key: 'bucket' }, text('Last payment', 'lastPaymentDate'), status('Status', 'status', ['PARTIALLY_PAID'])];
-    case 'customers-not-paid':
-    case 'customers-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Opening', 'openingBalance'), money('New debt', 'newDebt'), money('Return credits', 'returnCredits'), money('Paid', 'paidInPeriod'), money('Closing', 'closingBalance'), count('Payments', 'paymentCount'), count('Unpaid items', 'unpaidDebtCount'), text('Last payment', 'lastPaymentDate'), count('Days since', 'daysSinceLastPayment'), { label: 'Risk', kind: 'risk', key: 'riskLabels', width: 200 }];
+    case 'customers-not-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Remaining', 'remaining'), { label: 'Last payment', kind: 'collectionDate', key: 'lastPaymentDate' }];
+    case 'customers-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Total', 'total'), money('Paid', 'paid'), money('Remaining', 'remaining'), { label: 'Last payment', kind: 'collectionDate', key: 'lastPaymentDate' }, { label: 'Status', kind: 'collectionStatus', key: 'status' }];
     case 'products-bought': return [category(), text('Date', 'receivedOn'), nestedText('Product', 'product', 'name'), text('SKU', 'sku'), party('Supplier', 'supplier'), text('Reference', 'referenceNumber'), count('Received', 'quantity'), count('Current stock', 'currentStock'), count('Sold in period', 'soldInPeriod'), status('Line', 'status', ['ACTIVE']), nestedMoney('Linked bill', 'linkedDebt', 'amount')];
     case 'products-cost-changes': return [category(), text('Changed', 'changedAt'), partyText('Product', 'product'), nestedText('SKU', 'product', 'sku'), nullableMoney('Old cost', 'oldCost'), nullableMoney('New cost', 'newCost'), nullableMoney('Old selling', 'oldSellingPrice'), nullableMoney('New selling', 'newSellingPrice'), text('Pricing mode', 'sellingPriceSource'), { label: 'Selling changed', kind: 'changed', key: 'sellingPriceChanged' }, percentage('Change', 'percentageChange'), text('Source', 'source'), text('Receipt', 'receiptNumber'), nestedText('Changed by', 'changedBy', 'fullName'), text('Reason', 'reason')];
     case 'suppliers-debts': return [text('Date', 'transactionDate'), party('Supplier', 'supplier'), text('Type', 'type'), text('Direction', 'direction'), money('Amount', 'amount'), text('Description', 'description'), text('Receipt', 'receiptNumber')];
@@ -119,8 +120,8 @@ export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = {
   'customers-debts': [s('Customers with debt', 'customerCount'), s('Outstanding', 'totalOutstanding', true), s('Due', 'totalAmountDueByCutoff', true), s('Overdue', 'totalOverdueAtCutoff', true)],
   'customers-payments': [s('Payments', 'count'), s('Collected', 'totalAmount', true)],
   'customers-aging': [s('Total receivables', 'totalReceivables', true), s('Overdue', 'totalOverdue', true), s('Customers owing', 'customersOwing'), s('Over 30 days', 'over30', true), s('Over 60 days', 'over60', true), s('Over 90 days', 'over90', true)],
-  'customers-not-paid': [s('Customers', 'count'), s('Opening', 'openingBalance', true), s('New debt', 'newDebt', true), s('Closing', 'closingBalance', true), s('Old balances', 'withOldBalance')],
-  'customers-paid': [s('Customers', 'count'), s('Payments', 'paymentCount'), s('Collected', 'paidInPeriod', true), s('Closing', 'closingBalance', true)],
+  'customers-not-paid': [s('Customers', 'count'), s('Remaining', 'remaining', true)],
+  'customers-paid': [s('Customers', 'count'), s('Total', 'total', true), s('Paid', 'paid', true), s('Remaining', 'remaining', true)],
   'products-bought': [s('Received lines', 'activeLines'), s('Total units', 'totalUnits'), s('Distinct products', 'distinctProducts'), s('Received not sold', 'receivedNotSold'), s('Reversed lines', 'reversedLines')],
   'products-cost-changes': [s('Cost changes', 'count'), s('Increases', 'increases'), s('Decreases', 'decreases'), s('From purchases', 'fromPurchases')],
   'suppliers-debts': [s('Transactions', 'count'), s('New owed', 'increased', true), s('Paid or credited', 'decreased', true), s('Net change', 'netChange', true)],
@@ -193,6 +194,8 @@ function moneyText(value: unknown, currency: 'USD' | 'LBP' = 'USD') {
 /** One table cell as display text plus an optional tone (never colour alone: the text says it too). */
 export function cellFor(column: ReportColumnSpec, row: Row): Cell {
   switch (column.kind) {
+    case 'collectionDate': return { text: row[column.key] == null ? 'Never' : displayValue(row[column.key]) };
+    case 'collectionStatus': return row[column.key] === 'PAID_IN_FULL' ? { text: 'Paid in full', tone: 'good' } : { text: 'Partly paid', tone: 'warn' };
     case 'text':
       if (column.key === 'activeObligations')
         return { text: `${Number(row.activeDebtCount ?? 0)} debts · ${Number(row.activePlanCount ?? 0)} plans` };

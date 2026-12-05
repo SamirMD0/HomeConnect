@@ -232,73 +232,44 @@ describe('ReportRowsService', () => {
   });
 });
 
-describe('ReportRowsService customer movement reports', () => {
-  const snapshot = (rows: Array<Record<string, unknown>>) => ({ summary: {}, rows });
-
+describe('ReportRowsService monthly collection reports', () => {
+  const query = { period: 'custom' as const, from: '2026-07-01', to: '2026-07-31' };
   beforeEach(() => {
     vi.clearAllMocks();
-    Object.values(repository).forEach((mock) => mock.mockResolvedValue([]));
-    repository.soldQuantityByProduct.mockResolvedValue(new Map());
-    // Opening call first, closing call second.
-    debts.getDebtReportForRange
-      .mockResolvedValueOnce(snapshot([
-        { customer: { id: 'c1', name: 'Ali', phone: '1' }, totalOutstanding: '100.00', lastPaymentDate: '2026-05-01', activeDebtCount: 1, activePlanCount: 0 },
-      ]))
-      .mockResolvedValueOnce(snapshot([
-        { customer: { id: 'c1', name: 'Ali', phone: '1' }, totalOutstanding: '150.00', lastPaymentDate: '2026-05-01', activeDebtCount: 2, activePlanCount: 0 },
-        { customer: { id: 'c2', name: 'Maya', phone: '2' }, totalOutstanding: '20.00', lastPaymentDate: '2026-08-10', activeDebtCount: 1, activePlanCount: 0 },
-      ]));
-    debts.getFinancialActivityForRange.mockResolvedValue({
-      items: [
-        { type: 'DEBT_CREATED', amount: '50.00', customer: { id: 'c1', name: 'Ali', phone: '1' } },
-        { type: 'PAYMENT_RECEIVED', amount: '30.00', customer: { id: 'c2', name: 'Maya', phone: '2' } },
-      ],
-    });
+    const customers = ['Full', 'Partial', 'Nothing', 'Return only', 'Previous only', 'Aaron'].map((name, i) => ({ id: `c${i}`, name, phone: `${i}` }));
+    const closing = ['0.00', '75.20', '100.10', '0.00', '100.10', '75.20'];
+    debts.getDebtReportForRange.mockImplementation(async (_query, _from, to) => ({ summary: {}, rows: customers.map((customer, i) => ({
+      customer, branchId: 'b1', branchName: 'Main', totalOutstanding: to === '2026-06-30' ? '100.10' : closing[i],
+      lastPaymentDate: i === 2 || i === 3 ? null : i === 4 ? '2026-06-15' : '2026-07-12', activeDebtCount: 1, activePlanCount: 0,
+    })) }));
+    debts.getFinancialActivityForRange.mockResolvedValue({ items: [
+      { customer: customers[0], type: 'PAYMENT_RECEIVED', amount: '100.10' },
+      { customer: customers[1], type: 'PAYMENT_RECEIVED', amount: '24.90' },
+      { customer: customers[5], type: 'PAYMENT_RECEIVED', amount: '24.90' },
+      { customer: customers[3], type: 'SALES_RETURN', amount: '-100.10' },
+    ] });
   });
-
-  it('lists only customers with no payment in the period, with full movement columns', async () => {
-    const report = await ReportRowsService.get('customers-not-paid', { period: 'thisMonth' }, options, phase3cScope);
-
-    expect(report.data.rows).toHaveLength(1);
-    expect(report.data.rows[0]).toMatchObject({
-      customer: { id: 'c1', name: 'Ali' },
-      openingBalance: '100.00', newDebt: '50.00', paidInPeriod: '0.00',
-      closingBalance: '150.00', paymentCount: 0, unpaidDebtCount: 2,
-      lastPaymentDate: '2026-05-01',
-    });
-    expect(report.data.summary).toMatchObject({ count: 1, newDebt: '50.00', paidInPeriod: '0.00' });
-  });
-
-  it('labels the risk on a customer who did not pay and whose debt grew', async () => {
-    const report = await ReportRowsService.get('customers-not-paid', { period: 'thisMonth' }, options, phase3cScope);
-    const labels = (report.data.rows[0] as { riskLabels: string[] }).riskLabels;
-
-    expect(labels).toContain('NO_PAYMENT_THIS_PERIOD');
-    expect(labels).toContain('DEBT_INCREASED');
-    expect(labels).toContain('OLD_UNPAID_BALANCE');
-    expect(labels).not.toContain('HIGH_BALANCE');
-  });
-
-  it('lists only customers who did pay, and counts their payments', async () => {
-    const report = await ReportRowsService.get('customers-paid', { period: 'thisMonth' }, options, phase3cScope);
-
-    expect(report.data.rows).toHaveLength(1);
-    expect(report.data.rows[0]).toMatchObject({
-      customer: { id: 'c2', name: 'Maya' }, paidInPeriod: '30.00', paymentCount: 1, closingBalance: '20.00',
-    });
-    expect(report.data.summary).toMatchObject({ count: 1, paymentCount: 1, paidInPeriod: '30.00' });
-  });
-
-  /** Opening and closing must come from the debt snapshot service, not a second calculation. */
-  it('reads opening and closing balances from the point-in-time debt service', async () => {
-    await ReportRowsService.get('customers-not-paid', { period: 'thisMonth' }, options, phase3cScope);
-
-    expect(debts.getDebtReportForRange).toHaveBeenCalledTimes(2);
-    const [openingCall, closingCall] = debts.getDebtReportForRange.mock.calls;
-    expect(openingCall[1]).toBe('2026-07-31');
-    expect(openingCall[2]).toBe('2026-07-31');
-    expect(closingCall[1]).toBe('2026-08-01');
-    expect(closingCall[2]).toBe('2026-08-17');
+  it.each(['customers-paid', 'customers-not-paid'] as const)('%s returns slim monthly rows, exact sums and CSV', async slice => {
+    const report = await ReportRowsService.get(slice, query, options, phase3cScope);
+    const rows = report.data.rows as Array<Record<string, any>>;
+    expect(rows.map(row => row.customer.name)).toEqual(slice === 'customers-paid' ? ['Aaron', 'Partial', 'Full'] : ['Nothing', 'Previous only']);
+    for (const row of rows) {
+      expect(new Decimal(row.paid).plus(row.remaining).toFixed(2)).toBe(row.total);
+      expect(row).toMatchObject({ branchId: 'b1', branchName: 'Main' });
+      expect(Object.keys(row).sort()).toEqual(['branchId', 'branchName', 'customer', 'paid', 'remaining', 'total', 'lastPaymentDate', ...(slice === 'customers-paid' ? ['status'] : [])].sort());
+    }
+    if (slice === 'customers-paid') {
+      expect(rows.map(row => row.status)).toEqual(['PARTLY_PAID', 'PARTLY_PAID', 'PAID_IN_FULL']);
+      expect(report.data.summary).toEqual({ count: 3, total: '300.30', paid: '149.90', remaining: '150.40' });
+    } else {
+      expect(rows.map(row => row.lastPaymentDate)).toEqual([null, '2026-06-15']);
+      expect(report.data.summary).toEqual({ count: 2, remaining: '200.20' });
+    }
+    const csv = await ReportRowsService.exportCsv(slice, query, options, phase3cScope);
+    expect(csv.csv.replace('\uFEFF', '').split('\r\n')[0]).toBe(slice === 'customers-paid' ? 'Branch,Customer,Phone,Total,Paid,Remaining,Last payment,Status' : 'Branch,Customer,Phone,Remaining,Last payment');
+    expect(csv.csv).toContain(slice === 'customers-paid' ? 'Main,Full,0,100.10,100.10,0.00,2026-07-12,PAID_IN_FULL' : 'Main,Nothing,2,100.10,Never');
+    expect(debts.getFinancialActivityForRange).toHaveBeenCalledWith(expect.anything(), '2026-07-01', '2026-07-31', phase3cScope);
+    expect(debts.getDebtReportForRange).toHaveBeenCalledWith(expect.anything(), '2026-06-30', '2026-06-30', phase3cScope);
   });
 });
 
