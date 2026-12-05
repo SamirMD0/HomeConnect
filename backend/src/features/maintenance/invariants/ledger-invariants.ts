@@ -4,6 +4,8 @@ import { getBusinessTimezone } from '../../financial/domain/business-date';
 import { InventoryService } from '../../inventory/inventory.service';
 import { ReportRowsService } from '../../reports/rows/report-rows.service';
 import { branchStockChecks, type BranchStockCheckKey } from './branch-stock-invariants';
+import { inventoryCostChecks, type InventoryCostCheckKey } from './inventory-cost-invariants';
+export { inventoryCostChecks } from './inventory-cost-invariants';
 
 /**
  * Ledger invariants: facts that must always hold between the documents and
@@ -17,6 +19,7 @@ import { branchStockChecks, type BranchStockCheckKey } from './branch-stock-inva
  */
 export type InvariantKey =
   | BranchStockCheckKey
+  | InventoryCostCheckKey
   | 'STOCK_EQUALS_MOVEMENTS'
   | 'CUSTOMER_BALANCE_EQUALS_DOCUMENTS'
   | 'CANCELLED_ORDER_HAS_CANCELLED_AT'
@@ -53,6 +56,7 @@ export class LedgerInvariantsService {
     const checks: InvariantCheck[] = [
       await stockEqualsMovements(),
       ...await branchStockChecks(client),
+      ...await inventoryCostChecks(client),
       await customerBalanceEqualsDocuments(client),
       await cancelledOrdersHaveCancelledAt(client),
       await openRemaindersHaveSettlement(client),

@@ -8,6 +8,7 @@ import { todayInBusinessTimezone } from '../financial/domain/business-date';
 import { StockTransfersService } from '../stock-transfers/stock-transfers.service';
 import { SupplierPurchasesService } from '../suppliers/purchases/supplier-purchases.service';
 import { BranchStockService } from './branch-stock.service';
+import { inventoryCostChecks } from '../maintenance/invariants/inventory-cost-invariants';
 
 const enabled = process.env.RUN_AVERAGE_COST_DB_TESTS === '1';
 const admin = { userId: randomUUID(), role: 'ADMIN' };
@@ -52,6 +53,7 @@ describe.runIf(enabled)('inventory cost inside the real stock transaction', () =
     await change(id,8,{kind:'PURCHASE',costUsd:'2320'});
     expect(await balance(id)).toEqual({quantity:20,value:'6080.000000',average:'304.000000',basis:'ACTUAL',stock:20});
     expect((await db.stockMovement.findUniqueOrThrow({where:{id:sold.movement!.id}})).costUsd?.toFixed(6)).toBe('-940.000000');
+    expect((await inventoryCostChecks(db, [id])).every(check => check.status === 'OK')).toBe(true);
   });
 
   it('writes every rounded share and takes all final value', async () => {
@@ -60,6 +62,7 @@ describe.runIf(enabled)('inventory cost inside the real stock transaction', () =
     for(let index=0;index<3;index++)costs.push((await change(id,-1,{kind:'AVERAGE'})).movement?.costUsd?.toFixed(6));
     expect(costs).toEqual(['-333.333333','-333.333334','-333.333333']);
     expect(await balance(id)).toMatchObject({quantity:0,value:'0.000000',average:null,stock:0});
+    expect((await inventoryCostChecks(db, [id])).every(check => check.status === 'OK')).toBe(true);
   });
 
   it('keeps transit valued, writes only shortage loss, and cancels without value changes', async () => {

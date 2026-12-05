@@ -1,16 +1,42 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuth } from '../../../hooks/useAuth';
 import { useLedgerInvariants } from '../hooks/useMaintenance';
 import type { LedgerInvariantCheck } from '../types/maintenance.types';
 import { LedgerInvariantsPanel, LedgerInvariantsResult, recordLink } from './LedgerInvariantsPanel';
 
 vi.mock('../hooks/useMaintenance', () => ({ useLedgerInvariants: vi.fn() }));
+vi.mock('../../../hooks/useAuth', () => ({useAuth: vi.fn()}));
 const html = (element: React.ReactElement) => renderToStaticMarkup(<MemoryRouter>{element}</MemoryRouter>);
 const check = (overrides: Partial<LedgerInvariantCheck> = {}): LedgerInvariantCheck => ({ key: 'X', kind: 'INVARIANT', description: 'Stock equals movements', status: 'OK', count: 0, rows: [], ...overrides });
 const report = (checks: LedgerInvariantCheck[]) => ({ available: true as const, checkedAt: '2026-12-03T08:00:00.000Z', failed: checks.filter((c) => c.status === 'FAILED').length, exceptions: checks.filter((c) => c.status === 'HAS_EXCEPTIONS').length, checks });
 
 describe('ledger invariants panel', () => {
+  beforeEach(() => { vi.mocked(useAuth).mockReturnValue({user: {role: 'ADMIN'}} as never); });
+  it.each(['EMPLOYEE', 'ACCOUNTANT'])('shows no access and no cost data or run control to %s', role => {
+    vi.mocked(useAuth).mockReturnValue({user: {role}} as never);
+    vi.mocked(useLedgerInvariants).mockReturnValue({data: report([check({key: 'INVENTORY_VALUE_EQUALS_LEDGER', rows: [{inventoryValueUsd: '1000.000001'}]})]), isError: false, isFetching: false} as never);
+    const markup = html(<LedgerInvariantsPanel />);
+    expect(markup).toContain('Only administrators');
+    expect(markup).not.toContain('1000.000001');
+    expect(markup).not.toContain('<button');
+  });
+  it('announces loading, hides stale results during a run and explains an empty response', () => {
+    vi.mocked(useLedgerInvariants).mockReturnValue({data: report([check()]), isError: false, isFetching: true} as never);
+    const markup = html(<LedgerInvariantsPanel />);
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).toContain('Checking money and stock');
+    expect(markup).not.toContain('Everything adds up');
+    expect(html(<LedgerInvariantsResult report={report([])} />)).toContain('No checks were returned');
+  });
+  it('shows USD check labels in English and Arabic with six-place differences isolated for RTL', () => {
+    const markup = html(<LedgerInvariantsResult report={report([
+      check({key: 'INVENTORY_AVERAGE_EQUALS_VALUE', status: 'FAILED', count: 1,
+        rows: [{productId: 'p', sku: 'TEST', averageCostUsd: '333.333334', expectedAverageCostUsd: '333.333333', valuedQuantity: 3}]}),
+    ])} />);
+    for (const label of ['Average cost matches inventory value', 'متوسط التكلفة يطابق قيمة المخزون', 'USD', '333.333334', '333.333333', '<bdi']) expect(markup).toContain(label);
+  });
   it('waits for the admin to run it and offers no repair', () => {
     vi.mocked(useLedgerInvariants).mockReturnValue({ data: undefined, isError: false, isFetching: false } as never);
     const markup = html(<LedgerInvariantsPanel />);

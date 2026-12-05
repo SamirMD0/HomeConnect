@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Button } from '../../../components/ui';
+import { useAuth } from '../../../hooks/useAuth';
 import { useLedgerInvariants } from '../hooks/useMaintenance';
 import type { LedgerInvariantCheck, LedgerInvariants } from '../types/maintenance.types';
 
@@ -9,6 +10,13 @@ const STATUS = {
   HAS_EXCEPTIONS: { label: 'To check / للمراجعة', className: 'bg-amber-50 text-amber-900' },
 } as const;
 const CHECK_LABELS: Record<string, string> = {
+  INVENTORY_VALUE_EQUALS_LEDGER: 'Inventory value matches its history / قيمة المخزون تطابق سجلها',
+  INVENTORY_AVERAGE_EQUALS_VALUE: 'Average cost matches inventory value / متوسط التكلفة يطابق قيمة المخزون',
+  INVENTORY_VALUE_REQUIRES_QUANTITY: 'Inventory value has matching units / قيمة المخزون لها وحدات مطابقة',
+  VALUED_QUANTITY_EQUALS_STOCK: 'Valued units match stock and goods in transit / الوحدات المقيّمة تطابق المخزون والبضاعة قيد النقل',
+  NEW_FULFILLMENTS_HAVE_COST: 'New stock deductions have saved costs / إخراج المخزون الجديد له تكلفة محفوظة',
+  NEW_SELLABLE_RETURNS_HAVE_COST: 'New sellable returns have saved costs / المرتجعات الصالحة الجديدة لها تكلفة محفوظة',
+  MISSING_COST_STOCK: 'Stock still needs a purchase cost / مخزون يحتاج إلى تكلفة شراء',
   STOCK_EQUALS_BRANCHES: 'Total equals branches plus unassigned / الإجمالي يساوي الفروع وغير الموزع',
   BRANCH_STOCK_EQUALS_MOVEMENTS: 'Branch quantities match their history / كميات الفروع تطابق سجل الحركات',
   UNASSIGNED_STOCK_EQUALS_MOVEMENTS: 'Unassigned quantity matches its history / الكمية غير الموزعة تطابق سجلها',
@@ -18,6 +26,11 @@ const CHECK_LABELS: Record<string, string> = {
 };
 
 const FIELD_LABELS: Record<string, string> = {
+  averageCostUsd: 'Average cost (USD) / متوسط التكلفة بالدولار', expectedAverageCostUsd: 'Expected average (USD) / المتوسط المتوقع بالدولار',
+  inventoryValueUsd: 'Inventory value (USD) / قيمة المخزون بالدولار', expectedValueUsd: 'Expected value (USD) / القيمة المتوقعة بالدولار',
+  costStartingValueUsd: 'Starting value (USD) / القيمة الافتتاحية بالدولار', movementCostUsd: 'Movement value (USD) / قيمة الحركات بالدولار',
+  adjustmentCostUsd: 'Value adjustments (USD) / تسويات القيمة بالدولار', valuedQuantity: 'Valued units / الوحدات المقيّمة',
+  inTransitQuantity: 'Units in transit / الوحدات قيد النقل', costBasis: 'Cost basis / أساس التكلفة', createdAt: 'Recorded / سُجّل',
   branchId: 'Branch / الفرع', branchQuantity: 'Branches / الفروع', startingQuantity: 'Migration start / رصيد الترحيل',
   unassignedQuantity: 'Unassigned / غير موزع', unassignedStartingQuantity: 'Unassigned at migration / غير موزع عند الترحيل',
   movementQuantity: 'Movements / الحركات', expectedInTransit: 'Sent units / الوحدات المرسلة', movementInTransit: 'In transit / قيد النقل',
@@ -29,26 +42,31 @@ const FIELD_LABELS: Record<string, string> = {
 
 /** Settings → Maintenance, admin only. Runs when asked, and changes nothing. */
 export function LedgerInvariantsPanel() {
+  const {user} = useAuth();
   const check = useLedgerInvariants();
-  return <section className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+  if (user?.role !== 'ADMIN') return <p role="status" className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Only administrators can view money and stock checks. / يمكن للمسؤولين فقط عرض فحوصات الأموال والمخزون.</p>;
+  return <section aria-busy={check.isFetching} className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 className="text-sm font-semibold text-slate-800">Money and stock checks / فحص الأموال والمخزون</h3>
-        <p className="mt-1 text-xs text-slate-600">Finds records that do not add up. It only reads; nothing is changed.</p>
+        <p className="mt-1 text-xs text-slate-600">Finds records that do not add up. It only reads; nothing is changed. / يعرض السجلات غير المتطابقة دون تغييرها.</p>
       </div>
       <Button size="sm" variant="secondary" isLoading={check.isFetching} onClick={() => { void check.refetch(); }}>Run checks / تشغيل الفحص</Button>
     </div>
     {check.isError && <p role="alert" className="mt-3 text-sm text-red-700">The checks could not run. Try again. / تعذر تشغيل الفحص.</p>}
-    {!check.isError && check.data && <LedgerInvariantsResult report={check.data} />}
+    {check.isFetching && <p role="status" className="mt-3 text-sm text-brand-700">Checking money and stock… / جارٍ فحص الأموال والمخزون…</p>}
+    {!check.isFetching && !check.isError && !check.data && <p className="mt-3 text-xs text-slate-600">Run checks to see the latest results. / شغّل الفحص لعرض أحدث النتائج.</p>}
+    {!check.isFetching && !check.isError && check.data && <LedgerInvariantsResult report={check.data} />}
   </section>;
 }
 
 export function LedgerInvariantsResult({ report }: { report: LedgerInvariants }) {
   if (!report.available) return <p role="alert" className="mt-3 text-sm text-amber-900">{report.message}</p>;
+  if (!report.checks.length) return <p role="status" className="mt-3 text-sm text-slate-700">No checks were returned. Run the checks again. / لم تظهر فحوصات. شغّل الفحص مجددًا.</p>;
   return <div className="mt-3 space-y-2">
     <p role="status" className="text-sm font-semibold text-slate-800">
-      {report.failed || report.exceptions ? `${report.failed} failed, ${report.exceptions} to check` : 'Everything adds up / كل شيء سليم'}
-      <span className="ms-2 text-xs font-normal text-slate-500">{new Date(report.checkedAt).toLocaleString()}</span>
+      {report.failed || report.exceptions ? `${report.failed} failed, ${report.exceptions} to check / أخطاء: ${report.failed}، للمراجعة: ${report.exceptions}` : 'Everything adds up / كل شيء سليم'}
+      <bdi className="ms-2 text-xs font-normal text-slate-500">{new Date(report.checkedAt).toLocaleString()}</bdi>
     </p>
     <ul className="space-y-2">{report.checks.map((item) => <CheckRow key={item.key} check={item} />)}</ul>
   </div>;
@@ -57,12 +75,12 @@ export function LedgerInvariantsResult({ report }: { report: LedgerInvariants })
 function CheckRow({ check }: { check: LedgerInvariantCheck }) {
   const status = STATUS[check.status];
   const heading = <><span className="min-w-0 flex-1">{CHECK_LABELS[check.key] ?? check.description}</span>{check.count > 0 && <span className="text-xs tabular-nums text-slate-600">{check.count}</span>}<span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${status.className}`}>{status.label}</span></>;
-  if (!check.rows.length) return <li className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">{heading}</li>;
+  if (!check.rows.length) return <li className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">{heading}</li>;
   return <li className="rounded-md border border-slate-200 bg-white text-sm">
     <details open={check.status === 'FAILED'}>
-      <summary className="flex cursor-pointer items-center gap-3 px-3 py-2">{heading}</summary>
+      <summary className="flex min-h-10 cursor-pointer flex-wrap items-center gap-3 rounded-md px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">{heading}</summary>
       <ul className="divide-y divide-slate-100 border-t border-slate-100">{check.rows.map((row, index) => <RecordRow key={index} row={row} />)}</ul>
-      {check.count > check.rows.length && <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">Showing the first {check.rows.length} of {check.count}.</p>}
+      {check.count > check.rows.length && <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-600">Showing the first {check.rows.length} of {check.count}. / عرض أول {check.rows.length} من {check.count}.</p>}
     </details>
   </li>;
 }
@@ -87,6 +105,7 @@ function factText(key: string, value: unknown): string {
 export function recordLink(row: Record<string, unknown>): { to: string; label: string } | null {
   const text = (key: string) => (typeof row[key] === 'string' && row[key] ? row[key] as string : null);
   if (text('transferId')) return { to: `/inventory/transfers/${text('transferId')}`, label: text('number') ?? 'Transfer / تحويل' };
+  if (text('returnId')) return {to: `/documents/sales-returns/${text('returnId')}`, label: 'Sales return / مرتجع مبيعات'};
   if (text('orderId')) return { to: `/sales-orders/${text('orderId')}`, label: text('orderNumber') ?? 'Sale' };
   const customer = row.customer as { id?: string; name?: string } | undefined;
   if (customer?.id) return { to: `/customers/${customer.id}`, label: customer.name ?? 'Customer' };

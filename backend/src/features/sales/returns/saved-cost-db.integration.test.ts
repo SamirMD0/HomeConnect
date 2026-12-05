@@ -18,6 +18,7 @@ import { resolveReportsPeriod } from '../../reports/shared/reports-period';
 import { DebtsService } from '../../financial/debts/debts.service';
 import { StockTransfersService } from '../../stock-transfers/stock-transfers.service';
 import { InstallmentPlansService } from '../../financial/installment-plans/installment-plans.service';
+import { inventoryCostChecks } from '../../maintenance/invariants/inventory-cost-invariants';
 
 const admin = {userId: randomUUID(), role: 'ADMIN'};
 const branchId = randomUUID();
@@ -80,6 +81,7 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
       const returned = await post(fx);
       const item = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: returned.id}});
       totals.push(item.costUsd!.toFixed(6));
+      expect((await inventoryCostChecks(db, [fx.productId])).every(check => check.status === 'OK')).toBe(true);
       expect((await db.stockMovement.findUniqueOrThrow({where: {id: item.stockMovementId!}})).costUsd?.toFixed(6)).toBe(item.costUsd?.toFixed(6));
     }
     expect(totals).toEqual(['333.333333', '333.333333', '333.333334']);
@@ -109,7 +111,7 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
 
   it('marks old null-cost history as estimated and saves the current value share', async () => {
     const fx = await sale();
-    await db.salesOrderStockFulfillment.update({where: {id: fx.fulfillment.id}, data: {costUsd: null, unitCostUsd: null, costBasis: null}});
+    await db.salesOrderStockFulfillment.update({where: {id: fx.fulfillment.id}, data: {costUsd: null, unitCostUsd: null, costBasis: null, createdAt: new Date('2000-01-01')}});
     await buy(fx.productId, 1, '600');
     const returned = await post(fx);
     const item = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: returned.id}});
@@ -140,7 +142,7 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
   it('saves an estimated reversal cost when the original return is old null-cost history', async () => {
     const fx = await sale();
     const first = await post(fx);
-    await db.salesReturnItem.updateMany({where: {salesReturnId: first.id}, data: {costUsd: null, unitCostUsd: null, costBasis: null}});
+    await db.salesReturnItem.updateMany({where: {salesReturnId: first.id}, data: {costUsd: null, unitCostUsd: null, costBasis: null, createdAt: new Date('2000-01-01')}});
     const reversed = await SalesReturnReversalsService.reverse(first.id, {reason, cashRefundRecovered: true}, admin, context, scope);
     const mirror = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: reversed.id}});
     expect(mirror.costUsd?.toFixed(6)).toBe('-333.333333');
@@ -222,7 +224,7 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     expect(await row()).toMatchObject({costOfGoods: '1000.00', grossProfit: '500.00'});
     await post(fx);
     expect(await row()).toMatchObject({costOfGoods: '666.67', grossProfit: '333.33', costBasis: 'ACTUAL'});
-    await db.salesOrderStockFulfillment.update({where: {id: fx.fulfillment.id}, data: {costUsd: null, unitCostUsd: null, costBasis: null}});
+    await db.salesOrderStockFulfillment.update({where: {id: fx.fulfillment.id}, data: {costUsd: null, unitCostUsd: null, costBasis: null, createdAt: new Date('2000-01-01')}});
     expect(await row()).toMatchObject({costBasis: 'MIXED', estimatedLineCount: 1, estimatedSalesValue: '1500.00'});
   });
 
