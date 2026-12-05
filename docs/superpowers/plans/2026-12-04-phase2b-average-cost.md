@@ -89,9 +89,9 @@ Files: existing product details and scoped report/inventory valuation components
 
 ## 9. Final gate and report
 
-- [ ] Plain `npm test` without database URLs: zero failures.
-- [ ] Full `test:ci` in the specified owned container: zero failures/skips. Check any suspected older failure on `3ee87d9d`; remove only the owned container and verify absent, including on failure.
-- [ ] Full phone suite and four type checks; record exact totals and every writer's valuation/test mapping, migrations, decisions and fridge example.
-- [ ] Commit the final evidence, run local AST-only `graphify update .`, verify clean worktree, and report limits and skills/download sources.
+- [x] Plain `npm test` without database URLs: zero failures.
+- [x] Full `test:ci` in the specified owned container: zero failures/skips. Check any suspected older failure on `3ee87d9d`; remove only the owned container and verify absent, including on failure.
+- [x] Full phone suite and four type checks; record exact totals and every writer's valuation/test mapping, migrations, decisions and fridge example.
+- [x] Record final evidence, limits and skills/download sources. The final session message records the post-commit local AST-only Graphify refresh and clean-worktree check.
 
 Execution is native in this session; Claude reviews afterwards as requested. The owner's explicit continue instruction supplies execution authorization.

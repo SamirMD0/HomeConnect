@@ -1,5 +1,4 @@
-import { deviceStockProjection } from '../../../shared/branch-stock-projection';
-import { projectCostVisibility } from '../../../shared/cost-visibility';
+import { deviceStockProjection, projectCostVisibility } from '../../../shared/branch-stock-projection';
 import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox } from './client';
 import { RelayError } from './errors';
 import { estimateUsage } from './usage-estimate';

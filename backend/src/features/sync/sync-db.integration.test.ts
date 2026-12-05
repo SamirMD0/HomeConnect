@@ -118,6 +118,10 @@ const productData = (id: string) => ({ id, sku: `SYNC-${id}`, name: `Sync ${id}`
     const inventory = await request(app).get(`/api/v1/products/${productIds[0]}/inventory`)
       .set('Authorization', 'Bearer ' + jwt.sign({ userId, role: 'EMPLOYEE' }, process.env.JWT_SECRET!));
     expect(inventory.status).toBe(200);
+    for (const key of ['averageCostUsd', 'inventoryValueUsd', 'valuedQuantity', 'costBasis', 'unitCostUsd', 'costUsd']) {
+      expect(product).not.toHaveProperty(key);
+      expect(inventory.body.data.product).not.toHaveProperty(key);
+    }
     const feed = await readChanges(after, 500, scope);
     const record = feed.records.find(row => row.id === productIds[0]);
     // HTTP reads include the authorized stock view; sync carries explicit
@@ -129,7 +133,9 @@ const productData = (id: string) => ({ id, sku: `SYNC-${id}`, name: `Sync ${id}`
     expect(JSON.parse(JSON.stringify(record))).toEqual({
       entity: 'product', id: productIds[0], branchId: null, minRole:null, op: 'upsert', data: {
         ...sharedProduct, exactMatch: false, lowStockThreshold: null,
-        branchQuantities: [], unassignedQuantity: 0, inTransitQuantity: 0, inventory: sharedInventory,
+        branchQuantities: [], unassignedQuantity: 0, inTransitQuantity: 0,
+        averageCostUsd: null, inventoryValueUsd: '0.000000', valuedQuantity: 0, costBasis: 'MISSING',
+        inventory: {...sharedInventory, product: {...sharedInventory.product, averageCostUsd: null, inventoryValueUsd: '0', valuedQuantity: 0, costBasis: 'MISSING'}},
       },
     });
     expect(JSON.stringify(record)).not.toContain('private image bytes');

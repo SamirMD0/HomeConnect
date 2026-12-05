@@ -79,3 +79,17 @@ The strict purchase API accepts no existing receiving ID/item ID. Phase 2B will 
 - Targeted desktop verification: 146 passed across six files, 0 failed/skipped. Targeted phone report verification: 27 passed across three files. Standard frontend and phone no-emit typechecks exited 0.
 - Actual-app screenshots use only intercepted, made-up API responses, Vite on 127.0.0.1:5175 and installed Edge; no backend was started. Product/profit/valuation checked at 1440, 900 and 640px, including RTL, with no browser errors or page overflow. Scoped integrity/recovery browser checks additionally cover 320px, initial/loading/empty/error/no-access, six-place diagnostic values, cached-role hiding, blank reason validation, exact request body, keyboard focus trap/restoration, Escape and print exclusion. Captures are in screenshots/. The temporary frontend harness and owned preview server were removed/stopped.
 - Used existing planning, test-first, debugging, verification and better-interface/layout/ui/writing/accessibility/typography/colors skills. No skill download or npm package added.
+
+
+## 9. Final gate (in progress)
+
+- First plain run found the branch's new cost-policy import violated the relay's dependency-free boundary, plus a worker-start timeout. The policy implementation now lives in the already-permitted pure stock projection; the public cost-policy module re-exports it, and the relay imports only that pure module. The original isolation assertion is unchanged. Isolation plus the timed-out supplier UI file passed together: 10 tests.
+- Second plain `npm test`, with DATABASE_URL and RELAY_DATABASE_URL absent: 467 test files passed, 48 skipped (515 total); 3,823 tests passed, 0 failed, 599 skipped (4,422 total); no unhandled errors; exit 0. Full phone suite before the pure relocation: 73 files / 536 passed, 0 failed/skipped. CI and final phone/typecheck confirmation follow.
+
+- Workflow typechecks (frontend, backend, relay) passed. Full phone rerun after the pure projection relocation: 73 files, 536 passed, 0 failed/skipped; phone typecheck exit 0.
+- Workflow lint has one error at unchanged InventoryProductDrawer.tsx:10 (react-hooks/refs), reproduced by linting that exact file from 3ee87d9d with the unchanged rules. It remains outside scope; no rule was disabled. The CI runner permits only that exact proven baseline error, rejecting any new/different error.
+- First complete test:ci: 515 files; 4,413 passed, 9 failed, 0 skipped. Its owned container was removed and absence confirmed. All failures were traced to this phase: five direct stock fixtures lacked valued quantities; the shared legacy return fixture lacked migrated quantity/date state; sync expected the pre-cost admin feed shape; and an old valuation test treated last-price edits as revaluation. Fixtures now initialize canonical state and date null-cost fulfillments as old history; sync asserts exact new admin fields and staff omission; valuation uses a known-price receipt and proves changing costPrice to 99 does not change its $2 average. Production stock/value guards and old assertions remain intact. A fresh owned container runs those six affected files before the full retry.
+
+- Focused six-file database retry passed: 90 tests, 0 failed/skipped. The full test:ci retry follows in the same owned container.
+
+- Final complete test:ci retry: 515 files and 4,422 tests passed, 0 failed, 0 skipped; assert-zero-skips passed; exit 0. The owned hc-phase2b-ci was removed and confirmed absent. No other container, image, volume or database was changed.

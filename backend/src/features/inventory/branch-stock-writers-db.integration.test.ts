@@ -46,7 +46,7 @@ database('branch provenance through document stock writers', () => {
     await db.salesOrderItem.create({ data: { id: itemId, salesOrderId: orderId, productId, productNameSnapshot: 'Made-up document product', quantity: 1, unitPrice: '100', lineTotal: '100', baseUnitPrice: '100', baseLineTotal: '100', taxRateSnapshot: '0', taxCodeSnapshot: 'ZERO', unitPriceExVat: '100', vatAmount: '0', lineTotalIncVat: '100' } });
     if (legacy) {
       const movement = await db.stockMovement.create({ data: { productId, movementType: 'SALE_FULFILLMENT', quantityChange: -1, quantityBefore: 1, quantityAfter: 0, reason: 'Legacy deduction', createdById: fx.admin.userId } });
-      await db.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId, quantity: 1, stockMovementId: movement.id, createdById: fx.admin.userId } });
+      await db.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId, quantity: 1, stockMovementId: movement.id, createdById: fx.admin.userId, createdAt: new Date('2000-01-01') } });
     } else {
       expect(await InventoryRepository.salesOrderIdsAwaitingStockDeduction(scope(a))).toContain(orderId);
       expect(await InventoryRepository.salesOrderIdsAwaitingStockDeduction(scope(b))).not.toContain(orderId);
@@ -190,7 +190,7 @@ database('branch provenance through document stock writers', () => {
 
   it('sells a migrated single-branch balance using its historical opening date, and rejects an unopened product', async () => {
     const id = randomUUID(), openedAt = daysAgo(40);
-    await db.product.create({ data: { id, sku: id, name: 'Made-up migrated product', model: 'P2A', trackStock: true, stockQuantity: 14, createdById: fx.admin.userId } });
+    await db.product.create({ data: { id, sku: id, name: 'Made-up migrated product', model: 'P2A', trackStock: true, stockQuantity: 14, valuedQuantity: 14, averageCostUsd: 0, createdById: fx.admin.userId } });
     await db.stockMovement.create({ data: { productId: id, movementType: 'OPENING_BALANCE', quantityChange: 14, quantityBefore: 0, quantityAfter: 14, createdAt: openedAt, createdById: fx.admin.userId, reason: 'Legacy opening retained' } });
     await db.productBranchStock.create({ data: { productId: id, branchId: a, quantity: 14, startingQuantity: 14, migrationAssigned: true, openedAt } });
     await sale(false, id);
@@ -207,7 +207,7 @@ database('branch provenance through document stock writers', () => {
 
   it.each([4, 1])('voids a legacy null receipt only from its remaining unassigned stock (%s units)', async available => {
     const productId = randomUUID();
-    await db.product.create({ data: { id: productId, sku: productId, name: 'Made-up legacy receipt', model: 'P2A', trackStock: true, stockQuantity: available, unassignedQuantity: available, unassignedStartingQuantity: available, createdById: fx.admin.userId } });
+    await db.product.create({ data: { id: productId, sku: productId, name: 'Made-up legacy receipt', model: 'P2A', trackStock: true, stockQuantity: available, valuedQuantity: available, averageCostUsd: available ? 0 : null, unassignedQuantity: available, unassignedStartingQuantity: available, createdById: fx.admin.userId } });
     const original = await db.stockMovement.create({ data: { productId, movementType: 'PURCHASE_RECEIPT', quantityChange: 4, quantityBefore: 0, quantityAfter: 4, createdById: fx.admin.userId, reason: 'Legacy receipt' } });
     if (available < 4) await db.stockMovement.create({ data: { productId, movementType: 'MANUAL_REMOVE', quantityChange: available - 4, quantityBefore: 4, quantityAfter: available, createdById: fx.admin.userId, reason: 'Legacy stock used' } });
     const document = await db.supplierReceiving.create({ data: { branchId: a, receivedOn: todayInBusinessTimezone() + 'T00:00:00Z', receivedById: fx.admin.userId, items: { create: { productId, quantity: 4, stockMovementId: original.id } } } });
@@ -259,7 +259,7 @@ database('branch provenance through document stock writers', () => {
     const sold = await sale(true);
     const legacyOpening = await db.stockMovement.create({ data: { productId: sold.productId, movementType: 'OPENING_BALANCE', quantityChange: 1, quantityBefore: 0, quantityAfter: 1, reason: 'Old opening', createdById: fx.admin.userId, createdAt: daysAgo(40) } });
     const receipt = await db.stockMovement.create({ data: { productId: sold.productId, movementType: 'PURCHASE_RECEIPT', quantityChange: 4, quantityBefore: 0, quantityAfter: 4, reason: 'Old goods', createdById: fx.admin.userId } });
-    await db.product.update({ where: { id: sold.productId }, data: { stockQuantity: 4 } });
+    await db.product.update({ where: { id: sold.productId }, data: { stockQuantity: 4, valuedQuantity: 4, averageCostUsd: 0 } });
     await db.productBranchStock.create({ data: { productId: sold.productId, branchId: a, quantity: 4, startingQuantity: 4, openedAt: legacyOpening.createdAt, migrationAssigned: true } });
     await CustomerBranchTransferService.transfer({ customerId: sold.customerId, toBranchId: b, actor: fx.admin });
     const original = await db.salesOrderStockFulfillment.findUniqueOrThrow({ where: { id: sold.fulfillmentId } });
