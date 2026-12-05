@@ -20,6 +20,7 @@ import { ProductSkuEditDialog } from './ProductSkuEditDialog';
 import { ProductLabelPanel } from './ProductLabelPanel';
 import { useRolloutMode } from '../../pricing-card/hooks/useRolloutMode';
 import { ProductInventoryPanel } from '../../inventory/components/ProductInventoryPanel';
+import { ProductCostSummary } from './ProductCostSummary';
 
 interface ProductDetailsDrawerProps {
   productId: string | null;
@@ -30,7 +31,7 @@ interface ProductDetailsDrawerProps {
   onRestore: (product: Product) => void;
 }
 
-type ProductDetailSection = 'info' | 'stock' | 'specs' | 'label' | 'pricing' | 'notes' | 'record' | 'jobs' | 'audit';
+type ProductDetailSection = 'info' | 'stock' | 'cost' | 'specs' | 'label' | 'pricing' | 'notes' | 'record' | 'jobs' | 'audit';
 
 export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ productId, initialSection, onClose, onEdit, onArchive, onRestore }) => {
   const { user } = useAuth();
@@ -65,7 +66,7 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
 
   return portalToBody(<div className="fixed inset-0 z-40">
     <div ref={overlayRef} onClick={(event) => { if (event.target === overlayRef.current) onClose(); }} className="absolute inset-0 bg-slate-900/40" />
-    <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Product details" className="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col bg-white shadow-2xl focus:outline-none lg:max-w-2xl xl:max-w-3xl">
+    <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Product details / تفاصيل المنتج" className="absolute inset-y-0 end-0 flex w-full max-w-xl flex-col bg-white shadow-2xl focus:outline-none lg:max-w-2xl xl:max-w-3xl">
       <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase text-brand-700">Product Details / تفاصيل المنتج</p>
@@ -77,10 +78,11 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
       </header>
 
       <div className="flex-1 overflow-y-auto px-5 py-5">
-        {item && <nav aria-label="Product sections / أقسام المنتج" className="sticky top-0 z-20 -mx-5 -mt-5 mb-5 flex gap-2 overflow-x-auto border-b border-slate-200 bg-white/95 px-5 py-3 shadow-sm backdrop-blur">{sectionLinks.filter((link) => link.id !== 'audit' || user?.role === 'ADMIN').map((link) => <a key={link.id} href={`#product-${link.id}`} onClick={(event) => { event.preventDefault(); scrollToProductSection(link.id); }} className="shrink-0 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700">{link.label}</a>)}</nav>}
-        {product.isLoading && <p className="text-sm text-slate-500">Loading product…</p>}
-        {product.isError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">Unable to load product details.</p>}
-        {item && <div className="space-y-6">
+        {item && <nav aria-label="Product sections / أقسام المنتج" className="sticky top-0 z-20 -mx-5 -mt-5 mb-5 flex gap-2 overflow-x-auto border-b border-slate-200 bg-white/95 px-5 py-3 shadow-sm backdrop-blur">{sectionLinks.filter((link) => !['audit', 'cost'].includes(link.id) || user?.role === 'ADMIN').map((link) => <a key={link.id} href={`#product-${link.id}`} onClick={(event) => { event.preventDefault(); scrollToProductSection(link.id); }} className="shrink-0 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700">{link.label}</a>)}</nav>}
+        {product.isLoading && <p role="status" className="text-sm text-slate-500">Loading product… / جارٍ تحميل المنتج…</p>}
+        {product.isError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">Unable to load product details. Close this panel and try again. / تعذر تحميل تفاصيل المنتج. أغلق هذه اللوحة وحاول مجددًا.</p>}
+        {!product.isLoading && !product.isError && !item && <p role="status" className="text-sm text-slate-600">Product not found. / المنتج غير موجود.</p>}
+        {item && !product.isError && <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => onEdit(item)} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"><Edit3 className="h-4 w-4" /> {businessLabels.common.edit}</button>
             {/* The catalogue rows offer this; the drawer is the deeper surface and must not offer less. */}
@@ -116,6 +118,7 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
             <Value label={businessLabels.product.netPrice} value={item.netPrice ? formatMoney(item.netPrice) : '—'} />
           </dl></Section>
 
+          {user?.role === 'ADMIN' && <Section id="cost" title="Cost and inventory value / التكلفة وقيمة المخزون"><ProductCostSummary product={item} /></Section>}
           <Section id="stock" title="Stock / المخزون"><ProductInventoryPanel productId={item.id} /></Section>
 
           <Section id="specs" title="Specifications / المواصفات"><ProductSpecificationsView specifications={item.specifications} notes={item.specificationNotes} /></Section>
@@ -148,7 +151,7 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
 };
 
 const sectionLinks: Array<{ id: ProductDetailSection; label: string }> = [
-  { id: 'info', label: 'Info / المعلومات' }, { id: 'stock', label: 'Stock / المخزون' },
+  { id: 'info', label: 'Info / المعلومات' }, {id: 'cost', label: 'Cost (USD) / التكلفة بالدولار'}, { id: 'stock', label: 'Stock / المخزون' },
   { id: 'specs', label: 'Specs / المواصفات' }, { id: 'label', label: 'Label / الملصق' },
   { id: 'pricing', label: 'Pricing / التسعير' }, { id: 'notes', label: 'Notes / الملاحظات' },
   { id: 'record', label: 'Record / السجل' }, { id: 'jobs', label: 'Jobs / الصيانة' },

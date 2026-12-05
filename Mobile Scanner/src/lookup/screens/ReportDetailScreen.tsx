@@ -5,7 +5,8 @@ import { Alert, RefreshControl, ScrollView, Share, View } from 'react-native';
 import type { ScrollView as ScrollViewType } from 'react-native';
 import { CloudDownload, FileDown, Info, Share2, Upload } from 'lucide-react-native';
 import { reportColumns, summaryFor } from '@shared/report-columns';
-import { REPORT_CATALOG } from '@shared/report-catalog';
+import { REPORT_CATALOG, isPhoneCostReport } from '@shared/report-catalog';
+import { projectCostVisibility } from '@shared/cost-visibility';
 import { formatDateTime } from '@shared/money-format';
 import { useOutbox } from '../../offline/useOutbox';
 import { OutboxStatus } from '../../offline/OutboxStatus';
@@ -69,7 +70,7 @@ export function ReportDetailScreen() {
   const { id = '', requestId } = useLocalSearchParams<{ id: string; requestId?: string }>(),
     { client, key, session } = useLookup(),
     router = useRouter();
-  const definition = REPORT_CATALOG.find((report) => report.id === id);
+  const definition = REPORT_CATALOG.find((report) => report.id === id && !isPhoneCostReport(report.id));
   const months = recentMonths();
   const [range, setRange] = useState(monthRange),
     [period, setPeriod] = useState<Period>('thisMonth'),
@@ -135,7 +136,7 @@ export function ReportDetailScreen() {
   const automaticSnapshot = (definition.kind === 'rows' && ['today', 'thisMonth'].includes(period)) || (legacy && month === months[0]!.value);
   // Identity first, main figures next, references last (phone order; PC data unchanged).
   const columns = orderColumns(slice, reportColumns(slice));
-  const data = report.data;
+  const data = projectCostVisibility(report.data);
   const rows = (data?.rows ?? data?.items) as Record<string, unknown>[] | undefined;
   const summary = data?.summary as Record<string, unknown> | undefined;
   const figures = summaryFor(slice, summary);

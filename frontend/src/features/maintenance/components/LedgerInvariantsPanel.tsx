@@ -66,7 +66,7 @@ export function LedgerInvariantsResult({ report }: { report: LedgerInvariants })
   return <div className="mt-3 space-y-2">
     <p role="status" className="text-sm font-semibold text-slate-800">
       {report.failed || report.exceptions ? `${report.failed} failed, ${report.exceptions} to check / أخطاء: ${report.failed}، للمراجعة: ${report.exceptions}` : 'Everything adds up / كل شيء سليم'}
-      <bdi className="ms-2 text-xs font-normal text-slate-500">{new Date(report.checkedAt).toLocaleString()}</bdi>
+      <time dateTime={report.checkedAt} className="mt-1 block text-xs font-normal text-slate-500"><bdi>{new Date(report.checkedAt).toLocaleString()}</bdi></time>
     </p>
     <ul className="space-y-2">{report.checks.map((item) => <CheckRow key={item.key} check={item} />)}</ul>
   </div>;
@@ -105,7 +105,7 @@ function factText(key: string, value: unknown): string {
 export function recordLink(row: Record<string, unknown>): { to: string; label: string } | null {
   const text = (key: string) => (typeof row[key] === 'string' && row[key] ? row[key] as string : null);
   if (text('transferId')) return { to: `/inventory/transfers/${text('transferId')}`, label: text('number') ?? 'Transfer / تحويل' };
-  if (text('returnId')) return {to: `/documents/sales-returns/${text('returnId')}`, label: 'Sales return / مرتجع مبيعات'};
+  if (text('returnId')) return {to: `/sales-returns/${text('returnId')}`, label: 'Sales return / مرتجع مبيعات'};
   if (text('orderId')) return { to: `/sales-orders/${text('orderId')}`, label: text('orderNumber') ?? 'Sale' };
   const customer = row.customer as { id?: string; name?: string } | undefined;
   if (customer?.id) return { to: `/customers/${customer.id}`, label: customer.name ?? 'Customer' };

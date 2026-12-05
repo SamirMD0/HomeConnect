@@ -50,6 +50,8 @@ export const salesOrdersApi = {
 };
 
 export const salesReturnsApi = {
+  returnToStock: async (id: string, itemId: string, reason: string): Promise<SalesReturn> =>
+    (await api.post(`/sales-returns/${id}/items/${itemId}/return-to-stock`, {reason})).data.data,
   get: async (id: string): Promise<SalesReturn> => (await api.get(`/sales-returns/${id}`)).data.data,
   requests: async (status?: SalesReturnRequest['status']): Promise<SalesReturnRequest[]> => (await api.get('/sales-returns/requests', { params: status ? { status } : {} })).data.data,
   approve: async (id: string, input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod }): Promise<unknown> =>

@@ -38,6 +38,10 @@ import { currentMonthValue } from '../features/reports/utils/report-query';
 import { formatMoney } from '../features/customer-financial/utils/financial-format';
 import { EnglishOnlyLabels } from '../features/dashboard/components/layout/BilingualLabel';
 import '../features/reports/print.css';
+import { CostReportNotes } from '../features/reports/components/CostReportNotes';
+import { InventoryValuationNotes } from '../features/reports/components/InventoryValuationNotes';
+import { CostReportMetadata } from '../features/reports/components/CostReportMetadata';
+import { isCostOrCurrentDebtView } from '../features/reports/components/cost-report-labels';
 
 /**
  * Layer 2 — one report, one page.
@@ -50,12 +54,12 @@ export const ReportDetailPage: React.FC = () => {
   const { user } = useAuth();
   const definition = findReport(reportId);
 
-  if (user?.role !== 'ADMIN') return <ReportsAdminOnlyNotice />;
+  if (user?.role !== 'ADMIN') return <ReportsAdminOnlyNotice bilingual={Boolean(definition && ['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis'].includes(definition.id))} />;
   if (!definition) return <Navigate to="/reports" replace />;
 
   return (
-    <EnglishOnlyLabels>
-    <div className="mx-auto max-w-[1600px] space-y-5 report-print-root" lang="en">
+    <EnglishOnlyLabels englishOnly={!['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis'].includes(definition.id)}>
+    <div className="mx-auto max-w-[1600px] space-y-5 report-print-root">
       <style media="print">{'@page { size: A4 landscape; margin: 10mm; }'}</style>
       <Link to="/reports" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 print:hidden">
         <ArrowLeft className="h-4 w-4" />
@@ -155,6 +159,7 @@ function CashByMethod({ summary }: { summary: Record<string, unknown> }) {
 }
 
 function RowsReport({ definition, slice }: { definition: ReportDefinition; slice: ReportSlice }) {
+  const bilingual = isCostOrCurrentDebtView(slice);
   const [period, setPeriod] = useState<ReportRowsQuery>({ period: 'thisMonth' });
   const report = useReportRows(slice, period);
   const incompleteCustom = period.period === 'custom' && (!period.from || !period.to);
@@ -181,11 +186,11 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
 
       {definition.operational && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
-          This is a current operational backlog; the selected period is retained only for consistent report navigation.
+          {slice === 'inventory-valuation' ? <>Current stock snapshot; this does not reconstruct stock for an earlier period. / <span lang="ar" dir="rtl">لقطة للمخزون الحالي؛ لا تعيد حساب مخزون فترة سابقة.</span></> : 'This is a current operational backlog; the selected period is retained only for consistent report navigation.'}
         </div>
       )}
 
-      {meta && (
+      {meta && report.data?.data.currency ? <CostReportMetadata from={meta.from} to={meta.to} scope={report.data.data.branchScope} basis={report.data.data.costBasis} /> : meta && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
           <strong>Reporting period:</strong> {meta.from} → {meta.to}
         </div>
@@ -196,20 +201,21 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
           Select both dates to load the report
         </div>
       ) : report.isLoading && !report.data ? (
-        <ReportLoadingState />
+        <ReportLoadingState bilingual={bilingual} />
       ) : report.isError || !report.data ? (
-        <ReportErrorState onRetry={() => void report.refetch()} />
+        <ReportErrorState bilingual={bilingual} onRetry={() => void report.refetch()} />
       ) : (
         <>
-          <ReportTotals items={summariesFor(slice, report.data.data.summary)} />
-          {slice === 'inventory-valuation' && <section className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="font-semibold">In transit — outside on-hand / بالطريق — خارج المتوفر</h2><ul className="mt-3 divide-y divide-slate-100 text-sm">{report.data.data.inTransit?.map((line, index) => <li key={`${line.transfer.id}-${line.productId}-${index}`} className="flex flex-wrap justify-between gap-2 py-2"><span><bdi>{line.product.name}</bdi> · <bdi>{line.transfer.fromBranch.name}</bdi> → <bdi>{line.transfer.toBranch.name}</bdi> · <Link className="text-brand-700 underline" to={`/inventory/transfers/${line.transfer.id}`}>{line.transfer.number}</Link></span><strong className="tabular-nums">{line.quantity}</strong></li>)}</ul>{!report.data.data.inTransit?.length && <p className="mt-2 text-sm text-slate-500">No goods in transit / لا بضاعة بالطريق</p>}</section>}
+          <ReportTotals bilingual={bilingual} items={summariesFor(slice, report.data.data.summary)} />
+          {slice === 'inventory-valuation' && <InventoryValuationNotes data={report.data.data} />}
+          {slice === 'profit' && <CostReportNotes summary={report.data.data.summary} losses={report.data.data.losses} />}
           {slice === 'suppliers-aging'  && <SupplierAgingSummary summary={report.data.data.summary} />}
           {slice === 'cash-flow' && <CashByMethod summary={report.data.data.summary} />}
           {slice === 'inventory-movements' && (
             <StockMovementsByTypeChart data={movementSummaryRows(report.data.data.summary.movementsByType)} />
           )}
           {report.data.data.rows.length === 0
-            ? <ReportEmptyState />
+            ? <ReportEmptyState bilingual={bilingual} />
             : <ReportDataTable slice={slice} rows={report.data.data.rows} />}
         </>
       )}

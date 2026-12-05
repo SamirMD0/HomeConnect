@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { cellFor, displayValue, reportColumns, summaryFor } from '@shared/report-columns';
 import { buildReportHtml } from './report-pdf';
 
+describe('phone cost visibility', () => {
+  it.each(['profit', 'inventory-valuation', 'products-cost-changes'])('has no columns or headline figures for %s', slice => {
+    expect(reportColumns(slice)).toEqual([]);
+    expect(summaryFor(slice, {costOfGoods: '100', grossProfit: '900', stockValue: '1000', count: 1})).toEqual([]);
+  });
+  it('keeps reorder quantities but removes estimated costs from low-stock screens and PDF columns', () => {
+    const columns = reportColumns('inventory-low-stock');
+    expect(columns.map(column => column.label)).toContain('Suggested order');
+    expect(columns.map(column => column.label)).not.toContain('Estimated cost');
+    expect(summaryFor('inventory-low-stock', {count: 1, estimatedCost: '9876.54'}).map(figure => figure.text)).not.toContain('$9,876.54');
+  });
+});
+
 const debtRow = {
   customer: { id: 'c1', name: 'مايا دمج', phone: null },
   singleDebtOutstanding: '3170.00',

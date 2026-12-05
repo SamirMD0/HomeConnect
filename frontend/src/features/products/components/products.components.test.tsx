@@ -246,6 +246,27 @@ describe('product management frontend', () => {
     expect(html).toContain(`/products/${product.id}/pricing-card`);
   });
 
+  it.each(['ADMIN', 'EMPLOYEE', 'ACCOUNTANT'] as const)('shows canonical USD costing only to %s when opening product details', role => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(productKeys.detail(product.id), {...product, averageCostUsd: '304.000000', inventoryValueUsd: '6080.000000',
+      valuedQuantity: 20, costBasis: 'ACTUAL', costPrice: '290.00'});
+    queryClient.setQueryData(productKeys.audit(product.id), []);
+    queryClient.setQueryData(productKeys.serviceJobs(product.id, 1), {items: [], pagination: {page: 1, pageSize: 10, totalItems: 0, totalPages: 0}});
+    queryClient.setQueryData(productKeys.pricing(product.id, undefined), product.pricing);
+    const markup = renderToStaticMarkup(<AuthContext.Provider value={{user: {id: 'fixture', username: 'fixture', fullName: 'Made-up user', role},
+      accessToken: 'test-only', isAuthenticated: true, isLoading: false, login: () => undefined, logout: async () => undefined, updateUser: () => undefined}}>
+      <QueryClientProvider client={queryClient}><MemoryRouter><ProductDetailsDrawer productId={product.id} initialSection="info" onClose={() => undefined}
+        onEdit={() => undefined} onArchive={() => undefined} onRestore={() => undefined} /></MemoryRouter></QueryClientProvider></AuthContext.Provider>);
+    if (role === 'ADMIN') {
+      for (const text of ['Average cost (USD)', 'متوسط التكلفة', '$304.00', '$6,080.00', 'Last purchase price', '$290.00',
+        'Labels and price rules use the last purchase price', 'including goods in transit', '<bdi']) expect(markup).toContain(text);
+    } else {
+      expect(markup).not.toContain('Average cost (USD)');
+      expect(markup).not.toContain('$6,080.00');
+      expect(markup).not.toContain('id="product-cost"');
+    }
+  });
+
   it('labels the temporary brand text field honestly until CP-RW7', () => {
     const html = renderToStaticMarkup(<ProductFilters filters={{}} search="" onSearchChange={() => undefined} onChange={() => undefined} onSearchSubmit={() => undefined} onReset={() => undefined} searchInputRef={{ current: null }} />);
     expect(html).toContain('Filter by brand / تصفية حسب الماركة');

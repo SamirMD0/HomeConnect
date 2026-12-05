@@ -34,6 +34,8 @@ import { ReportEmptyState, ReportErrorState, ReportLoadingState } from './Report
 import { ReportPeriodSelector } from './ReportPeriodSelector';
 import { TopSupplierBalancesChart } from './ReportCharts';
 import { BranchBreakdownTable, type WithBranchBreakdown } from '../../branches/scope/BranchBreakdownTable';
+import { PeriodProfitSection } from './CostReportNotes';
+import { CostReportMetadata } from './CostReportMetadata';
 
 type ReviewEnvelope = Omit<MonthlyReviewResponse, 'success'>;
 
@@ -79,13 +81,13 @@ export function MonthlyReview() {
           Select both dates to load the custom review
         </div>
       ) : review.isLoading && !review.data ? (
-        <ReportLoadingState />
+        <ReportLoadingState bilingual />
       ) : review.isError || !review.data ? (
-        <ReportErrorState onRetry={() => void review.refetch()} />
+        <ReportErrorState bilingual onRetry={() => void review.refetch()} />
       ) : isMonthlyReviewEmpty(review.data.data) ? (
         <>
           <ReviewPeriodHeader review={review.data} />
-          <ReportEmptyState />
+          <ReportEmptyState bilingual />
         </>
       ) : (
         <MonthlyReviewContent
@@ -111,6 +113,9 @@ export function MonthlyReviewContent({
   return (
     <div className="space-y-6">
       <ReviewPeriodHeader review={review} />
+
+      {data.sales.profit && <PeriodProfitSection profit={data.sales.profit} />}
+      {data.sales.profit && <CostReportMetadata from={review.meta.from} to={review.meta.to} scope={review.meta.branchScope} basis={data.sales.profit.costBasis} />}
 
       <section aria-labelledby="monthly-review-headline">
         <h2 id="monthly-review-headline" className="sr-only">Monthly review headline</h2>

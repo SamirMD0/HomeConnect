@@ -67,6 +67,7 @@ describe('ledger invariants panel', () => {
   });
 
   it('links debts, plans and credits to their customer, and nothing without a record', () => {
+    expect(recordLink({returnId: 'r1'})).toEqual({to: '/sales-returns/r1', label: 'Sales return / مرتجع مبيعات'});
     expect(recordLink({ recordId: 'd1', orderId: null, customerId: 'c1' })).toEqual({ to: '/customers/c1', label: 'Customer / الزبون' });
     expect(recordLink({ customer: { id: 'c2', name: 'Rami' } })).toEqual({ to: '/customers/c2', label: 'Rami' });
     expect(recordLink({ recordId: 'x' })).toBeNull();

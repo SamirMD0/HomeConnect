@@ -24,9 +24,9 @@
 
 Files: `backend/prisma/schema.prisma`, new `20261204010000_average_cost/migration.sql`, `backend/prisma/average-cost-migration-db.integration.test.ts`, `backend/src/test/phase2b-database.ts`.
 
-- [ ] Observe the missing migration/scanner test fail, then add product value/quantity/average/basis/backfill fields; nullable movement, fulfillment and return cost snapshots; damaged-return recovery fields; and a restrictive append-only cost-adjustment table.
-- [ ] Backfill USD, LBP at latest prior rate, no-cost, unassigned and in-transit products. Fail atomically when a needed rate is missing. Preserve old history and all existing constraints.
-- [ ] Verify real migration behavior and unchanged scanner, generate client, typecheck and commit.
+- [x] Observe the missing migration/scanner test fail, then add product value/quantity/average/basis/backfill fields; nullable movement, fulfillment and return cost snapshots; damaged-return recovery fields; and a restrictive append-only cost-adjustment table.
+- [x] Backfill USD, LBP at latest prior rate, no-cost, unassigned and in-transit products. Fail atomically when a needed rate is missing. Preserve old history and all existing constraints.
+- [x] Verify real migration behavior and unchanged scanner, generate client, typecheck and commit.
 
 ## 2. Central valuation and writers
 
@@ -34,58 +34,58 @@ Files: new `inventory/inventory-cost.ts` and tests; `inventory/branch-stock.serv
 
 Interface: valuation inputs distinguish `AVERAGE`, `PURCHASE`, `SAVED` and `LOCATION`; `costUsd` is total signed value, `unitCostUsd` a rounded presentation ratio, and snapshots carry a basis. Product CAS includes old quantity and value.
 
-- [ ] Test per-sale remaining-value shares, fridge sequence, terminal residual, saved additions/removals, negative-value/quantity refusal and no price/label changes before implementation.
-- [ ] Extend every writer. Purchase receipts pass ex-VAT USD price; unpriced arrivals/gains use current value share. Placement and transit send/receive/cancel change no valued units/value; shorts write `TRANSFER_LOSS` adjustments.
-- [ ] Confirm the strict purchase API cannot link an already-posted receiving; preserve that boundary with a behavioral test rather than adding that workflow.
-- [ ] Verify simultaneous sales and movement/value reconciliation; typecheck and commit.
+- [x] Test per-sale remaining-value shares, fridge sequence, terminal residual, saved additions/removals, negative-value/quantity refusal and no price/label changes before implementation.
+- [x] Extend every writer. Purchase receipts pass ex-VAT USD price; unpriced arrivals/gains use current value share. Placement and transit send/receive/cancel change no valued units/value; shorts write `TRANSFER_LOSS` adjustments.
+- [x] Confirm the strict purchase API cannot link an already-posted receiving; preserve that boundary with a behavioral test rather than adding that workflow.
+- [x] Verify simultaneous sales and movement/value reconciliation; typecheck and commit.
 
 ## 3. Saved sale costs, returns and reversal
 
 Files: `sales-order-inventory.service.ts` and repository; sales return/reversal services and repositories; cost integration tests.
 
-- [ ] Test fulfillment total snapshots, three partial returns summing to the original cost, returns after average changes, reversal of partial returns, legacy estimated fallbacks, full restore/cancel and saved receiving void.
-- [ ] Allocate returns from original saved total cost and quantity; final active return gets the unallocated residual. Reversal removes exactly its return item's saved total. Preserve existing stock, cash, VAT and receivable assertions.
-- [ ] Verify and commit.
+- [x] Test fulfillment total snapshots, three partial returns summing to the original cost, returns after average changes, reversal of partial returns, legacy estimated fallbacks, full restore/cancel and saved receiving void.
+- [x] Allocate returns from original saved total cost and quantity; final active return gets the unallocated residual. Reversal removes exactly its return item's saved total. Preserve existing stock, cash, VAT and receivable assertions.
+- [x] Verify and commit.
 
 ## 4. Damaged-return loss and recovery
 
 Files: sales return services/routes/validators and return details UI/API as needed, access registry, tests.
 
-- [ ] Test damaged/quarantined returns record saved loss without stock/value changes; current admin recovery needs a reason, restores saved value and clears loss once; repeat/concurrent recovery cannot duplicate stock.
-- [ ] Implement the audited transaction and existing-component bilingual action, preserving staff password policy for original returns.
-- [ ] Verify access, no cost response to staff and recovery/reversal interactions; commit.
+- [x] Test damaged/quarantined returns record saved loss without stock/value changes; current admin recovery needs a reason, restores saved value and clears loss once; repeat/concurrent recovery cannot duplicate stock.
+- [x] Implement the audited transaction and existing-component bilingual action, preserving staff password policy for original returns.
+- [x] Verify access, no cost response to staff and recovery/reversal interactions; commit.
 
 ## 5. Reports and Owed now
 
 Files: `reports/rows/erp-reports.ts`, report repositories/services; monthly review/analysis services; shared report types and desktop report columns/copy.
 
-- [ ] Test historical profit unchanged by new purchases, saved-cost/estimated/mixed rows and summary counts/values, losses separate from COGS, LBP valuation, unassigned/transit value, and missing cost.
-- [ ] Test current linked debt/plan balance after payment, return relief and credit; paid/owed-at-sale snapshots remain unchanged and unlinked owed-now is zero.
-- [ ] Sum total cost snapshots, with USD/period/scope/basis metadata. Retain all existing selling-price and VAT math.
-- [ ] Verify and commit.
+- [x] Test historical profit unchanged by new purchases, saved-cost/estimated/mixed rows and summary counts/values, losses separate from COGS, LBP valuation, unassigned/transit value, and missing cost.
+- [x] Test current linked debt/plan balance after payment, return relief and credit; paid/owed-at-sale snapshots remain unchanged and unlinked owed-now is zero.
+- [x] Sum total cost snapshots, with USD/period/scope/basis metadata. Retain all existing selling-price and VAT math.
+- [x] Verify and commit.
 
 ## 6. Visibility and sync
 
 Files: `service-policy.ts` and its consumers; product/inventory/sales/return serializers; shared phone stock projection; PC worker capability negotiation, relay delivery and tests.
 
-- [ ] Observe real HTTP, export, replay and sync tests reject leaks for employee, accountant and demoted admin, including nested product/movement/fulfillment/return records.
-- [ ] Admins receive cost data only through a relay declaring cost support; older relays retain the old safe shape. Add no phone cost UI.
-- [ ] Verify old/new compatibility and commit.
+- [x] Observe real HTTP, export, replay and sync tests reject leaks for employee, accountant and demoted admin, including nested product/movement/fulfillment/return records.
+- [x] Admins receive cost data only through a relay declaring cost support; older relays retain the old safe shape. Add no phone cost UI.
+- [x] Verify old/new compatibility and commit.
 
 ## 7. Invariants
 
 Files: ledger-invariants service, response types and existing admin screen; tests.
 
-- [ ] Test movement costs plus backfill/adjustments equal product value; average equals rounded value/quantity (null at zero); no orphan value; required new snapshots; missing-cost stock list. Plant each failure and verify it is caught.
-- [ ] Render admin-only bilingual results with existing loading/error/empty/access states; verify and commit.
+- [x] Test movement costs plus backfill/adjustments equal product value; average equals rounded value/quantity (null at zero); no orphan value; required new snapshots; missing-cost stock list. Plant each failure and verify it is caught.
+- [x] Render admin-only bilingual results with existing loading/error/empty/access states; verify and commit.
 
 ## 8. Screens
 
 Files: existing product details and scoped report/inventory valuation components, locale strings, UI tests.
 
-- [ ] Show average USD cost, basis, value and unchanged last purchase price with the label note only to admins; apply report labels/columns and loss presentation.
-- [ ] Use better-accessibility/layout/writing/typography/colors/ui skills with existing tokens. Verify English/Arabic, RTL, keyboard, normal/narrow windows and states; save the three requested screenshots using made-up data.
-- [ ] Typecheck and commit.
+- [x] Show average USD cost, basis, value and unchanged last purchase price with the label note only to admins; apply report labels/columns and loss presentation.
+- [x] Use better-accessibility/layout/writing/typography/colors/ui skills with existing tokens. Verify English/Arabic, RTL, keyboard, normal/narrow windows and states; save the three requested screenshots using made-up data.
+- [x] Typecheck and commit.
 
 ## 9. Final gate and report
 
