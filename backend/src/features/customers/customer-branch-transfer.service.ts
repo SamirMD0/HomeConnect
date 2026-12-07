@@ -128,6 +128,9 @@ export class CustomerBranchTransferService {
       UPDATE "installment_plans" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
     const serviceJobs = await tx.$executeRaw`
       UPDATE "service_jobs" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
+    // Collections follow-up history travels with the customer so the new branch sees it.
+    await tx.$executeRaw`UPDATE "PaymentPromise" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
+    await tx.$executeRaw`UPDATE "CollectionFollowUp" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
     await tx.$executeRaw`UPDATE "customers" SET "branchId" = ${to}::uuid WHERE "id" = ${id}::uuid`;
     const { kept, detached } = await reattachImportAccounts(tx, links, {
       customerId: id,

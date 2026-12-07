@@ -110,7 +110,8 @@ describeDatabase('atomic sales return database integration', () => {
     expect((await ReportRowsService.get('customers-aging', reportQuery, undefined, await phase3bScope())).data.rows).toHaveLength(0);
     expect((await ReportRowsService.get('sales-orders', reportQuery, undefined, await phase3bScope())).data.summary).toMatchObject({ totalAmount: '100.00', returnsAmount: '100.00', netSalesAmount: '0.00', cashRefunds: '50.00', storeCreditIssued: '0.00' });
     const movement = await ReportRowsService.get('customers-not-paid', reportQuery, undefined, await phase3bScope());
-    expect(movement.data.rows.find((row: any) => row.customer.id === fixture.customerId)).toMatchObject({ newDebt: '50.00', returnCredits: '50.00', closingBalance: '0.00' });
+    // Fully returned and refunded: nothing is owed, so the customer is not on "did not pay" (activity below carries the return credit).
+    expect(movement.data.rows.find((row: any) => row.customer.id === fixture.customerId)).toBeUndefined();
     const activity = await MonthlyDebtsService.getMonthlyFinancialActivity({ month: today.slice(0, 7), customerId: fixture.customerId, page: 1, limit: 100 }, await phase3bScope());
     expect(activity.summary).toMatchObject({ returnCredits: '50.00', cashRefunds: '50.00', paymentsReceived: '0.00', netFinancialChange: '0.00' });
     expect(activity.items.find((item) => item.type === 'SALES_RETURN')).toMatchObject({ amount: '-50.00', cashRefundAmount: '50.00' });
