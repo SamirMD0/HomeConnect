@@ -27,6 +27,8 @@ export const receivablesQuerySchema = z.object({
     .optional(),
   tier: tierQuerySchema,
   onlyWithBalance: booleanQuerySchema,
+  /** true: only the fully paid section; otherwise fully paid customers are left out. */
+  paid: booleanQuerySchema,
   includeInactive: booleanQuerySchema,
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(25),

@@ -24,7 +24,7 @@ export const PreflightReportCard: React.FC<{ report?: PreflightReport; loading: 
     <div className="rounded-lg border border-slate-200">
       <div className={`flex flex-wrap items-center justify-between gap-2 rounded-t-lg border-b px-4 py-2 ${TONE[report.status]}`}>
         <h3 className="text-sm font-semibold">System check — {LABEL[report.status]}</h3>
-        <span className="text-xs">{new Date(report.checkedAt).toLocaleString()}</span>
+        <span className="text-xs">{new Date(report.checkedAt).toLocaleString('en-GB')}</span>
       </div>
       <ul className="divide-y divide-slate-100">
         {report.checks.map((check) => (

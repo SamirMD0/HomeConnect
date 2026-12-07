@@ -18,6 +18,9 @@ import { FollowUpButton, FollowUpFilters, LogResultDialog } from './FollowUp';
 import { collectionsApi, defaultCollectionFilter } from './collections.api';
 import { AccountsReceivablePage } from '../../pages/AccountsReceivablePage';
 
+type Detail = Awaited<ReturnType<typeof collectionsApi.customer>>;
+const detail = (followUps: Detail['followUps']) => ({ followUps, promises: [] } as unknown as Detail);
+const reminded = { id: 'f2', outcome: 'REMINDED' as const, channel: 'CALL', businessDate: '2026-12-07', note: null, voidedAt: null };
 let root: Root;
 let container: HTMLDivElement;
 const customer = { id: 'c1', name: 'Rami', phone: '70123456', branchId: 'b1' };
@@ -34,6 +37,8 @@ beforeEach(() => {
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
   auth.user.role = 'ACCOUNTANT';
   vi.spyOn(collectionsApi, 'log').mockResolvedValue({ success: true });
+  vi.spyOn(collectionsApi, 'customer').mockResolvedValue(detail([]));
+  vi.spyOn(collectionsApi, 'void').mockResolvedValue({ success: true });
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
@@ -60,6 +65,41 @@ describe('Log result', () => {
     expect(collectionsApi.log).not.toHaveBeenCalled();
     await click('Save follow-up');
     expect(collectionsApi.log).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'PROMISED', promise: { amount: '40.00', date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } }), 'b1');
+  });
+  it('clears a mistaken pick with Not contacted, saving nothing', async () => {
+    const onClose = vi.fn();
+    await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={onClose} />);
+    const notContacted = () => [...container.querySelectorAll('button')].find(button => button.firstElementChild?.textContent === 'Not contacted');
+    expect(notContacted()?.getAttribute('aria-pressed')).toBe('true');
+    await click('Promised');
+    expect(container.querySelector('input[inputmode="decimal"]')).not.toBeNull();
+    expect(notContacted()?.getAttribute('aria-pressed')).toBe('false');
+    await click('Not contacted');
+    expect(container.querySelector('input[inputmode="decimal"]')).toBeNull();
+    expect(notContacted()?.getAttribute('aria-pressed')).toBe('true');
+    expect(collectionsApi.log).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+  it('lets an admin undo the last saved result with Not contacted', async () => {
+    auth.user.role = 'ADMIN';
+    vi.mocked(collectionsApi.customer).mockResolvedValue(detail([reminded, { ...reminded, id: 'f1', outcome: 'NO_ANSWER', voidedAt: '2026-12-06T10:00:00Z' }]));
+    const onSaved = vi.fn(), onClose = vi.fn();
+    await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={onSaved} onClose={onClose} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('Undo Reminded · 07/12/2026');
+    await click('Not contacted');
+    expect(collectionsApi.void).toHaveBeenCalledWith('f2', 'b1');
+    expect(collectionsApi.log).not.toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalledOnce(); expect(onClose).toHaveBeenCalledOnce();
+  });
+  it('does not let an accountant undo a saved result', async () => {
+    vi.mocked(collectionsApi.customer).mockResolvedValue(detail([reminded]));
+    await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={() => {}} />);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(container.textContent).toContain('only an admin can undo');
+    const notContacted = [...container.querySelectorAll('button')].find(button => button.firstElementChild?.textContent === 'Not contacted');
+    expect(notContacted?.disabled).toBe(true);
+    expect(collectionsApi.void).not.toHaveBeenCalled();
   });
   it('accepts a past promised date by moving the call date back, and the Save button is readable', async () => {
     await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={() => {}} />);
@@ -116,7 +156,7 @@ describe('follow-up worklist filters', () => {
     await click('Broke a promise 2'); expect(onChange).toHaveBeenCalledWith('brokePromise');
   });
   it('opens on Contact today when count is positive, then allows clearing it', async () => {
-    worklist.mockReturnValue({ data: { followUpCounts: { contactToday: 7 }, summary: { customerCount: 7, customersWithBalance: 7, customersOverdue: 7, atRiskCount: 0, totalOutstanding: '700.00', totalOverdue: '700.00' }, items: [], pagination: { page: 1, totalPages: 1, total: 0 } }, isLoading: false, isError: false, refetch: vi.fn() });
+    worklist.mockReturnValue({ data: { followUpCounts: { contactToday: 7 }, summary: { collectedMonth: '2026-12', collectedAmount: '0.00', collectedCustomers: 0, dueNext30Amount: '0.00', dueNext30Customers: 0, over90Amount: '0.00', over90Customers: 0, customerCount: 7, customersWithBalance: 7, customersOverdue: 7, atRiskCount: 0, totalOutstanding: '700.00', totalOverdue: '700.00' }, items: [], pagination: { page: 1, totalPages: 1, total: 0 } }, isLoading: false, isError: false, refetch: vi.fn() });
     await mount(<AccountsReceivablePage />);
     expect(worklist).toHaveBeenLastCalledWith(expect.objectContaining({ followUp: 'contactToday' }));
     await click('All customers'); expect(worklist).toHaveBeenLastCalledWith(expect.objectContaining({ followUp: undefined }));

@@ -75,6 +75,17 @@ export interface ReceivableCustomerProjection {
 }
 
 export interface ReceivablesSummaryView {
+  /** YYYY-MM the collected figures cover: the chosen month, else the current one. */
+  collectedMonth: string;
+  /** Payments received in collectedMonth (base currency), fully paid customers included. */
+  collectedAmount: string;
+  collectedCustomers: number;
+  /** Unpaid on bills due in the next 30 days that are not late yet. */
+  dueNext30Amount: string;
+  dueNext30Customers: number;
+  /** Unpaid on bills more than 90 days past due. */
+  over90Amount: string;
+  over90Customers: number;
   customerCount: number;
   customersWithBalance: number;
   customersOverdue: number;
@@ -89,6 +100,8 @@ export interface ReceivablesResponseView {
   businessDate: string;
   summary: ReceivablesSummaryView;
   tierCounts: ReceivableTierCounts;
+  /** Customers with bills and nothing left to pay (their own section). */
+  paidCount: number;
   followUpCounts: Record<FollowUpFilter, number>;
   items: ReceivableItemView[];
   pagination: {

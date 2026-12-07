@@ -126,11 +126,12 @@ export const AccountsReceivablePage: React.FC = () => {
         />
       ) : (
         <>
-          <ReceivablesSummaryCards summary={data.summary} />
-          <FollowUpFilters counts={data.followUpCounts} selected={filters.followUp} onChange={followUp => { decided.current = true; setFilters(current => ({ ...current, followUp, page: 1 })); }} />
+          <ReceivablesSummaryCards summary={data.summary} paidCount={data.paidCount} />
+          {!filters.paid && <FollowUpFilters counts={data.followUpCounts} selected={filters.followUp} onChange={followUp => { decided.current = true; setFilters(current => ({ ...current, followUp, page: 1 })); }} />}
           <ReceivablesFilters
             filters={filters}
             tierCounts={data.tierCounts ?? emptyTierCounts}
+            paidCount={data.paidCount}
             onChange={setFilters}
           />
 

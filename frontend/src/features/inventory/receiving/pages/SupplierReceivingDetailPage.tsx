@@ -12,6 +12,7 @@ import { ReceivingMetadataDialog } from '../components/ReceivingMetadataDialog';
 import { ReceivingVoidDialog } from '../components/ReceivingVoidDialog';
 import { canCorrectReceiving, isReceivingVoided, receivingStatus, receivingStatusLabel } from '../utils/receiving-correction';
 import { branchIdOf, useRecordBranch } from '../../../branches/scope/branch-ui';
+import { formatBusinessDate } from '../../../customer-financial/utils/financial-format';
 
 export function supplierDebtPrefillForReceiving(receiving: SupplierReceiving): SupplierTransactionPrefill {
   const identity = receiving.referenceNumber || receiving.receivedOn;
@@ -64,7 +65,7 @@ export const SupplierReceivingDetailPage: React.FC = () => {
           <p className="flex items-center gap-2 font-semibold"><Ban className="h-5 w-5" />This receiving was voided and its stock has been reversed / تم إلغاء هذا المستند وعُكس مخزونه</p>
           <p className="mt-1">The document and its original stock movements are kept as history. / يُحتفظ بالمستند وحركات المخزون الأصلية كسجل تاريخي.</p>
           {receiving.voidReason && <p className="user-text mt-1" dir="auto">Reason / السبب: {receiving.voidReason}</p>}
-          {receiving.voidedBy && <p className="mt-1 text-xs">Voided by {receiving.voidedBy.fullName} ({receiving.voidedBy.username}){receiving.voidedAt ? ` · ${new Date(receiving.voidedAt).toLocaleString()}` : ''}</p>}
+          {receiving.voidedBy && <p className="mt-1 text-xs">Voided by {receiving.voidedBy.fullName} ({receiving.voidedBy.username}){receiving.voidedAt ? ` · ${new Date(receiving.voidedAt).toLocaleString('en-GB')}` : ''}</p>}
         </div>
       : <div role="status" className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           <p className="flex items-center gap-2 font-semibold"><ShieldCheck className="h-5 w-5" />Posted receiving document / مستند إدخال مُرحّل</p>
@@ -72,11 +73,11 @@ export const SupplierReceivingDetailPage: React.FC = () => {
         </div>}
 
     <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-3">
-      <Detail label="Received on / تاريخ الاستلام" value={receiving.receivedOn} />
+      <Detail label="Received on / تاريخ الاستلام" value={formatBusinessDate(receiving.receivedOn)} />
       <Detail label="Supplier / المورد" value={receiving.supplier?.name ?? 'No supplier / بدون مورّد'} userText />
       <Detail label="Reference / المرجع" value={receiving.referenceNumber ?? '—'} />
       <Detail label="Received by / المستلم" value={receiving.receivedBy ? `${receiving.receivedBy.fullName} (${receiving.receivedBy.username})` : '—'} />
-      <Detail label="Created / تاريخ الإنشاء" value={new Date(receiving.createdAt).toLocaleString()} />
+      <Detail label="Created / تاريخ الإنشاء" value={new Date(receiving.createdAt).toLocaleString('en-GB')} />
       <Detail label="Total quantity / إجمالي الكمية" value={String(totalQuantity)} />
       {receiving.note && <div className="sm:col-span-2 lg:col-span-3"><Detail label="Note / الملاحظة" value={receiving.note} userText /></div>}
     </section>
@@ -93,7 +94,7 @@ export const SupplierReceivingDetailPage: React.FC = () => {
     {Boolean(receiving.audits?.length) && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-200 px-5 py-3"><h2 className="font-bold">Correction history / سجل التصحيحات</h2></div>
       <ul className="divide-y divide-slate-100">{receiving.audits?.map((entry) => <li key={entry.id} className="px-5 py-3 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2"><strong>{entry.action === 'VOID' ? 'Voided / إلغاء' : 'Reference & note corrected / تصحيح المرجع والملاحظة'}</strong><time className="text-xs text-slate-500">{new Date(entry.changedAt).toLocaleString()}</time></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><strong>{entry.action === 'VOID' ? 'Voided / إلغاء' : 'Reference & note corrected / تصحيح المرجع والملاحظة'}</strong><time className="text-xs text-slate-500">{new Date(entry.changedAt).toLocaleString('en-GB')}</time></div>
         <p className="user-text mt-1 text-slate-700" dir="auto">{entry.reason}</p>
         <p className="mt-1 text-xs text-slate-500">{entry.changedByName} ({entry.changedByUsername})</p>
       </li>)}</ul>

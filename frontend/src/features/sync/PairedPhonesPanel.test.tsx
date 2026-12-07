@@ -23,6 +23,6 @@ describe('paired phone security status', () => {
       createElement(DeviceSecurityStatus, { pinSet: true, lastUnlockAt: date })
     );
     expect(after).toContain('PIN set: Yes');
-    expect(after).toContain(new Date(date).toLocaleString());
+    expect(after).toContain(new Date(date).toLocaleString('en-GB'));
   });
 });

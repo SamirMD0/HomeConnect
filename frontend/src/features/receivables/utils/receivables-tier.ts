@@ -17,14 +17,13 @@ export interface ReceivableTierStyle {
   amountTextClass: string;
 }
 
-/** Ordered best to worst — drives the filter chip order. */
+/** Ordered worst to best — drives the filter chip order. Customers with no bills are not listed. */
 export const receivableTierOrder: ReceivableTier[] = [
   'CRITICAL',
   'SEVERE',
   'LATE',
   'WATCH',
   'CURRENT',
-  'NO_ACTIVITY',
 ];
 
 export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> = {
@@ -43,7 +42,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   WATCH: {
     label: 'Watch',
-    filterLabel: 'Watch · 1-30d',
+    filterLabel: 'Watch',
     chipClass: 'bg-amber-50 text-amber-800 ring-amber-600/20',
     dotClass: 'bg-amber-500',
     rowAccentClass: 'border-l-2 border-l-amber-300',
@@ -56,7 +55,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   LATE: {
     label: 'Late',
-    filterLabel: 'Late · 31-60d',
+    filterLabel: 'Late',
     chipClass: 'bg-orange-50 text-orange-800 ring-orange-600/20',
     dotClass: 'bg-orange-500',
     rowAccentClass: 'border-l-2 border-l-orange-400',
@@ -69,7 +68,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   SEVERE: {
     label: 'Severe',
-    filterLabel: 'Severe · 61-90d',
+    filterLabel: 'Severe',
     chipClass: 'bg-red-50 text-red-700 ring-red-600/20',
     dotClass: 'bg-red-600',
     rowAccentClass: 'border-l-2 border-l-red-500',
@@ -82,7 +81,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   CRITICAL: {
     label: 'Critical',
-    filterLabel: 'Critical · 90d+',
+    filterLabel: 'Critical',
     chipClass: 'bg-red-900/10 text-red-900 ring-red-900/30',
     dotClass: 'bg-red-900',
     rowAccentClass: 'border-l-4 border-l-red-900',
@@ -108,6 +107,33 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
 };
 
+/**
+ * What puts a customer in each standing. The day band is only the start: the
+ * backend moves customers by how much they have paid (receivables.tier.ts).
+ */
+export const receivableTierHints: Partial<Record<ReceivableTier, string>> = {
+  CRITICAL: 'Over 90 days late (unless 75% or more paid), over 30 days late and never paid, or 61-90 days late with under 25% paid',
+  SEVERE: '61-90 days late with 25-74% paid, 31-60 days late with under 25% paid, or over 90 days late with 75% or more paid',
+  LATE: '31-60 days late with 25-74% paid, or 61-90 days late with 75% or more paid',
+  WATCH: 'Up to 30 days late, or 31-60 days late with 75% or more paid',
+  CURRENT: 'Nothing overdue; still owes on bills not yet due',
+};
+
+/** Fully paid customers are their own green group, never styled as Current. */
+export const receivablePaidStyle: ReceivableTierStyle = {
+  label: 'Fully paid',
+  filterLabel: 'Fully paid',
+  chipClass: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  dotClass: 'bg-emerald-500',
+  rowAccentClass: 'border-l-2 border-l-emerald-400',
+  rowClass: 'bg-emerald-50/70',
+  rowHoverClass: 'hover:bg-emerald-100/70',
+  primaryTextClass: 'text-emerald-950',
+  secondaryTextClass: 'text-emerald-800',
+  mutedTextClass: 'text-emerald-700/80',
+  amountTextClass: 'text-emerald-900',
+};
+
 export function getReceivableTierStyle(tier: ReceivableTier): ReceivableTierStyle {
   return receivableTierStyles[tier] ?? receivableTierStyles.NO_ACTIVITY;
 }
@@ -118,3 +144,7 @@ export function formatDaysAgo(days: number | null): string {
   if (days === 1) return '1 day ago';
   return `${days} days ago`;
 }
+
+/** Has bills and nothing left to pay on them (the Fully paid section). */
+export const isFullyPaid = (item: { billsTotal: number; outstanding: string }): boolean =>
+  item.billsTotal > 0 && Number(item.outstanding) <= 0;

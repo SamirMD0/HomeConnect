@@ -153,6 +153,7 @@ function query(overrides: Partial<ReceivablesQueryInput> = {}): ReceivablesQuery
     month: undefined,
     tier: [],
     onlyWithBalance: false,
+    paid: false,
     includeInactive: false,
     page: 1,
     limit: 25,
