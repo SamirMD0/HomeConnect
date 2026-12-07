@@ -16,6 +16,10 @@ const LATE_LOGGING_DAYS = 60;
 const primaryButton = 'min-h-11 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50';
 const futureDate = () => { const date = new Date(`${businessToday()}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 7); return date.toISOString().slice(0, 10); };
 const button = 'min-h-11 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50';
+const FILTER_AR: Record<CollectionFilter, string> = {
+  contactToday: 'للمتابعة اليوم', dueSoon: 'يستحق قريبًا', promised: 'وعد بالدفع', brokePromise: 'لم يفِ بالوعد',
+  noAnswer: 'لا رد', unreachable: 'تعذّر الوصول', disputed: 'معترض', reliable: 'ملتزم بالدفع',
+};
 const OUTCOME_AR: Record<Outcome, string> = {
   REMINDED: 'تم التذكير', PROMISED: 'وعد بالدفع', NO_ANSWER: 'لا رد',
   CALL_BACK: 'معاودة الاتصال', DISPUTED: 'معترض', REFUSED: 'رفض الدفع',
@@ -31,8 +35,8 @@ export function FollowUpChip({ label = 'Not contacted' }: { label?: string }) {
 }
 export function FollowUpFilters({ counts, selected, onChange }: { counts?: Partial<Record<CollectionFilter, number>>; selected?: CollectionFilter; onChange: (value?: CollectionFilter) => void }) {
   return <nav aria-label="Follow-up filters" className="flex flex-wrap gap-2">
-    <button className={button} type="button" aria-pressed={!selected} onClick={() => onChange(undefined)}>All customers</button>
-    {collectionFilters.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key} onClick={() => onChange(key)} className={`${button} ${selected === key ? 'border-brand-600 bg-brand-50 text-brand-800' : ''}`}>{label} <span className="tabular-nums">{counts?.[key] ?? 0}</span></button>)}
+    <button className={`${button} ${!selected ? 'border-brand-600 bg-brand-50 text-brand-800' : ''}`} type="button" aria-pressed={!selected} onClick={() => onChange(undefined)}><Bi en="All customers" ar="كل الزبائن" /></button>
+    {collectionFilters.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key} onClick={() => onChange(key)} className={`${button} ${selected === key ? 'border-brand-600 bg-brand-50 text-brand-800' : ''}`}><span className="block">{label} <span className="tabular-nums">{counts?.[key] ?? 0}</span></span><span lang="ar" dir="rtl" className="block text-xs font-normal text-slate-500">{FILTER_AR[key]}</span></button>)}
   </nav>;
 }
 export interface FollowUpCustomer { id: string; name: string; phone: string; branchId?: string }
@@ -86,7 +90,7 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
           // A date before the call means the call itself was earlier (logged late).
           if (value && value < contactedOn && value >= earliestCall) setContactedOn(value);
         }} required /></label>}
-        <button className={primaryButton} type="submit" disabled={busy}>{busy ? 'Saving…' : <Bi en="Save follow-up" ar="حفظ المتابعة" />}</button>
+        <button className={primaryButton} type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</button>
       </form>}
       <details className="mt-4 text-sm"><summary className="cursor-pointer">Note and channel (optional) <span lang="ar" dir="rtl" className="text-xs text-slate-500">· ملاحظة ووسيلة التواصل (اختياري)</span></summary><label className="mt-2 block"><Bi en="Note" ar="ملاحظة" /><textarea className="mt-1 block w-full rounded-lg border p-2" maxLength={4000} value={note} onChange={event => setNote(event.target.value)} /></label><label className="mt-2 block"><Bi en="Channel" ar="وسيلة التواصل" /><select className="ml-2 rounded-lg border p-2" value={channel} onChange={event => setChannel(event.target.value as FollowUpPayload['channel'])}><option value="CALL">Call · اتصال</option><option value="WHATSAPP">WhatsApp · واتساب</option><option value="IN_PERSON">In person · حضوريًا</option><option value="OTHER">Other · أخرى</option></select></label></details>
       <button className="mt-4 text-sm font-semibold text-brand-700 underline" type="button" onClick={() => setComposer(true)}>Send WhatsApp reminder <span lang="ar" dir="rtl" className="font-normal text-slate-500 no-underline">· إرسال تذكير عبر واتساب</span></button>

@@ -74,9 +74,10 @@ describe('Log result', () => {
     });
     expect(callDate.value).toBe(pastDate);
     expect(container.textContent).toContain('Logging a past call');
-    const save = [...container.querySelectorAll('button')].find(button => button.firstElementChild?.textContent === 'Save follow-up')!;
+    const save = [...container.querySelectorAll('button')].find(button => button.textContent === 'Save follow-up')!;
     expect(save.className).toContain('bg-brand-600');
     expect(save.className).not.toContain('bg-white');
+    expect(save.querySelector('[lang="ar"]')).toBeNull();
     await click('Save follow-up');
     expect(collectionsApi.log).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'PROMISED', contactedOn: pastDate, promise: { amount: '40.00', date: pastDate } }), 'b1');
   });
@@ -110,6 +111,8 @@ describe('follow-up worklist filters', () => {
     expect(container.textContent).toContain('Contact today 7'); expect(container.textContent).toContain('Broke a promise 2');
     const chips = [...container.querySelectorAll('button')];
     expect(chips).toHaveLength(9); expect(chips[1]?.getAttribute('aria-pressed')).toBe('true');
+    expect([...container.querySelectorAll('button span[lang="ar"]')].map(span => span.textContent)).toEqual(
+      ['كل الزبائن', 'للمتابعة اليوم', 'يستحق قريبًا', 'وعد بالدفع', 'لم يفِ بالوعد', 'لا رد', 'تعذّر الوصول', 'معترض', 'ملتزم بالدفع']);
     await click('Broke a promise 2'); expect(onChange).toHaveBeenCalledWith('brokePromise');
   });
   it('opens on Contact today when count is positive, then allows clearing it', async () => {
