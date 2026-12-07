@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { ReceivableFilters, ReceivableTier, ReceivableTierCounts } from '../types/receivables.types';
 import { hasActiveReceivableFilters } from '../utils/receivables-query';
-import { getReceivableTierStyle, receivableTierOrder } from '../utils/receivables-tier';
+import { getReceivableTierStyle, receivableTierHints, receivableTierOrder } from '../utils/receivables-tier';
 
 interface ReceivablesFiltersProps {
   filters: ReceivableFilters;
@@ -126,7 +126,10 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
       </div>
 
       <div className="mt-4 border-t border-slate-100 pt-4">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Standing</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Standing</p>
+        <p className="mb-2 mt-1 text-xs text-slate-500">
+          Starts from days late (Watch up to 30, Late 31-60, Severe 61-90, Critical over 90). After 30 days: never paid is Critical, under 25% paid is one step worse, 75% or more paid is one step better. Hover a chip for its exact rule.
+        </p>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -149,6 +152,7 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
                 key={tier}
                 type="button"
                 aria-pressed={isActive}
+                title={receivableTierHints[tier]}
                 onClick={() => toggleTier(tier)}
                 className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
                   isActive
@@ -167,9 +171,9 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
             );
           })}
           {paidCount !== undefined && (
-            <>
-            {/* Its own group: paid customers are not a standing tier. */}
-            <span className="mx-1 hidden w-px self-stretch bg-slate-200 sm:block" aria-hidden="true" />
+            <span className="flex items-stretch gap-2">
+            {/* Its own group: paid customers are not a standing tier. Divider and chip wrap together. */}
+            <span className="ml-1 w-px bg-slate-200" aria-hidden="true" />
             <button
               type="button"
               aria-pressed={showingPaid}
@@ -182,7 +186,7 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
               Fully paid
               <span className={`tabular-nums text-xs ${showingPaid ? 'text-emerald-100' : 'text-emerald-700'}`}>{paidCount}</span>
             </button>
-            </>
+            </span>
           )}
         </div>
       </div>

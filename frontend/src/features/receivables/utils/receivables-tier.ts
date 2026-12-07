@@ -42,7 +42,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   WATCH: {
     label: 'Watch',
-    filterLabel: 'Watch · 1-30d',
+    filterLabel: 'Watch',
     chipClass: 'bg-amber-50 text-amber-800 ring-amber-600/20',
     dotClass: 'bg-amber-500',
     rowAccentClass: 'border-l-2 border-l-amber-300',
@@ -55,7 +55,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   LATE: {
     label: 'Late',
-    filterLabel: 'Late · 31-60d',
+    filterLabel: 'Late',
     chipClass: 'bg-orange-50 text-orange-800 ring-orange-600/20',
     dotClass: 'bg-orange-500',
     rowAccentClass: 'border-l-2 border-l-orange-400',
@@ -68,7 +68,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   SEVERE: {
     label: 'Severe',
-    filterLabel: 'Severe · 61-90d',
+    filterLabel: 'Severe',
     chipClass: 'bg-red-50 text-red-700 ring-red-600/20',
     dotClass: 'bg-red-600',
     rowAccentClass: 'border-l-2 border-l-red-500',
@@ -81,7 +81,7 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
   },
   CRITICAL: {
     label: 'Critical',
-    filterLabel: 'Critical · 90d+',
+    filterLabel: 'Critical',
     chipClass: 'bg-red-900/10 text-red-900 ring-red-900/30',
     dotClass: 'bg-red-900',
     rowAccentClass: 'border-l-4 border-l-red-900',
@@ -105,6 +105,18 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
     mutedTextClass: 'text-violet-700/75',
     amountTextClass: 'text-violet-950',
   },
+};
+
+/**
+ * What puts a customer in each standing. The day band is only the start: the
+ * backend moves customers by how much they have paid (receivables.tier.ts).
+ */
+export const receivableTierHints: Partial<Record<ReceivableTier, string>> = {
+  CRITICAL: 'Over 90 days late (unless 75% or more paid), over 30 days late and never paid, or 61-90 days late with under 25% paid',
+  SEVERE: '61-90 days late with 25-74% paid, 31-60 days late with under 25% paid, or over 90 days late with 75% or more paid',
+  LATE: '31-60 days late with 25-74% paid, or 61-90 days late with 75% or more paid',
+  WATCH: 'Up to 30 days late, or 31-60 days late with 75% or more paid',
+  CURRENT: 'Nothing overdue; still owes on bills not yet due',
 };
 
 /** Fully paid customers are their own green group, never styled as Current. */

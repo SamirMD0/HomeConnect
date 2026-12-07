@@ -295,8 +295,9 @@ describe('receivables components', () => {
       />
     );
 
-    expect(html).toContain('Critical · 90d+');
-    expect(html).toContain('Watch · 1-30d');
+    expect(html).toContain('>Critical<');
+    expect(html).not.toContain('90d+');
+    expect(html).toContain('never paid');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('Only customers with a balance');
     expect(html).toContain('Include inactive customers');
