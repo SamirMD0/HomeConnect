@@ -1,0 +1,40 @@
+import { Prisma } from '@prisma/client';
+import { requireCurrentAdmin } from '../../lib/admin-verification';
+import { AppError, AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
+import { writeBranch, type BranchScope } from '../branches/branch-scope';
+import { todayInBusinessTimezone } from '../financial/domain/business-date';
+
+export type TreasuryTx = Prisma.TransactionClient;
+
+export async function treasuryActor(tx: TreasuryTx, userId: string, branchId: string) {
+  const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, username: true, fullName: true, role: true, isActive: true, deletedAt: true } });
+  if (!user || !user.isActive || user.deletedAt) throw new AuthenticationError('This account can no longer handle money');
+  if (!['ADMIN', 'EMPLOYEE', 'ACCOUNTANT'].includes(user.role)) throw new AuthorizationError();
+  const branch = await tx.branch.findUnique({ where: { id: branchId }, select: { isActive: true } });
+  if (!branch?.isActive) throw new NotFoundError('Active branch not found');
+  if (user.role !== 'ADMIN' && !(await tx.userBranchAccess.findUnique({ where: { userId_branchId: { userId, branchId } } }))) {
+    throw new AuthorizationError('You do not have access to this branch');
+  }
+  return user;
+}
+
+export type TreasuryActor = Awaited<ReturnType<typeof treasuryActor>>;
+
+export async function treasuryAdmin(tx: TreasuryTx, userId: string, action: string, recordId?: string) {
+  await requireCurrentAdmin(userId, { action, recordType: 'TREASURY', recordId, domainLabel: 'funds box changes' }, tx);
+}
+
+export function treasuryWriteBranch(scope: BranchScope) {
+  if (scope.mode === 'all') throw new AppError('Select one branch to handle money / اختر فرعًا واحدًا لإجراء حركة مالية', 409, 'BRANCH_SELECTION_REQUIRED');
+  return writeBranch(scope);
+}
+
+export function staffPaymentDate(actor: TreasuryActor, date: string) {
+  if (actor.role !== 'ADMIN' && date !== todayInBusinessTimezone()) {
+    throw new ValidationError('Staff payments must be dated today in the business timezone / يجب تسجيل دفعات الموظفين بتاريخ اليوم حسب توقيت المحل');
+  }
+}
+
+export function treasuryConcurrent(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('Cash box changed concurrently; retry the transaction', { code: 'P2034', clientVersion: Prisma.prismaVersion.client });
+}

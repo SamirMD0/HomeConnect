@@ -47,9 +47,9 @@ Files: new `backend/src/features/treasury/treasury.service.ts`, `treasury-money.
 
 Interfaces: `TreasuryService` consumes the caller's `Prisma.TransactionClient`; it never opens a second transaction. Posting input includes source identity/revision/direction, actor, branch, business date, currency, amount/rate/base USD, type and from/to boxes. Box balances and entries commit together; numbers come from a transactional branch/year/prefix counter.
 
-- [ ] Red/green tests for receipts, payments, transfers, exact USD/LBP, missing bank, rollback, source replay/fingerprint mismatch, gapless numbering and concurrent receipt CAS.
-- [ ] Implement lazy custody, active bank routing, current actor/grant checks, spendable balance including pending reservations and closed-date guards.
-- [ ] Verify that failure anywhere rolls back business transaction, entries, balance and numbering. Run touched tests/typecheck and commit.
+- [x] Red/green tests for receipts, payments, transfers, exact USD/LBP, missing bank, rollback, source replay/fingerprint mismatch, gapless numbering and concurrent receipt CAS.
+- [x] Implement lazy custody, active bank routing, current actor/grant checks, spendable balance including pending reservations and closed-date guards.
+- [x] Verify that failure anywhere rolls back business transaction, entries, balance and numbering. Run touched tests/typecheck and commit.
 
 ## Commit 3 — Money in and staff recording rights
 
