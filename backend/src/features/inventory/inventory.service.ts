@@ -179,6 +179,7 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
       }
       const result = await BranchStockService.change(tx, {
         productId, branchId, userId: user.userId, reason, note: input.note, movementType,
+        valuation:{kind:'AVERAGE'},
         auditIpAddress: user.pinConfirmed === true ? 'paired-phone' : context.ipAddress,
         ...(direction === 'COUNT' ? { targetQuantity: input.quantity } : { quantityChange: direction === 'ADD' ? input.quantity : -input.quantity, requireOpened: true }),
         // Queued legacy cloud deltas carry the old master expectation; their

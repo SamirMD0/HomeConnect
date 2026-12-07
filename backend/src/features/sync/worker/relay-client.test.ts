@@ -1,6 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkerRelay } from './relay-client';
 describe('branch stock rollout', () => {
+  it.each([{}, {branchStock: true}, {branchStock: true, inventoryCostUsd: false}, {branchStock: true, inventoryCostUsd: 'true'}])('strips costs from every entity until a relay explicitly supports them: %j', async reply => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(reply)));
+    const relay = new WorkerRelay('https://relay.example', 'secret', Date.now() + 120000, fetcher);
+    await relay.request('/capabilities');
+    await relay.request('/records', {records: [{entity: 'sales_order', data: {items: [{costUsd: '100', unitCostUsd: '100', quantity: 1}]}}]});
+    expect(JSON.parse((fetcher.mock.calls[1] as any)[1].body).records[0].data).toEqual({items: [{quantity: 1}]});
+  });
+  it('sends costs only after an affirmative inventoryCostUsd capability', async () => {
+    const fetcher = vi.fn(async () => new Response('{"branchStock":true,"inventoryCostUsd":true}'));
+    const relay = new WorkerRelay('https://relay.example', 'secret', Date.now() + 120000, fetcher);
+    await relay.request('/capabilities');
+    const record = {entity: 'sales_order', data: {items: [{costUsd: '100', quantity: 1}]}};
+    await relay.request('/snapshot/page', {records: [record]});
+    expect(JSON.parse((fetcher.mock.calls[1] as any)[1].body).records).toEqual([record]);
+  });
   const product = { stockQuantity: 14, unassignedQuantity: 2, inTransitQuantity: 3,
     branchQuantities: [{ branchId: 'a', quantity: 14 }], inventory: { recentMovements: [{ branchId: 'a', quantityAfter: 14 }] } };
   it.each([undefined, {}, { branchStock: false }])('new PC sends only legacy stock until an affirmative capability reply: %j', async reply => {

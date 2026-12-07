@@ -3,6 +3,23 @@ import { RelayStore } from './store';
 import type { RelayClient } from './client';
 import { recordsInput } from './inputs';
 describe('relay record visibility', () => {
+  it.each(['EMPLOYEE', 'ACCOUNTANT'])('strips costs from products, nested sale records and cached action results for %s, including a demoted admin', async role => {
+    const rows = ['product', 'sales_order'].map((entity, index) => ({entity, entityId: String(index), branchId: entity === 'product' ? null : 'a',
+      previousBranchIds: [], rev: BigInt(index + 1), op: 'upsert', minRole: null,
+      data: {id: String(index), stockQuantity: 1, averageCostUsd: '100', inventoryValueUsd: '100',
+        items: [{quantity: 1, costUsd: '100', unitCostUsd: '100', damagedLossUsd: '100'}]}}));
+    const tx = {relayWorker: {findUniqueOrThrow: async () => ({prunedThroughRev: 0n})},
+      $queryRaw: async () => rows.map(row => ({rev: row.rev, size: 100})), relayRecord: {findMany: async () => rows}};
+    const db = {$transaction: async (work: any) => work(tx), relayOutbox: {findMany: async () => [{id: 'action', type: 'return.create',
+      branchId: 'a', status: 'applied', result: {costUsd: '100', items: [{quantity: 1, unitCostUsd: '100'}]}, resolvedAt: new Date()}]}};
+    const store = new RelayStore(db as unknown as RelayClient);
+    const admin = await store.readRecords(['a'], '0', 500, {role: 'ADMIN'});
+    expect(admin.records[0].data).toHaveProperty('inventoryValueUsd', '100');
+    const projected = await store.readRecords(['a'], '0', 500, {role});
+    for (const record of projected.records) expect(record.data).toEqual({id: record.id, stockQuantity: 1, items: [{quantity: 1}]});
+    const results = await store.actionResults('device', ['action'], role, ['a']);
+    expect(results[0].result).toEqual({items: [{quantity: 1}]});
+  });
   it('fails closed for legacy workers that omit visibility on reports or users', () => {
     const record = {
       entity: 'report',

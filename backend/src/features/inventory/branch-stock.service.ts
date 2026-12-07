@@ -4,10 +4,14 @@ import { AppError, AuthorizationError, NotFoundError, ValidationError } from '..
 import { type BranchScope } from '../branches/branch-scope';
 import { assertIdempotentReplay, createIdempotencyFingerprint } from '../financial/infrastructure/idempotency';
 import { normalizeRequiredReason } from './inventory.validator';
+import { applyInventoryCost, type CostBasis, type CostValuation } from './inventory-cost';
 
 type Tx = Prisma.TransactionClient;
 interface StockActor { userId: string; productId: string; reason: string }
 export interface BranchStockChange extends StockActor {
+  /** Callers with a source cost pass PURCHASE or SAVED; legacy/manual callers
+   * retain the current-value share. LOCATION never changes valued units. */
+  valuation?: CostValuation;
   auditIpAddress?: string | null;
   branchId?: string | null;
   originalMovementId?: string;
@@ -87,6 +91,7 @@ export class BranchStockService {
     if (branchId === undefined) throw new ValidationError('A stock location is required');
     await this.assertAccess(tx, input.userId, branchId, Boolean(input.originalMovementId));
     if (adminTypes.has(input.movementType)) await requireCurrentAdmin(input.userId, { action: input.movementType, recordType: 'PRODUCT', recordId: input.productId, domainLabel: 'stock changes', ipAddress: input.auditIpAddress }, tx);
+    if (input.valuation?.kind === 'TRANSFER_LOSS') await requireCurrentAdmin(input.userId, { action: 'TRANSFER_LOSS', recordType: 'PRODUCT', recordId: input.productId }, tx);
     const product = await tx.product.findUnique({ where: { id: input.productId } });
     if (!product) throw new NotFoundError('Product not found');
     if (!product.trackStock) throw new ValidationError('Stock tracking is disabled for this product / تتبع المخزون غير مفعّل لهذا المنتج');
@@ -112,15 +117,24 @@ export class BranchStockService {
     const change = after - before;
     limit(product.stockQuantity + change);
     if (input.movementType === 'BRANCH_OPENING' && before !== 0) throw new ValidationError('Use a stock count to open a branch that already holds stock');
-    if (change === 0 && input.movementType !== 'OPENING_BALANCE') return { changed: false, movement: null, branchId, quantityBefore: before, quantityAfter: after };
+    const valuation = input.valuation ?? (input.originalMovementId ? { kind:'SAVED' as const, costUsd:null } : { kind:'AVERAGE' as const });
+    const cost = applyInventoryCost({ valuedQuantity:product.valuedQuantity, inventoryValueUsd:product.inventoryValueUsd, costBasis:product.costBasis as CostBasis },change,valuation);
+    if (change === 0 && input.movementType !== 'OPENING_BALANCE' && input.valuation?.kind !== 'TRANSFER_LOSS') return { changed: false, movement: null, branchId, quantityBefore: before, quantityAfter: after };
+    const costGuard = { inventoryValueUsd:product.inventoryValueUsd, valuedQuantity:product.valuedQuantity };
+    const costData = { inventoryValueUsd:cost.inventoryValueUsd, valuedQuantity:cost.valuedQuantity, averageCostUsd:cost.averageCostUsd, costBasis:cost.costBasis };
     if (branchId === null) {
-      const changed = await tx.product.updateMany({ where: { id: product.id, stockQuantity: product.stockQuantity, unassignedQuantity: before }, data: { unassignedQuantity: after, stockQuantity: product.stockQuantity + change } });
+      const changed = await tx.product.updateMany({ where: { id: product.id, stockQuantity: product.stockQuantity, unassignedQuantity: before, ...costGuard }, data: { unassignedQuantity: after, stockQuantity: product.stockQuantity + change, ...costData } });
       if (changed.count !== 1) throw conflict();
     } else {
       const changed = await tx.productBranchStock.updateMany({ where: { productId: product.id, branchId, quantity: before }, data: { quantity: after } });
       if (changed.count !== 1) throw conflict();
-      const total = await tx.product.updateMany({ where: { id: product.id, stockQuantity: product.stockQuantity }, data: { stockQuantity: product.stockQuantity + change } });
+      const total = await tx.product.updateMany({ where: { id: product.id, stockQuantity: product.stockQuantity, ...costGuard }, data: { stockQuantity: product.stockQuantity + change, ...costData } });
       if (total.count !== 1) throw conflict();
+    }
+    if (valuation.kind === 'TRANSFER_LOSS') {
+      if (!input.referenceId || branchId === null) throw new ValidationError('A transfer line and source branch are required for its loss');
+      await tx.inventoryCostAdjustment.create({data:{ productId:product.id,branchId,kind:'TRANSFER_LOSS',quantityDelta:-valuation.quantity,amountUsd:cost.costUsd,costBasis:cost.movementCostBasis,referenceId:input.referenceId,reason,createdById:input.userId }});
+      return { changed:true,movement:null,branchId,quantityBefore:before,quantityAfter:after };
     }
     // New null-branch rows have dedicated types; old history remains distinguishable.
     const movementType = branchId === null
@@ -129,11 +143,12 @@ export class BranchStockService {
     const movement = await tx.stockMovement.create({ data: {
       productId: product.id, branchId, movementType, quantityChange: change, quantityBefore: before, quantityAfter: after,
       reason, note: input.note ?? null, referenceType: input.referenceType ?? null, referenceId: input.referenceId ?? null, createdById: input.userId,
+      unitCostUsd:cost.unitCostUsd, costUsd:cost.costUsd, costBasis:cost.movementCostBasis,
     } });
     return { changed: true, movement, branchId, quantityBefore: before, quantityAfter: after };
   }
 
-  private static async openOnArrival(tx: Tx, product: { id: string; stockQuantity: number }, branchId: string, userId: string, arrivedAt = new Date()) {
+  private static async openOnArrival(tx: Tx, product: { id: string; stockQuantity: number; costBasis:string }, branchId: string, userId: string, arrivedAt = new Date()) {
     if (!Number.isFinite(arrivedAt.getTime()) || arrivedAt.getTime() > Date.now()) throw new ValidationError('A branch arrival cannot be in the future');
     // Serialize first openings across branches. The zero opening describes the
     // empty shelf before this authorized arrival; it never adds goods itself.
@@ -142,7 +157,7 @@ export class BranchStockService {
     const opened = await tx.productBranchStock.updateMany({ where: { productId: product.id, branchId, quantity: 0, openedAt: null }, data: { openedAt: arrivedAt, openedById: userId } });
     if (opened.count !== 1) throw conflict();
     if (!await tx.stockMovement.findFirst({ where: { productId: product.id, movementType: 'OPENING_BALANCE' } })) {
-      await tx.stockMovement.create({ data: { productId: product.id, branchId, movementType: 'OPENING_BALANCE', quantityChange: 0, quantityBefore: 0, quantityAfter: 0, reason: 'Empty branch opened by incoming goods / افتتاح فرع فارغ عند وصول البضاعة', referenceType: 'AUTO_BRANCH_OPENING', createdById: userId, createdAt: arrivedAt } });
+      await tx.stockMovement.create({ data: { productId: product.id, branchId, movementType: 'OPENING_BALANCE', quantityChange: 0, quantityBefore: 0, quantityAfter: 0, unitCostUsd:0,costUsd:0,costBasis:product.costBasis,reason: 'Empty branch opened by incoming goods / افتتاح فرع فارغ عند وصول البضاعة', referenceType: 'AUTO_BRANCH_OPENING', createdById: userId, createdAt: arrivedAt } });
     }
     return arrivedAt;
   }
@@ -164,7 +179,7 @@ export class BranchStockService {
     if (opened.count !== 1) throw conflict();
     const first = !await tx.stockMovement.findFirst({ where: { productId: input.productId, movementType: 'OPENING_BALANCE' } });
     if (!product.trackStock) await tx.product.update({ where: { id: product.id }, data: { trackStock: true } });
-    return this.change(tx, { ...input, targetQuantity: input.quantity, movementType: first ? 'OPENING_BALANCE' : 'BRANCH_OPENING', opening: true });
+    return this.change(tx, { ...input, targetQuantity: input.quantity, movementType: first ? 'OPENING_BALANCE' : 'BRANCH_OPENING', opening: true,valuation:{kind:'AVERAGE'} });
   }
 
   static async replay<T>(tx: Tx, key: string, userId: string, payload: unknown, work: () => Promise<T>): Promise<T> {
@@ -184,8 +199,8 @@ export class BranchStockService {
     await this.assertAccess(tx, input.userId, input.branchId);
     await requireCurrentAdmin(input.userId, { action: 'PLACE_UNASSIGNED_STOCK', recordType: 'PRODUCT', recordId: input.productId }, tx);
     return this.replay(tx, input.idempotencyKey, input.userId, input, async () => {
-      const out = await this.change(tx, { ...input, branchId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_REMOVE', referenceType: 'STOCK_PLACEMENT' });
-      const into = await this.change(tx, { ...input, quantityChange: input.quantity, movementType: 'STOCK_PLACEMENT', referenceType: 'STOCK_PLACEMENT' });
+      const out = await this.change(tx, { ...input, branchId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_REMOVE', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
+      const into = await this.change(tx, { ...input, quantityChange: input.quantity, movementType: 'STOCK_PLACEMENT', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
       await tx.productBranchStock.updateMany({ where: { productId: input.productId, branchId: input.branchId, openedAt: null }, data: { openedAt: new Date(), openedById: input.userId } });
       return { out, into };
     });
@@ -194,6 +209,6 @@ export class BranchStockService {
   static async writeOff(tx: Tx, input: StockActor & { quantity: number; idempotencyKey: string }) {
     if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw new ValidationError('Quantity must be greater than zero');
     await requireCurrentAdmin(input.userId, { action: 'WRITE_OFF_UNASSIGNED_STOCK', recordType: 'PRODUCT', recordId: input.productId }, tx);
-    return this.replay(tx, input.idempotencyKey, input.userId, input, () => this.change(tx, { ...input, branchId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_WRITE_OFF' }));
+    return this.replay(tx, input.idempotencyKey, input.userId, input, () => this.change(tx, { ...input, branchId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_WRITE_OFF',valuation:{kind:'AVERAGE'} }));
   }
 }

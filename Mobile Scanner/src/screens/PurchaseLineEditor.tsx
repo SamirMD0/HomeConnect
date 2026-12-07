@@ -77,7 +77,7 @@ export function PurchaseLineEditor({
 
   const update = (values: Partial<PurchaseLineDraft>) => onChange({ ...line, ...values });
   const select = (product: PurchaseProduct) => {
-    update({ product, unitPrice: line.unitPrice || product.pricing?.costPrice || '' });
+    update({ product, unitPrice: line.unitPrice || '' });
     setPickerOpen(false);
   };
 

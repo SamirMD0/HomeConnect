@@ -23,6 +23,12 @@ export interface UpdateProductFeaturesInput {
 }
 
 export interface Product {
+  /** Admin-only USD inventory snapshots; omitted for staff and older servers. */
+  averageCostUsd?: string | null;
+  inventoryValueUsd?: string;
+  valuedQuantity?: number;
+  costBasis?: 'ACTUAL' | 'ESTIMATED' | 'MISSING';
+  costPrice?: string | null;
   id: string;
   sku: string;
   name: string;

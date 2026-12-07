@@ -3,17 +3,24 @@ import { REPORT_CATALOG } from '@shared/report-catalog';
 import { cachedFigure, pinnedReports, reportName, reportSections, reportTitle, searchReports, sentenceCase, tileTitle } from './reports-hub';
 
 describe('reports hub', () => {
+  it('keeps inventory cost and profit views off the phone, including search', () => {
+    const visible = reportSections().flatMap(section => section.reports.map(report => report.id));
+    for (const id of ['profit', 'inventory-valuation', 'product-cost-changes']) expect(visible).not.toContain(id);
+    expect(searchReports('profit')).toEqual([]);
+    expect(searchReports('valuation')).toEqual([]);
+    expect(cachedFigure('profit', {costOfGoods: '100', grossProfit: '900'})).toBeUndefined();
+  });
   it('groups the plan picks first and keeps every catalog report somewhere', () => {
     const sections = reportSections();
     expect(sections.map((section) => section.key)).toEqual(['sales', 'money', 'customers', 'suppliers', 'stock', 'more']);
     const ids = (key: string) => sections.find((section) => section.key === key)!.reports.map((report) => report.id);
-    expect(ids('sales').slice(0, 5)).toEqual(['sales-summary', 'sales-by-product', 'sales-by-customer', 'profit', 'monthly-review']);
+    expect(ids('sales').slice(0, 4)).toEqual(['sales-summary', 'sales-by-product', 'sales-by-customer', 'monthly-review']);
     expect(ids('money').slice(0, 2)).toEqual(['cash-flow', 'customer-payments']);
-    expect(ids('stock').slice(0, 2)).toEqual(['inventory-valuation', 'low-stock']);
+    expect(ids('stock').slice(0, 1)).toEqual(['low-stock']);
     expect(ids('suppliers')).toContain('supplier-aging');
     const all = sections.flatMap((section) => section.reports.map((report) => report.id));
     expect(new Set(all).size).toBe(all.length);
-    expect(all.length).toBe(REPORT_CATALOG.length);
+    expect([...all].sort()).toEqual(REPORT_CATALOG.filter(report => !['profit', 'inventory-valuation', 'product-cost-changes'].includes(report.id)).map(report => report.id).sort());
   });
 
   it('pins the same four reports as Home, all real catalog ids', () => {

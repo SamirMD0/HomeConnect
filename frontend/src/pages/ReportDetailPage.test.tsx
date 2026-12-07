@@ -29,6 +29,41 @@ const populated = {
 };
 
 describe('Report detail page', () => {
+  it('discloses saved and estimated costs with losses shown separately', () => {
+    rows.value = withRows({netSales: '2200.00', costOfGoods: '1540.00', grossProfit: '660.00', costBasis: 'MIXED', estimatedLineCount: 1, estimatedSalesValue: '1000.00'}, [], {
+      currency: 'USD', costBasis: 'MIXED', branchScope: {mode: 'all', branchIds: ['b'], includeUnassigned: true},
+      losses: {currency: 'USD', totalLossUsd: '30.00', estimatedLineCount: 0, rows: [{id: 'loss', kind: 'DAMAGED_RETURN_LOSS', amountUsd: '30.00', costBasis: 'ACTUAL'}]},
+    });
+    const html = render('profit');
+    expect(html).toContain('Mixed');
+    expect(html).toContain('Estimated sale lines');
+    expect(html).toContain('$1,000.00');
+    expect(html).toContain('Losses');
+    expect(html).toContain('$30.00');
+    expect(html).toContain('الخسائر');
+    expect(html).toContain('USD');
+    expect(html).toContain('All branches');
+    expect(html).toContain('Unassigned');
+  });
+
+  it('discloses in-transit value, missing costs and unknown potential profit', () => {
+    rows.value = withRows({inTransitValue: '608.00', totalInventoryValue: '6180.00', potentialProfit: null, costBasis: 'MIXED'}, [], {
+      currency: 'USD', costBasis: 'MIXED', branchScope: {mode: 'all', branchIds: ['b']},
+      missingCostProducts: [{id: 'missing', name: 'Made-up heater'}],
+      inTransit: [{productId: 'p', product: {name: 'Made-up fridge'}, quantity: 2, stockValue: '608.00', costBasis: 'ACTUAL', transfer: {id: 't', number: 'TR-DEMO', fromBranch: {name: 'Demo A'}, toBranch: {name: 'Demo B'}}}],
+    });
+    const html = render('inventory-valuation');
+    for (const value of ['Missing costs', 'Made-up heater', 'Made-up fridge', '$608.00', '$6,180.00', 'TR-DEMO', 'تكاليف غير معروفة']) expect(html).toContain(value);
+    expect(html).not.toContain('$—');
+  });
+
+  it('shows owed now separately from amounts at sale', () => {
+    rows.value = withRows({customerCount: 1, paid: '200', stillOwed: '800', owedNow: '300'}, [{customer: {id: 'c', name: 'Made-up customer'}, paid: '200', stillOwed: '800', owedNow: '300'}]);
+    const html = render('sales-by-customer');
+    for (const label of ['Paid at sale', 'Owed at sale', 'Owed now', '$300.00']) expect(html).toContain(label);
+    expect(html).not.toContain('Still owed');
+  });
+
   beforeEach(() => {
     auth.user = { role: 'ADMIN' };
     rows.value = populated;
@@ -227,9 +262,9 @@ describe('Report detail page — ERP reports', () => {
   });
 });
 
-function withRows(summary: Record<string, unknown>, tableRows: unknown[]) {
+function withRows(summary: Record<string, unknown>, tableRows: unknown[], extra: Record<string, unknown> = {}) {
   return {
-    data: { meta, data: { summary, rows: tableRows } },
+    data: { meta, data: { summary, rows: tableRows, ...extra } },
     isLoading: false, isError: false, isFetching: false, refetch: vi.fn(),
   };
 }

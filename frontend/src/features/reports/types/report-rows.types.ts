@@ -1,4 +1,5 @@
 import type { MonthlyReviewMeta, MonthlyReviewQuery } from './monthly-review.types';
+import type { InventoryLossReport } from './inventory-cost.types';
 
 export type ReportSlice =
   | 'collections-follow-up'
@@ -15,7 +16,10 @@ export type ReportSlice =
 
 export interface ReportRowsEnvelope<Row = ReportRow> {
   meta: MonthlyReviewMeta;
-  data: { summary: Record<string, string | number | boolean | Record<string, unknown>>; rows: Row[]; inTransit?: Array<{ productId: string; product: { name: string; sku: string }; quantity: number; transfer: { id: string; number: string; fromBranch: { name: string }; toBranch: { name: string } } }>; operationalSnapshot?: boolean; categorySource?: 'CURRENT_CATALOGUE' };
+  data: { summary: Record<string, string | number | boolean | Record<string, unknown>>; rows: Row[];
+    currency?: 'USD'; costBasis?: string; branchScope?: {mode: string; branchIds: string[]; includeUnassigned?: boolean};
+    losses?: InventoryLossReport; missingCostProducts?: Array<{id: string; name: string; sku: string}>;
+    inTransit?: Array<{ productId: string; product: { name: string; sku: string }; quantity: number; stockValue?: string | null; costBasis?: string; transfer: { id: string; number: string; fromBranch: { name: string }; toBranch: { name: string } } }>; operationalSnapshot?: boolean; categorySource?: 'CURRENT_CATALOGUE' };
 }
 
 export interface NamedParty { id: string; name: string; phone?: string; companyName?: string | null }

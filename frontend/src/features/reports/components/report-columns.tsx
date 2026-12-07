@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import type { ReportRow, ReportSlice } from '../types/report-rows.types';
+import { CostBasisBadge } from '../../inventory/components/CostBasisBadge';
 
 /**
  * Column and summary definitions for every row-level report slice.
@@ -67,11 +68,11 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
   if (slice === 'profit') return [
     ...productColumns(), count('Net units', 'netUnits'), money('Net sales (ex VAT)', 'netSales'),
     nullableMoney('Unit cost', 'unitCost'), nullableMoney('Cost of goods', 'costOfGoods'),
-    nullableMoney('Gross profit', 'grossProfit'), marginColumn(),
+    nullableMoney('Gross profit', 'grossProfit'), marginColumn(), costBasisColumn(),
   ];
   if (slice === 'sales-by-customer') return [
     partyLink('Customer', 'customer', '/customers/'), nestedText('Phone', 'customer', 'phone'),
-    count('Orders', 'orderCount'), money('Sales', 'sales'), money('Paid', 'paid'), money('Still owed', 'stillOwed'),
+    count('Orders', 'orderCount'), money('Sales', 'sales'), money('Paid at sale', 'paid'), money('Owed at sale', 'stillOwed'), money('Owed now', 'owedNow'),
     { label: 'Share of sales', numeric: true, render: (row) => { const v = record(row).shareOfSales; return v == null ? '—' : `${String(v)}%`; } },
     text('Last order', 'lastOrderDate'),
   ];
@@ -82,7 +83,7 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
   ];
   if (slice === 'inventory-valuation') return [
     text('Branch / location', 'branchName'), ...productColumns(), count('On hand', 'onHand'), nullableMoney('Unit cost', 'unitCost'),
-    nullableMoney('Stock value (cost)', 'stockValue'), nullableMoney('Unit price', 'unitPrice'), nullableMoney('Retail value', 'retailValue'),
+    nullableMoney('Stock value (cost)', 'stockValue'), nullableMoney('Unit price', 'unitPrice'), nullableMoney('Retail value', 'retailValue'), costBasisColumn(),
   ];
   if (slice === 'inventory-low-stock') return [
     ...productColumns(), count('On hand', 'onHand'), count('Reorder level', 'reorderLevel'),
@@ -257,16 +258,16 @@ export function summariesFor(
     'sales-summary': [['Orders', 'orderCount'], ['Gross sales', 'grossSales', true], ['Returns', 'returns', true], ['Net sales', 'netSales', true], ['Collected', 'collected', true], ['Left unpaid', 'leftUnpaid', true], ['Average order', 'averageOrder', true]],
     'sales-by-product': [['Products sold', 'productCount'], ['Units sold', 'unitsSold'], ['Sales (ex VAT)', 'salesExVat', true], ['VAT', 'vat', true], ['Returns', 'returns', true], ['Net sales', 'netSales', true]],
     profit: [['Net sales (ex VAT)', 'netSales', true], ['Cost of goods', 'costOfGoods', true], ['Gross profit', 'grossProfit', true], ['Margin %', 'marginPercent'], ['Products without a cost', 'productsWithoutCost']],
-    'sales-by-customer': [['Customers', 'customerCount'], ['Orders', 'orderCount'], ['Sales', 'sales', true], ['Paid', 'paid', true], ['Still owed', 'stillOwed', true]],
+    'sales-by-customer': [['Customers', 'customerCount'], ['Orders', 'orderCount'], ['Sales', 'sales', true], ['Paid at sale', 'paid', true], ['Owed at sale', 'stillOwed', true], ['Owed now', 'owedNow', true]],
     'cash-flow': [['Money in', 'moneyIn', true], ['Money out', 'moneyOut', true], ['Net cash flow', 'netCashFlow', true], ['Paid to suppliers', 'supplierPayments', true], ['Refunded to customers', 'customerRefunds', true]],
-    'inventory-valuation': [['Products in stock', 'productCount'], ['Units on hand', 'unitsOnHand'], ['In transit (outside on-hand)', 'inTransitUnits'], ['Stock value (cost)', 'stockValue', true], ['Retail value', 'retailValue', true], ['Potential profit', 'potentialProfit', true], ['Products without a cost', 'productsWithoutCost']],
+    'inventory-valuation': [['Products in stock', 'productCount'], ['Units on hand', 'unitsOnHand'], ['In transit (outside on-hand)', 'inTransitUnits'], ['Stock value (cost)', 'stockValue', true], ['In-transit value', 'inTransitValue', true], ['Total inventory value', 'totalInventoryValue', true], ['Retail value', 'retailValue', true], ['Potential profit', 'potentialProfit', true], ['Products without a cost', 'productsWithoutCost']],
     'inventory-low-stock': [['Products to reorder', 'count'], ['Out of stock', 'outOfStock'], ['Suggested units', 'suggestedUnits'], ['Estimated cost', 'estimatedCost', true]],
     'suppliers-paid': [['Suppliers paid', 'count'], ['Payments', 'paymentCount'], ['Paid', 'paid', true], ['New bills', 'billed', true], ['Still owed', 'closingBalance', true]],
     'suppliers-not-paid': [['Suppliers not paid', 'count'], ['Owed at start', 'openingBalance', true], ['New bills', 'billed', true], ['Still owed', 'closingBalance', true]],
     'suppliers-financial-integrity': [['Suppliers checked', 'count'], ['OK', 'ok'], ['Mismatches', 'mismatches'], ['Reported', 'reportedTotal', true], ['Independent', 'independentTotal', true], ['Difference', 'difference', true]],
   };
   return (definitions[slice] ?? []).map(([label, key, moneyValue]) => ({
-    label, value: String(summary[key] ?? '0'), money: Boolean(moneyValue),
+    label, value: String(summary[key] ?? (slice === 'profit' || slice === 'inventory-valuation' ? '—' : '0')), money: Boolean(moneyValue),
   }));
 }
 
@@ -312,6 +313,10 @@ export const RISK_LABELS: Record<string, string> = {
 };
 
 function record(row: ReportRow) { return row as unknown as Record<string, unknown>; }
+
+function costBasisColumn(): ReportColumn {
+  return {label: 'Cost basis', render: row => <CostBasisBadge basis={String(record(row).costBasis ?? '')} />};
+}
 
 function display(value: unknown) {
   if (value === null || value === undefined || value === '') return '—';

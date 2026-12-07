@@ -1,4 +1,4 @@
-import { deviceStockProjection } from '../../../shared/branch-stock-projection';
+import { deviceStockProjection, projectCostVisibility } from '../../../shared/branch-stock-projection';
 import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox } from './client';
 import { RelayError } from './errors';
 import { estimateUsage } from './usage-estimate';
@@ -163,7 +163,7 @@ export class RelayStore {
     const records=[];let bytes=0;
     for(const {entityId,previousBranchIds,...row} of rows){
       const visible=(row.branchId===null||branchIds.includes(row.branchId))&&(row.minRole!=='ADMIN'||options.role==='ADMIN');
-      const record={...row,id:entityId,rev:row.rev.toString(),op:visible?row.op:'delete',data:visible?(row.entity==='product'?deviceStockProjection(row.data,branchIds,options.role??'EMPLOYEE'):row.data):null};
+      const record={...row,id:entityId,rev:row.rev.toString(),op:visible?row.op:'delete',data:visible?(row.entity==='product'?deviceStockProjection(row.data,branchIds,options.role??'EMPLOYEE'):projectCostVisibility(row.data,options.role)):null};
       const size=Buffer.byteLength(JSON.stringify(record),'utf8');
       if(records.length>=limit||records.length>0&&bytes+size>PAGE_BYTES)break;
       records.push(record);bytes+=size;
@@ -309,6 +309,7 @@ export class RelayStore {
           item = { ...row, result: { code: refusal.code, message: refusal.message } };
         } else item = { ...row, status: 'refused', result: { code: 'FORBIDDEN', message: 'Only administrators can view this result.' } };
       }
+      item = projectCostVisibility(item, role);
       const size=Buffer.byteLength(JSON.stringify(item),'utf8');if(result.length&&bytes+size>1792*1024)continue;
       result.push(item);bytes+=size;
     }

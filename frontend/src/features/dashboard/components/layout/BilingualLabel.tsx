@@ -4,8 +4,8 @@ import type { BilingualText } from '../../config/dashboard-labels';
 /** Reports are English-only; the dashboard keeps its bilingual labels. */
 const EnglishOnlyContext = createContext(false);
 
-export function EnglishOnlyLabels({ children }: { children: ReactNode }) {
-  return <EnglishOnlyContext.Provider value>{children}</EnglishOnlyContext.Provider>;
+export function EnglishOnlyLabels({ children, englishOnly = true }: { children: ReactNode; englishOnly?: boolean }) {
+  return <EnglishOnlyContext.Provider value={englishOnly}>{children}</EnglishOnlyContext.Provider>;
 }
 
 export function BilingualLabel({ label, compact = false }: { label: BilingualText; compact?: boolean }) {

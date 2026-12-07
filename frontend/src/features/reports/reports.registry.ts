@@ -73,7 +73,7 @@ export const reportDefinitions: ReportDefinition[] = [
   {
     id: 'sales-by-customer',
     title: 'Sales by Customer',
-    description: 'Orders, sales, payments and the balance still owed for each customer, with their share of total sales.',
+    description: 'Sales by customer with paid and owed amounts at sale, plus the linked balance owed now.',
     icon: Users,
     category: 'sales',
     kind: 'rows',
@@ -91,7 +91,7 @@ export const reportDefinitions: ReportDefinition[] = [
   {
     id: 'profit',
     title: 'Gross Profit',
-    description: 'Net sales minus cost of goods for each product, with margin. Uses each product\'s current cost price.',
+    description: 'Net sales minus cost of goods for each product, with margin. Uses saved sale costs; old sales are marked estimated.',
     icon: PiggyBank,
     category: 'finance',
     kind: 'rows',

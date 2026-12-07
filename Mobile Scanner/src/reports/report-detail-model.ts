@@ -1,5 +1,6 @@
 import { cellFor, type ReportColumnSpec } from '@shared/report-columns';
 import { formatMoney } from '@shared/money-format';
+import { isPhoneCostReport } from '@shared/report-catalog';
 import { displayDate } from '../kit/dates';
 
 /**
@@ -36,6 +37,7 @@ const donuts: Record<string, { party: string; key: string; title: string }> = {
 const DONUT_SLICES = 5;
 
 export function chartFor(slice: string, rows: Row[] | undefined, summary: Row | undefined): ChartSpec | null {
+  if (isPhoneCostReport(slice)) return null;
   if (slice === 'customers-aging') {
     const buckets = Array.isArray(summary?.buckets) ? (summary!.buckets as Row[]) : [];
     if (!buckets.length) return null;
@@ -194,7 +196,7 @@ const columnPriority: Record<string, string[]> = {
   'suppliers-paid': ['Supplier', 'Paid', 'Owed now', 'New bills', 'Payments', 'Owed at start', 'Credits', 'Last payment'],
   'suppliers-not-paid': ['Supplier', 'Owed now', 'Owed at start', 'New bills', 'Credits', 'Paid', 'Last payment'],
   'sales-by-product': ['Product', 'Net sales', 'Units sold', 'Sales (ex VAT)', 'Returned', 'Returns', 'VAT', 'Avg price'],
-  'sales-by-customer': ['Customer', 'Sales', 'Still owed', 'Paid', 'Orders', 'Share of sales', 'Last order'],
+  'sales-by-customer': ['Customer', 'Sales', 'Owed now', 'Owed at sale', 'Paid at sale', 'Orders', 'Share of sales', 'Last order'],
   'customers-payments': ['Customer', 'Amount', 'Date', 'Method'],
   'inventory-low-stock': ['Product', 'On hand', 'Suggested order', 'Reorder level', 'Status', 'Sold in period', 'Estimated cost'],
   'inventory-valuation': ['Product', 'Stock value (cost)', 'On hand', 'Retail value', 'Unit cost', 'Unit price'],

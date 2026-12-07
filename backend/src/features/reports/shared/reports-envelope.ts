@@ -2,6 +2,7 @@ import type { BusinessDate } from '../../financial';
 import type { ReportsPeriodPreset } from './reports-period';
 
 export interface ReportsMeta {
+  branchScope?: import('../../branches/branch-scope').BranchScope;
   from: BusinessDate;
   to: BusinessDate;
   previousFrom: BusinessDate;

@@ -11,6 +11,7 @@ import { todayInBusinessTimezone } from '../../financial';
 import { InventoryService } from '../../inventory/inventory.service';
 import { ReportsMetricsService } from '../metrics/reports-metrics.service';
 import { resolveReportsPeriod } from '../shared/reports-period';
+import { getPeriodProfit } from '../shared/period-profit';
 import { buildCsv } from '../shared/csv';
 import type { MonthlyReviewEnvelope } from './monthly-review.types';
 import type { MonthlyReviewQueryInput } from './monthly-review.validator';
@@ -42,7 +43,7 @@ export class MonthlyReviewService {
       includeArchived: false,
     }, businessDate);
 
-    const [monthEnd, metrics, customer, supplier, sales, inventory, risk] = await Promise.all([
+    const [monthEnd, metrics, customer, supplier, sales, inventory, risk, profit] = await Promise.all([
       MonthEndService.get({ from: period.from, to: period.to }, scope),
       ReportsMetricsService.get(period, scope),
       CustomerAnalyticsService.get(dashboardRange, {
@@ -58,6 +59,7 @@ export class MonthlyReviewService {
         includeAdminData: true,
         businessDate,
       }, scope),
+      getPeriodProfit(period, scope),
     ]);
 
     return {
@@ -69,10 +71,12 @@ export class MonthlyReviewService {
         preset: period.preset,
         generatedAt,
         currency: 'USD',
+        branchScope: {...scope},
       },
       data: {
         sales: {
           ...metrics.sales,
+          profit,
           salesByDay: sales.salesByDay,
           paymentStatusDistribution: sales.paymentStatusDistribution,
           fulfillmentStatusDistribution: sales.fulfillmentStatusDistribution,
@@ -108,6 +112,12 @@ export class MonthlyReviewService {
     const { sales, customers, suppliers, inventory, risk } = report.data;
     const rows = [
       ['Sales', 'Orders', sales.orderCount],
+      ['Profit (USD)', 'Cost of goods', sales.profit.costOfGoods],
+      ['Profit (USD)', 'Gross profit', sales.profit.grossProfit],
+      ['Profit (USD)', 'Cost basis', sales.profit.costBasis],
+      ['Profit (USD)', 'Estimated lines', sales.profit.estimatedLineCount],
+      ['Profit (USD)', 'Estimated sales value', sales.profit.estimatedSalesValue],
+      ['Losses (USD)', 'Total losses', sales.profit.losses.totalLossUsd],
       ['Sales', 'Total sales', sales.totalAmount],
       ['Sales', 'Returns', sales.returnsAmount],
       ['Sales', 'Net sales', sales.netSalesAmount],

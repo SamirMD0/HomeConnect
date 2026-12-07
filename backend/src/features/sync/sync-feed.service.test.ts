@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@prisma/client';
 
 const mocks = vi.hoisted(() => ({
   db: {
@@ -46,11 +47,13 @@ describe('sync feed', () => {
     expect(mocks.financialSummary).toHaveBeenCalledWith('c', {
       includeCancelled: false, includePayments: false, debtLimit: 100, planLimit: 100, paymentLimit: 20,
     });
-    expect(feed.records[1]).toMatchObject({ data: { inventory } });
+    expect(feed.records[1]).toMatchObject({ data: { inventory, averageCostUsd: '100.000000', inventoryValueUsd: '700.000000', valuedQuantity: 7, costBasis: 'ACTUAL' } });
   });
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.db.product.findUniqueOrThrow.mockResolvedValue({ unassignedQuantity: 0, lowStockThreshold: 1, branchStock: [{ branchId: 'branch-a', quantity: 7, openedAt: new Date(), branch: { name: 'A' } }] });
+    mocks.db.product.findUniqueOrThrow.mockResolvedValue({ unassignedQuantity: 0, lowStockThreshold: 1,
+      valuedQuantity: 7, inventoryValueUsd: new Prisma.Decimal('700'), averageCostUsd: new Prisma.Decimal('100'), costBasis: 'ACTUAL',
+      branchStock: [{ branchId: 'branch-a', quantity: 7, openedAt: new Date(), branch: { name: 'A' } }] });
     mocks.db.stockTransferLine.aggregate.mockResolvedValue({ _sum: { quantity: 0 } });
     mocks.db.$transaction.mockImplementation(async operation => operation(mocks.db));
     mocks.db.syncChange.findMany.mockResolvedValue([]);

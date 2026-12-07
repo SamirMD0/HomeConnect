@@ -32,7 +32,7 @@ database('one branch stock writer', () => {
 
   async function product(unassigned = 0): Promise<string> {
     const id = randomUUID();
-    await db.product.create({ data: { id, sku: id, name: 'Made-up stock product', model: 'P2A', trackStock: true, stockQuantity: unassigned, unassignedQuantity: unassigned, unassignedStartingQuantity: unassigned, createdById: admin } });
+    await db.product.create({ data: { id, sku: id, name: 'Made-up stock product', model: 'P2A', trackStock: true, stockQuantity: unassigned, valuedQuantity: unassigned, averageCostUsd: unassigned ? 0 : null, unassignedQuantity: unassigned, unassignedStartingQuantity: unassigned, createdById: admin } });
     return id;
   }
   async function writer() { return (await import('./branch-stock.service.js')).BranchStockService; }

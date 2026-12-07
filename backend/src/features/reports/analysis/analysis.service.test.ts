@@ -13,6 +13,7 @@ import { AnalysisService } from './analysis.service';
 const options = { businessDate: '2026-08-17', generatedAt: new Date('2026-08-17T09:00:00.000Z') };
 
 function envelope(overrides: {
+  profit?: {costOfGoods: string; grossProfit: string; costBasis: string; estimatedLineCount: number; estimatedSalesValue: string};
   sales?: Partial<{ orderCount: number; totalAmount: string; paidAmount: string; unpaidAmount: string }>;
   customerMovement?: Partial<{ newAmount: string; collected: string; closing: string }>;
   supplierMovement?: Partial<{ newAmount: string; collected: string; closing: string }>;
@@ -22,7 +23,9 @@ function envelope(overrides: {
   return {
     meta: { from: '2026-08-01', to: '2026-08-17', previousFrom: '2026-07-15', previousTo: '2026-07-31', preset: 'thisMonth', generatedAt: '', currency: 'USD' },
     data: {
-      sales: { orderCount: 0, totalAmount: '0.00', paidAmount: '0.00', unpaidAmount: '0.00', averageOrderValue: '0.00', ...overrides.sales },
+      sales: { orderCount: 0, totalAmount: '0.00', paidAmount: '0.00', unpaidAmount: '0.00', averageOrderValue: '0.00', ...overrides.sales,
+        profit: {currency: 'USD', netSales: '0.00', costOfGoods: '0.00', grossProfit: '0.00', costBasis: 'ACTUAL', estimatedLineCount: 0,
+          estimatedSalesValue: '0.00', productsWithoutCost: 0, losses: {currency: 'USD', totalLossUsd: '0.00', estimatedLineCount: 0, rows: []}, ...overrides.profit}},
       customers: {
         movement: { opening: '0.00', newAmount: '0.00', collected: '0.00', adjustments: '0.00', closing: '0.00', reconciled: true, ...overrides.customerMovement },
         operationalSnapshot: { generatedAt: '', ageDistribution: [], topDebtors: overrides.topDebtors ?? [] },
@@ -43,6 +46,15 @@ function envelope(overrides: {
 }
 
 describe('AnalysisService', () => {
+  it('compares saved COGS and profit and retains estimated flags and separate losses', async () => {
+    const current = envelope({profit: {costOfGoods: '200.00', grossProfit: '500.00', costBasis: 'MIXED', estimatedLineCount: 1, estimatedSalesValue: '100.00'}});
+    const previous = envelope({profit: {costOfGoods: '100.00', grossProfit: '300.00', costBasis: 'ACTUAL', estimatedLineCount: 0, estimatedSalesValue: '0.00'}});
+    review.get.mockResolvedValueOnce(current).mockResolvedValueOnce(previous);
+    const report = await AnalysisService.get({period: 'thisMonth'}, options, phase3cScope);
+    expect(report.data.profit).toMatchObject({current: current.data.sales.profit,
+      grossProfit: {current: '500.00', previous: '300.00', change: '200.00'},
+      costOfGoods: {current: '200.00', previous: '100.00', change: '100.00'}});
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     repository.receivedQuantityTotal.mockResolvedValue({ units: 0, lines: 0 });

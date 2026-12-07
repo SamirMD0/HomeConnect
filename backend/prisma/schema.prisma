@@ -403,6 +403,8 @@ enum RepairStatus {
 }
 
 model User {
+  inventoryCostAdjustments InventoryCostAdjustment[]
+  recoveredReturnItems SalesReturnItem[] @relation("DamagedReturnRecoveredBy")
   collectionFollowUpsCreated CollectionFollowUp[] @relation("FollowUpCreator")
   collectionFollowUpsVoided CollectionFollowUp[] @relation("FollowUpVoider")
   paymentPromisesCreated PaymentPromise[]
@@ -500,6 +502,7 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  inventoryCostAdjustments InventoryCostAdjustment[]
   collectionFollowUps CollectionFollowUp[]
   paymentPromises PaymentPromise[]
   transfersFrom StockTransfer[] @relation("TransferFrom")
@@ -1034,6 +1037,13 @@ model Category {
 }
 
 model Product {
+  averageCostUsd Decimal? @db.Decimal(18, 6)
+  valuedQuantity Int @default(0)
+  inventoryValueUsd Decimal @default(0) @db.Decimal(18, 6)
+  costBasis String @default("MISSING")
+  costStartingValueUsd Decimal @default(0) @db.Decimal(18, 6)
+  costBackfilledAt DateTime @default(now())
+  costAdjustments InventoryCostAdjustment[]
   transferLines StockTransferLine[]
   unassignedQuantity Int @default(0)
   unassignedStartingQuantity Int @default(0)
@@ -1188,6 +1198,30 @@ model ProductBranchStock {
   @@map("product_branch_stock")
 }
 
+/// Value-only entries never invent a physical stock movement. TRANSFER_LOSS
+/// reduces valued transit units; COST_ADJUSTMENT is reserved for repricing.
+model InventoryCostAdjustment {
+  id String @id @default(uuid()) @db.Uuid
+  productId String @db.Uuid
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  kind String
+  quantityDelta Int @default(0)
+  amountUsd Decimal @db.Decimal(18, 6)
+  costBasis String @default("ESTIMATED")
+  referenceId String @db.Uuid
+  reason String @db.Text
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  @@unique([kind, referenceId])
+  @@index([productId, createdAt])
+  @@index([branchId, createdAt])
+  @@map("inventory_cost_adjustments")
+}
+
 model StockActionReceipt {
   id String @id
   userId String @db.Uuid
@@ -1200,6 +1234,10 @@ model StockActionReceipt {
 }
 
 model StockMovement {
+  returnLossRecovery SalesReturnItem? @relation("ReturnLossRecoveryMovement")
+  unitCostUsd Decimal? @db.Decimal(18, 6)
+  costUsd Decimal? @db.Decimal(18, 6)
+  costBasis String?
   transferOut StockTransferLine? @relation("TransferOut")
   transferIn StockTransferLine? @relation("TransferIn")
   transferCancel StockTransferLine? @relation("TransferCancel")
@@ -1715,6 +1753,9 @@ model SalesOrderItem {
 }
 
 model SalesOrderStockFulfillment {
+  unitCostUsd Decimal? @db.Decimal(18, 6)
+  costUsd Decimal? @db.Decimal(18, 6)
+  costBasis String?
   id               String                           @id @default(uuid()) @db.Uuid
   salesOrderId     String                           @db.Uuid
   salesOrder       SalesOrder                       @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
@@ -1888,6 +1929,16 @@ model SalesReturnRequest {
 }
 
 model SalesReturnItem {
+  unitCostUsd Decimal? @db.Decimal(18, 6)
+  costUsd Decimal? @db.Decimal(18, 6)
+  costBasis String?
+  damagedLossUsd Decimal @default(0) @db.Decimal(18, 6)
+  recoveredAt DateTime?
+  recoveredById String? @db.Uuid
+  recoveredBy User? @relation("DamagedReturnRecoveredBy", fields: [recoveredById], references: [id], onDelete: Restrict)
+  recoveryReason String? @db.Text
+  recoveryStockMovementId String? @unique @db.Uuid
+  recoveryStockMovement StockMovement? @relation("ReturnLossRecoveryMovement", fields: [recoveryStockMovementId], references: [id], onDelete: Restrict)
   id                           String                      @id @default(uuid()) @db.Uuid
   salesReturnId                String                      @db.Uuid
   salesReturn                  SalesReturn                 @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
@@ -2414,6 +2465,7 @@ model SyncChange {
 }
 
 model SyncWorkerState {
+  inventoryCostSupported Boolean @default(false) @map("inventory_cost_supported")
   branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")
   figureSnapshots       Json      @default("{}") @map("figure_snapshots")
   id                    Int       @id @default(1)

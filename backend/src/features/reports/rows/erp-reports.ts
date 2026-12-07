@@ -18,6 +18,8 @@ import {
 } from '../../financial';
 import { addDays } from '../../dashboard/shared/dashboard-range';
 import type { ResolvedReportsPeriod } from '../shared/reports-period';
+import { currentCostShare, type CostBasis } from '../../inventory/inventory-cost';
+import { inventoryLossReport } from '../shared/inventory-loss-report';
 
 export const ERP_REPORT_SLICES = [
   'sales-summary', 'sales-by-product', 'sales-by-customer', 'cash-flow', 'profit',
@@ -33,11 +35,16 @@ export function isErpReportSlice(slice: string): slice is ErpReportSlice {
 }
 
 const excludedSalesStatuses = [SalesOrderFulfillmentStatus.DRAFT, SalesOrderFulfillmentStatus.CANCELLED];
-const money = (value: Decimal) => moneyToApiString(value);
+const money = (value: Decimal) => value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
 const total = (values: Decimal[]) => sumMoney(values.length ? values : [ZERO_MONEY]);
 const toBase = (amount: Decimal, currency: Currency, rate: Decimal) => toBaseAmount(amount, currency, rate, Decimal.ROUND_HALF_UP);
 const round2 = (value: Decimal) => value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 const percent = (part: Decimal, whole: Decimal) => (whole.isZero() ? null : part.div(whole).mul(100).toFixed(1));
+const CostDecimal = Decimal.clone({precision: 50, rounding: Decimal.ROUND_HALF_UP});
+const sumCosts = (values: Decimal[]) => values.reduce((sum, value) => sum.plus(value), new CostDecimal(0));
+const reportBasis = (actual: number, estimated: number) => estimated ? actual ? 'MIXED' : 'ESTIMATED' : 'ACTUAL';
+const estimatedCost = (product: {valuedQuantity: number; inventoryValueUsd: Decimal; costBasis: string} | null, quantity: number) =>
+  !product || !quantity ? new CostDecimal(0) : currentCostShare({...product, costBasis: product.costBasis as CostBasis}, Math.abs(quantity)).mul(Math.sign(quantity));
 
 function boundaries(period: ResolvedReportsPeriod) {
   return { from: businessDateToPrisma(period.from), toExclusive: businessDateToPrisma(addDays(period.to, 1)) };
@@ -51,6 +58,12 @@ function daysOf(period: ResolvedReportsPeriod): string[] {
 }
 
 export async function loadErpReport(slice: ErpReportSlice, period: ResolvedReportsPeriod, scope: BranchScope) {
+  const report = await calculateErpReport(slice, period, scope);
+  return {...report, currency: 'USD' as const, period: {from: period.from, to: period.to},
+    branchScope: {mode: scope.mode, branchIds: scope.branchIds, includeUnassigned: Boolean(scope.includeUnassigned)},
+    costBasis: 'costBasis' in report.summary ? report.summary.costBasis : 'ACTUAL'};
+}
+async function calculateErpReport(slice: ErpReportSlice, period: ResolvedReportsPeriod, scope: BranchScope) {
   switch (slice) {
     case 'sales-summary': return salesSummary(period, scope);
     case 'sales-by-product': return salesByProduct(period, scope, false);
@@ -118,6 +131,7 @@ async function salesSummary(period: ResolvedReportsPeriod, scope: BranchScope) {
 interface ProductAggregate {
   productId: string | null; sku: string | null; name: string; model: string | null;
   units: number; returnedUnits: number; sales: Decimal[]; vat: Decimal[]; returns: Decimal[];
+  costs: Decimal[]; estimatedLineCount: number; estimatedSales: Decimal[]; actualLineCount: number; missingCost: boolean;
 }
 
 /** Sales per product. With `withProfit`, adds cost of goods and gross margin. */
@@ -129,19 +143,23 @@ async function salesByProduct(period: ResolvedReportsPeriod, scope: BranchScope,
       select: {
         productId: true, productNameSnapshot: true, productModelSnapshot: true, skuSnapshot: true,
         quantity: true, lineTotalIncVat: true, vatAmount: true,
+        product: {select: {valuedQuantity: true, inventoryValueUsd: true, costBasis: true}},
+        stockFulfillments: {where: {status: 'ACTIVE'}, select: {costUsd: true, costBasis: true}},
         salesOrder: { select: { currency: true, exchangeRate: true } },
       },
     }),
     prisma.salesReturnItem.findMany({
       where: { salesReturn: { ...scopeWhere(scope), returnDate: { gte: from, lt: toExclusive } } },
-      select: { productId: true, quantity: true, baseSubtotalExVat: true, salesOrderItem: { select: { productNameSnapshot: true, productModelSnapshot: true, skuSnapshot: true } } },
+      select: { productId: true, quantity: true, baseSubtotalExVat: true, costUsd: true, costBasis: true,
+        product: {select: {valuedQuantity: true, inventoryValueUsd: true, costBasis: true}},
+        salesOrderItem: { select: { productNameSnapshot: true, productModelSnapshot: true, skuSnapshot: true } } },
     }),
   ]);
   const groups = new Map<string, ProductAggregate>();
   const group = (productId: string | null, name: string, model: string | null, sku: string | null) => {
     const key = productId ?? `manual:${name}|${model ?? ''}`;
     let entry = groups.get(key);
-    if (!entry) { entry = { productId, sku, name, model, units: 0, returnedUnits: 0, sales: [], vat: [], returns: [] }; groups.set(key, entry); }
+    if (!entry) { entry = { productId, sku, name, model, units: 0, returnedUnits: 0, sales: [], vat: [], returns: [], costs: [], estimatedLineCount: 0, estimatedSales: [], actualLineCount: 0, missingCost: false }; groups.set(key, entry); }
     return entry;
   };
   for (const item of items) {
@@ -151,18 +169,31 @@ async function salesByProduct(period: ResolvedReportsPeriod, scope: BranchScope,
     entry.units += item.quantity;
     entry.sales.push(subtractMoney(toBase(item.lineTotalIncVat, currency, exchangeRate), vat));
     entry.vat.push(vat);
+    if (withProfit) {
+      const saved = item.stockFulfillments.length > 0 && item.stockFulfillments.every(row => row.costUsd != null);
+      entry.costs.push(saved ? sumCosts(item.stockFulfillments.map(row => row.costUsd!)) : estimatedCost(item.product, item.quantity));
+      if (saved && item.stockFulfillments.every(row => row.costBasis === 'ACTUAL')) entry.actualLineCount++;
+      else { entry.estimatedLineCount++; entry.estimatedSales.push(entry.sales[entry.sales.length - 1]); }
+      entry.missingCost ||= !saved && (!item.product || item.product.costBasis === 'MISSING');
+    }
   }
   for (const item of returnItems) {
     const entry = group(item.productId, item.salesOrderItem.productNameSnapshot, item.salesOrderItem.productModelSnapshot, item.salesOrderItem.skuSnapshot);
     entry.returnedUnits += item.quantity;
     entry.returns.push(item.baseSubtotalExVat);
+    if (withProfit) {
+      entry.costs.push((item.costUsd ?? estimatedCost(item.product, item.quantity)).negated());
+      if (item.costUsd != null && item.costBasis === 'ACTUAL') entry.actualLineCount++;
+      else { entry.estimatedLineCount++; entry.estimatedSales.push(item.baseSubtotalExVat.negated()); }
+      entry.missingCost ||= item.costUsd == null && (!item.product || item.product.costBasis === 'MISSING');
+    }
   }
-
-  const productIds = [...groups.values()].map((entry) => entry.productId).filter((id): id is string => Boolean(id));
-  const costs = withProfit && productIds.length
-    ? new Map((await prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, costPrice: true, priceCurrency: true } }))
-      .map((product) => [product.id, product.priceCurrency === Currency.USD ? product.costPrice : null]))
-    : new Map<string, Decimal | null>();
+  const adjustments = withProfit ? await prisma.inventoryCostAdjustment.findMany({where: {kind: 'COST_ADJUSTMENT',
+    branchId: {in: scope.branchIds}, createdAt: {gte: from, lt: toExclusive}}, include: {product: {select: {name: true, model: true, sku: true}}}}) : [];
+  for (const adjustment of adjustments) {
+    const entry = group(adjustment.productId, adjustment.product.name, adjustment.product.model, adjustment.product.sku);
+    entry.costs.push(adjustment.amountUsd);
+  }
 
   const rows = [...groups.values()].map((entry) => {
     const netSales = subtractMoney(total(entry.sales), total(entry.returns));
@@ -174,12 +205,14 @@ async function salesByProduct(period: ResolvedReportsPeriod, scope: BranchScope,
       netSales: money(netSales), averagePrice: entry.units ? money(round2(total(entry.sales).div(entry.units))) : null,
     };
     if (!withProfit) return base;
-    const unitCost = entry.productId ? costs.get(entry.productId) ?? null : null;
-    const costOfGoods = unitCost ? unitCost.mul(netUnits) : null;
-    const grossProfit = costOfGoods ? subtractMoney(netSales, costOfGoods) : null;
+    const costOfGoods = sumCosts(entry.costs);
+    const grossProfit = new CostDecimal(netSales).minus(costOfGoods);
+    const unitCost = netUnits ? costOfGoods.div(netUnits) : null;
     return {
       ...base, unitCost: unitCost ? money(unitCost) : null, costOfGoods: costOfGoods ? money(costOfGoods) : null,
       grossProfit: grossProfit ? money(grossProfit) : null, marginPercent: grossProfit ? percent(grossProfit, netSales) : null,
+      costBasis: reportBasis(entry.actualLineCount, entry.estimatedLineCount), estimatedLineCount: entry.estimatedLineCount,
+      estimatedSalesValue: money(sumCosts(entry.estimatedSales)), missingCost: entry.missingCost,
     };
   }).sort((left, right) => new Decimal(right.netSales).comparedTo(left.netSales));
 
@@ -191,45 +224,69 @@ async function salesByProduct(period: ResolvedReportsPeriod, scope: BranchScope,
     returns: money(total(rows.map((row) => new Decimal(row.returns)))), netSales: money(netSales),
   };
   if (withProfit) {
-    const costed = rows.filter((row) => 'grossProfit' in row && row.grossProfit !== null) as Array<typeof rows[number] & { costOfGoods: string; grossProfit: string }>;
-    const costedSales = total(costed.map((row) => new Decimal(row.netSales)));
-    const grossProfit = total(costed.map((row) => new Decimal(row.grossProfit)));
+    const entries = [...groups.values()];
+    const costOfGoods = sumCosts(entries.flatMap(entry => entry.costs));
+    const grossProfit = new CostDecimal(netSales).minus(costOfGoods);
+    const estimatedLineCount = entries.reduce((sum, entry) => sum + entry.estimatedLineCount, 0);
     Object.assign(summary, {
-      costOfGoods: money(total(costed.map((row) => new Decimal(row.costOfGoods)))), grossProfit: money(grossProfit),
-      marginPercent: percent(grossProfit, costedSales), productsWithoutCost: rows.length - costed.length,
-      costBasis: 'CURRENT_PRODUCT_COST',
+      costOfGoods: money(costOfGoods), grossProfit: money(grossProfit), marginPercent: percent(grossProfit, netSales),
+      productsWithoutCost: entries.filter(entry => entry.missingCost).length,
+      costBasis: reportBasis(entries.reduce((sum, entry) => sum + entry.actualLineCount, 0), estimatedLineCount),
+      estimatedLineCount, estimatedSalesValue: money(sumCosts(entries.flatMap(entry => entry.estimatedSales))),
     });
   }
-  return { summary, rows };
+  return { summary, rows, ...(withProfit ? {losses: await inventoryLossReport(from, toExclusive, scope)} : {}) };
 }
 
 async function salesByCustomer(period: ResolvedReportsPeriod, scope: BranchScope) {
   const { from, toExclusive } = boundaries(period);
   const orders = await prisma.salesOrder.findMany({
     where: { ...scopeWhere(scope), orderDate: { gte: from, lt: toExclusive }, fulfillmentStatus: { notIn: excludedSalesStatuses } },
-    select: { orderDate: true, baseTotalAmount: true, basePaidAmount: true, baseRemainingAmount: true, customer: { select: { id: true, name: true, phone: true } } },
+    select: { orderDate: true, baseTotalAmount: true, basePaidAmount: true, baseRemainingAmount: true, customer: { select: { id: true, name: true, phone: true } },
+      debt: {select: {status: true, baseOriginalAmount: true, ...currentSettlements}},
+      installmentPlan: {select: {status: true, installments: {select: {status: true, baseAmountDue: true, ...currentSettlements}}}},
+    },
   });
-  const groups = new Map<string, { customer: { id: string | null; name: string; phone: string | null }; orders: number; sales: Decimal[]; paid: Decimal[]; owed: Decimal[]; last: string }>();
+  const groups = new Map<string, { customer: { id: string | null; name: string; phone: string | null }; orders: number; sales: Decimal[]; paid: Decimal[]; owed: Decimal[]; now: Decimal[]; last: string }>();
   for (const order of orders) {
     const key = order.customer?.id ?? 'walk-in';
     const date = prismaDateToBusinessDate(order.orderDate);
-    const entry = groups.get(key) ?? { customer: order.customer ?? { id: null, name: 'Walk-in customers', phone: null }, orders: 0, sales: [], paid: [], owed: [], last: date };
+    const entry = groups.get(key) ?? { customer: order.customer ?? { id: null, name: 'Walk-in customers', phone: null }, orders: 0, sales: [], paid: [], owed: [], now: [], last: date };
     entry.orders += 1; entry.sales.push(order.baseTotalAmount); entry.paid.push(order.basePaidAmount); entry.owed.push(order.baseRemainingAmount);
+    entry.now.push(order.debt && order.debt.status !== 'CANCELLED' ? currentRemaining(order.debt.baseOriginalAmount, order.debt)
+      : order.installmentPlan && order.installmentPlan.status !== 'CANCELLED' ? total(order.installmentPlan.installments
+        .filter(row => row.status !== 'CANCELLED').map(row => currentRemaining(row.baseAmountDue, row))) : ZERO_MONEY);
     if (date > entry.last) entry.last = date;
     groups.set(key, entry);
   }
   const grand = total(orders.map((order) => order.baseTotalAmount));
   const rows = [...groups.values()].map((entry) => ({
     customer: entry.customer, orderCount: entry.orders, sales: money(total(entry.sales)), paid: money(total(entry.paid)),
-    stillOwed: money(total(entry.owed)), lastOrderDate: entry.last, shareOfSales: percent(total(entry.sales), grand),
+    stillOwed: money(total(entry.owed)), owedNow: money(total(entry.now)), lastOrderDate: entry.last, shareOfSales: percent(total(entry.sales), grand),
   })).sort((left, right) => new Decimal(right.sales).comparedTo(left.sales));
   return {
     summary: {
       customerCount: rows.filter((row) => row.customer.id).length, orderCount: orders.length, sales: money(grand),
       paid: money(total(rows.map((row) => new Decimal(row.paid)))), stillOwed: money(total(rows.map((row) => new Decimal(row.stillOwed)))),
+      owedNow: money(total(rows.map(row => new Decimal(row.owedNow)))),
     },
     rows,
   };
+}
+
+const currentSettlements = {
+  paymentAllocations: {select: {amount: true, paymentAmount: true, voidedAt: true, payment: {select: {voidedAt: true, currency: true, exchangeRate: true}}}},
+  returnAllocations: {select: {baseAmount: true}},
+  creditApplications: {select: {baseAmount: true}},
+} as const;
+function currentRemaining(original: Decimal, row: {
+  paymentAllocations: Array<{amount: Decimal; paymentAmount: Decimal; voidedAt: Date | null; payment: {voidedAt: Date | null; currency: Currency; exchangeRate: Decimal}}>;
+  returnAllocations: Array<{baseAmount: Decimal}>; creditApplications: Array<{baseAmount: Decimal}>;
+}) {
+  return subtractMoney(original, total([
+    ...row.paymentAllocations.filter(item => !item.voidedAt && !item.payment.voidedAt).map(item => toBase(item.paymentAmount ?? item.amount, item.payment.currency, item.payment.exchangeRate)),
+    ...row.returnAllocations.map(item => item.baseAmount), ...row.creditApplications.map(item => item.baseAmount),
+  ]));
 }
 
 // ---------------------------------------------------------------- cash flow
@@ -303,36 +360,54 @@ async function cashFlow(period: ResolvedReportsPeriod, scope: BranchScope) {
 
 async function inventoryValuation(scope: BranchScope) {
   const products = await prisma.product.findMany({
-    where: { isActive: true, trackStock: true, stockQuantity: { gt: 0 } },
-    select: { id: true, sku: true, name: true, model: true, stockQuantity: true, unassignedQuantity: true, branchStock: { include: { branch: { select: { name: true } } } }, costPrice: true, price: true, priceCurrency: true },
+    where: { isActive: true, trackStock: true, valuedQuantity: { gt: 0 } },
+    select: { id: true, sku: true, name: true, model: true, stockQuantity: true, unassignedQuantity: true, branchStock: { include: { branch: { select: { name: true } } } },
+      valuedQuantity: true, inventoryValueUsd: true, averageCostUsd: true, costBasis: true, price: true, priceCurrency: true },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   });
   const locations = products.flatMap(product => [
     ...product.branchStock.filter(row => scope.branchIds.includes(row.branchId) && row.quantity > 0).map(row => ({ ...product, stockQuantity: row.quantity, branchId: row.branchId, branchName: row.branch.name, location: 'BRANCH' })),
     ...(scope.mode === 'all' && scope.includeUnassigned && product.unassignedQuantity > 0 ? [{ ...product, stockQuantity: product.unassignedQuantity, branchId: null, branchName: 'Unassigned stock / مخزون غير موزع', location: 'UNASSIGNED' }] : []),
   ]);
-  const transit = await prisma.stockTransferLine.findMany({ where: { transfer: { status: 'SENT', OR: [{ fromBranchId: { in: scope.branchIds } }, { toBranchId: { in: scope.branchIds } }] } }, select: { productId: true, product: { select: { name: true, sku: true } }, quantity: true, transfer: { select: { id: true, number: true, fromBranchId: true, toBranchId: true, fromBranch: { select: { name: true } }, toBranch: { select: { name: true } } } } } });
+  const transit = await prisma.stockTransferLine.findMany({ where: { transfer: { status: 'SENT', OR: [{ fromBranchId: { in: scope.branchIds } }, { toBranchId: { in: scope.branchIds } }] } }, select: { productId: true, product: { select: { name: true, sku: true, valuedQuantity: true, inventoryValueUsd: true, averageCostUsd: true, costBasis: true } }, quantity: true, transfer: { select: { id: true, number: true, fromBranchId: true, toBranchId: true, fromBranch: { select: { name: true } }, toBranch: { select: { name: true } } } } } });
   const rows = locations.map((product) => {
     const usd = product.priceCurrency === Currency.USD;
-    const cost = usd && product.costPrice ? product.costPrice : null;
+    const cost = product.costBasis !== 'MISSING' ? product.averageCostUsd : null;
+    const value = estimatedCost(product, product.stockQuantity);
     const price = usd && product.price ? product.price : null;
     return {
       branchId: product.branchId, branchName: product.branchName, location: product.location,
       productId: product.id, product: { id: product.id, sku: product.sku, name: product.name, model: product.model },
-      onHand: product.stockQuantity, unitCost: cost ? money(cost) : null, stockValue: cost ? money(cost.mul(product.stockQuantity)) : null,
+      onHand: product.stockQuantity, unitCost: cost ? money(cost) : null, stockValue: cost ? money(value) : null,
+      costBasis: product.costBasis, missingCost: product.costBasis === 'MISSING', exactValue: value,
       unitPrice: price ? money(price) : null, retailValue: price ? money(price.mul(product.stockQuantity)) : null,
     };
   }).sort((left, right) => new Decimal(right.stockValue ?? '0').comparedTo(left.stockValue ?? '0'));
-  const stockValue = total(rows.flatMap((row) => (row.stockValue ? [new Decimal(row.stockValue)] : [])));
+  const stockValue = sumCosts(rows.map(row => row.exactValue));
   const retailValue = total(rows.flatMap((row) => (row.retailValue ? [new Decimal(row.retailValue)] : [])));
+  const transitRows = transit.map(line => ({...line, costBasis: line.product.costBasis,
+    unitCost: line.product.costBasis === 'MISSING' ? null : line.product.averageCostUsd ? money(line.product.averageCostUsd) : null,
+    stockValue: line.product.costBasis === 'MISSING' ? null : money(estimatedCost(line.product, line.quantity))}));
+  const transitValue = sumCosts(transit.map(line => estimatedCost(line.product, line.quantity)));
+  const allProducts = [...locations, ...transit.map(line => ({...line.product, id: line.productId}))];
+  const missingIds = new Set(allProducts.filter(row => row.costBasis === 'MISSING').map(row => row.id));
+  const branchIds = [...new Set(rows.map(row => row.branchId))];
   return {
     operationalSnapshot: true,
     summary: {
-      productCount: new Set(rows.map(row => row.productId)).size, inTransitUnits: transit.reduce((sum,line) => sum + line.quantity, 0), unitsOnHand: rows.reduce((sum, row) => sum + row.onHand, 0),
-      stockValue: money(stockValue), retailValue: money(retailValue), potentialProfit: money(subtractMoney(retailValue, stockValue)),
-      productsWithoutCost: rows.filter((row) => !row.stockValue).length, costBasis: 'CURRENT_PRODUCT_COST',
+      productCount: new Set(allProducts.map(row => row.id)).size, inTransitUnits: transit.reduce((sum,line) => sum + line.quantity, 0), unitsOnHand: rows.reduce((sum, row) => sum + row.onHand, 0),
+      stockValue: money(stockValue), retailValue: money(retailValue),
+      potentialProfit: rows.some(row => row.retailValue == null || row.missingCost) ? null : money(new CostDecimal(retailValue).minus(stockValue)),
+      inTransitValue: money(transitValue), totalInventoryValue: money(stockValue.plus(transitValue)),
+      productsWithoutCost: missingIds.size,
+      costBasis: reportBasis(allProducts.filter(row => row.costBasis === 'ACTUAL').length, allProducts.filter(row => row.costBasis !== 'ACTUAL').length),
     },
-    rows, inTransit: transit,
+    rows: rows.map(({exactValue, ...row}) => row), inTransit: transitRows,
+    locations: branchIds.map(branchId => ({branchId, branchName: rows.find(row => row.branchId === branchId)!.branchName,
+      unitsOnHand: rows.filter(row => row.branchId === branchId).reduce((sum, row) => sum + row.onHand, 0),
+      stockValue: money(sumCosts(rows.filter(row => row.branchId === branchId).map(row => row.exactValue)))})),
+    missingCostProducts: allProducts.filter((row, index, list) => row.costBasis === 'MISSING' && list.findIndex(item => item.id === row.id) === index)
+      .map(row => ({id: row.id, name: row.name})),
   };
 }
 
@@ -420,10 +495,10 @@ const sku = (value: unknown) => (value as { sku?: string | null } | null)?.sku;
 export const ERP_CSV: Record<ErpReportSlice, { headers: string[]; values: (row: Record<string, unknown>) => CsvCell[] }> = {
   'sales-summary': { headers: ['Date', 'Orders', 'Gross sales', 'Returns', 'Net sales', 'Collected', 'Left unpaid'], values: (r) => [r.date as string, r.orderCount as number, r.grossSales as string, r.returns as string, r.netSales as string, r.collected as string, r.leftUnpaid as string] },
   'sales-by-product': { headers: ['SKU', 'Product', 'Units sold', 'Units returned', 'Net units', 'Sales ex VAT', 'VAT', 'Returns', 'Net sales', 'Average price'], values: (r) => [sku(r.product), name(r.product), r.unitsSold as number, r.unitsReturned as number, r.netUnits as number, r.salesExVat as string, r.vat as string, r.returns as string, r.netSales as string, r.averagePrice as string | null] },
-  'sales-by-customer': { headers: ['Customer', 'Phone', 'Orders', 'Sales', 'Paid', 'Still owed', 'Last order', 'Share %'], values: (r) => [name(r.customer), (r.customer as { phone?: string | null }).phone, r.orderCount as number, r.sales as string, r.paid as string, r.stillOwed as string, r.lastOrderDate as string, r.shareOfSales as string | null] },
+  'sales-by-customer': { headers: ['Customer', 'Phone', 'Orders', 'Sales (USD)', 'Paid at sale (USD)', 'Owed at sale (USD)', 'Owed now (USD)', 'Last order', 'Share %'], values: (r) => [name(r.customer), (r.customer as { phone?: string | null }).phone, r.orderCount as number, r.sales as string, r.paid as string, r.stillOwed as string, r.owedNow as string, r.lastOrderDate as string, r.shareOfSales as string | null] },
   'cash-flow': { headers: ['Date', 'Customer payments', 'Supplier payments', 'Customer refunds', 'Money in', 'Money out', 'Net cash flow', 'Cumulative net'], values: (r) => [r.date as string, r.customerPayments as string, r.supplierPayments as string, r.customerRefunds as string, r.moneyIn as string, r.moneyOut as string, r.netCashFlow as string, r.cumulativeNet as string] },
-  profit: { headers: ['SKU', 'Product', 'Net units', 'Net sales ex VAT', 'Unit cost', 'Cost of goods', 'Gross profit', 'Margin %'], values: (r) => [sku(r.product), name(r.product), r.netUnits as number, r.netSales as string, r.unitCost as string | null, r.costOfGoods as string | null, r.grossProfit as string | null, r.marginPercent as string | null] },
-  'inventory-valuation': { headers: ['Branch / location', 'SKU', 'Product', 'On hand', 'Unit cost', 'Stock value', 'Unit price', 'Retail value'], values: (r) => [r.branchName as string, sku(r.product), name(r.product), r.onHand as number, r.unitCost as string | null, r.stockValue as string | null, r.unitPrice as string | null, r.retailValue as string | null] },
+  profit: { headers: ['Row type', 'SKU', 'Product', 'Net units', 'Net sales ex VAT (USD)', 'Unit cost (USD)', 'Cost of goods (USD)', 'Gross profit (USD)', 'Margin %', 'Cost basis', 'Estimated lines', 'Estimated sales value (USD)', 'Loss (USD)'], values: (r) => [r.rowKind as string ?? 'SALES', sku(r.product), name(r.product), r.netUnits as number, r.netSales as string, r.unitCost as string | null, r.costOfGoods as string | null, r.grossProfit as string | null, r.marginPercent as string | null, r.costBasis as string, r.estimatedLineCount as number, r.estimatedSalesValue as string, r.lossAmountUsd as string | null] },
+  'inventory-valuation': { headers: ['Branch / location', 'SKU', 'Product', 'Units', 'Unit cost (USD)', 'Stock value (USD)', 'Unit price (USD)', 'Retail value (USD)', 'Cost basis'], values: (r) => [r.branchName as string, sku(r.product), name(r.product), r.onHand as number, r.unitCost as string | null, r.stockValue as string | null, r.unitPrice as string | null, r.retailValue as string | null, r.costBasis as string] },
   'inventory-low-stock': { headers: ['SKU', 'Product', 'On hand', 'Reorder level', 'Sold in period', 'Suggested order', 'Estimated cost', 'Status'], values: (r) => [sku(r.product), name(r.product), r.onHand as number, r.reorderLevel as number, r.soldInPeriod as number, r.suggestedOrder as number, r.estimatedCost as string | null, r.status as string] },
   'suppliers-paid': { headers: ['Supplier', 'Phone', 'Opening balance', 'Billed', 'Paid', 'Credits', 'Balance now', 'Payments', 'Last payment'], values: supplierCsv },
   'suppliers-not-paid': { headers: ['Supplier', 'Phone', 'Opening balance', 'Billed', 'Paid', 'Credits', 'Balance now', 'Payments', 'Last payment'], values: supplierCsv },

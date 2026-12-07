@@ -54,7 +54,8 @@ export class ReturnPolicyFixture {
     const total = quantity * unitPrice;
     const usd = (value: number) => (value / rate).toFixed(2);
     this.orders.push(orderId); this.products.push(productId);
-    await this.db.product.create({ data: { id: productId, sku: `RP-${productId}`, name: 'Policy Product', model: 'RP', trackStock: true, stockQuantity: stockAfterSale, createdById } });
+    // Seed the migrated, unpriced stock state as well as its physical balance.
+    await this.db.product.create({ data: { id: productId, sku: `RP-${productId}`, name: 'Policy Product', model: 'RP', trackStock: true, stockQuantity: stockAfterSale, valuedQuantity: stockAfterSale, averageCostUsd: stockAfterSale ? 0 : null, createdById } });
     const opening = stockAfterSale + quantity;
     await this.db.productBranchStock.create({ data: { productId, branchId, quantity: stockAfterSale, openedAt: daysAgo(40), openedById: createdById } });
     await this.db.stockMovement.create({ data: { productId, branchId, movementType: StockMovementType.OPENING_BALANCE, quantityChange: opening, quantityBefore: 0, quantityAfter: opening, reason: 'Opening', createdById, createdAt: daysAgo(40) } });
@@ -78,7 +79,8 @@ export class ReturnPolicyFixture {
       unitPrice: String(unitPrice), discountAmount: '0', lineTotal: String(total), baseUnitPrice: usd(unitPrice), baseDiscountAmount: '0.00', baseLineTotal: usd(total),
       taxRateSnapshot: '0.000', taxCodeSnapshot: 'ZERO', unitPriceExVat: String(unitPrice), vatAmount: '0', lineTotalIncVat: String(total),
     } });
-    await this.db.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId, quantity, stockMovementId: movementId, createdById } });
+    // This fixture deliberately represents old history with no saved cost.
+    await this.db.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId, quantity, stockMovementId: movementId, createdById, createdAt: new Date('2000-01-01') } });
     return { orderId, itemId, productId, debtId };
   }
 

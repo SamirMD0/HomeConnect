@@ -100,7 +100,8 @@ describe('sales order inventory service', () => {
       balances.set(id, after);
       return Promise.resolve({ count: 1 });
     });
-    inventory.createMovement.mockImplementation((data) => Promise.resolve({ id: `movement-${++movementSequence}`, ...data }));
+    inventory.createMovement.mockImplementation((data) => Promise.resolve({ id: `movement-${++movementSequence}`, ...data,
+      unitCostUsd: new Prisma.Decimal(0), costUsd: new Prisma.Decimal(0), costBasis: 'MISSING' }));
     audit.mockResolvedValue({ id: 'audit' });
   });
 

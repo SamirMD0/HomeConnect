@@ -1,5 +1,5 @@
+import { branchFields, branchLabel } from '../../branches/branch-breakdown';
 import { CollectionsService } from '../../financial/collections/collections.service';
-import { branchFields } from '../../branches/branch-breakdown';
 import { withEnvelopeBranchBreakdown } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
 import { Currency, StockMovementType, SupplierReceivingItemStatus, SupplierReceivingStatus } from '@prisma/client';
@@ -75,17 +75,29 @@ export class ReportRowsService {
       return { ...row, categoryId: product?.categoryId ?? null, categoryPath: product?.category ? categoryPath(product.category) : null };
     }) } : payload;
     return {
-      meta: { ...period, generatedAt, currency: 'USD' as const },
+      meta: { ...period, generatedAt, currency: 'USD' as const, branchScope: {...scope} },
       data: CATEGORY_REPORTS.has(slice) ? {...data, inventoryScope: slice.startsWith('inventory-') && scope.mode === 'single' ? 'branch' as const : 'all-branches' as const} : data,
     };
   }
 
   static async exportCsv(slice: ReportSlice, query: ReportRowsQueryInput, options: ReportRowsOptions = {}, scope: BranchScope) {
     const report = await this.get(slice, query, options, scope);
-    const definition = csvDefinition(slice, report.data.rows as Array<Record<string, unknown>>);
+    const data = report.data as typeof report.data & {inTransit?: Array<{productId: string; product: unknown; quantity: number; stockValue: string | null; unitCost: string | null; costBasis: string}>;
+      losses?: {rows: Array<{productId: string | null; kind: string; amountUsd: string; costBasis: string}>}; costBasis?: string};
+    const rows = [...data.rows] as Array<Record<string, unknown>>;
+    if (slice === 'inventory-valuation') rows.push(...(data.inTransit ?? []).map(line => ({...line,
+      branchName: 'In transit / قيد النقل', location: 'TRANSIT', onHand: line.quantity})));
+    if (slice === 'profit') rows.push(...(data.losses?.rows ?? []).map(loss => ({rowKind: 'LOSS', productId: loss.productId,
+      product: {name: loss.kind}, costBasis: loss.costBasis, lossAmountUsd: loss.amountUsd})));
+    const definition = csvDefinition(slice, rows);
+    const scopeLabel = isErpReportSlice(slice) ? await branchLabel(scope) : null;
+    const headers = CATEGORY_REPORTS.has(slice) ? definition.headers : ['Branch', ...definition.headers];
+    const csvRows = CATEGORY_REPORTS.has(slice) ? definition.rows : definition.rows.map((row, index) => [(rows[index].branchName as string) ?? scopeLabel, ...row]);
+    const metadata = isErpReportSlice(slice) ? [report.meta.currency, report.meta.from, report.meta.to, scopeLabel, data.costBasis ?? 'ACTUAL'] : [];
     return {
       filename: `${slice}-${report.meta.from}-to-${report.meta.to}.csv`,
-      csv: buildCsv(CATEGORY_REPORTS.has(slice) ? definition.headers : ['Branch', ...definition.headers], CATEGORY_REPORTS.has(slice) ? definition.rows : definition.rows.map((row,index) => [(report.data.rows[index] as {branchName?:string}).branchName, ...row])),
+      csv: buildCsv(metadata.length ? [...headers, 'Currency', 'Period from', 'Period to', 'Branch scope', 'Report cost basis'] : headers,
+        csvRows.map(row => [...row, ...metadata])),
     };
   }
 

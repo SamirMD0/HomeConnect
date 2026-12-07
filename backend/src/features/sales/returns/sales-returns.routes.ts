@@ -12,8 +12,10 @@ import { SalesReturnRequestsService } from './sales-return-requests.service';
 import { returnsWaitingForAdmin } from './sales-return-counts';
 import { SalesReturnReversalsService } from './sales-return-reversals.service';
 import { SalesReturnsService } from './sales-returns.service';
+import { DamagedReturnRecoveryService } from './damaged-return-recovery.service';
 
 const paramsSchema = z.object({ salesReturnId: databaseUuidSchema() });
+const itemParamsSchema = paramsSchema.extend({itemId: databaseUuidSchema()});
 const requestParamsSchema = z.object({ requestId: databaseUuidSchema() });
 const reason = userTextSchema({ field: 'Reason', min: 5, max: 1000 });
 const accountPassword = ignoredAccountPassword;
@@ -99,3 +101,11 @@ salesReturnsRoutes.get('/:salesReturnId', validate(paramsSchema, 'params'), asyn
     next(error);
   }
 });
+
+salesReturnsRoutes.post('/:salesReturnId/items/:itemId/return-to-stock', requireSalesAdmin,
+  validate(itemParamsSchema, 'params'), validate(z.object({reason}).strict()), async (req: Request<z.infer<typeof itemParamsSchema>>, res: Response, next: NextFunction) => {
+    try {
+      res.status(201).json({success: true, data: await DamagedReturnRecoveryService.recover(req.params.salesReturnId,
+        req.params.itemId, req.body.reason, req.user!, context(req), req.branchScope!)});
+    } catch (error) { next(error); }
+  });
