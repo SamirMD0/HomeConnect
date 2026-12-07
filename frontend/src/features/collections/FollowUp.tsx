@@ -58,6 +58,20 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
   const [composer, setComposer] = useState(false);
   const [openedWhatsApp, setOpenedWhatsApp] = useState(false);
   const [confirmSent, setConfirmSent] = useState(false);
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  // The latest saved result, so Not contacted can take it back.
+  const history = useQuery({ queryKey: ['collections', customer.id, customer.branchId], queryFn: () => collectionsApi.customer(customer.id, customer.branchId) });
+  const lastResult = history.data?.followUps.find(contact => !contact.voidedAt);
+  const lastLabel = lastResult ? outcomes.find(([value]) => value === lastResult.outcome)?.[1] ?? lastResult.outcome : '';
+  const notContacted = async () => {
+    // An unsaved pick is just cleared; nothing is sent.
+    if (outcome !== null || !lastResult || !isAdmin) { setOutcome(null); return; }
+    setError(''); setBusy(true);
+    try { await collectionsApi.void(lastResult.id, customer.branchId); onSaved(); onClose(); }
+    catch (failure) { setError(normalizeFinancialError(failure).message); }
+    finally { setBusy(false); }
+  };
   const save = async (value: Outcome, selectedChannel = channel) => {
     setError('');
     if (value === 'PROMISED' && (!/^\d+(\.\d{1,2})?$/.test(amount) || cents(amount) <= 0n || cents(amount) > cents(outstanding))) { setError('Enter a Promise to Pay amount greater than zero and no more than outstanding.'); return; }
@@ -84,8 +98,10 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
         if (value === 'NO_ANSWER' || value === 'REMINDED') void save(value);
         else { setOutcome(value); if (value === 'CALL_BACK') setDate(today); }
       }}><Bi en={label} ar={OUTCOME_AR[value]} /></button>)}
-        {/* Clears a pick made by mistake; nothing is saved. */}
-        <button type="button" className={`${button} col-span-2 ${outcome === null ? 'border-slate-400 bg-slate-100' : ''}`} disabled={busy} aria-pressed={outcome === null} onClick={() => setOutcome(null)}><Bi en="Not contacted" ar="لم يتم التواصل" /></button>
+        {/* Clears an unsaved pick; with nothing picked, an admin's click undoes the last saved result. */}
+        <button type="button" className={`${button} col-span-2 ${outcome === null && !lastResult ? 'border-slate-400 bg-slate-100' : ''}`} disabled={busy || (outcome === null && (!lastResult || !isAdmin))} aria-pressed={outcome === null && !lastResult} onClick={() => void notContacted()}><Bi en="Not contacted" ar="لم يتم التواصل" />
+          {outcome === null && lastResult && <span className="mt-1 block text-xs font-normal text-slate-500">{isAdmin ? `Undo ${lastLabel} · ${formatBusinessDate(lastResult.businessDate.slice(0, 10))}` : `Last: ${lastLabel} · only an admin can undo`}</span>}
+        </button>
       </div>
       {outcome && <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void save(outcome); }}>
         {outcome === 'PROMISED' && <label className="block text-sm"><Bi en="Promise to Pay (USD)" ar="مبلغ الوعد (دولار)" /><input autoFocus className="mt-1 block w-full rounded-lg border p-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>}
