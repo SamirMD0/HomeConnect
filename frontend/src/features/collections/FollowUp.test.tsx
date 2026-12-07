@@ -112,5 +112,7 @@ describe('follow-up worklist filters', () => {
     expect(worklist).toHaveBeenLastCalledWith(expect.objectContaining({ followUp: 'contactToday' }));
     await click('All customers'); expect(worklist).toHaveBeenLastCalledWith(expect.objectContaining({ followUp: undefined }));
     expect(defaultCollectionFilter(7, undefined, true)).toBeUndefined();
+    const links = [...container.querySelectorAll('nav[aria-label="Monthly collection reports"] a')].map(link => [link.textContent, link.getAttribute('href')]);
+    expect(links).toEqual([['Customers who paid', '/reports/customers-paid'], ['Customers who did not pay', '/reports/customers-not-paid']]);
   });
 });
