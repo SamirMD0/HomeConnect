@@ -61,6 +61,20 @@ describe('Log result', () => {
     await click('Save follow-up');
     expect(collectionsApi.log).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'PROMISED', promise: { amount: '40.00', date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } }), 'b1');
   });
+  it('clears a mistaken pick with Not contacted, saving nothing', async () => {
+    const onClose = vi.fn();
+    await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={onClose} />);
+    const notContacted = () => [...container.querySelectorAll('button')].find(button => button.firstElementChild?.textContent === 'Not contacted');
+    expect(notContacted()?.getAttribute('aria-pressed')).toBe('true');
+    await click('Promised');
+    expect(container.querySelector('input[inputmode="decimal"]')).not.toBeNull();
+    expect(notContacted()?.getAttribute('aria-pressed')).toBe('false');
+    await click('Not contacted');
+    expect(container.querySelector('input[inputmode="decimal"]')).toBeNull();
+    expect(notContacted()?.getAttribute('aria-pressed')).toBe('true');
+    expect(collectionsApi.log).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
   it('accepts a past promised date by moving the call date back, and the Save button is readable', async () => {
     await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={() => {}} />);
     await click('Promised');

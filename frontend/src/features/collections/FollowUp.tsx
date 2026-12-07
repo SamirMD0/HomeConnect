@@ -83,7 +83,10 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
       <div className="grid grid-cols-2 gap-2">{outcomes.map(([value, label]) => <button key={value} type="button" className={`${button} min-h-14 ${value === outcome ? 'border-brand-600 bg-brand-50' : ''}`} disabled={busy} aria-pressed={outcome === value} onClick={() => {
         if (value === 'NO_ANSWER' || value === 'REMINDED') void save(value);
         else { setOutcome(value); if (value === 'CALL_BACK') setDate(today); }
-      }}><Bi en={label} ar={OUTCOME_AR[value]} /></button>)}</div>
+      }}><Bi en={label} ar={OUTCOME_AR[value]} /></button>)}
+        {/* Clears a pick made by mistake; nothing is saved. */}
+        <button type="button" className={`${button} col-span-2 ${outcome === null ? 'border-slate-400 bg-slate-100' : ''}`} disabled={busy} aria-pressed={outcome === null} onClick={() => setOutcome(null)}><Bi en="Not contacted" ar="لم يتم التواصل" /></button>
+      </div>
       {outcome && <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void save(outcome); }}>
         {outcome === 'PROMISED' && <label className="block text-sm"><Bi en="Promise to Pay (USD)" ar="مبلغ الوعد (دولار)" /><input autoFocus className="mt-1 block w-full rounded-lg border p-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>}
         {['PROMISED', 'CALL_BACK'].includes(outcome) && <label className="block text-sm">{outcome === 'PROMISED' ? <Bi en="Promised date" ar="تاريخ الوعد" /> : <Bi en="Call back on" ar="موعد معاودة الاتصال" />}<input className="mt-1 block w-full rounded-lg border p-2" type="date" min={earliestCall} value={date} onChange={event => {
