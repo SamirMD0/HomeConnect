@@ -32,16 +32,20 @@ export function useLeaveOnBranchChange(listPath: string): boolean {
   // Optional: without a provider (single-branch setups, tests) nothing ever switches.
   const selection = React.useContext(BranchScopeContext)?.selection ?? null;
   const navigate = useNavigate();
-  const base = React.useRef<BranchSelection | null>(null);
-  if (base.current === null && selection) base.current = selection;
+  // The branch the page opened with. State, not a ref: React may read it while rendering.
+  const [base, setBase] = React.useState<BranchSelection | null>(selection);
+  if (base === null && selection) setBase(selection);
 
-  let changed = Boolean(base.current && selection && !same(base.current, selection));
+  let changed = Boolean(base && selection && !same(base, selection));
   if (changed && selection?.kind === 'branch' && selection.branchId === followedBranchId) {
     // The page followed its own record to the new branch: stay, and treat it as the new base.
-    base.current = selection;
-    followedBranchId = null;
+    setBase(selection);
     changed = false;
   }
+  React.useEffect(() => {
+    // The follow has been taken up once the page has adopted that branch as its base.
+    if (base?.kind === 'branch' && base.branchId === followedBranchId) followedBranchId = null;
+  }, [base]);
 
   React.useEffect(() => {
     if (changed) navigate(listPath, { replace: true });
