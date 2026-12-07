@@ -167,18 +167,22 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
             );
           })}
           {paidCount !== undefined && (
+            <>
+            {/* Its own group: paid customers are not a standing tier. */}
+            <span className="mx-1 hidden w-px self-stretch bg-slate-200 sm:block" aria-hidden="true" />
             <button
               type="button"
               aria-pressed={showingPaid}
               onClick={() => setFilter({ paid: !showingPaid, tier: [], followUp: undefined })}
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
-                showingPaid ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                showingPaid ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-600/20 hover:bg-emerald-100'
               }`}
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              <span className={`h-1.5 w-1.5 rounded-full ${showingPaid ? 'bg-white' : 'bg-emerald-500'}`} aria-hidden="true" />
               Fully paid
-              <span className={`tabular-nums text-xs ${showingPaid ? 'text-slate-300' : 'text-slate-500'}`}>{paidCount}</span>
+              <span className={`tabular-nums text-xs ${showingPaid ? 'text-emerald-100' : 'text-emerald-700'}`}>{paidCount}</span>
             </button>
+            </>
           )}
         </div>
       </div>

@@ -116,7 +116,7 @@ describe('follow-up worklist filters', () => {
     await click('Broke a promise 2'); expect(onChange).toHaveBeenCalledWith('brokePromise');
   });
   it('opens on Contact today when count is positive, then allows clearing it', async () => {
-    worklist.mockReturnValue({ data: { followUpCounts: { contactToday: 7 }, summary: { customerCount: 7, customersWithBalance: 7, customersOverdue: 7, atRiskCount: 0, totalOutstanding: '700.00', totalOverdue: '700.00' }, items: [], pagination: { page: 1, totalPages: 1, total: 0 } }, isLoading: false, isError: false, refetch: vi.fn() });
+    worklist.mockReturnValue({ data: { followUpCounts: { contactToday: 7 }, summary: { collectedMonth: '2026-12', collectedAmount: '0.00', collectedCustomers: 0, dueNext30Amount: '0.00', dueNext30Customers: 0, over90Amount: '0.00', over90Customers: 0, customerCount: 7, customersWithBalance: 7, customersOverdue: 7, atRiskCount: 0, totalOutstanding: '700.00', totalOverdue: '700.00' }, items: [], pagination: { page: 1, totalPages: 1, total: 0 } }, isLoading: false, isError: false, refetch: vi.fn() });
     await mount(<AccountsReceivablePage />);
     expect(worklist).toHaveBeenLastCalledWith(expect.objectContaining({ followUp: 'contactToday' }));
     await click('All customers'); expect(worklist).toHaveBeenLastCalledWith(expect.objectContaining({ followUp: undefined }));

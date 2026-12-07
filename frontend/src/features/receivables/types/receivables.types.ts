@@ -56,6 +56,14 @@ export interface ReceivableItem extends CollectionMetadata {
 }
 
 export interface ReceivablesSummary {
+  /** YYYY-MM the collected figures cover. The figures below are missing from older servers. */
+  collectedMonth?: string;
+  collectedAmount?: string;
+  collectedCustomers?: number;
+  dueNext30Amount?: string;
+  dueNext30Customers?: number;
+  over90Amount?: string;
+  over90Customers?: number;
   customerCount: number;
   customersWithBalance: number;
   customersOverdue: number;

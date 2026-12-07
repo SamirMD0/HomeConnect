@@ -243,7 +243,7 @@ describe('ReceivablesService', () => {
 
     expect(result.businessDate).toBe('2026-07-28');
 
-    const [aliceRow, bilalRow, carlaRow] = result.items;
+    const [aliceRow, bilalRow] = result.items;
 
     expect(aliceRow.customer.name).toBe('Alice Karam');
     expect(aliceRow.totalObligated).toBe('500.00');
@@ -272,11 +272,8 @@ describe('ReceivablesService', () => {
     expect(bilalRow.nextDueDate).toBe('2026-06-10');
     expect(bilalRow.tier).toBe('LATE');
 
-    expect(carlaRow.tier).toBe('NO_ACTIVITY');
-    expect(carlaRow.totalObligated).toBe('0.00');
-    expect(carlaRow.outstanding).toBe('0.00');
-    expect(carlaRow.lastPaymentDate).toBeNull();
-    expect(carlaRow.daysSinceLastPayment).toBeNull();
+    // Carla has no bills at all, so she is not a receivable and is not listed.
+    expect(result.items.map((item) => item.customer.name)).toEqual(['Alice Karam', 'Bilal Nassar']);
   });
 
   it('ignores voided payment allocations when computing balances', async () => {
@@ -315,13 +312,8 @@ describe('ReceivablesService', () => {
     });
 
     const result = await ReceivablesService.getReceivables(query(), phase3bScope);
-    expect(result.items[0]).toMatchObject({
-      totalObligated: '0.00',
-      totalPaid: '0.00',
-      outstanding: '0.00',
-      openDebtCount: 0,
-      tier: 'NO_ACTIVITY',
-    });
+    // A prepaid purchase is not a receivable, so Alice has no bills and is not listed.
+    expect(result.items).toEqual([]);
     expect(result.summary.totalOutstanding).toBe('0.00');
   });
 
@@ -429,6 +421,37 @@ describe('ReceivablesService', () => {
     expect(paid.summary.totalOutstanding).toBe('400.00');
   });
 
+  it('summarises cash collected this month, money due in 30 days and debt over 90 days late', async () => {
+    repositoryMock.loadReceivableRecords.mockResolvedValue({
+      customers: [alice, bilal, carla],
+      debts: [
+        // Alice: $500 unpaid since March, more than 90 days late on 2026-07-28.
+        makeDebt({ dueDate: businessDate('2026-03-01') }),
+        // Bilal: $200 due on 2026-08-10, within the next 30 days.
+        makeDebt({ id: '55555555-5555-4555-8555-555555555552', customerId: bilal.id, originalAmount: new Decimal('200.00'), dueDate: businessDate('2026-08-10') }),
+        // Carla: paid her $300 in full this month.
+        makeDebt({ id: '55555555-5555-4555-8555-555555555553', customerId: carla.id, originalAmount: new Decimal('300.00'), paymentAllocations: [makePaymentAllocation('300.00')] }),
+      ],
+      plans: [],
+      payments: [makePayment(carla.id, '2026-07-05', '300.00'), makePayment(alice.id, '2026-06-02', '50.00')],
+    });
+
+    const { summary } = await ReceivablesService.getReceivables(query(), phase3bScope);
+
+    expect(summary).toMatchObject({
+      totalOutstanding: '700.00',
+      customersWithBalance: 2,
+      collectedMonth: '2026-07',
+      // Carla is fully paid and not listed, but her July payment is still cash in. Alice's June payment is not.
+      collectedAmount: '300.00',
+      collectedCustomers: 1,
+      dueNext30Amount: '200.00',
+      dueNext30Customers: 1,
+      over90Amount: '500.00',
+      over90Customers: 1,
+    });
+  });
+
   describe('month filter', () => {
     beforeEach(() => {
       repositoryMock.loadReceivableRecords.mockResolvedValue({
@@ -503,14 +526,14 @@ describe('ReceivablesService', () => {
       expect(june.items[0].paidRatioPercent).toBe('50');
     });
 
-    it('reports customers with nothing due in the month as NO_ACTIVITY', async () => {
+    it('leaves out customers with nothing due in the month', async () => {
       const result = await ReceivablesService.getReceivables(
         query({ month: '2026-08', sortBy: 'name', sortOrder: 'asc' }), phase3bScope
       );
 
-      expect(result.items.map((item) => item.tier)).toEqual(['NO_ACTIVITY', 'NO_ACTIVITY']);
+      expect(result.items).toEqual([]);
       expect(result.summary.totalOutstanding).toBe('0.00');
-      expect(result.tierCounts.NO_ACTIVITY).toBe(2);
+      expect(result.tierCounts.NO_ACTIVITY).toBe(0);
     });
 
     it('covers the full month including a 31-day end date', async () => {
@@ -553,10 +576,12 @@ describe('ReceivablesService', () => {
 
     const paged = await ReceivablesService.getReceivables(query({ limit: 1, page: 2 }), phase3bScope);
     expect(paged.items).toHaveLength(1);
-    expect(paged.pagination).toEqual({ page: 2, limit: 1, total: 3, totalPages: 3 });
+    // Carla has no bills, so only Alice and Bilal are listed.
+    expect(paged.pagination).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
 
-    const tierFiltered = await ReceivablesService.getReceivables(query({ tier: ['NO_ACTIVITY'] }), phase3bScope);
-    expect(tierFiltered.items).toHaveLength(1);
+    const bilalTier = searched.items[0].tier;
+    const tierFiltered = await ReceivablesService.getReceivables(query({ tier: [bilalTier] }), phase3bScope);
+    expect(tierFiltered.items.map((item) => item.customer.name)).toEqual(['Bilal Nassar']);
     expect(tierFiltered.tierCounts.WATCH).toBe(1);
     expect(tierFiltered.summary.customerCount).toBe(1);
   });
@@ -584,7 +609,7 @@ describe('ReceivablesService', () => {
   it('matches Arabic spelling variants through the shared search result ids', async () => {
     repositoryMock.loadReceivableRecords.mockResolvedValue({
       customers: [ahmad],
-      debts: [],
+      debts: [makeDebt({ customerId: ahmad.id })],
       plans: [],
       payments: [],
     });
@@ -597,7 +622,10 @@ describe('ReceivablesService', () => {
   it('matches non-contiguous customer-name tokens through the shared search result ids', async () => {
     repositoryMock.loadReceivableRecords.mockResolvedValue({
       customers: [mohammad, bilal],
-      debts: [],
+      debts: [
+        makeDebt({ customerId: mohammad.id }),
+        makeDebt({ id: '55555555-5555-4555-8555-555555555552', customerId: bilal.id }),
+      ],
       plans: [],
       payments: [],
     });
@@ -610,7 +638,11 @@ describe('ReceivablesService', () => {
   it.each([undefined, '   '])('does not filter for a blank search term (%j)', async (search) => {
     repositoryMock.loadReceivableRecords.mockResolvedValue({
       customers: [alice, bilal, carla],
-      debts: [],
+      debts: [
+        makeDebt(),
+        makeDebt({ id: '55555555-5555-4555-8555-555555555552', customerId: bilal.id }),
+        makeDebt({ id: '55555555-5555-4555-8555-555555555553', customerId: carla.id }),
+      ],
       plans: [],
       payments: [],
     });

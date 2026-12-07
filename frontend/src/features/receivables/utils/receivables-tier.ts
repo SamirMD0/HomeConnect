@@ -17,14 +17,13 @@ export interface ReceivableTierStyle {
   amountTextClass: string;
 }
 
-/** Ordered best to worst — drives the filter chip order. */
+/** Ordered worst to best — drives the filter chip order. Customers with no bills are not listed. */
 export const receivableTierOrder: ReceivableTier[] = [
   'CRITICAL',
   'SEVERE',
   'LATE',
   'WATCH',
   'CURRENT',
-  'NO_ACTIVITY',
 ];
 
 export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> = {
@@ -106,6 +105,21 @@ export const receivableTierStyles: Record<ReceivableTier, ReceivableTierStyle> =
     mutedTextClass: 'text-violet-700/75',
     amountTextClass: 'text-violet-950',
   },
+};
+
+/** Fully paid customers are their own green group, never styled as Current. */
+export const receivablePaidStyle: ReceivableTierStyle = {
+  label: 'Fully paid',
+  filterLabel: 'Fully paid',
+  chipClass: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20',
+  dotClass: 'bg-emerald-500',
+  rowAccentClass: 'border-l-2 border-l-emerald-400',
+  rowClass: 'bg-emerald-50/70',
+  rowHoverClass: 'hover:bg-emerald-100/70',
+  primaryTextClass: 'text-emerald-950',
+  secondaryTextClass: 'text-emerald-800',
+  mutedTextClass: 'text-emerald-700/80',
+  amountTextClass: 'text-emerald-900',
 };
 
 export function getReceivableTierStyle(tier: ReceivableTier): ReceivableTierStyle {

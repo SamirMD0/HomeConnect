@@ -1,5 +1,5 @@
 import { CollectionsService } from '../collections/collections.service';
-import { followUpFilters } from '../collections/collections.domain';
+import { addDays, followUpFilters } from '../collections/collections.domain';
 import type { BranchScope } from '../../branches/branch-scope';
 import { Currency, DebtKind, DebtStatus, InstallmentPlanStatus, InstallmentStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -48,6 +48,12 @@ interface ReceivableComputation {
   rank: number;
   outstanding: Decimal;
   overdueAmount: Decimal;
+  /** Unpaid on bills more than 90 days past due. */
+  over90: Decimal;
+  /** Unpaid on bills falling due in the next 30 days (not late yet). */
+  dueNext30: Decimal;
+  /** Payments received in the reporting month (the chosen month, else this month). */
+  collected: Decimal;
 }
 
 /**
@@ -111,11 +117,13 @@ export class ReceivablesService {
     // Fully paid customers (bills recorded, nothing left) have their own section:
     // they are not in the owing list, its tier chips or its counts.
     const paidCount = matching.filter((computation) => this.isFullyPaid(computation)).length;
-    const owing = matching.filter((computation) => !this.isFullyPaid(computation));
+    // Customers with no bills at all are not receivables: they are left out entirely.
+    const owing = matching.filter((computation) => computation.item.billsTotal > 0 && !this.isFullyPaid(computation));
     const baseFiltered = query.paid ? matching.filter((computation) => this.isFullyPaid(computation)) : owing;
     // Tier counts intentionally ignore the tier filter so the filter chips keep
     // showing how many customers sit in each tier while a tier is selected.
-    const tierCounts = this.countTiers(baseFiltered);
+    // Always the owing customers' tiers, also while the fully paid section is open.
+    const tierCounts = this.countTiers(owing);
     const tierFiltered =
       query.tier.length > 0
         ? baseFiltered.filter((computation) => query.tier.includes(computation.item.tier))
@@ -134,7 +142,12 @@ export class ReceivablesService {
       // The follow-up chip only narrows the list; the cards keep the totals the
       // tier and base filters give, so opening on "Contact today" never makes
       // receivables look smaller.
-      summary: this.buildSummary(query.paid ? owing : tierFiltered),
+      summary: this.buildSummary(
+        query.paid ? owing : tierFiltered,
+        // Cash in counts every payer, the fully paid included, unless a tier narrows the view.
+        query.tier.length > 0 && !query.paid ? tierFiltered : matching,
+        (monthRange ?? monthToRange(businessDate.slice(0, 7))).from.slice(0, 7)
+      ),
       tierCounts,
       paidCount,
       followUpCounts,
@@ -238,6 +251,7 @@ export class ReceivablesService {
     const paidAmounts: Decimal[] = [];
     const outstandingAmounts: Decimal[] = [];
     const overdueAmounts: Decimal[] = [];
+    const over90Amounts: Decimal[] = [];
     const overdueDueDates: string[] = [];
     const nextDueDates: string[] = [];
     const upcoming: Array<{ date: string; amount: string; createdOn: string }> = [];
@@ -292,6 +306,7 @@ export class ReceivablesService {
           overdueItemCount += 1;
           overdueAmounts.push(baseBalance.remainingBalance);
           overdueDueDates.push(dueDate);
+          if (this.daysBetween(dueDate, businessDate) > 90) over90Amounts.push(baseBalance.remainingBalance);
         }
       }
     }
@@ -354,6 +369,7 @@ export class ReceivablesService {
             overdueItemCount += 1;
             overdueAmounts.push(baseBalance.remainingBalance);
             overdueDueDates.push(dueDate);
+            if (this.daysBetween(dueDate, businessDate) > 90) over90Amounts.push(baseBalance.remainingBalance);
           }
         }
       }
@@ -407,10 +423,17 @@ export class ReceivablesService {
       paymentCount: payments.length,
     });
 
+    const dueBy = addDays(businessDate, 30);
+    const collectRange = monthRange ?? monthToRange(businessDate.slice(0, 7));
     return {
       rank: tier.rank,
       outstanding,
       overdueAmount,
+      over90: sumMoney(over90Amounts),
+      dueNext30: sumMoney(upcoming.filter((entry) => entry.date <= dueBy).map((entry) => parseMoney(entry.amount))),
+      collected: sumMoney(allPayments
+        .filter((payment) => isWithinRange(prismaDateToBusinessDate(payment.paymentDate), collectRange))
+        .map((payment) => parseMoney(payment.baseAmount ?? payment.totalAmount))),
       item: {
         nextDueAmount: upcoming[0]?.amount ?? '0.00',
         obligationCreatedOn: upcoming[0]?.createdOn ?? null,
@@ -528,10 +551,24 @@ export class ReceivablesService {
     return compareBusinessDates(right, left);
   }
 
-  private static buildSummary(computations: ReceivableComputation[]): ReceivablesSummaryView {
+  private static buildSummary(
+    computations: ReceivableComputation[],
+    payers: ReceivableComputation[],
+    collectedMonth: string
+  ): ReceivablesSummaryView {
     const atRiskTiers: ReceivableTier[] = ['SEVERE', 'CRITICAL'];
+    const over90 = computations.filter((computation) => computation.over90.greaterThan(ZERO_MONEY));
+    const dueSoon = computations.filter((computation) => computation.dueNext30.greaterThan(ZERO_MONEY));
+    const paidThisMonth = payers.filter((computation) => computation.collected.greaterThan(ZERO_MONEY));
 
     return {
+      collectedMonth,
+      collectedAmount: moneyToApiString(sumMoney(paidThisMonth.map((computation) => computation.collected))),
+      collectedCustomers: paidThisMonth.length,
+      dueNext30Amount: moneyToApiString(sumMoney(dueSoon.map((computation) => computation.dueNext30))),
+      dueNext30Customers: dueSoon.length,
+      over90Amount: moneyToApiString(sumMoney(over90.map((computation) => computation.over90))),
+      over90Customers: over90.length,
       customerCount: computations.length,
       customersWithBalance: computations.filter((computation) =>
         computation.outstanding.greaterThan(ZERO_MONEY)

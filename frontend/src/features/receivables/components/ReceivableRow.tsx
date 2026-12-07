@@ -6,7 +6,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { LedgerActionItem, LedgerRowActions } from '../../financial-ledger/components/LedgerRowActions';
 import { ReceivableItem } from '../types/receivables.types';
-import { formatDaysAgo, getReceivableTierStyle, isFullyPaid } from '../utils/receivables-tier';
+import { formatDaysAgo, getReceivableTierStyle, isFullyPaid, receivablePaidStyle } from '../utils/receivables-tier';
 import { BillsPaidMeter } from './BillsPaidMeter';
 import { ReceivableExpandedPanel } from './ReceivableExpandedPanel';
 import { StandingChip } from './StandingChip';
@@ -34,8 +34,8 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
   onOpenMenuChange,
 }) => {
   const showBranch = useShowBranchColumn();
-  const style = getReceivableTierStyle(item.tier);
   const fullyPaid = isFullyPaid(item);
+  const style = fullyPaid ? receivablePaidStyle : getReceivableTierStyle(item.tier);
   const panelId = `receivable-panel-${item.customer.id}`;
   const hasOverdue = item.overdueItemCount > 0;
   const actions: LedgerActionItem[] = [
