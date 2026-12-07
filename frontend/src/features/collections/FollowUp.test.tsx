@@ -23,7 +23,9 @@ let container: HTMLDivElement;
 const customer = { id: 'c1', name: 'Rami', phone: '70123456', branchId: 'b1' };
 const mount = async (element: React.ReactNode) => { await act(async () => { root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter>{element}</MemoryRouter></QueryClientProvider>); }); };
 const click = async (label: string) => {
-  const target = [...container.querySelectorAll('button')].find(button => button.textContent === label);
+  // Bilingual buttons put the English in their first span; match on that.
+  const target = [...container.querySelectorAll('button')].find(button => button.textContent === label || button.firstElementChild?.textContent === label
+    || button.firstChild?.textContent?.trim() === label);
   expect(target, label).toBeTruthy();
   await act(async () => { target!.click(); });
 };
@@ -49,6 +51,10 @@ describe('Log result', () => {
   });
   it('prefills Promised and saves the chosen amount and date', async () => {
     await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={() => {}} />);
+    // Each outcome shows its Arabic under the English, smaller and gray.
+    const arabic = container.querySelector('button span[lang="ar"]');
+    expect(arabic?.textContent).toBe('تم التذكير');
+    expect(arabic?.className).toContain('text-slate-500');
     await click('Promised');
     expect(container.querySelector('input[inputmode="decimal"]')?.getAttribute('value')).toBe('40.00');
     expect(collectionsApi.log).not.toHaveBeenCalled();
@@ -68,7 +74,7 @@ describe('Log result', () => {
     });
     expect(callDate.value).toBe(pastDate);
     expect(container.textContent).toContain('Logging a past call');
-    const save = [...container.querySelectorAll('button')].find(button => button.textContent === 'Save follow-up')!;
+    const save = [...container.querySelectorAll('button')].find(button => button.firstElementChild?.textContent === 'Save follow-up')!;
     expect(save.className).toContain('bg-brand-600');
     expect(save.className).not.toContain('bg-white');
     await click('Save follow-up');

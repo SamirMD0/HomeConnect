@@ -16,6 +16,14 @@ const LATE_LOGGING_DAYS = 60;
 const primaryButton = 'min-h-11 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50';
 const futureDate = () => { const date = new Date(`${businessToday()}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 7); return date.toISOString().slice(0, 10); };
 const button = 'min-h-11 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50';
+const OUTCOME_AR: Record<Outcome, string> = {
+  REMINDED: 'تم التذكير', PROMISED: 'وعد بالدفع', NO_ANSWER: 'لا رد',
+  CALL_BACK: 'معاودة الاتصال', DISPUTED: 'معترض', REFUSED: 'رفض الدفع',
+};
+/** English first; the Arabic sits under it, smaller and gray. */
+function Bi({ en, ar }: { en: string; ar: string }) {
+  return <><span className="block">{en}</span><span lang="ar" dir="rtl" className="block text-xs font-normal text-slate-500">{ar}</span></>;
+}
 export const scoreLabel = (score: CollectionMetadata['promiseScore']) => score ? `${score.kept}/${score.total} kept` : 'No promises yet';
 export function FollowUpChip({ label = 'Not contacted' }: { label?: string }) {
   const tone = /Broke promise|Unreachable/.test(label) ? 'bg-red-50 text-red-800' : /No answer|Call back|Disputed/.test(label) ? 'bg-amber-50 text-amber-800' : /Promised|Promise kept/.test(label) ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700';
@@ -61,27 +69,27 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
   const closeComposer = () => { setComposer(false); if (openedWhatsApp) setConfirmSent(true); };
   return <>
     <Modal isOpen={!composer} onClose={() => { if (!busy) onClose(); }} title={`Log result · ${customer.name}`} size="md" description="Choose the customer's answer. No answer and Reminded save immediately.">
-      {confirmSent ? <div className="space-y-3"><p>Did you send it?</p><button type="button" className={button} disabled={busy} onClick={() => void save('REMINDED', 'WHATSAPP')}>Yes</button> <button type="button" className={button} onClick={() => setConfirmSent(false)}>No</button></div> : <>
-      <label className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-700">Call date
+      {confirmSent ? <div className="space-y-3"><p><Bi en="Did you send it?" ar="هل أرسلت الرسالة؟" /></p><button type="button" className={button} disabled={busy} onClick={() => void save('REMINDED', 'WHATSAPP')}><Bi en="Yes" ar="نعم" /></button> <button type="button" className={button} onClick={() => setConfirmSent(false)}><Bi en="No" ar="لا" /></button></div> : <>
+      <label className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-700"><span><Bi en="Call date" ar="تاريخ الاتصال" /></span>
         <input className="rounded-lg border border-slate-300 p-2" type="date" min={earliestCall} max={today} value={contactedOn} onChange={event => setContactedOn(event.target.value)} />
-        {contactedOn !== today && <span className="text-xs text-amber-800">Logging a past call</span>}
+        {contactedOn !== today && <span className="text-xs text-amber-800">Logging a past call · <span lang="ar" dir="rtl">تسجيل اتصال سابق</span></span>}
       </label>
       <div className="grid grid-cols-2 gap-2">{outcomes.map(([value, label]) => <button key={value} type="button" className={`${button} min-h-14 ${value === outcome ? 'border-brand-600 bg-brand-50' : ''}`} disabled={busy} aria-pressed={outcome === value} onClick={() => {
         if (value === 'NO_ANSWER' || value === 'REMINDED') void save(value);
         else { setOutcome(value); if (value === 'CALL_BACK') setDate(today); }
-      }}>{label}</button>)}</div>
+      }}><Bi en={label} ar={OUTCOME_AR[value]} /></button>)}</div>
       {outcome && <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void save(outcome); }}>
-        {outcome === 'PROMISED' && <label className="block text-sm">Promise to Pay (USD)<input autoFocus className="mt-1 block w-full rounded-lg border p-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>}
-        {['PROMISED', 'CALL_BACK'].includes(outcome) && <label className="block text-sm">{outcome === 'PROMISED' ? 'Promised date' : 'Call back on'}<input className="mt-1 block w-full rounded-lg border p-2" type="date" min={earliestCall} value={date} onChange={event => {
+        {outcome === 'PROMISED' && <label className="block text-sm"><Bi en="Promise to Pay (USD)" ar="مبلغ الوعد (دولار)" /><input autoFocus className="mt-1 block w-full rounded-lg border p-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>}
+        {['PROMISED', 'CALL_BACK'].includes(outcome) && <label className="block text-sm">{outcome === 'PROMISED' ? <Bi en="Promised date" ar="تاريخ الوعد" /> : <Bi en="Call back on" ar="موعد معاودة الاتصال" />}<input className="mt-1 block w-full rounded-lg border p-2" type="date" min={earliestCall} value={date} onChange={event => {
           const value = event.target.value;
           setDate(value);
           // A date before the call means the call itself was earlier (logged late).
           if (value && value < contactedOn && value >= earliestCall) setContactedOn(value);
         }} required /></label>}
-        <button className={primaryButton} type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</button>
+        <button className={primaryButton} type="submit" disabled={busy}>{busy ? 'Saving…' : <Bi en="Save follow-up" ar="حفظ المتابعة" />}</button>
       </form>}
-      <details className="mt-4 text-sm"><summary className="cursor-pointer">Note and channel (optional)</summary><label className="mt-2 block">Note<textarea className="mt-1 block w-full rounded-lg border p-2" maxLength={4000} value={note} onChange={event => setNote(event.target.value)} /></label><label className="mt-2 block">Channel<select className="ml-2 rounded-lg border p-2" value={channel} onChange={event => setChannel(event.target.value as FollowUpPayload['channel'])}><option value="CALL">Call</option><option value="WHATSAPP">WhatsApp</option><option value="IN_PERSON">In person</option><option value="OTHER">Other</option></select></label></details>
-      <button className="mt-4 text-sm font-semibold text-brand-700 underline" type="button" onClick={() => setComposer(true)}>Send WhatsApp reminder</button>
+      <details className="mt-4 text-sm"><summary className="cursor-pointer">Note and channel (optional) <span lang="ar" dir="rtl" className="text-xs text-slate-500">· ملاحظة ووسيلة التواصل (اختياري)</span></summary><label className="mt-2 block"><Bi en="Note" ar="ملاحظة" /><textarea className="mt-1 block w-full rounded-lg border p-2" maxLength={4000} value={note} onChange={event => setNote(event.target.value)} /></label><label className="mt-2 block"><Bi en="Channel" ar="وسيلة التواصل" /><select className="ml-2 rounded-lg border p-2" value={channel} onChange={event => setChannel(event.target.value as FollowUpPayload['channel'])}><option value="CALL">Call · اتصال</option><option value="WHATSAPP">WhatsApp · واتساب</option><option value="IN_PERSON">In person · حضوريًا</option><option value="OTHER">Other · أخرى</option></select></label></details>
+      <button className="mt-4 text-sm font-semibold text-brand-700 underline" type="button" onClick={() => setComposer(true)}>Send WhatsApp reminder <span lang="ar" dir="rtl" className="font-normal text-slate-500 no-underline">· إرسال تذكير عبر واتساب</span></button>
       </>}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
     </Modal>
