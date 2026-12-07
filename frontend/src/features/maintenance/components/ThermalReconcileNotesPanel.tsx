@@ -17,7 +17,7 @@ export function ThermalReconcileNotesPanel() {
           {data.notes.map((note) => (
             <li key={note.id} className="rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-700">
               <div className="flex flex-wrap gap-2 font-semibold">
-                <time dateTime={note.runAt}>{new Date(note.runAt).toLocaleString()}</time>
+                <time dateTime={note.runAt}>{new Date(note.runAt).toLocaleString('en-GB')}</time>
                 <span>{note.outcome}</span>
               </div>
               <p className="mt-1">{note.reason}</p>

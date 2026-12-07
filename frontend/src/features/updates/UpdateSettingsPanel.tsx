@@ -25,7 +25,7 @@ export function UpdateSettingsPanel() {
   const { status, supported, checkNow, installNow } = useUpdater();
   const admin = user?.role === 'ADMIN';
   const checkedAt = status.lastCheckedAt ? new Date(status.lastCheckedAt) : null;
-  const lastChecked = checkedAt && !Number.isNaN(checkedAt.getTime()) ? checkedAt.toLocaleString() : '—';
+  const lastChecked = checkedAt && !Number.isNaN(checkedAt.getTime()) ? checkedAt.toLocaleString('en-GB') : '—';
   const handleInstall = async () => {
     const outcome = await installNow();
     if (!outcome.ok) toast(outcome.blocked.map((reason) => `• ${reason}`).join('\n') + '\nPlease finish, then try again.', { icon: '⏳', duration: 4000 });

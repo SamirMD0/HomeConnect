@@ -113,7 +113,7 @@ export function PhoneCloudSyncPanel() {
           <span id="sync-every-help" className="mt-1 block text-xs font-normal text-slate-500">During opening hours. Every hour when closed. Less often uses less of the free cloud plan.</span>
         </label>
       </div>
-      <p className="text-sm text-slate-600">Last sync: {status.lastSuccessAt ? new Date(status.lastSuccessAt).toLocaleString() : 'Never'}</p>
+      <p className="text-sm text-slate-600">Last sync: {status.lastSuccessAt ? new Date(status.lastSuccessAt).toLocaleString('en-GB') : 'Never'}</p>
       {status.lastError && <p role="status" className="text-sm text-amber-800">{status.lastError}</p>}
       {usage && <p className="text-sm text-slate-600">Cloud usage this month: about {usage.monthToDateCuHours} of {usage.freeCuHours} hours so far, heading for about {usage.projectedMonthCuHours} (estimate).</p>}
       {usage?.warn && <p role="alert" className="text-sm text-amber-800">Cloud use is high. Sync less often or check Neon's dashboard.</p>}

@@ -66,7 +66,7 @@ export function RequestRow({ request, isAdmin, onAction }: { request: SalesRetur
       <p className="font-semibold"><Link className="text-brand-700" to={`/sales-orders/${request.salesOrderId}`}>{request.orderNumber}</Link> · <span className="user-text" dir="auto">{request.customer?.name ?? 'Walk-in'}</span> · {formatMoney(request.totalIncVat, request.currency)}</p>
       <p className="user-text text-slate-700" dir="auto">{request.lines.map((line) => `${line.quantity} × ${line.productName}`).join(', ')}</p>
       <p className="user-text text-slate-600" dir="auto">{request.reason}</p>
-      <p className="text-xs text-slate-500">{request.requestedByName} · {new Date(request.requestedAt).toLocaleString()} · {REFUND_LABELS[request.refundMethod]}</p>
+      <p className="text-xs text-slate-500">{request.requestedByName} · {new Date(request.requestedAt).toLocaleString('en-GB')} · {REFUND_LABELS[request.refundMethod]}</p>
       <ul className="flex flex-wrap gap-2">{request.approvalReasons.map((reason) => <li key={reason} className="rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-900">{APPROVAL_REASON_LABELS[reason]}</li>)}</ul>
       {request.status !== 'PENDING' && <p className="text-xs text-slate-600">{STATUS_LABELS[request.status]} · {request.decidedByName}{request.decisionReason && <> · <span className="user-text" dir="auto">{request.decisionReason}</span></>}{request.salesReturn && <> · <Link className="text-brand-700" to={`/sales-returns/${request.salesReturn.id}`}>{request.salesReturn.returnNumber}</Link></>}</p>}
     </div>
@@ -83,7 +83,7 @@ export function ReviewRow({ row, busy, onReviewed, onReverse }: { row: ReviewedS
       <p className="user-text text-slate-700" dir="auto">{row.items.map((item) => `${item.quantity} × ${item.productNameSnapshot}`).join(', ')}</p>
       <p className="text-xs text-slate-600">Off the debt: <bdi>{formatMoney(row.receivableReliefAmount, row.currency)}</bdi> · Refunded: <bdi>{formatMoney(row.refundableAmount, row.currency)}</bdi> · <bdi>{REFUND_LABELS[row.refundMethod]}</bdi></p>
       <p className="user-text text-slate-600" dir="auto">{row.reason}</p>
-      <p className="text-xs text-slate-500">{row.processedByName} · {new Date(row.processedAt).toLocaleString()}</p>
+      <p className="text-xs text-slate-500">{row.processedByName} · {new Date(row.processedAt).toLocaleString('en-GB')}</p>
       {row.reversal
         ? <p className="text-xs font-semibold text-red-700">Reversed / معكوس: <Link to={`/sales-returns/${row.reversal.id}`}>{row.reversal.returnNumber}</Link> · {row.reversal.processedByName}</p>
         : row.reviewStatus === 'REVIEWED' && <p className="text-xs text-emerald-700">Reviewed / تمت المراجعة · {row.reviewedByName}</p>}

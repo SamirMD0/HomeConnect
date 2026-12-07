@@ -6,6 +6,7 @@ import { supplierPurchasesApi } from '../api/supplier-purchases.api';
 import { supplierTransactionsApi } from '../api/supplier-transactions.api';
 import type { SupplierPurchase } from '../types/supplier-purchase.types';
 import type { SupplierTransaction } from '../types/supplier.types';
+import { formatBusinessDate } from '../../customer-financial/utils/financial-format';
 
 const isLinked = (bill: SupplierBill) =>
   Boolean(bill.supplierReceivingId || bill.supplierTransactionId);
@@ -283,7 +284,7 @@ function purchaseOption(purchase: SupplierPurchase): LinkOption {
 function paymentOption(payment: SupplierTransaction): LinkOption {
   return {
     value: `t:${payment.id}`,
-    label: `Payment · ${payment.transactionDate.slice(0, 10)} · ${payment.amount} · ${payment.description}`,
+    label: `Payment · ${formatBusinessDate(payment.transactionDate.slice(0, 10))} · ${payment.amount} · ${payment.description}`,
   };
 }
 

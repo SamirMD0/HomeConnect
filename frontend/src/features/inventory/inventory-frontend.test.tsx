@@ -162,7 +162,7 @@ describe('inventory frontend', () => {
       receivingMetadata: { receivingId: 'receiving-1', receivingItemId: 'item-1', supplierId: 'supplier-1', supplierName: 'Supplier One', referenceNumber: 'INV-77', receivedOn: '2026-08-14' },
     }]} /></MemoryRouter>);
     expect(html).toContain('/inventory/receiving/receiving-1');
-    expect(html).toContain('Supplier One · INV-77 · 2026-08-14');
+    expect(html).toContain('Supplier One · INV-77 · 14/08/2026');
     expect(html).toContain('View receiving / عرض مستند الإدخال');
   });
 
