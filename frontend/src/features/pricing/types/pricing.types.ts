@@ -18,9 +18,9 @@ export interface PricingFormulaInput {
   installmentMarkupPercent: string; downPaymentPercent: string;
   defaultInstallmentMonths: number; calculationMode: PricingCalculationMode; roundingMode: PricingRoundingMode;
 }
-export interface CreatePricingPresetInput extends PricingFormulaInput { name: string; productType?: string|null; notes?: string|null; reason: string; accountPassword: string }
-export type UpdatePricingPresetInput = Partial<Omit<CreatePricingPresetInput,'reason'|'accountPassword'>> & { reason: string; accountPassword?: string };
-export interface PricingProtectedAction { reason: string; accountPassword: string }
+export interface CreatePricingPresetInput extends PricingFormulaInput { name: string; productType?: string|null; notes?: string|null; reason: string }
+export type UpdatePricingPresetInput = Partial<Omit<CreatePricingPresetInput,'reason'>> & { reason: string };
+export interface PricingProtectedAction { reason: string }
 export interface PricingPasswordAction { accountPassword: string }
 export interface PricingAudit { id:string; action:string; changedByName:string; changedByUsername:string; changedAt:string; reason:string; beforeValues:Record<string,unknown>; afterValues:Record<string,unknown> }
 
@@ -54,7 +54,7 @@ export interface ProductPricingConfigurationInput {
   taxProfileId?:string|null; priceIncludesVat?:boolean;
 }
 export interface ProductPricingInput extends ProductPricingConfigurationInput {
-  reason:string; accountPassword:string;
+  reason:string;
 }
 
 /** Protected actions on a preset. `labelSecret` chooses the preset behind the hidden staff code on labels. */

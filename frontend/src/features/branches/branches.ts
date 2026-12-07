@@ -21,7 +21,7 @@ export interface StaffBranchAccess {
   id: string;
   username: string;
   fullName: string;
-  role: 'ADMIN' | 'EMPLOYEE';
+  role: 'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT';
   isActive: boolean;
   allBranches: boolean;
   branchIds: string[];

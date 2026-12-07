@@ -7,6 +7,7 @@ export class SalesOrderInventoryRepository {
       select: {
         id: true,
         orderNumber: true,
+        branchId: true,
         orderDate: true,
         fulfillmentStatus: true,
         items: {
@@ -26,6 +27,23 @@ export class SalesOrderInventoryRepository {
   static findFulfillments(ids: string[], tx: Prisma.TransactionClient) {
     return tx.salesOrderStockFulfillment.findMany({
       where: { id: { in: ids } },
+      select: {
+        id: true,
+        salesOrderId: true,
+        salesOrderItemId: true,
+        productId: true,
+        quantity: true,
+        status: true,
+        stockMovementId: true,
+        reversalStockMovementId: true,
+        returnItems: { select: { id: true }, take: 1 },
+      },
+    });
+  }
+
+  static findActiveFulfillmentsForOrder(orderId: string, tx: Prisma.TransactionClient) {
+    return tx.salesOrderStockFulfillment.findMany({
+      where: { salesOrderId: orderId, status: SalesOrderStockFulfillmentStatus.ACTIVE },
       select: {
         id: true,
         salesOrderId: true,

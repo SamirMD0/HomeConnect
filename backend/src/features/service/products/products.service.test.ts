@@ -24,7 +24,7 @@ vi.mock('../../pricing/calculator/pricing-resolution', () => ({
     product.useCustomPricing || Boolean(product.pricingPresetId) || product.price == null,
 }));
 vi.mock('../audit/service-audit', () => ({ writeServiceAudit: writeAudit }));
-vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verify }));
+vi.mock('../../../lib/admin-verification', () => ({ requireCurrentAdmin: verify }));
 vi.mock('../../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (operation: (client: unknown) => unknown) => operation(tx) }));
 vi.mock('./product-sku', () => ({ generateProductSku: vi.fn().mockResolvedValue('HC-000001') }));
 vi.mock('./product-internal-barcode', () => ({ generateInternalBarcode: vi.fn().mockResolvedValue('2000000000015') }));
@@ -160,7 +160,7 @@ describe('product service workflow', () => {
     expect(repository.create).toHaveBeenCalledTimes(1);
   });
 
-  it('creates ordered highlights only for a password-verified admin and includes them in the audit', async () => {
+  it('creates ordered highlights only for a current admin and includes them in the audit', async () => {
     const featureHighlights = [
       { iconCode: 'spin-1400', label: null, value: '1400 RPM', position: 1 },
       { iconCode: 'capacity', label: 'Capacity', value: '9 kg', position: 2 },
@@ -172,13 +172,13 @@ describe('product service workflow', () => {
     })) }));
 
     await expect(ProductsService.create({
-      name: 'Washer', model: 'W1', featureHighlights, accountPassword: 'secret',
+      name: 'Washer', model: 'W1', featureHighlights,
     }, employee, context)).rejects.toMatchObject({ statusCode: 403 });
 
     const created = await ProductsService.create({
-      name: 'Washer', model: 'W1', featureHighlights, accountPassword: 'secret',
+      name: 'Washer', model: 'W1', featureHighlights,
     }, user, context);
-    expect(verify).toHaveBeenCalledWith(user.userId, 'secret', expect.objectContaining({ action: 'UPDATE_PRODUCT_PRICING_CARD_CONFIGURATION' }), tx);
+    expect(verify).toHaveBeenCalledWith(user.userId, expect.objectContaining({ action: 'UPDATE_PRODUCT_PRICING_CARD_CONFIGURATION' }), tx);
     expect(repository.replacePricingCardFeatures).toHaveBeenCalledWith(created.id, featureHighlights, tx);
     expect(created.featureHighlights).toHaveLength(2);
     expect(writeAudit.mock.calls.at(-1)?.[0].afterValues.featureHighlights).toHaveLength(2);
@@ -189,13 +189,12 @@ describe('product service workflow', () => {
     repository.findById.mockResolvedValue(existing);
     await expect(ProductsService.updateFeatures(existing.id, {
       featureHighlights: [{ iconCode: 'missing-icon', label: null, value: null, position: 1 }],
-      accountPassword: 'secret',
     }, user, context)).rejects.toMatchObject({ statusCode: 400 });
     expect(repository.replacePricingCardFeatures).not.toHaveBeenCalled();
     expect(writeAudit).not.toHaveBeenCalled();
   });
 
-  it('password-verifies and audits a per-product template override', async () => {
+  it('re-checks the admin and audits a per-product template override', async () => {
     const existing = productOf();
     const templateId = '44444444-4444-4444-8444-444444444444';
     repository.findById.mockResolvedValue(existing);
@@ -203,10 +202,9 @@ describe('product service workflow', () => {
 
     const updated = await ProductsService.update(existing.id, {
       pricingCardTemplateId: templateId,
-      accountPassword: 'secret',
     }, user, context);
 
-    expect(verify).toHaveBeenCalledWith(user.userId, 'secret', expect.objectContaining({
+    expect(verify).toHaveBeenCalledWith(user.userId, expect.objectContaining({
       action: 'UPDATE_PRODUCT_PRICING_CARD_CONFIGURATION', recordId: existing.id,
     }), tx);
     expect(repository.update).toHaveBeenCalledWith(existing.id, expect.objectContaining({ pricingCardTemplateId: templateId }), tx);
@@ -298,7 +296,7 @@ describe('product service workflow', () => {
     repository.update.mockImplementation((_id, data) => Promise.resolve({ ...existing, ...data }));
     pricing.resolveProductPricing.mockReturnValue(available);
 
-    await ProductsService.updatePricing(existing.id, { installmentEnabled: false, reason: 'Disable installment option', accountPassword: 'secret' }, user, context);
+    await ProductsService.updatePricing(existing.id, { installmentEnabled: false, reason: 'Disable installment option' }, user, context);
 
     expect(repository.update.mock.calls[0][1]).toMatchObject({
       installmentEnabled: false, customInstallmentMarkupPercent: null,
@@ -451,15 +449,15 @@ describe('product edit security policy', () => {
     await expect(ProductsService.updateStock(productId, { trackStock: true, lowStockThreshold: 2 }, employee, context)).rejects.toThrow();
   });
 
-  it('keeps the admin password on pricing, archive and restore', async () => {
-    await ProductsService.updatePricing(productId, { costPrice: '100.00', reason: 'Supplier cost changed', accountPassword: 'secret' }, user, context);
+  it('re-checks that the user is still an admin on pricing, archive and restore', async () => {
+    await ProductsService.updatePricing(productId, { costPrice: '100.00', reason: 'Supplier cost changed' }, user, context);
     expect(verify).toHaveBeenCalledTimes(1);
 
-    await ProductsService.archive(productId, { reason: 'Discontinued line', accountPassword: 'secret' }, user, context);
+    await ProductsService.archive(productId, { reason: 'Discontinued line' }, user, context);
     expect(verify).toHaveBeenCalledTimes(2);
 
     repository.findById.mockResolvedValue(productOf({ isActive: false }));
-    await ProductsService.restore(productId, { reason: 'Back in catalogue', accountPassword: 'secret' }, user, context);
+    await ProductsService.restore(productId, { reason: 'Back in catalogue' }, user, context);
     expect(verify).toHaveBeenCalledTimes(3);
   });
 

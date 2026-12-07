@@ -121,6 +121,24 @@ describe('relay record visibility', () => {
       expect(admin.records[0]).toMatchObject({ op: 'upsert', data: { secret: 'PC money' } });
     }
   );
+  it.each(['EMPLOYEE', 'ACCOUNTANT'])('new relay preserves old PC totals and scopes new branch stock for %s', async role => {
+    const rows = [
+      { entity: 'product', entityId: 'legacy', branchId: null, previousBranchIds: [], rev: 1n, op: 'upsert', minRole: null, data: { stockQuantity: 14 } },
+      { entity: 'product', entityId: 'current', branchId: null, previousBranchIds: [], rev: 2n, op: 'upsert', minRole: null, data: { stockQuantity: 16, unassignedQuantity: 2, inTransitQuantity: 3, branchQuantities: [{ branchId: 'a', quantity: 1 }, { branchId: 'b', quantity: 13 }], inventory: { product: { stockQuantity: 16 }, recentMovements: [{ branchId: 'a' }, { branchId: 'b' }, { branchId: null }] } } },
+    ];
+    const tx = { relayWorker: { findUniqueOrThrow: async () => ({ prunedThroughRev: 0n }) }, $queryRaw: async () => rows.map(row => ({ rev: row.rev, size: 500 })), relayRecord: { findMany: async () => rows } };
+    const store = new RelayStore({ $transaction: async (work: any) => work(tx) } as unknown as RelayClient);
+    for (const fullCopy of [false, true]) {
+      const page = await store.readRecords(['a'], '0', 500, { role, fullCopy });
+      expect(page.nextRev).toBe('2');
+      expect(page.records[0]).toMatchObject({ id: 'legacy', op: 'upsert', data: { stockQuantity: 14 } });
+      const data = page.records[1].data as any;
+      expect(data.stockQuantity).toBe(1); expect(data.branchQuantities).toEqual([{ branchId: 'a', quantity: 1 }]);
+      expect(data.inventory.product.stockQuantity).toBe(1); expect(data.inventory.recentMovements).toEqual([{ branchId: 'a' }]);
+      expect(data.unassignedQuantity).toBeUndefined(); expect(data.inTransitQuantity).toBeUndefined();
+    }
+  });
+
   it('redacts previously applied admin action results after a role downgrade', async () => {
     const db = {
       relayOutbox: {

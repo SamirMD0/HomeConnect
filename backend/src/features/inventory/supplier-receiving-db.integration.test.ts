@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SupplierReceivingsService } from './receiving/supplier-receivings.service';
 import { SupplierReceivingsRepository } from './receiving/supplier-receivings.repository';
 import { todayInBusinessTimezone } from '../financial/domain/business-date';
-const phase3bScope = async (prisma: PrismaClient) => ({ mode: 'all' as const, branchIds: [await branchFixture(prisma)] });
+const phase3bScope = async (prisma: PrismaClient) => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
 
 const runDatabaseTests =
@@ -227,6 +227,7 @@ describeDatabase('supplier receiving database contract', () => {
       await prisma.user.create({
         data: { id: userId, username: `receiving-idem-${userId}`, password: 'not-used', fullName: 'Receiving Idempotency User', role: 'EMPLOYEE' },
       });
+      await prisma.userBranchAccess.create({ data: { userId, branchId: await branchFixture(prisma), grantedById: userId } });
       await prisma.supplier.create({
         data: { branchId: await branchFixture(prisma), id: supplierId, name: 'Receiving Idempotency Supplier', phone: `recv-idem-${supplierId}`, createdById: userId },
       });
@@ -312,8 +313,10 @@ describeDatabase('supplier receiving database contract', () => {
       await prisma.supplierReceivingItem.deleteMany({ where: { receivingId: { in: receivingIds } } });
       await prisma.supplierReceiving.deleteMany({ where: { id: { in: receivingIds } } });
       await prisma.stockMovement.deleteMany({ where: { productId: { in: [firstProductId, secondProductId] } } });
+      await prisma.productBranchStock.deleteMany({ where: { productId: { in: [firstProductId, secondProductId] } } });
       await prisma.product.deleteMany({ where: { id: { in: [firstProductId, secondProductId] } } });
       await prisma.supplier.deleteMany({ where: { id: supplierId } });
+      await prisma.userBranchAccess.deleteMany({ where: { userId } });
       await prisma.user.deleteMany({ where: { id: userId } });
       await prisma.$disconnect();
     }

@@ -60,7 +60,7 @@ export interface SalesOrder extends DocumentBranchData {
   installmentPlanId: string | null; installmentPlan: { id: string; status: string; totalAmount: string; startDate: string } | null;
   createdBy: SalesOrderActor; updatedBy: SalesOrderActor | null; createdAt: string; updatedAt: string;
   cancelledAt: string | null; cancelledReason: string | null; items: SalesOrderItem[];
-  returns?: Array<{ id: string; returnNumber: string; returnDate: string; totalIncVat: string; refundMethod: SalesReturnRefundMethod; deliveryReturned: boolean; documentRoute: string }>;
+  returns?: Array<{ id: string; returnNumber: string; returnDate: string; totalIncVat: string; refundMethod: SalesReturnRefundMethod; deliveryReturned: boolean; reversesReturnId?: string | null; reversal?: { id: string; returnNumber: string } | null; documentRoute: string }>;
 }
 export interface SalesAudit {
   id: string; action: string; changedByName: string; changedByUsername: string; changedAt: string;
@@ -81,7 +81,8 @@ export interface ReturnSalesOrderInput {
   reason: string;
   overrideReturnWindow: boolean;
   windowOverrideReason?: string | null;
-  accountPassword: string;
+  /** Staff only. */
+  accountPassword?: string;
 }
 
 export interface SalesReturn extends DocumentBranchData {
@@ -91,13 +92,35 @@ export interface SalesReturn extends DocumentBranchData {
   returnDate: string; processedAt: string; reason: string; currency: Currency; exchangeRate: string;
   subtotalExVat: string; vatAmount: string; totalIncVat: string;
   receivableReliefAmount: string; refundableAmount: string; refundMethod: SalesReturnRefundMethod;
-  deliveryReturned: boolean; deliveryTaxTreatment: DeliveryTaxTreatment | null; deliveryTaxRateSnapshot: string | null;
+  deliveryReturned: boolean; reversesReturn?: { id: string; returnNumber: string } | null; reversal?: { id: string; returnNumber: string } | null;
+  cashRefundRecovered?: boolean | null; cashRefundNote?: string | null; deliveryTaxTreatment: DeliveryTaxTreatment | null; deliveryTaxRateSnapshot: string | null;
   deliveryFeeExVat: string | null; deliveryVatAmount: string | null; deliveryFeeIncVat: string | null;
   processedByName: string; processedByUsername: string; documentRoute: string;
   items: Array<{ id: string; productNameSnapshot: string; productModelSnapshot: string | null; skuSnapshot: string | null; quantity: number; unitPriceSnapshot: string; discountAmount: string; subtotalExVat: string; vatAmount: string; totalIncVat: string; taxRateSnapshot: string; taxCodeSnapshot: string | null; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null }>;
   cashRefund: { id: string; amount: string } | null;
   customerCredit: { id: string; issuedAmount: string } | null;
 }
+export type ReturnApprovalReason = 'EMPLOYEE' | 'NO_DELIVERY_DATE' | 'AFTER_TWO_DAYS' | 'WINDOW_EXPIRED' | 'DAMAGED_OR_QUARANTINE' | 'OVER_RETURN_LIMIT' | 'OVER_DAILY_LIMIT';
+export interface SalesReturnRequest {
+  id: string; salesOrderId: string; orderNumber: string; customer: { id: string; name: string; phone: string } | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  lines: Array<{ productName: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null }>;
+  refundMethod: SalesReturnRefundMethod; approvalReasons: ReturnApprovalReason[]; reason: string;
+  currency: Currency; totalIncVat: string; baseTotalIncVat: string;
+  requestedByName: string; requestedByRole: string; requestedAt: string;
+  decidedByName: string | null; decidedAt: string | null; decisionReason: string | null;
+  salesReturn: { id: string; returnNumber: string } | null;
+}
+export interface ReviewedSalesReturn {
+  id: string; returnNumber: string; salesOrder: { id: string; orderNumber: string }; customer: { id: string; name: string } | null;
+  returnDate: string; processedAt: string; processedByName: string; reason: string; currency: Currency; refundMethod: SalesReturnRefundMethod;
+  totalIncVat: string; baseTotalIncVat: string; receivableReliefAmount: string; refundableAmount: string;
+  items: Array<{ productNameSnapshot: string; quantity: number; stockDisposition: SalesReturnStockDisposition }>;
+  reviewStatus: 'NOT_REQUIRED' | 'PENDING_REVIEW' | 'REVIEWED'; reviewedByName: string | null; reviewedAt: string | null;
+  reversal: { id: string; returnNumber: string; processedAt: string; processedByName: string; reason: string } | null;
+}
+/** The server posts the return (201) or stores it for an admin (202). */
+export type ReturnOutcome = { posted: SalesReturn } | { requested: SalesReturnRequest };
 export interface SalesOrderPagination { page: number; pageSize: number; totalItems: number; totalPages: number }
 export interface SalesOrderFilters {
   search?: string; customerId?: string; salesChannel?: SalesChannel[]; fulfillmentStatus?: SalesOrderFulfillmentStatus[];
@@ -122,6 +145,7 @@ export interface SalesOrderLineInput {
 export interface CreateSalesOrderInput extends CreditLimitOverride {
   idempotencyKey?: string;
   currency?: 'USD' | 'LBP';
+  overrideReason?: string;
   exchangeRate?: string;
   customerId?: string | null; salesChannel: SalesChannel; orderDate: string;
   fulfillmentStatus?: 'DRAFT' | 'CONFIRMED' | 'DELIVERED'; deliveryDate?: string | null;
@@ -130,4 +154,23 @@ export interface CreateSalesOrderInput extends CreditLimitOverride {
   deliveryAddressSnapshot?: string | null; deliveryNotes?: string | null; notes?: string | null;
   items: SalesOrderLineInput[];
 }
-export type UpdateSalesOrderInput = Partial<Omit<CreateSalesOrderInput, 'items' | 'paidAmount' | 'fulfillmentStatus'>> & { reason?: string; accountPassword?: string };
+export type UpdateSalesOrderInput = Partial<Omit<CreateSalesOrderInput, 'items' | 'paidAmount' | 'fulfillmentStatus'>> & { reason?: string };
+
+export interface SalesOrderCancelPreview {
+  orderNumber: string;
+  canCancel: boolean;
+  suggestReturn: boolean;
+  decisionRequired: boolean;
+  blockers: string[];
+  activeCounterReceipts: number;
+  stockToRestore: Array<{ fulfillmentId: string; itemId: string; productName: string; quantity: number }>;
+  linkedFinancial: null | {
+    type: 'DEBT' | 'INSTALLMENT_PLAN';
+    id: string;
+    amount: string;
+    currency: 'USD' | 'LBP';
+    status: string;
+    alreadyCancelled: boolean;
+    moneyReceived: boolean;
+  };
+}

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SupplierPurchasesService } from './supplier-purchases.service';
 import { SupplierPurchasesRepository } from './supplier-purchases.repository';
 import { todayInBusinessTimezone } from '../../financial/domain/business-date';
-const phase3bScope = async (prisma: PrismaClient) => ({ mode: 'all' as const, branchIds: [await branchFixture(prisma)] });
+const phase3bScope = async (prisma: PrismaClient) => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
 
 /**
@@ -93,6 +93,7 @@ describeDatabase('supplier purchase database contract', () => {
       await prisma.supplierReceivingItem.deleteMany({ where: { receivingId } });
       await prisma.supplierReceiving.deleteMany({ where: { id: receivingId } });
       await prisma.stockMovement.deleteMany({ where: { productId } });
+      await prisma.productBranchStock.deleteMany({ where: { productId } });
       await prisma.product.deleteMany({ where: { id: productId } });
       await prisma.supplier.deleteMany({ where: { id: supplierId } });
       await prisma.user.deleteMany({ where: { id: userId } });
@@ -275,6 +276,7 @@ describeDatabase('supplier purchase database contract', () => {
       await prisma.supplierReceivingItem.deleteMany({ where: { receivingId: { in: receivingIds } } });
       await prisma.supplierReceiving.deleteMany({ where: { id: { in: receivingIds } } });
       await prisma.stockMovement.deleteMany({ where: { productId } });
+      await prisma.productBranchStock.deleteMany({ where: { productId } });
       await prisma.product.deleteMany({ where: { id: productId } });
       await prisma.taxProfile.deleteMany({ where: { id: taxProfileId } });
       await prisma.taxRate.deleteMany({ where: { id: taxRateId } });

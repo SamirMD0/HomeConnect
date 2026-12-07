@@ -1,3 +1,5 @@
+const { enrichMock } = vi.hoisted(() => ({ enrichMock: vi.fn(async (items: unknown[]) => items.map(item => ({ ...(item as object), matches: {} }))) }));
+vi.mock('../collections/collections.service', () => ({ CollectionsService: { safeRefresh: vi.fn(), refreshPromises: vi.fn(), enrich: enrichMock } }));
 import {
   DebtKind,
   DebtStatus,
@@ -527,6 +529,26 @@ describe('ReceivablesService', () => {
     expect(tierFiltered.items).toHaveLength(1);
     expect(tierFiltered.tierCounts.WATCH).toBe(1);
     expect(tierFiltered.summary.customerCount).toBe(1);
+  });
+
+  it('narrows the list by follow-up chip without shrinking the summary cards', async () => {
+    repositoryMock.loadReceivableRecords.mockResolvedValue({
+      customers: [alice, bilal, carla],
+      debts: [makeDebt({ paymentAllocations: [makePaymentAllocation('200.00')] })],
+      plans: [makePlan()],
+      payments: [makePayment(alice.id, '2026-07-05', '200.00')],
+    });
+    enrichMock.mockImplementationOnce(async (items: unknown[]) => items.map(item => {
+      const row = item as { customer: { id: string } };
+      return { ...row, matches: { contactToday: row.customer.id === bilal.id } };
+    }));
+    enrichMock.mockImplementationOnce(async (items: unknown[]) => items.map(item => ({ ...(item as object), matches: {} })));
+
+    const chip = await ReceivablesService.getReceivables(query({ followUp: 'contactToday' }), phase3bScope);
+    const all = await ReceivablesService.getReceivables(query({}), phase3bScope);
+    expect(chip.items.map(item => item.customer.name)).toEqual(['Bilal Nassar']);
+    expect(chip.followUpCounts.contactToday).toBe(1);
+    expect(chip.summary).toEqual(all.summary);
   });
 
   it('matches Arabic spelling variants through the shared search result ids', async () => {

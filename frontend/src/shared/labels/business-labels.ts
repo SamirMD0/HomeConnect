@@ -102,7 +102,6 @@ export const businessLabels = {
     recordPayment: 'Record Payment / تسجيل دفعة',
     cancelPurchase: 'Cancel Purchase / إلغاء الشراء',
     reason: 'Reason / السبب',
-    accountPassword: 'Account Password / كلمة مرور الحساب',
     empty: 'No prepaid purchases / لا توجد مشتريات مدفوعة مسبقاً',
     balance: 'Prepaid Balance / الرصيد المسبق',
     history: 'Prepaid History / سجل المدفوعات المسبقة',
@@ -230,7 +229,7 @@ export const businessLabels = {
     ledgerTitle: 'Supplier Ledger / دفتر حسابات المورّدين', addTransaction: 'Add Transaction / إضافة حركة',
     transaction: 'Transaction / حركة', amount: 'Amount / المبلغ', date: 'Transaction Date / تاريخ الحركة',
     description: 'Description / الوصف', reference: 'Reference / المرجع', reason: 'Reason / السبب',
-    accountPassword: 'Account Password / كلمة مرور الحساب', includeRemoved: 'Include Removed / إظهار المحذوفة',
+    includeRemoved: 'Include Removed / إظهار المحذوفة',
   },
   communication: {
     section: 'Customer Communication / تواصل الزبون',

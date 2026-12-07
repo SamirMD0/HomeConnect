@@ -1,3 +1,4 @@
+import { followRecordToBranch } from '../../branches/scope/useLeaveOnBranchChange';
 import React, { useContext, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
@@ -53,6 +54,7 @@ export const CustomerBranchTransferDialog: React.FC<CustomerBranchTransferDialog
       toast.success(`Moved to ${destination?.name ?? 'the new branch'}`);
       // Keep the customer visible: a single-branch view of the old branch would no longer include them.
       if (scope?.selection?.kind === 'branch' && scope.selection.branchId !== result.toBranchId) {
+        followRecordToBranch(result.toBranchId);
         scope.select({ kind: 'branch', branchId: result.toBranchId });
       }
       void queryClient.invalidateQueries();

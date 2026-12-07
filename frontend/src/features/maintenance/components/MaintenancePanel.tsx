@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { maintenanceApi } from '../api/maintenance.api';
 import { useApplyRepairs, useMaintenanceOverview, usePreflightReport } from '../hooks/useMaintenance';
 import { PreflightReportCard } from './PreflightReportCard';
+import { LedgerInvariantsPanel } from './LedgerInvariantsPanel';
 import { PendingRepairsList } from './PendingRepairsList';
 import { ResolveMigrationsPanel } from './ResolveMigrationsPanel';
 import { RepairHistoryTable } from './RepairHistoryTable';
@@ -93,6 +94,7 @@ export const MaintenancePanel: React.FC = () => {
       )}
 
       <IntegrityReportsLinks />
+      <LedgerInvariantsPanel />
       <div className="mt-4"><ThermalReconcileNotesPanel /></div>
 
       {data && (

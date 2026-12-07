@@ -186,7 +186,6 @@ export const customerImportsApi = {
   commit: async (
     id: string,
     decisions: CustomerImportDecision[],
-    accountPassword?: string,
     dueDate?: string,
     missing?: MissingChoice[]
   ) =>
@@ -194,7 +193,6 @@ export const customerImportsApi = {
       await api.post<{ data: CustomerImportResult }>(base + '/' + id + '/commit', {
         decisions,
         ...(missing?.length ? { missing } : {}),
-        ...(accountPassword ? { accountPassword } : {}),
         ...(dueDate ? { dueDate } : {}),
       })
     ).data.data,

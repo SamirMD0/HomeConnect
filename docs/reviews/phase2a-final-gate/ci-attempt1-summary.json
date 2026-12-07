@@ -1,0 +1,40 @@
+{
+  "success": false,
+  "numTotalTests": 4320,
+  "numPassedTests": 4191,
+  "numFailedTests": 114,
+  "numPendingTests": 15,
+  "numTodoTests": 0,
+  "files": {
+    "passed": 480,
+    "failed": 26
+  },
+  "failedFiles": [
+    "backend/src/features/branches/accountant-role-db.integration.test.ts",
+    "backend/src/features/branches/branch-financial-scope-db.integration.test.ts",
+    "backend/src/features/branches/branch-report-scope-db.integration.test.ts",
+    "backend/src/features/inventory/inventory-awaiting-deduction-db.integration.test.ts",
+    "backend/src/features/inventory/inventory-db.integration.test.ts",
+    "backend/src/features/inventory/inventory-onboarding-db.integration.test.ts",
+    "backend/src/features/inventory/supplier-receiving-db.integration.test.ts",
+    "backend/src/features/sync/sync-db.integration.test.ts",
+    "backend/src/features/financial/credit-limits/credit-limits-db.integration.test.ts",
+    "backend/src/features/financial/customer-summary/customer-financial-summary-db.integration.test.ts",
+    "backend/src/features/financial/debts/debts-db.integration.test.ts",
+    "backend/src/features/financial/infrastructure/financial-db.integration.test.ts",
+    "backend/src/features/financial/installment-plans/installment-plans-db.integration.test.ts",
+    "backend/src/features/maintenance/invariants/ledger-invariants-db.integration.test.ts",
+    "backend/src/features/sales/sales-orders/counter-payments-db.integration.test.ts",
+    "backend/src/features/sales/sales-orders/sale-overrides-db.integration.test.ts",
+    "backend/src/features/sales/sales-orders/sales-order-cancel-db.integration.test.ts",
+    "backend/src/features/sales/sales-orders/sales-order-stock-fulfillment-db.integration.test.ts",
+    "backend/src/features/sales/returns/admin-without-password-db.integration.test.ts",
+    "backend/src/features/sales/returns/sales-return-counts-db.integration.test.ts",
+    "backend/src/features/sales/returns/sales-return-requests-db.integration.test.ts",
+    "backend/src/features/sales/returns/sales-return-reversals-db.integration.test.ts",
+    "backend/src/features/sales/returns/sales-returns-db.integration.test.ts",
+    "backend/src/features/sync/worker/worker-db.integration.test.ts",
+    "backend/src/features/suppliers/payables/supplier-payables-db.integration.test.ts",
+    "backend/src/features/suppliers/purchases/supplier-purchase-db.integration.test.ts"
+  ]
+}

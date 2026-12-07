@@ -8,6 +8,7 @@ import { reportRowsQuerySchema } from './report-rows.validator';
 export const reportRowsRoutes = Router();
 
 const routes: Array<[path: string, slice: ReportSlice]> = [
+  ['/customers/collections-follow-up', 'collections-follow-up'],
   ['/customers/new', 'customers-new'],
   ['/customers/debts', 'customers-debts'],
   ['/customers/payments', 'customers-payments'],

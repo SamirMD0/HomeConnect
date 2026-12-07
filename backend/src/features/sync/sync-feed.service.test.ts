@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   db: {
     $transaction: vi.fn(), $executeRaw: vi.fn(),
     syncChange: { findMany: vi.fn(), findFirst: vi.fn() },
+    product: { findUniqueOrThrow: vi.fn() }, stockTransferLine: { aggregate: vi.fn() },
     branch: { findFirst: vi.fn() }, user: { findUnique: vi.fn() },
   },
   inventory: vi.fn(), financialSummary: vi.fn(), product: vi.fn(), customer: vi.fn(), order: vi.fn(), supplier: vi.fn(), purchases: vi.fn(), transactions: vi.fn(),
@@ -49,6 +50,8 @@ describe('sync feed', () => {
   });
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.db.product.findUniqueOrThrow.mockResolvedValue({ unassignedQuantity: 0, lowStockThreshold: 1, branchStock: [{ branchId: 'branch-a', quantity: 7, openedAt: new Date(), branch: { name: 'A' } }] });
+    mocks.db.stockTransferLine.aggregate.mockResolvedValue({ _sum: { quantity: 0 } });
     mocks.db.$transaction.mockImplementation(async operation => operation(mocks.db));
     mocks.db.syncChange.findMany.mockResolvedValue([]);
     mocks.db.syncChange.findFirst.mockResolvedValue(null);
@@ -65,7 +68,7 @@ describe('sync feed', () => {
     expect(mocks.product).toHaveBeenCalledTimes(1);
     expect(result.records).toEqual([
       { minRole: null, entity: 'category', id: 'category-1', branchId: null, op: 'upsert', data: { id: 'category-1' } },
-      { minRole: null, entity: 'product', id: 'product-1', branchId: null, op: 'upsert', data: { id: 'product-1', pricing: { cashPrice: '123.45' }, image: { byteSize: 500 } } },
+      { minRole: null, entity: 'product', id: 'product-1', branchId: null, op: 'upsert', data: expect.objectContaining({ id: 'product-1', pricing: { cashPrice: '123.45' }, image: { byteSize: 500 }, branchQuantities: expect.any(Array), unassignedQuantity: 0, inTransitQuantity: 0 }) },
       { minRole: null, entity: 'product', id: 'removed', branchId: null, op: 'delete' },
     ]);
     expect(result.nextSeq).toBe('4');

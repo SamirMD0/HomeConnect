@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../../validators/ignored-account-password';
 import { parseBusinessDate } from '../../financial/domain/business-date';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 import { INVENTORY_QUANTITY_LIMIT } from '../inventory.types';
@@ -44,7 +45,7 @@ export const updateSupplierReceivingMetadataSchema = z.object({
 
 export const voidSupplierReceivingSchema = z.object({
   reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(1000),
-  accountPassword: z.string().min(1, 'Account password is required'),
+  accountPassword: ignoredAccountPassword,
 }).strict();
 
 export const supplierReceivingParamsSchema = z.object({ receivingId: uuid });

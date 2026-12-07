@@ -1,3 +1,4 @@
+import { FollowUpButton, FollowUpChip, FollowUpSection, scoreLabel } from '../../collections/FollowUp';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -90,6 +91,12 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
         </div>
       </dl>
 
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3 text-xs text-slate-500">
+        <FollowUpChip label={item.followUpLabel} />
+        {item.followUpReason && <span>{item.followUpReason}</span>}
+        <span>· {scoreLabel(item.promiseScore)}</span>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2 border-t border-white/60 px-4 py-2">
         <button
           type="button"
@@ -114,10 +121,14 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
             Record payment
           </button>
         )}
+        <span className="ml-auto">
+          <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />
+        </span>
       </div>
 
       {isExpanded && (
         <div id={panelId} className="border-t border-slate-100 bg-slate-50/70 px-4 py-4">
+          <FollowUpSection customer={{ ...item.customer, branchId: item.branchId }} />
           <ReceivableExpandedPanel
             customerId={item.customer.id}
             customerName={item.customer.name}

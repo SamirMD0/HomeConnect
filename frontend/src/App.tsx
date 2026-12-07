@@ -127,6 +127,10 @@ const SalesOrderDetailsPage = lazy(() =>
     default: m.SalesOrderDetailsPage,
   }))
 );
+const PlaceStockPage = lazy(() => import('./pages/inventory/PlaceStockPage').then(m => ({ default: m.PlaceStockPage })));
+const StockTransfersPage = lazy(() => import('./pages/inventory/StockTransfersPage').then(m => ({ default: m.StockTransfersPage })));
+const NewStockTransferPage = lazy(() => import('./pages/inventory/StockTransfersPage').then(m => ({ default: m.NewStockTransferPage })));
+const StockTransferDetailPage = lazy(() => import('./pages/inventory/StockTransfersPage').then(m => ({ default: m.StockTransferDetailPage })));
 const InventoryPage = lazy(() =>
   import('./pages/inventory/InventoryPage').then((m) => ({ default: m.InventoryPage }))
 );
@@ -158,6 +162,9 @@ const CategoriesPage = lazy(() =>
 );
 const SalesInvoicePage = lazy(() =>
   import('./pages/sales-orders/SalesInvoicePage').then((m) => ({ default: m.SalesInvoicePage }))
+);
+const ReturnApprovalsPage = lazy(() =>
+  import('./pages/sales-orders/ReturnApprovalsPage').then((m) => ({ default: m.ReturnApprovalsPage }))
 );
 const SalesReturnPage = lazy(() =>
   import('./pages/sales-orders/SalesReturnPage').then((m) => ({ default: m.SalesReturnPage }))
@@ -220,12 +227,17 @@ const App: React.FC = () => {
                   <Route path="sales-orders" element={<SalesOrdersPage />} />
                   <Route path="sales-orders/:id" element={<SalesOrderDetailsPage />} />
                   <Route path="sales-orders/:id/invoice" element={<SalesInvoicePage />} />
+                  <Route path="sales-returns" element={<ReturnApprovalsPage />} />
                   <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
                   <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
                   <Route path="products" element={<ProductsPage />} />
                   <Route path="products/brands" element={<BrandsPage />} />
                   <Route path="products/categories" element={<CategoriesPage />} />
                   <Route path="inventory" element={<InventoryPage />} />
+                  <Route path="inventory/place-stock" element={<PlaceStockPage />} />
+                  <Route path="inventory/transfers" element={<StockTransfersPage />} />
+                  <Route path="inventory/transfers/new" element={<NewStockTransferPage />} />
+                  <Route path="inventory/transfers/:transferId" element={<StockTransferDetailPage />} />
                   <Route
                     path="inventory/onboarding"
                     element={

@@ -276,6 +276,8 @@ describe.runIf(enabled)('ownership migration on an isolated pre-Phase-2 database
     return scenario(async (tx) => {
       const fixture = await seedOwnershipHistory(tx);
       await tx.$executeRawUnsafe(migration);
+      // Today's sales-order reads select this later column; the old schema lacks it.
+      await tx.$executeRawUnsafe('ALTER TABLE "sales_returns" ADD COLUMN "reversesReturnId" UUID');
       const [a] = await tx.$queryRawUnsafe<Array<{ id: string }>>('SELECT id FROM branches');
       const b = await insertMigrationRow(tx, 'branches', {
         code: 'SECOND',

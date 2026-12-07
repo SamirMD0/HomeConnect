@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { FollowUpFilters } from '../features/collections/FollowUp';
+import { collectionFilters, defaultCollectionFilter, type CollectionFilter } from '../features/collections/collections.api';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, UserCheck, UserX } from 'lucide-react';
 import { Modal } from '../components/ui/Modal';
 import { useAuth } from '../hooks/useAuth';
 import { isFinancialAdmin } from '../features/customer-financial/utils/financial-auth';
@@ -39,11 +42,18 @@ const emptyTierCounts = {
   CRITICAL: 0,
 };
 
+const reportLink = 'inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600';
+
 export const AccountsReceivablePage: React.FC = () => {
+  const [params] = useSearchParams();
+  const initialFollowUp = params.get('followUp');
+  const hasInitial = collectionFilters.some(([key]) => key === initialFollowUp);
+  const decided = useRef(hasInitial);
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const canMutate = isFinancialAdmin(user?.role);
   const [filters, setFilters] = useState<ReceivableFilters>({
+    followUp: hasInitial ? initialFollowUp as CollectionFilter : undefined,
     tier: [],
     onlyWithBalance: false,
     includeInactive: false,
@@ -57,6 +67,13 @@ export const AccountsReceivablePage: React.FC = () => {
   const { expandedRows, toggleRow } = useExpandedRows();
 
   const { data, isLoading, isError, refetch } = useReceivables(filters);
+
+  useEffect(() => {
+    if (!data || decided.current) return;
+    decided.current = true;
+    const selected = defaultCollectionFilter(data.followUpCounts?.contactToday ?? 0, filters.followUp);
+    if (selected) setFilters(current => ({ ...current, followUp: selected, page: 1 }));
+  }, [data, filters.followUp]);
 
   const goToPage = (page: number) => setFilters((current) => ({ ...current, page }));
 
@@ -79,12 +96,24 @@ export const AccountsReceivablePage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Accounts Receivable</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Payment standing for every customer — who owes, who pays, and who is falling behind.
-        </p>
+    <div className="w-full space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-slate-900">Accounts Receivable</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Payment standing for every customer — who owes, who pays, and who is falling behind.
+          </p>
+        </div>
+        <nav aria-label="Monthly collection reports" className="flex shrink-0 flex-wrap gap-2">
+          <Link to="/reports/customers-paid" className={reportLink}>
+            <UserCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+            Customers who paid
+          </Link>
+          <Link to="/reports/customers-not-paid" className={reportLink}>
+            <UserX className="h-4 w-4 text-red-600" aria-hidden="true" />
+            Customers who did not pay
+          </Link>
+        </nav>
       </div>
 
       {isLoading && !data ? (
@@ -98,6 +127,7 @@ export const AccountsReceivablePage: React.FC = () => {
       ) : (
         <>
           <ReceivablesSummaryCards summary={data.summary} />
+          <FollowUpFilters counts={data.followUpCounts} selected={filters.followUp} onChange={followUp => { decided.current = true; setFilters(current => ({ ...current, followUp, page: 1 })); }} />
           <ReceivablesFilters
             filters={filters}
             tierCounts={data.tierCounts ?? emptyTierCounts}

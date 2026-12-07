@@ -13,5 +13,5 @@ export const clientCompatRoutes = Router();
 clientCompatRoutes.get('/', (_req, res) => {
   res
     .set('Cache-Control', 'no-store')
-    .json({ success: true, data: { apiVersion: version, minMobileVersion: MIN_MOBILE_VERSION } });
+    .json({ success: true, data: { apiVersion: version, minMobileVersion: MIN_MOBILE_VERSION, capabilities: { branchStock: true } } });
 });

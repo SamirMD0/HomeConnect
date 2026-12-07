@@ -6,12 +6,13 @@ export type NormalizedReceivableFilters = Required<
     'tier' | 'onlyWithBalance' | 'includeInactive' | 'page' | 'limit' | 'sortBy' | 'sortOrder'
   >
 > &
-  Pick<ReceivableFilters, 'search' | 'month'>;
+  Pick<ReceivableFilters, 'search' | 'month' | 'followUp'>;
 
 export function normalizeReceivableFilters(
   filters: ReceivableFilters = {}
 ): NormalizedReceivableFilters {
   return {
+    ...(filters.followUp ? { followUp: filters.followUp } : {}),
     search: filters.search?.trim() || undefined,
     month: filters.month || undefined,
     tier: [...(filters.tier ?? [])].sort(),
@@ -37,7 +38,7 @@ export function buildReceivableParams(filters: ReceivableFilters = {}) {
 export function hasActiveReceivableFilters(filters: ReceivableFilters = {}): boolean {
   const normalized = normalizeReceivableFilters(filters);
   return Boolean(
-    normalized.search ||
+    normalized.followUp || normalized.search ||
       normalized.month ||
       normalized.tier.length > 0 ||
       normalized.onlyWithBalance ||

@@ -18,7 +18,6 @@ export function PricingCardTemplateAssignmentsPage() {
   const presets = usePricingPresets({ isActive: true, pageSize: 100, sortBy: 'productType', sortOrder: 'asc' });
   const updateProfile = useUpdateShopProfile();
   const [assignments, setAssignments] = useState<Assignments>({});
-  const [accountPassword, setAccountPassword] = useState('');
 
   useEffect(() => {
     if (profile.data) setAssignments(profile.data.categoryDefaultTemplates ?? {});
@@ -42,9 +41,9 @@ export function PricingCardTemplateAssignmentsPage() {
   }
 
   const save = () => {
-    if (!dirty || !accountPassword.trim()) return;
-    updateProfile.mutate({ categoryDefaultTemplates: assignments, accountPassword }, {
-      onSuccess: () => { setAccountPassword(''); toast.success('Template assignments updated'); },
+    if (!dirty) return;
+    updateProfile.mutate({ categoryDefaultTemplates: assignments }, {
+      onSuccess: () => { toast.success('Template assignments updated'); },
       onError: () => toast.error('Unable to save template assignments'),
     });
   };
@@ -89,12 +88,8 @@ export function PricingCardTemplateAssignmentsPage() {
         </table>
       </section>}
 
-      <section className="flex flex-wrap items-end justify-end gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-        <label className="min-w-64 flex-1 space-y-1 text-sm text-slate-700">
-          <span className="block font-medium">Account password</span>
-          <input type="password" autoComplete="current-password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2" />
-        </label>
-        <button type="button" onClick={save} disabled={!dirty || !accountPassword.trim() || updateProfile.isPending} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300">
+      <section className="flex justify-end">
+        <button type="button" onClick={save} disabled={!dirty || updateProfile.isPending} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300">
           {updateProfile.isPending ? 'Saving…' : 'Save assignments'}
         </button>
       </section>

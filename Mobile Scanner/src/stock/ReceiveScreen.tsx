@@ -141,6 +141,7 @@ export function ReceiveScreen() {
           if (!cloud) return createReceiving(client, payload);
           // The saved idempotency key doubles as the action's submission key.
           const action = await enqueueCloudAction({
+            branchId: scope.branchId,
             type: 'stock_receiving.create',
             submissionKey: payload.idempotencyKey,
             payload: { ...payload },

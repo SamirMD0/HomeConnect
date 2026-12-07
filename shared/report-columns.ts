@@ -20,6 +20,7 @@ export interface Cell {
 type Row = Record<string, unknown>;
 
 export type ColumnKind =
+  | { kind: 'collectionDate' | 'collectionStatus'; key: string }
   | { kind: 'text'; key: string }
   | { kind: 'money'; key: string; nullable?: boolean; currencyKey?: string }
   | { kind: 'count'; key: string }
@@ -79,7 +80,7 @@ export function reportColumns(slice: string): ReportColumnSpec[] {
     case 'profit': return [...product(), count('Net units', 'netUnits'), money('Net sales (ex VAT)', 'netSales'), nullableMoney('Unit cost', 'unitCost'), nullableMoney('Cost of goods', 'costOfGoods'), nullableMoney('Gross profit', 'grossProfit'), margin()];
     case 'sales-by-customer': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), count('Orders', 'orderCount'), money('Sales', 'sales'), money('Paid', 'paid'), money('Still owed', 'stillOwed'), { label: 'Share of sales', kind: 'percent', key: 'shareOfSales', numeric: true }, text('Last order', 'lastOrderDate')];
     case 'cash-flow': return [text('Date', 'date'), money('From customers', 'customerPayments'), money('To suppliers', 'supplierPayments'), money('Refunds', 'customerRefunds'), money('Money in', 'moneyIn'), money('Money out', 'moneyOut'), signedMoney('Net cash flow', 'netCashFlow'), signedMoney('Running total', 'cumulativeNet')];
-    case 'inventory-valuation': return [...product(), count('On hand', 'onHand'), nullableMoney('Unit cost', 'unitCost'), nullableMoney('Stock value (cost)', 'stockValue'), nullableMoney('Unit price', 'unitPrice'), nullableMoney('Retail value', 'retailValue')];
+    case 'inventory-valuation': return [text('Branch / location', 'branchName'), ...product(), count('On hand', 'onHand'), nullableMoney('Unit cost', 'unitCost'), nullableMoney('Stock value (cost)', 'stockValue'), nullableMoney('Unit price', 'unitPrice'), nullableMoney('Retail value', 'retailValue')];
     case 'inventory-low-stock': return [...product(), count('On hand', 'onHand'), count('Reorder level', 'reorderLevel'), count('Sold in period', 'soldInPeriod'), count('Suggested order', 'suggestedOrder'), nullableMoney('Estimated cost', 'estimatedCost'), { label: 'Status', kind: 'status', key: 'status', bad: ['OUT_OF_STOCK'] }];
     case 'suppliers-paid':
     case 'suppliers-not-paid': return supplierMovement();
@@ -87,8 +88,9 @@ export function reportColumns(slice: string): ReportColumnSpec[] {
     case 'customers-debts': return [party('Customer', 'customer'), money('Outstanding', 'totalOutstanding'), money('Due', 'amountDueByCutoff'), money('Overdue', 'overdueAmountAtCutoff'), text('Last payment', 'lastPaymentDate')];
     case 'customers-payments': return [text('Date', 'paymentDate'), party('Customer', 'customer'), { label: 'Amount', kind: 'money', key: 'amount', currencyKey: 'currency', numeric: true }, text('Currency', 'currency'), text('Method', 'paymentMethod'), text('Reference', 'reference')];
     case 'customers-aging': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), text('Reference', 'reference'), text('Created', 'createdOn'), money('Original', 'originalAmount'), money('Paid', 'paidAmount'), money('Remaining', 'remainingAmount'), count('Days unpaid', 'daysUnpaid'), { label: 'Age', kind: 'aging', key: 'bucket' }, text('Last payment', 'lastPaymentDate'), status('Status', 'status', ['PARTIALLY_PAID'])];
-    case 'customers-not-paid':
-    case 'customers-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Opening', 'openingBalance'), money('New debt', 'newDebt'), money('Return credits', 'returnCredits'), money('Paid', 'paidInPeriod'), money('Closing', 'closingBalance'), count('Payments', 'paymentCount'), count('Unpaid items', 'unpaidDebtCount'), text('Last payment', 'lastPaymentDate'), count('Days since', 'daysSinceLastPayment'), { label: 'Risk', kind: 'risk', key: 'riskLabels', width: 200 }];
+    case 'collections-follow-up': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), count('Contacts', 'contacts'), count('No answer', 'noAnswer'), money('Promised', 'promised'), money('Kept', 'kept'), count('Broken', 'broken'), money('Collected', 'collected'), text('Status at month end', 'status')];
+    case 'customers-not-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Remaining', 'remaining'), { label: 'Last payment', kind: 'collectionDate', key: 'lastPaymentDate' }];
+    case 'customers-paid': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), money('Total', 'total'), money('Paid', 'paid'), money('Remaining', 'remaining'), { label: 'Last payment', kind: 'collectionDate', key: 'lastPaymentDate' }, { label: 'Status', kind: 'collectionStatus', key: 'status' }];
     case 'products-bought': return [category(), text('Date', 'receivedOn'), nestedText('Product', 'product', 'name'), text('SKU', 'sku'), party('Supplier', 'supplier'), text('Reference', 'referenceNumber'), count('Received', 'quantity'), count('Current stock', 'currentStock'), count('Sold in period', 'soldInPeriod'), status('Line', 'status', ['ACTIVE']), nestedMoney('Linked bill', 'linkedDebt', 'amount')];
     case 'products-cost-changes': return [category(), text('Changed', 'changedAt'), partyText('Product', 'product'), nestedText('SKU', 'product', 'sku'), nullableMoney('Old cost', 'oldCost'), nullableMoney('New cost', 'newCost'), nullableMoney('Old selling', 'oldSellingPrice'), nullableMoney('New selling', 'newSellingPrice'), text('Pricing mode', 'sellingPriceSource'), { label: 'Selling changed', kind: 'changed', key: 'sellingPriceChanged' }, percentage('Change', 'percentageChange'), text('Source', 'source'), text('Receipt', 'receiptNumber'), nestedText('Changed by', 'changedBy', 'fullName'), text('Reason', 'reason')];
     case 'suppliers-debts': return [text('Date', 'transactionDate'), party('Supplier', 'supplier'), text('Type', 'type'), text('Direction', 'direction'), money('Amount', 'amount'), text('Description', 'description'), text('Receipt', 'receiptNumber')];
@@ -115,12 +117,13 @@ const s = (label: string, key: string, isMoney = false): SummarySpec => ({ label
 
 /** The headline figures per slice, as the PC's summary cards show them. */
 export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = {
+  'collections-follow-up': [s('Customers contacted', 'customersContacted'), s('Promised amount', 'promisedAmount', true), s('Kept amount', 'keptAmount', true), s('Broke a promise', 'brokePromise'), s('Unreachable', 'unreachable')],
   'customers-new': [s('New customers', 'count')],
   'customers-debts': [s('Customers with debt', 'customerCount'), s('Outstanding', 'totalOutstanding', true), s('Due', 'totalAmountDueByCutoff', true), s('Overdue', 'totalOverdueAtCutoff', true)],
   'customers-payments': [s('Payments', 'count'), s('Collected', 'totalAmount', true)],
   'customers-aging': [s('Total receivables', 'totalReceivables', true), s('Overdue', 'totalOverdue', true), s('Customers owing', 'customersOwing'), s('Over 30 days', 'over30', true), s('Over 60 days', 'over60', true), s('Over 90 days', 'over90', true)],
-  'customers-not-paid': [s('Customers', 'count'), s('Opening', 'openingBalance', true), s('New debt', 'newDebt', true), s('Closing', 'closingBalance', true), s('Old balances', 'withOldBalance')],
-  'customers-paid': [s('Customers', 'count'), s('Payments', 'paymentCount'), s('Collected', 'paidInPeriod', true), s('Closing', 'closingBalance', true)],
+  'customers-not-paid': [s('Customers', 'count'), s('Remaining', 'remaining', true)],
+  'customers-paid': [s('Customers', 'count'), s('Total', 'total', true), s('Paid', 'paid', true), s('Remaining', 'remaining', true)],
   'products-bought': [s('Received lines', 'activeLines'), s('Total units', 'totalUnits'), s('Distinct products', 'distinctProducts'), s('Received not sold', 'receivedNotSold'), s('Reversed lines', 'reversedLines')],
   'products-cost-changes': [s('Cost changes', 'count'), s('Increases', 'increases'), s('Decreases', 'decreases'), s('From purchases', 'fromPurchases')],
   'suppliers-debts': [s('Transactions', 'count'), s('New owed', 'increased', true), s('Paid or credited', 'decreased', true), s('Net change', 'netChange', true)],
@@ -136,7 +139,7 @@ export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = {
   profit: [s('Net sales (ex VAT)', 'netSales', true), s('Cost of goods', 'costOfGoods', true), s('Gross profit', 'grossProfit', true), s('Margin %', 'marginPercent'), s('Products without a cost', 'productsWithoutCost')],
   'sales-by-customer': [s('Customers', 'customerCount'), s('Orders', 'orderCount'), s('Sales', 'sales', true), s('Paid', 'paid', true), s('Still owed', 'stillOwed', true)],
   'cash-flow': [s('Money in', 'moneyIn', true), s('Money out', 'moneyOut', true), s('Net cash flow', 'netCashFlow', true), s('Paid to suppliers', 'supplierPayments', true), s('Refunded to customers', 'customerRefunds', true)],
-  'inventory-valuation': [s('Products in stock', 'productCount'), s('Units on hand', 'unitsOnHand'), s('Stock value (cost)', 'stockValue', true), s('Retail value', 'retailValue', true), s('Potential profit', 'potentialProfit', true), s('Products without a cost', 'productsWithoutCost')],
+  'inventory-valuation': [s('Products in stock', 'productCount'), s('Units on hand', 'unitsOnHand'), s('In transit (outside on-hand)', 'inTransitUnits'), s('Stock value (cost)', 'stockValue', true), s('Retail value', 'retailValue', true), s('Potential profit', 'potentialProfit', true), s('Products without a cost', 'productsWithoutCost')],
   'inventory-low-stock': [s('Products to reorder', 'count'), s('Out of stock', 'outOfStock'), s('Suggested units', 'suggestedUnits'), s('Estimated cost', 'estimatedCost', true)],
   'suppliers-paid': [s('Suppliers paid', 'count'), s('Payments', 'paymentCount'), s('Paid', 'paid', true), s('New bills', 'billed', true), s('Still owed', 'closingBalance', true)],
   'suppliers-not-paid': [s('Suppliers not paid', 'count'), s('Owed at start', 'openingBalance', true), s('New bills', 'billed', true), s('Still owed', 'closingBalance', true)],
@@ -193,6 +196,8 @@ function moneyText(value: unknown, currency: 'USD' | 'LBP' = 'USD') {
 /** One table cell as display text plus an optional tone (never colour alone: the text says it too). */
 export function cellFor(column: ReportColumnSpec, row: Row): Cell {
   switch (column.kind) {
+    case 'collectionDate': return { text: row[column.key] == null ? 'Never' : displayValue(row[column.key]) };
+    case 'collectionStatus': return row[column.key] === 'PAID_IN_FULL' ? { text: 'Paid in full', tone: 'good' } : { text: 'Partly paid', tone: 'warn' };
     case 'text':
       if (column.key === 'activeObligations')
         return { text: `${Number(row.activeDebtCount ?? 0)} debts · ${Number(row.activePlanCount ?? 0)} plans` };

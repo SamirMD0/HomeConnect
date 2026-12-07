@@ -1,3 +1,4 @@
+import { BranchStockService } from '../../inventory/branch-stock.service';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
@@ -6,16 +7,18 @@ import {
   InstallmentPlanStatus,
   InstallmentStatus,
   Prisma,
+  Role,
   SalesAuditAction,
   SalesAuditRecordType,
   SalesOrderFulfillmentStatus,
   SalesReturnRefundMethod,
+  SalesReturnReviewStatus,
   SalesReturnStockDisposition,
   SalesOrderStockFulfillmentStatus,
   StockMovementType,
 } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { NotFoundError, ValidationError } from '../../../lib/errors';
 import {
   businessDateToPrisma,
@@ -102,7 +105,7 @@ export class SalesReturnsService {
 
     try {
       return await runFinancialTransaction(async (tx) => {
-        await verifyAdminPassword(user.userId, input.accountPassword, {
+        await requireCurrentAdmin(user.userId, {
           action: 'RETURN_SALES_ORDER',
           recordType: 'SALES_ORDER',
           recordId: salesOrderId,
@@ -117,297 +120,8 @@ export class SalesReturnsService {
           return serializeSalesReturn(replay);
         }
 
-        const [order, actor, settings] = await Promise.all([
-          SalesReturnsRepository.loadOrder(salesOrderId, tx),
-          SalesReturnsRepository.findActor(user.userId, tx),
-          SalesReturnsRepository.findSettings(tx),
-        ]);
-        if (!order) throw new NotFoundError('Sales order not found');
-        await assertRecordInScope('salesOrder', order.id, scope, tx);
-        if (order.debtId) await assertRecordInScope('debt', order.debtId, scope, tx);
-        if (order.installmentPlanId) await assertRecordInScope('installmentPlan', order.installmentPlanId, scope, tx);
-        if (!actor) throw new NotFoundError('User not found');
-        if (!settings) throw new SalesConflictError('Business settings are missing; configure return policy before posting a return');
-        if (!RETURNABLE_STATUSES.has(order.fulfillmentStatus)) {
-          throw new SalesConflictError('Only delivered or partially returned orders can be returned');
-        }
-
-        const processedAt = new Date();
-        const returnDate = todayInBusinessTimezone(undefined, processedAt);
-        const orderDate = prismaDateToBusinessDate(order.orderDate);
-        const deadline = addDays(orderDate, settings.returnWindowDays);
-        const expired = compareBusinessDates(returnDate, deadline) > 0;
-        if (expired && (!input.overrideReturnWindow || !input.windowOverrideReason)) {
-          throw new SalesConflictError(`Return window expired on ${deadline}; an admin override reason is required`);
-        }
-        if (!expired && input.overrideReturnWindow) {
-          throw new ValidationError('Return-window override is not allowed before the configured deadline');
-        }
-
-        const preparedLines = prepareLines(order, input, order.currency);
-        const delivery = prepareDelivery(order, input.returnDeliveryFee);
-        const subtotalExVat = sumMoney([
-          ...preparedLines.map((line) => line.subtotalExVat),
-          delivery.subtotalExVat,
-        ], order.currency);
-        const vatAmount = sumMoney([
-          ...preparedLines.map((line) => line.vatAmount),
-          delivery.vatAmount,
-        ], order.currency);
-        const totalIncVat = sumMoney([
-          ...preparedLines.map((line) => line.totalIncVat),
-          delivery.totalIncVat,
-        ], order.currency);
-        assertComponents(subtotalExVat, vatAmount, totalIncVat, order.currency);
-        const baseSubtotalExVat = sumMoney([
-          ...preparedLines.map((line) => line.baseSubtotalExVat),
-          delivery.baseSubtotalExVat,
-        ]);
-        const baseVatAmount = sumMoney([
-          ...preparedLines.map((line) => line.baseVatAmount),
-          delivery.baseVatAmount,
-        ]);
-        const baseTotalIncVat = sumMoney([baseSubtotalExVat, baseVatAmount]);
-
-        const obligations = deriveObligations(order);
-        const currentOutstanding = sumMoney(obligations.map((target) => target.remaining), order.currency);
-        if (compareMoney(order.remainingAmount, ZERO_MONEY, order.currency) > 0 && obligations.length === 0) {
-          throw new SalesConflictError('The order has an unexplained remaining balance and no linked receivable');
-        }
-        const settlement = deriveReturnSettlement(totalIncVat, currentOutstanding, order.currency);
-        validateRefundMethod(input.refundMethod, settlement.refundable, Boolean(order.customerId), order.currency);
-        const baseReceivableRelief = minMoney(toBaseAmount(
-          settlement.receivableRelief,
-          order.currency,
-          order.exchangeRate,
-          Decimal.ROUND_HALF_UP
-        ), baseTotalIncVat);
-        const baseRefundable = subtractMoney(baseTotalIncVat, baseReceivableRelief);
-        const allocations = allocateReceivableRelief(
-          obligations,
-          settlement.receivableRelief,
-          baseReceivableRelief,
-          order.currency,
-          order.exchangeRate
-        );
-
-        preflightStock(preparedLines);
-        const sequence = order.returns.length + 1;
-        const header = await SalesReturnsRepository.createHeader({
-          returnNumber: `${order.orderNumber}-R${sequence}`,
-          salesOrderId: order.id,
-          sequence,
-          customerId: order.customerId,
-          returnDate: businessDateToPrisma(returnDate),
-          processedAt,
-          reason: input.reason,
-          windowDaysSnapshot: settings.returnWindowDays,
-          returnDeadlineSnapshot: businessDateToPrisma(deadline),
-          windowOverride: expired,
-          windowOverrideReason: expired ? input.windowOverrideReason : null,
-          currency: order.currency,
-          exchangeRate: order.exchangeRate,
-          subtotalExVat,
-          vatAmount,
-          totalIncVat,
-          baseSubtotalExVat,
-          baseVatAmount,
-          baseTotalIncVat,
-          deliveryReturned: input.returnDeliveryFee,
-          deliveryTaxTreatment: input.returnDeliveryFee ? order.deliveryTaxTreatment : null,
-          deliveryTaxRateSnapshot: input.returnDeliveryFee ? order.deliveryTaxRateSnapshot : null,
-          deliveryTaxCodeSnapshot: input.returnDeliveryFee ? order.deliveryTaxCodeSnapshot : null,
-          deliveryFeeExVat: input.returnDeliveryFee ? delivery.subtotalExVat : null,
-          deliveryVatAmount: input.returnDeliveryFee ? delivery.vatAmount : null,
-          deliveryFeeIncVat: input.returnDeliveryFee ? delivery.totalIncVat : null,
-          baseDeliveryFeeExVat: input.returnDeliveryFee ? delivery.baseSubtotalExVat : null,
-          baseDeliveryVatAmount: input.returnDeliveryFee ? delivery.baseVatAmount : null,
-          baseDeliveryFeeIncVat: input.returnDeliveryFee ? delivery.baseTotalIncVat : null,
-          receivableReliefAmount: settlement.receivableRelief,
-          baseReceivableReliefAmount: baseReceivableRelief,
-          refundableAmount: settlement.refundable,
-          baseRefundableAmount: baseRefundable,
-          refundMethod: input.refundMethod,
-          idempotencyKey,
-          requestFingerprint: fingerprint,
-          processedById: user.userId,
-          processedByName: actor.fullName,
-          processedByUsername: actor.username,
-          createdAt: processedAt,
-        }, tx);
-
-        const stockResults = [] as Array<Record<string, unknown>>;
-        for (const line of preparedLines) {
-          const returnItem = await SalesReturnsRepository.createItem({
-            salesReturnId: header.id,
-            salesOrderItemId: line.item.id,
-            salesOrderStockFulfillmentId: line.fulfillmentId,
-            productId: line.item.productId,
-            quantity: line.quantity,
-            productNameSnapshot: line.item.productNameSnapshot,
-            productModelSnapshot: line.item.productModelSnapshot,
-            skuSnapshot: line.item.skuSnapshot,
-            soldQuantitySnapshot: line.item.quantity,
-            unitPriceSnapshot: line.item.unitPrice,
-            discountAmount: line.discountAmount,
-            subtotalExVat: line.subtotalExVat,
-            vatAmount: line.vatAmount,
-            totalIncVat: line.totalIncVat,
-            baseSubtotalExVat: line.baseSubtotalExVat,
-            baseVatAmount: line.baseVatAmount,
-            baseTotalIncVat: line.baseTotalIncVat,
-            taxRateSnapshot: line.item.taxRateSnapshot,
-            taxCodeSnapshot: line.item.taxCodeSnapshot,
-            stockDisposition: line.disposition,
-            conditionNote: line.conditionNote,
-            createdAt: processedAt,
-          }, tx);
-
-          let movementId: string | null = null;
-          if (line.item.product?.trackStock && line.disposition === SalesReturnStockDisposition.SELLABLE) {
-            const product = await InventoryRepository.findProduct(line.item.product.id, tx);
-            if (!product) throw new NotFoundError('Product not found');
-            const before = product.stockQuantity;
-            const after = before + line.quantity;
-            assertStockCeiling(after);
-            const changed = await InventoryRepository.compareAndSetQuantity(product.id, before, after, tx);
-            if (changed.count !== 1) throw new SalesConflictError('Stock changed; retry the return');
-            const movement = await InventoryRepository.createMovement({
-              productId: product.id,
-              movementType: StockMovementType.SALE_RETURN_SELLABLE,
-              quantityChange: line.quantity,
-              quantityBefore: before,
-              quantityAfter: after,
-              reason: `Sellable return ${header.returnNumber} / مرتجع صالح للبيع ${header.returnNumber}`,
-              note: line.conditionNote,
-              referenceType: 'SALES_RETURN_ITEM',
-              referenceId: returnItem.id,
-              createdById: user.userId,
-            }, tx);
-            movementId = movement.id;
-            await tx.salesReturnItem.update({ where: { id: returnItem.id }, data: { stockMovementId: movement.id } });
-            stockResults.push({ itemId: line.item.id, productId: product.id, quantity: line.quantity, before, after, movementId });
-          }
-
-          // Keep the original fulfillment intact. Returns are separate offsets,
-          // including damaged/quarantined lines with no sellable-stock movement.
-          // Legacy REVERSED remains reserved for a real cancellation movement.
-          if (!movementId) stockResults.push({ itemId: line.item.id, productId: line.item.productId, quantity: line.quantity, disposition: line.disposition, movementId: null });
-        }
-
-        for (const allocation of allocations) {
-          await tx.salesReturnReceivableAllocation.create({
-            data: {
-              salesReturnId: header.id,
-              debtId: allocation.debtId,
-              installmentId: allocation.installmentId,
-              amount: allocation.amount,
-              exchangeRate: order.exchangeRate,
-              baseAmount: allocation.baseAmount,
-              createdAt: processedAt,
-            },
-          });
-        }
-        await updateFinancialStatuses(order, allocations, returnDate, processedAt, tx);
-
-        let settlementReference: string | null = null;
-        if (input.refundMethod === SalesReturnRefundMethod.CASH_OUT) {
-          const cashRefund = await tx.cashRefund.create({ data: {
-            branchId: header.branchId,
-            salesReturnId: header.id,
-            customerId: order.customerId,
-            amount: settlement.refundable,
-            currency: order.currency,
-            exchangeRate: order.exchangeRate,
-            baseAmount: baseRefundable,
-            processedAt,
-            processedById: user.userId,
-            processedByName: actor.fullName,
-            processedByUsername: actor.username,
-            reason: input.reason,
-          } });
-          settlementReference = cashRefund.id;
-        } else if (input.refundMethod === SalesReturnRefundMethod.STORE_CREDIT) {
-          const credit = await tx.customerCredit.create({ data: {
-            branchId: header.branchId,
-            salesReturnId: header.id,
-            customerId: order.customerId!,
-            issuedAmount: settlement.refundable,
-            currency: order.currency,
-            exchangeRate: order.exchangeRate,
-            baseAmount: baseRefundable,
-            issuedAt: processedAt,
-            issuedById: user.userId,
-            issuedByName: actor.fullName,
-            issuedByUsername: actor.username,
-            reason: input.reason,
-          } });
-          settlementReference = credit.id;
-        }
-
-        const fullyReturned = order.items.every((item) => {
-          const newlyReturned = preparedLines.find((line) => line.item.id === item.id)?.quantity ?? 0;
-          return item.returnItems.reduce((total, prior) => total + prior.quantity, 0) + newlyReturned === item.quantity;
-        });
-        const newStatus = fullyReturned
-          ? SalesOrderFulfillmentStatus.RETURNED
-          : SalesOrderFulfillmentStatus.PARTIALLY_RETURNED;
-        await tx.salesOrder.update({ where: { id: order.id }, data: { fulfillmentStatus: newStatus, updatedById: user.userId } });
-
-        await writeSalesAudit({
-          recordType: SalesAuditRecordType.SALES_ORDER,
-          recordId: order.id,
-          salesOrderId: order.id,
-          action: SalesAuditAction.RETURN,
-          changedById: user.userId,
-          changedByName: actor.fullName,
-          changedByUsername: actor.username,
-          reason: input.reason,
-          beforeValues: {
-            fulfillmentStatus: order.fulfillmentStatus,
-            receivableOutstanding: moneyToApiString(currentOutstanding, order.currency),
-          },
-          afterValues: {
-            returnId: header.id,
-            returnNumber: header.returnNumber,
-            fulfillmentStatus: newStatus,
-            lines: preparedLines.map((line) => ({
-              salesOrderItemId: line.item.id,
-              productName: line.item.productNameSnapshot,
-              soldQuantity: line.item.quantity,
-              previouslyReturnedQuantity: line.previouslyReturnedQuantity,
-              returnedQuantity: line.quantity,
-              cumulativeReturnedQuantity: line.previouslyReturnedQuantity + line.quantity,
-              subtotalExVat: moneyToApiString(line.subtotalExVat, order.currency),
-              vatAmount: moneyToApiString(line.vatAmount, order.currency),
-              totalIncVat: moneyToApiString(line.totalIncVat, order.currency),
-              taxRate: line.item.taxRateSnapshot.toFixed(3),
-              taxCode: line.item.taxCodeSnapshot,
-              disposition: line.disposition,
-              fulfillmentId: line.fulfillmentId,
-            })),
-            deliveryReturned: input.returnDeliveryFee,
-            totalIncVat: moneyToApiString(totalIncVat, order.currency),
-            receivableRelief: moneyToApiString(settlement.receivableRelief, order.currency),
-            receivableOutstandingAfter: moneyToApiString(subtractMoney(currentOutstanding, settlement.receivableRelief, order.currency), order.currency),
-            refundableAmount: moneyToApiString(settlement.refundable, order.currency),
-            refundMethod: input.refundMethod,
-            settlementReference,
-            stock: stockResults,
-            returnWindowDays: settings.returnWindowDays,
-            returnDeadline: deadline,
-            windowOverride: expired,
-            windowOverrideReason: expired ? input.windowOverrideReason : null,
-            idempotencyKey,
-          } as Prisma.InputJsonObject,
-          requestId: context.requestId,
-          ipAddress: context.ipAddress,
-        }, tx);
-
-        const saved = await SalesReturnsRepository.findById(header.id, tx);
-        if (!saved) throw new SalesConflictError('Posted return could not be reloaded');
-        assertPostedReturn(saved);
-        return serializeSalesReturn(saved);
+        const prepared = await prepareReturn(salesOrderId, input, user, scope, { enforceWindow: true }, tx);
+        return postReturn(prepared, input, user, context, { idempotencyKey, fingerprint }, tx);
       });
     } catch (error) {
       if (isIdempotencyCollision(error)) {
@@ -425,6 +139,325 @@ export class SalesReturnsService {
       throw error;
     }
   }
+}
+
+/** Loads, validates and prices a return. Writes nothing. */
+export async function prepareReturn(
+  salesOrderId: string,
+  input: ReturnSalesOrderInput,
+  user: SalesMutationUser,
+  scope: BranchScope,
+  options: { enforceWindow: boolean },
+  tx: Prisma.TransactionClient
+) {
+  const [order, actor, settings] = await Promise.all([
+    SalesReturnsRepository.loadOrder(salesOrderId, tx),
+    SalesReturnsRepository.findActor(user.userId, tx),
+    SalesReturnsRepository.findSettings(tx),
+  ]);
+  if (!order) throw new NotFoundError('Sales order not found');
+  await assertRecordInScope('salesOrder', order.id, scope, tx);
+  if (order.debtId) await assertRecordInScope('debt', order.debtId, scope, tx);
+  if (order.installmentPlanId) await assertRecordInScope('installmentPlan', order.installmentPlanId, scope, tx);
+  if (!actor) throw new NotFoundError('User not found');
+  if (!settings) throw new SalesConflictError('Business settings are missing; configure return policy before posting a return');
+  if (!RETURNABLE_STATUSES.has(order.fulfillmentStatus)) {
+    throw new SalesConflictError('Only delivered or partially returned orders can be returned');
+  }
+
+  const processedAt = new Date();
+  const returnDate = todayInBusinessTimezone(undefined, processedAt);
+  // The customer's days start when they receive the item. Older sales without a
+  // delivery date fall back to the order date.
+  const windowStart = prismaDateToBusinessDate(order.deliveredAt ?? order.orderDate);
+  const deadline = addDays(windowStart, settings.returnWindowDays);
+  const expired = compareBusinessDates(returnDate, deadline) > 0;
+  if (expired && options.enforceWindow && (!input.overrideReturnWindow || !input.windowOverrideReason)) {
+    throw new SalesConflictError(`Return window expired on ${deadline}; an admin override reason is required`);
+  }
+  if (!expired && input.overrideReturnWindow) {
+    throw new ValidationError('Return-window override is not allowed before the configured deadline');
+  }
+
+  const preparedLines = prepareLines(order, input, order.currency);
+  const delivery = prepareDelivery(order, input.returnDeliveryFee);
+  const subtotalExVat = sumMoney([
+    ...preparedLines.map((line) => line.subtotalExVat),
+    delivery.subtotalExVat,
+  ], order.currency);
+  const vatAmount = sumMoney([
+    ...preparedLines.map((line) => line.vatAmount),
+    delivery.vatAmount,
+  ], order.currency);
+  const totalIncVat = sumMoney([
+    ...preparedLines.map((line) => line.totalIncVat),
+    delivery.totalIncVat,
+  ], order.currency);
+  assertComponents(subtotalExVat, vatAmount, totalIncVat, order.currency);
+  const baseSubtotalExVat = sumMoney([
+    ...preparedLines.map((line) => line.baseSubtotalExVat),
+    delivery.baseSubtotalExVat,
+  ]);
+  const baseVatAmount = sumMoney([
+    ...preparedLines.map((line) => line.baseVatAmount),
+    delivery.baseVatAmount,
+  ]);
+  const baseTotalIncVat = sumMoney([baseSubtotalExVat, baseVatAmount]);
+
+  const obligations = deriveObligations(order);
+  const currentOutstanding = sumMoney(obligations.map((target) => target.remaining), order.currency);
+  if (compareMoney(order.remainingAmount, ZERO_MONEY, order.currency) > 0 && obligations.length === 0) {
+    throw new SalesConflictError('The order has an unexplained remaining balance and no linked receivable');
+  }
+  const settlement = deriveReturnSettlement(totalIncVat, currentOutstanding, order.currency);
+  validateRefundMethod(input.refundMethod, settlement.refundable, Boolean(order.customerId), order.currency);
+  const baseReceivableRelief = minMoney(toBaseAmount(
+    settlement.receivableRelief,
+    order.currency,
+    order.exchangeRate,
+    Decimal.ROUND_HALF_UP
+  ), baseTotalIncVat);
+  const baseRefundable = subtractMoney(baseTotalIncVat, baseReceivableRelief);
+  const allocations = allocateReceivableRelief(
+    obligations,
+    settlement.receivableRelief,
+    baseReceivableRelief,
+    order.currency,
+    order.exchangeRate
+  );
+
+  preflightStock(preparedLines);
+  return {
+    scope, order, actor, settings, processedAt, returnDate, deadline, expired, preparedLines, delivery, subtotalExVat, vatAmount, totalIncVat, baseSubtotalExVat, baseVatAmount, baseTotalIncVat, currentOutstanding, settlement, baseReceivableRelief, baseRefundable, allocations,
+  };
+}
+
+export type PreparedReturn = Awaited<ReturnType<typeof prepareReturn>>;
+
+/** Posts a prepared return: document, stock, receivable relief, refund, status and audit. */
+export async function postReturn(
+  prepared: PreparedReturn,
+  input: ReturnSalesOrderInput,
+  user: SalesMutationUser,
+  context: SalesRequestContext,
+  key: { idempotencyKey: string; fingerprint: string },
+  tx: Prisma.TransactionClient
+) {
+  const { order, actor, settings, processedAt, returnDate, deadline, expired, preparedLines, delivery, subtotalExVat, vatAmount, totalIncVat, baseSubtotalExVat, baseVatAmount, baseTotalIncVat, currentOutstanding, settlement, baseReceivableRelief, baseRefundable, allocations } = prepared;
+  const { idempotencyKey, fingerprint } = key;
+  const sequence = order.returns.length + 1;
+  const header = await SalesReturnsRepository.createHeader({
+    returnNumber: `${order.orderNumber}-R${sequence}`,
+    salesOrderId: order.id,
+    sequence,
+    customerId: order.customerId,
+    returnDate: businessDateToPrisma(returnDate),
+    processedAt,
+    reason: input.reason,
+    windowDaysSnapshot: settings.returnWindowDays,
+    returnDeadlineSnapshot: businessDateToPrisma(deadline),
+    windowOverride: expired,
+    windowOverrideReason: expired ? input.windowOverrideReason : null,
+    currency: order.currency,
+    exchangeRate: order.exchangeRate,
+    subtotalExVat,
+    vatAmount,
+    totalIncVat,
+    baseSubtotalExVat,
+    baseVatAmount,
+    baseTotalIncVat,
+    deliveryReturned: input.returnDeliveryFee,
+    deliveryTaxTreatment: input.returnDeliveryFee ? order.deliveryTaxTreatment : null,
+    deliveryTaxRateSnapshot: input.returnDeliveryFee ? order.deliveryTaxRateSnapshot : null,
+    deliveryTaxCodeSnapshot: input.returnDeliveryFee ? order.deliveryTaxCodeSnapshot : null,
+    deliveryFeeExVat: input.returnDeliveryFee ? delivery.subtotalExVat : null,
+    deliveryVatAmount: input.returnDeliveryFee ? delivery.vatAmount : null,
+    deliveryFeeIncVat: input.returnDeliveryFee ? delivery.totalIncVat : null,
+    baseDeliveryFeeExVat: input.returnDeliveryFee ? delivery.baseSubtotalExVat : null,
+    baseDeliveryVatAmount: input.returnDeliveryFee ? delivery.baseVatAmount : null,
+    baseDeliveryFeeIncVat: input.returnDeliveryFee ? delivery.baseTotalIncVat : null,
+    receivableReliefAmount: settlement.receivableRelief,
+    baseReceivableReliefAmount: baseReceivableRelief,
+    refundableAmount: settlement.refundable,
+    baseRefundableAmount: baseRefundable,
+    refundMethod: input.refundMethod,
+    idempotencyKey,
+    requestFingerprint: fingerprint,
+    processedById: user.userId,
+    processedByName: actor.fullName,
+    processedByUsername: actor.username,
+    processedByRole: actor.role,
+    reviewStatus: actor.role === Role.ACCOUNTANT ? SalesReturnReviewStatus.PENDING_REVIEW : SalesReturnReviewStatus.NOT_REQUIRED,
+    createdAt: processedAt,
+  }, tx);
+
+  const stockResults = [] as Array<Record<string, unknown>>;
+  for (const line of preparedLines) {
+    const returnItem = await SalesReturnsRepository.createItem({
+      salesReturnId: header.id,
+      salesOrderItemId: line.item.id,
+      salesOrderStockFulfillmentId: line.fulfillmentId,
+      productId: line.item.productId,
+      quantity: line.quantity,
+      productNameSnapshot: line.item.productNameSnapshot,
+      productModelSnapshot: line.item.productModelSnapshot,
+      skuSnapshot: line.item.skuSnapshot,
+      soldQuantitySnapshot: line.item.quantity,
+      unitPriceSnapshot: line.item.unitPrice,
+      discountAmount: line.discountAmount,
+      subtotalExVat: line.subtotalExVat,
+      vatAmount: line.vatAmount,
+      totalIncVat: line.totalIncVat,
+      baseSubtotalExVat: line.baseSubtotalExVat,
+      baseVatAmount: line.baseVatAmount,
+      baseTotalIncVat: line.baseTotalIncVat,
+      taxRateSnapshot: line.item.taxRateSnapshot,
+      taxCodeSnapshot: line.item.taxCodeSnapshot,
+      stockDisposition: line.disposition,
+      conditionNote: line.conditionNote,
+      createdAt: processedAt,
+    }, tx);
+
+    let movementId: string | null = null;
+    if (line.item.product?.trackStock && line.disposition === SalesReturnStockDisposition.SELLABLE) {
+      const product = await InventoryRepository.findProduct(line.item.product.id, tx);
+      if (!product) throw new NotFoundError('Product not found');
+      const handlingBranchId = BranchStockService.writeBranch(prepared.scope);
+      if (handlingBranchId !== order.branchId) throw new NotFoundError('Select the order branch to handle this return');
+      const original = line.item.stockFulfillments.find(row => row.id === line.fulfillmentId);
+      if (!original) throw new NotFoundError('Original stock deduction not found');
+      const result = await BranchStockService.change(tx, {
+        productId: product.id, branchId: handlingBranchId, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
+        movementType: StockMovementType.SALE_RETURN_SELLABLE, userId: user.userId,
+        reason: `Sellable return ${header.returnNumber} / مرتجع صالح للبيع ${header.returnNumber}`,
+        note: line.conditionNote, referenceType: 'SALES_RETURN_ITEM', referenceId: returnItem.id,
+      });
+      const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
+      movementId = movement.id;
+      await tx.salesReturnItem.update({ where: { id: returnItem.id }, data: { stockMovementId: movement.id } });
+      stockResults.push({ itemId: line.item.id, productId: product.id, quantity: line.quantity, before, after, movementId });
+    }
+
+    // Keep the original fulfillment intact. Returns are separate offsets,
+    // including damaged/quarantined lines with no sellable-stock movement.
+    // Legacy REVERSED remains reserved for a real cancellation movement.
+    if (!movementId) stockResults.push({ itemId: line.item.id, productId: line.item.productId, quantity: line.quantity, disposition: line.disposition, movementId: null });
+  }
+
+  for (const allocation of allocations) {
+    await tx.salesReturnReceivableAllocation.create({
+      data: {
+        salesReturnId: header.id,
+        debtId: allocation.debtId,
+        installmentId: allocation.installmentId,
+        amount: allocation.amount,
+        exchangeRate: order.exchangeRate,
+        baseAmount: allocation.baseAmount,
+        createdAt: processedAt,
+      },
+    });
+  }
+  await updateFinancialStatuses(order, allocations, returnDate, processedAt, tx);
+
+  let settlementReference: string | null = null;
+  if (input.refundMethod === SalesReturnRefundMethod.CASH_OUT) {
+    const cashRefund = await tx.cashRefund.create({ data: {
+      branchId: header.branchId,
+      salesReturnId: header.id,
+      customerId: order.customerId,
+      amount: settlement.refundable,
+      currency: order.currency,
+      exchangeRate: order.exchangeRate,
+      baseAmount: baseRefundable,
+      processedAt,
+      processedById: user.userId,
+      processedByName: actor.fullName,
+      processedByUsername: actor.username,
+      reason: input.reason,
+    } });
+    settlementReference = cashRefund.id;
+  } else if (input.refundMethod === SalesReturnRefundMethod.STORE_CREDIT) {
+    const credit = await tx.customerCredit.create({ data: {
+      branchId: header.branchId,
+      salesReturnId: header.id,
+      customerId: order.customerId!,
+      issuedAmount: settlement.refundable,
+      currency: order.currency,
+      exchangeRate: order.exchangeRate,
+      baseAmount: baseRefundable,
+      issuedAt: processedAt,
+      issuedById: user.userId,
+      issuedByName: actor.fullName,
+      issuedByUsername: actor.username,
+      reason: input.reason,
+    } });
+    settlementReference = credit.id;
+  }
+
+  const fullyReturned = order.items.every((item) => {
+    const newlyReturned = preparedLines.find((line) => line.item.id === item.id)?.quantity ?? 0;
+    return item.returnItems.reduce((total, prior) => total + prior.quantity, 0) + newlyReturned === item.quantity;
+  });
+  const newStatus = fullyReturned
+    ? SalesOrderFulfillmentStatus.RETURNED
+    : SalesOrderFulfillmentStatus.PARTIALLY_RETURNED;
+  await tx.salesOrder.update({ where: { id: order.id }, data: { fulfillmentStatus: newStatus, updatedById: user.userId } });
+
+  await writeSalesAudit({
+    recordType: SalesAuditRecordType.SALES_ORDER,
+    recordId: order.id,
+    salesOrderId: order.id,
+    action: SalesAuditAction.RETURN,
+    changedById: user.userId,
+    changedByName: actor.fullName,
+    changedByUsername: actor.username,
+    reason: input.reason,
+    beforeValues: {
+      fulfillmentStatus: order.fulfillmentStatus,
+      receivableOutstanding: moneyToApiString(currentOutstanding, order.currency),
+    },
+    afterValues: {
+      returnId: header.id,
+      returnNumber: header.returnNumber,
+      fulfillmentStatus: newStatus,
+      lines: preparedLines.map((line) => ({
+        salesOrderItemId: line.item.id,
+        productName: line.item.productNameSnapshot,
+        soldQuantity: line.item.quantity,
+        previouslyReturnedQuantity: line.previouslyReturnedQuantity,
+        returnedQuantity: line.quantity,
+        cumulativeReturnedQuantity: line.previouslyReturnedQuantity + line.quantity,
+        subtotalExVat: moneyToApiString(line.subtotalExVat, order.currency),
+        vatAmount: moneyToApiString(line.vatAmount, order.currency),
+        totalIncVat: moneyToApiString(line.totalIncVat, order.currency),
+        taxRate: line.item.taxRateSnapshot.toFixed(3),
+        taxCode: line.item.taxCodeSnapshot,
+        disposition: line.disposition,
+        fulfillmentId: line.fulfillmentId,
+      })),
+      deliveryReturned: input.returnDeliveryFee,
+      totalIncVat: moneyToApiString(totalIncVat, order.currency),
+      receivableRelief: moneyToApiString(settlement.receivableRelief, order.currency),
+      receivableOutstandingAfter: moneyToApiString(subtractMoney(currentOutstanding, settlement.receivableRelief, order.currency), order.currency),
+      refundableAmount: moneyToApiString(settlement.refundable, order.currency),
+      refundMethod: input.refundMethod,
+      settlementReference,
+      stock: stockResults,
+      returnWindowDays: settings.returnWindowDays,
+      returnDeadline: deadline,
+      windowOverride: expired,
+      windowOverrideReason: expired ? input.windowOverrideReason : null,
+      processedByRole: actor.role,
+      idempotencyKey,
+    } as Prisma.InputJsonObject,
+    requestId: context.requestId,
+    ipAddress: context.ipAddress,
+  }, tx);
+
+  const saved = await SalesReturnsRepository.findById(header.id, tx);
+  if (!saved) throw new SalesConflictError('Posted return could not be reloaded');
+  assertPostedReturn(saved);
+  return serializeSalesReturn(saved);
 }
 
 function prepareLines(order: LoadedOrder, input: ReturnSalesOrderInput, currency: Currency): PreparedLine[] {
@@ -488,7 +521,7 @@ function prepareLines(order: LoadedOrder, input: ReturnSalesOrderInput, currency
 
 function prepareDelivery(order: LoadedOrder, requested: boolean) {
   if (!requested) return zeroComponents();
-  if (order.returns.some((record) => record.deliveryReturned)) {
+  if (order.returns.some((record) => record.deliveryReturned && !record.reversesReturnId && !record.reversal)) {
     throw new SalesConflictError('The delivery fee has already been returned');
   }
   if (order.deliveryFeeIncVat === null || order.deliveryFeeExVat === null) {
@@ -576,7 +609,7 @@ function allocateReceivableRelief(
   return results;
 }
 
-async function updateFinancialStatuses(
+export async function updateFinancialStatuses(
   order: LoadedOrder,
   allocations: PreparedAllocation[],
   businessDate: string,
@@ -653,7 +686,7 @@ function addDays(date: string, days: number) {
   return prismaDateToBusinessDate(value);
 }
 
-function returnFingerprint(salesOrderId: string, input: ReturnSalesOrderInput) {
+export function returnFingerprint(salesOrderId: string, input: ReturnSalesOrderInput) {
   return createIdempotencyFingerprint({
     salesOrderId,
     items: [...input.items].sort((left, right) => left.salesOrderItemId.localeCompare(right.salesOrderItemId)).map((item) => ({
@@ -670,7 +703,7 @@ function returnFingerprint(salesOrderId: string, input: ReturnSalesOrderInput) {
   });
 }
 
-function assertPostedReturn(record: SalesReturnRecord) {
+export function assertPostedReturn(record: SalesReturnRecord) {
   const itemTotal = sumMoney(record.items.map((item) => item.totalIncVat), record.currency);
   const deliveryTotal = record.deliveryFeeIncVat ?? ZERO_MONEY;
   if (compareMoney(sumMoney([itemTotal, deliveryTotal], record.currency), record.totalIncVat, record.currency) !== 0 ||
@@ -679,7 +712,7 @@ function assertPostedReturn(record: SalesReturnRecord) {
   }
 }
 
-function serializeSalesReturn(record: SalesReturnRecord) {
+export function serializeSalesReturn(record: SalesReturnRecord) {
   return {
     ...record,
     salesOrder: { ...record.salesOrder, orderDate: prismaDateToBusinessDate(record.salesOrder.orderDate) },
@@ -728,7 +761,7 @@ function serializeSalesReturn(record: SalesReturnRecord) {
   };
 }
 
-function isIdempotencyCollision(error: unknown) {
+export function isIdempotencyCollision(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' &&
     Array.isArray(error.meta?.target) && error.meta.target.includes('idempotencyKey');
 }

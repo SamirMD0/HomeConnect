@@ -20,6 +20,9 @@ describe('reportRowsApi', () => {
 
     await reportRowsApi.get('products-cost-changes', { period: 'lastMonth' });
     expect(apiMock.get).toHaveBeenCalledWith('/reports/products/cost-changes', { params: { period: 'lastMonth' } });
+
+    await reportRowsApi.get('collections-follow-up', { period: 'custom', from: '2026-11-01', to: '2026-11-30' });
+    expect(apiMock.get).toHaveBeenCalledWith('/reports/customers/collections-follow-up', { params: { period: 'custom', from: '2026-11-01', to: '2026-11-30' } });
   });
 
   it('exports the selected custom slice without changing its range', async () => {

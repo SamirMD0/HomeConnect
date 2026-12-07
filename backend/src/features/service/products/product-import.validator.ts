@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ignoredAccountPassword } from '../../../validators/ignored-account-password';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 import { MAX_PRODUCT_IMPORT_BYTES, MAX_PRODUCT_IMPORT_ROWS } from './product-import.parser';
 import { ALL_PRODUCT_IMPORT_BRANDS } from './product-catalog-defaults';
@@ -38,7 +39,7 @@ const importDecisionSchema = z.object({
 
 export const commitProductImportSchema = z.object({
   decisions: z.array(importDecisionSchema).max(MAX_PRODUCT_IMPORT_ROWS),
-  accountPassword: z.string().min(1).optional(),
+  accountPassword: ignoredAccountPassword,
 }).strict();
 
 export type CreateProductImportInput = z.infer<typeof createProductImportSchema>;

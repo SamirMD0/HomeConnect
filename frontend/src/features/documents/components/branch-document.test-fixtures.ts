@@ -1,7 +1,7 @@
 import type { BusinessSettings, PaymentReceipt, CustomerStatement } from '../types/document.types';
 import type { SalesOrder, SalesReturn } from '../../sales-orders/types/sales-orders.types';
 export const business: BusinessSettings = {
-  returnWindowDays: 14,
+  returnWindowDays: 14, accountantReturnMaxUsd: '200.00', accountantDailyReturnMaxUsd: '500.00',
   id: 'primary',
   shopName: 'Home Connect هوم كونكت',
   address: 'Beirut / بيروت',

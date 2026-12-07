@@ -1,5 +1,5 @@
 import { Prisma, PricingPreset, ServiceAuditAction, ServiceAuditRecordType } from '@prisma/client';
-import { verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin, verifyAdminPassword } from '../../../lib/admin-verification';
 import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { writeServiceAudit } from '../../service/audit/service-audit';
@@ -27,7 +27,7 @@ export class PricingPresetsService {
     assertPricingAdmin(user);
     return runFinancialTransaction(async (tx) => {
       if (await PricingPresetsRepository.findDuplicateName(input.name, undefined, tx)) throw duplicateName();
-      await verify(user.userId, input.accountPassword, 'CREATE_PRICING_PRESET', undefined, context, tx);
+      await verify(user.userId, 'CREATE_PRICING_PRESET', undefined, context, tx);
       const preset = await PricingPresetsRepository.create({
         name: input.name, productType: input.productType ?? null,
         expensePercent: parsePricingPercent(input.expensePercent), profitPercent: parsePricingPercent(input.profitPercent),
@@ -48,7 +48,7 @@ export class PricingPresetsService {
     return runFinancialTransaction(async (tx) => {
       const existing = await requiredPreset(id, tx);
       if (input.name && input.name !== existing.name && await PricingPresetsRepository.findDuplicateName(input.name, id, tx)) throw duplicateName();
-      if (sensitive) await verify(user.userId, input.accountPassword!, 'UPDATE_PRICING_PRESET', id, context, tx);
+      if (sensitive) await verify(user.userId, 'UPDATE_PRICING_PRESET', id, context, tx);
       const updated = await PricingPresetsRepository.update(id, updateData(input, user.userId), tx);
       await audit(id, ServiceAuditAction.UPDATE_DETAILS, user.userId, input.reason, changedSnapshot(existing, fields), changedSnapshot(updated, fields), context, tx);
       return serializePreset(updated);
@@ -68,7 +68,7 @@ export class PricingPresetsService {
     return runFinancialTransaction(async (tx) => {
       const existing = await requiredPreset(id, tx);
       if (!existing.isActive || existing.archivedAt) throw new AppError('Only an active preset can be the default', 409, 'PRICING_PRESET_INACTIVE');
-      await verify(user.userId, input.accountPassword, 'SET_DEFAULT_PRICING_PRESET', id, context, tx);
+      await verify(user.userId, 'SET_DEFAULT_PRICING_PRESET', id, context, tx);
       await PricingPresetsRepository.clearDefault(id, tx);
       const updated = await PricingPresetsRepository.update(id, { isDefault: true, updatedById: user.userId }, tx);
       await audit(id, ServiceAuditAction.SET_DEFAULT, user.userId, input.reason, { isDefault: existing.isDefault }, { isDefault: true }, context, tx);
@@ -86,7 +86,7 @@ export class PricingPresetsService {
       const existing = await requiredPreset(id, tx);
       if (!existing.isActive || existing.archivedAt) throw new AppError('Only an active preset can set the hidden label price', 409, 'PRICING_PRESET_INACTIVE');
       if (existing.isLabelSecretAllowed) throw new AppError('This preset is already allowed for hidden label pricing', 409, 'PRICING_PRESET_STATE_CONFLICT');
-      await verify(user.userId, input.accountPassword, 'SET_LABEL_SECRET_PRICING_PRESET', id, context, tx);
+      await verifyLabelSecret(user.userId, input.accountPassword, 'SET_LABEL_SECRET_PRICING_PRESET', id, context, tx);
       const updated = await PricingPresetsRepository.update(id, { isLabelSecretAllowed: true, updatedById: user.userId }, tx);
       await audit(id, ServiceAuditAction.UPDATE_DETAILS, user.userId, 'Allowed preset for hidden label pricing', { isLabelSecretAllowed: false }, { isLabelSecretAllowed: true }, context, tx);
       return serializePreset(updated);
@@ -98,7 +98,7 @@ export class PricingPresetsService {
     return runFinancialTransaction(async (tx) => {
       const existing = await requiredPreset(id, tx);
       if (!existing.isLabelSecretAllowed) throw new AppError('This preset is not allowed for hidden label pricing', 409, 'PRICING_PRESET_STATE_CONFLICT');
-      await verify(user.userId, input.accountPassword, 'CLEAR_LABEL_SECRET_PRICING_PRESET', id, context, tx);
+      await verifyLabelSecret(user.userId, input.accountPassword, 'CLEAR_LABEL_SECRET_PRICING_PRESET', id, context, tx);
       const settings = await tx.labelSecretSettings.findFirst({ where: { defaultPricingPresetId: id } });
       // The default is optional. Removing an allowed preset must update both
       // references atomically so the row action behaves like the settings form.
@@ -133,7 +133,7 @@ export class PricingPresetsService {
       if (existing.isActive === active) throw new AppError(`Pricing preset is already ${active ? 'active' : 'archived'}`, 409, 'PRICING_PRESET_STATE_CONFLICT');
       if (!active && existing.isDefault) throw new AppError('Set another default before archiving this preset', 409, 'DEFAULT_PRICING_PRESET');
       if (!active && existing.isLabelSecretAllowed) throw new AppError('Remove this preset from hidden label pricing before archiving it', 409, 'LABEL_SECRET_PRICING_PRESET');
-      await verify(user.userId, input.accountPassword, active ? 'RESTORE_PRICING_PRESET' : 'ARCHIVE_PRICING_PRESET', id, context, tx);
+      await verify(user.userId, active ? 'RESTORE_PRICING_PRESET' : 'ARCHIVE_PRICING_PRESET', id, context, tx);
       const updated = await PricingPresetsRepository.update(id, {
         isActive: active, archivedAt: active ? null : new Date(), archivedReason: active ? null : input.reason, updatedById: user.userId,
       }, tx);
@@ -179,5 +179,7 @@ async function audit(id: string, action: ServiceAuditAction, userId: string, rea
   if (!actor) throw new NotFoundError('User not found');
   return writeServiceAudit({ recordType: ServiceAuditRecordType.PRICING_PRESET, recordId: id, action, changedById: userId, changedByName: actor.fullName, changedByUsername: actor.username, reason, beforeValues, afterValues, requestId: context.requestId, ipAddress: context.ipAddress }, tx);
 }
-function verify(userId: string, password: string, action: string, id: string | undefined, context: RequestContext, tx: Prisma.TransactionClient) { return verifyAdminPassword(userId, password, { action, recordType: 'PRICING_PRESET', recordId: id, ipAddress: context.ipAddress, domainLabel: 'pricing changes' }, tx); }
+function verify(userId: string, action: string, id: string | undefined, context: RequestContext, tx: Prisma.TransactionClient) { return requireCurrentAdmin(userId, { action, recordType: 'PRICING_PRESET', recordId: id, ipAddress: context.ipAddress, domainLabel: 'pricing changes' }, tx); }
+// Choosing the label-secret preset is a label-secret setting, and those still ask for the password.
+function verifyLabelSecret(userId: string, password: string, action: string, id: string, context: RequestContext, tx: Prisma.TransactionClient) { return verifyAdminPassword(userId, password, { action, recordType: 'PRICING_PRESET', recordId: id, ipAddress: context.ipAddress, domainLabel: 'pricing changes' }, tx); }
 function duplicateName() { return new AppError('An active pricing preset with this name already exists', 409, 'PRICING_PRESET_NAME_CONFLICT'); }

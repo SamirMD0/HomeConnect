@@ -1,3 +1,4 @@
+import { CollectionsService } from '../collections/collections.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import {
@@ -484,7 +485,9 @@ export class InstallmentPlansService {
     user: AuthenticatedUser, scope: BranchScope
   ): Promise<InstallmentPlanView> {
     writeBranch(scope);
-    return runFinancialTransaction((tx) => this.recordPlanPaymentInTransaction(tx, planId, input, user, scope));
+    const result = await runFinancialTransaction((tx) => this.recordPlanPaymentInTransaction(tx, planId, input, user, scope));
+    await CollectionsService.refreshAfterPayment(scope);
+    return result;
   }
 
   /** Runs inside a caller transaction, for batches that must commit or fail together. */

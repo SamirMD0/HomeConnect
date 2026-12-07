@@ -7,12 +7,14 @@ export interface BusinessSettings {
   logoUrl: string | null;
   email: string | null;
   returnWindowDays: number;
+  accountantReturnMaxUsd: string;
+  accountantDailyReturnMaxUsd: string;
   updatedAt: string | null;
 }
 
 export type UpdateBusinessSettingsInput = Pick<
   BusinessSettings,
-  'shopName' | 'address' | 'phone' | 'taxNumber' | 'logoUrl' | 'email' | 'returnWindowDays'
+  'shopName' | 'address' | 'phone' | 'taxNumber' | 'logoUrl' | 'email' | 'returnWindowDays' | 'accountantReturnMaxUsd' | 'accountantDailyReturnMaxUsd'
 >;
 
 export interface DocumentPdfOptions {

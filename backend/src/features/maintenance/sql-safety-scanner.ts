@@ -201,6 +201,10 @@ const REVIEWED_THERMAL_RECONCILE_DO_SHA256 = '663b614e7cd4863d965d64ccf55012bac5
 // Pin the entire guarded, atomic statement: edits to any guard or write invalidate it.
 const BRANCH_OWNERSHIP_DO_SHA256 = '101304fae6cad84c593947ad92d270cb4c4cdc33227b8f16253809c0bd8d8e8f';
 
+// Return reversals replace five CHECKs with the same rule plus the negative
+// mirror case, in one atomic statement. Pinned whole, like the ownership block.
+const RETURN_REVERSAL_CHECKS_DO_SHA256 = '8c1724c284e22b51751a1d57b858f503bb03bb964ecb42ec49512ea7597fbeeb';
+
 export function scanSqlForUnsafeStatements(sql: string): SqlSafetyResult {
   return scanStatements(sql, false);
 }
@@ -217,9 +221,11 @@ function scanStatements(sql: string, insideDoBlock: boolean): SqlSafetyResult {
     if (body) {
       const reviewedThermalReconcile = createHash('sha256').update(statement).digest('hex') === REVIEWED_THERMAL_RECONCILE_DO_SHA256;
       const branchOwnership = createHash('sha256').update(statement.replaceAll('\r\n', '\n')).digest('hex') === BRANCH_OWNERSHIP_DO_SHA256;
+      const returnReversalChecks = createHash('sha256').update(statement.replaceAll('\r\n', '\n')).digest('hex') === RETURN_REVERSAL_CHECKS_DO_SHA256;
       for (const inner of scanStatements(body, true).violations) {
         if (reviewedThermalReconcile && inner.code === 'UPDATE_STATEMENT') continue;
         if (branchOwnership && (inner.code === 'UPDATE_STATEMENT' || inner.code === 'DROP_COLUMN')) continue;
+        if (returnReversalChecks && inner.code === 'DROP_CONSTRAINT') continue;
         violations.push({ ...inner, statementIndex: statementNumber, excerpt: excerptOf(statement) });
       }
       return;

@@ -1,7 +1,8 @@
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'ADMIN' } }) }));
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ReceivablesFilters, resetReceivableFilters } from './ReceivablesFilters';
 import {
   ReceivablesEmptyState,
@@ -261,7 +262,7 @@ describe('receivables components', () => {
     expect(html).toContain('Never');
     expect(html).toContain('· inactive');
     expect(html).toContain('aria-sort="descending"');
-    expect(html).toContain('md:hidden');
+    expect(html).toContain('lg:hidden');
     expect(html).not.toContain('id="receivable-panel-customer-1"');
   });
 

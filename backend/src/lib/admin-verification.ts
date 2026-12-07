@@ -12,6 +12,8 @@ export interface AdminPasswordContext {
   recordId?: string;
   ipAddress?: string | null;
   domainLabel?: string;
+  /** Defaults to administrators only. Staff flows list the roles they accept. */
+  allowedRoles?: readonly Role[];
 }
 
 export interface AdminVerificationAttempt {
@@ -55,7 +57,7 @@ export async function verifyAdminPassword(
     throw new AuthenticationError('Account password could not be verified');
   }
 
-  if (user.role !== Role.ADMIN) {
+  if (!(context.allowedRoles ?? [Role.ADMIN]).includes(user.role)) {
     await recordFailure(userId, now, context, tx);
     throw new AuthorizationError(
       `Only administrators can perform ${context.domainLabel ?? 'financial corrections'}`
@@ -77,38 +79,35 @@ export async function verifyAdminPassword(
 }
 
 /**
- * A paired admin phone, unlocked with its PIN, stands in for the account
- * password on a cloud action (decided 2026-11-23). The phone never sends or
- * stores the password; the audit log records the attempt as `paired-phone`.
+ * Outside Settings a signed-in admin is not asked for a password. The account
+ * is read again instead, so someone demoted or deactivated after signing in is
+ * refused. The decision is still logged with who acted.
  */
-export async function verifyAdminByPhonePin(
+export async function requireCurrentAdmin(
   userId: string,
-  context: AdminPasswordContext,
+  context: Omit<AdminPasswordContext, 'allowedRoles'>,
   tx?: Prisma.TransactionClient
 ): Promise<void> {
-  const now = Date.now();
-  const phone = { ...context, ipAddress: 'paired-phone' };
+  // Logged only: no password was tried, so a refusal here must not count
+  // towards the wrong-password lock.
+  const log = (outcome: AdminVerificationOutcome) => logAttempt({
+    userId, attemptedAt: Date.now(), outcome, action: context.action, ipAddress: context.ipAddress ?? null,
+  }, tx);
   const user = await (tx ?? prisma).user.findUnique({
     where: { id: userId },
     select: { role: true, deletedAt: true, isActive: true },
   });
   if (!user || user.deletedAt || !user.isActive) {
-    await recordFailure(userId, now, phone, tx);
+    await log(AdminVerificationOutcome.FAILURE);
     throw new AuthenticationError('This account can no longer confirm changes');
   }
   if (user.role !== Role.ADMIN) {
-    await recordFailure(userId, now, phone, tx);
+    await log(AdminVerificationOutcome.FAILURE);
     throw new AuthorizationError(
       `Only administrators can perform ${context.domainLabel ?? 'financial corrections'}`
     );
   }
-  await recordAttempt({
-    userId,
-    attemptedAt: now,
-    outcome: AdminVerificationOutcome.SUCCESS,
-    action: context.action,
-    ipAddress: phone.ipAddress,
-  }, tx);
+  await log(AdminVerificationOutcome.SUCCESS);
 }
 
 export function resetAdminPasswordAttemptsForTests(): void {
@@ -139,6 +138,13 @@ async function recordAttempt(
   tx?: Prisma.TransactionClient
 ): Promise<void> {
   attempts.push(attempt);
+  await logAttempt(attempt, tx);
+}
+
+async function logAttempt(
+  attempt: AdminVerificationAttempt,
+  tx?: Prisma.TransactionClient
+): Promise<void> {
   await (tx ?? prisma).adminVerificationLog.create({
     data: {
       userId: attempt.userId,

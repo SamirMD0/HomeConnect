@@ -121,6 +121,10 @@ export function createRelayApp(options: RelayOptions = {}) {
       return next(new RelayError(401, 'UNAUTHORIZED', 'Worker authentication required.'));
     next();
   };
+  app.get('/relay/v1/worker/capabilities', workerAuth, validate(emptyInput, 'query'), (_req, res) => {
+    res.locals.health = true;
+    res.set('Cache-Control', 'no-store').json({ branchStock: true });
+  });
 
   /*
    * Wake signal for the shop PC, held in memory only. The PC keeps one long
@@ -378,6 +382,15 @@ export function createRelayApp(options: RelayOptions = {}) {
         .status(409)
         .json({ error: { code: 'CONFLICT', message: 'Identifier is already registered.' } });
     } else {
+      // Without this the cause of an outage (database down, quota) is invisible in the logs.
+      const detail = error as { name?: string; code?: string; message?: string } | null;
+      console.error(
+        JSON.stringify({
+          relayError: detail?.name ?? 'Error',
+          code: detail?.code,
+          message: String(detail?.message ?? error).slice(0, 500),
+        })
+      );
       res
         .status(500)
         .json({

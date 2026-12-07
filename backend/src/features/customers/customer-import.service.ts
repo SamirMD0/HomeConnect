@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import { importFileHash } from '../../lib/csv-import';
 import { normalizePhoneTerm, normalizeSearchTerm } from '../../lib/search-normalize';
-import { verifyAdminPassword } from '../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../lib/admin-verification';
 import { assertCreditLimitPermission } from '../../services/customers.service';
 import { CustomerBranchTransferService } from './customer-branch-transfer.service';
 import { assertInScope } from '../branches/branch-scope';
@@ -1288,11 +1288,8 @@ export class CustomerImportService {
           throw new ValidationError('Choose a due date for the new debts');
         const defaultDueDate = values.dueDate ? parseBusinessDate(values.dueDate) : null;
         if (rows.some(changesMoney) || settling.length) {
-          if (!values.accountPassword)
-            throw new ValidationError('Account password is required for balance changes');
-          await verifyAdminPassword(
+          await requireCurrentAdmin(
             actor.userId,
-            values.accountPassword,
             {
               action: 'COMMIT_CUSTOMER_CSV_IMPORT',
               recordType: 'CUSTOMER_IMPORT',

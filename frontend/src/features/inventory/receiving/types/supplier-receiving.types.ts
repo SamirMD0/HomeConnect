@@ -73,7 +73,7 @@ export interface UpdateReceivingMetadataInput {
   note?: string | null;
   reason: string;
 }
-export interface VoidReceivingInput { reason: string; accountPassword: string }
+export interface VoidReceivingInput { reason: string }
 
 export interface SupplierReceivingFilters { page?: number; pageSize?: number; supplierId?: string; referenceNumber?: string }
 export interface ReceivingPagination { page: number; pageSize: number; totalItems: number; totalPages: number }

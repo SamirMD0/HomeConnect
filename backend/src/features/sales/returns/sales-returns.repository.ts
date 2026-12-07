@@ -10,6 +10,8 @@ export const salesReturnInclude = {
   receivableAllocations: { orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }] },
   cashRefund: true,
   customerCredit: true,
+  reversesReturn: { select: { id: true, returnNumber: true } },
+  reversal: { select: { id: true, returnNumber: true } },
 } satisfies Prisma.SalesReturnInclude;
 
 export type SalesReturnRecord = Prisma.SalesReturnGetPayload<{ include: typeof salesReturnInclude }>;
@@ -36,7 +38,7 @@ export class SalesReturnsRepository {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         },
         returns: {
-          select: { id: true, deliveryReturned: true, totalIncVat: true },
+          select: { id: true, deliveryReturned: true, totalIncVat: true, reversesReturnId: true, reversal: { select: { id: true } } },
           orderBy: { sequence: 'asc' },
         },
         debt: {
@@ -65,7 +67,7 @@ export class SalesReturnsRepository {
   }
 
   static findActor(id: string, tx: Prisma.TransactionClient) {
-    return tx.user.findUnique({ where: { id }, select: { id: true, fullName: true, username: true } });
+    return tx.user.findUnique({ where: { id }, select: { id: true, fullName: true, username: true, role: true } });
   }
 
   static async createHeader(data: Omit<Prisma.SalesReturnUncheckedCreateInput, 'branchId'>, tx: Prisma.TransactionClient) {

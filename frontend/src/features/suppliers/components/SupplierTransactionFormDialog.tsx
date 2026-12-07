@@ -41,7 +41,6 @@ const emptyForm = () => ({
   reference: '',
   notes: '',
   reason: '',
-  accountPassword: '',
   supplierReceivingId: '',
 });
 
@@ -61,7 +60,7 @@ export const SupplierTransactionFormDialog: React.FC<Props> = ({ open, supplier,
 
   useEffect(() => {
     if (!transaction) { setForm(supplierTransactionFormFromPrefill(prefill)); return; }
-    setForm({ type: transaction.type, direction: transaction.direction, amount: transaction.amount, transactionDate: transaction.transactionDate, dueDate: transaction.dueDate ?? '', description: transaction.description, reference: transaction.reference ?? '', notes: transaction.notes ?? '', reason: '', accountPassword: '', supplierReceivingId: transaction.supplierReceivingId ?? '' });
+    setForm({ type: transaction.type, direction: transaction.direction, amount: transaction.amount, transactionDate: transaction.transactionDate, dueDate: transaction.dueDate ?? '', description: transaction.description, reference: transaction.reference ?? '', notes: transaction.notes ?? '', reason: '', supplierReceivingId: transaction.supplierReceivingId ?? '' });
   }, [transaction, prefill, open]);
 
   const set = (key: keyof ReturnType<typeof emptyForm>) => (event: React.ChangeEvent<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>) => setForm((current) => ({ ...current, [key]: event.target.value }));

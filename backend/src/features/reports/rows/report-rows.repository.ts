@@ -169,11 +169,12 @@ export class ReportRowsRepository {
     });
   }
 
-  static stockMovements(period: ResolvedReportsPeriod) {
+  static stockMovements(period: ResolvedReportsPeriod, scope?: BranchScope) {
     const { from, toExclusive } = boundaries(period);
     return prisma.stockMovement.findMany({
-      where: { createdAt: { gte: from, lt: toExclusive } },
+      where: { ...(scope ? { OR: [{ branchId: { in: scope.branchIds } }, ...(scope.mode === 'all' && scope.includeUnassigned ? [{ branchId: null }] : [])] } : {}), createdAt: { gte: from, lt: toExclusive } },
       select: {
+        branchId: true, branch: { select: { name: true } },
         id: true, movementType: true, quantityChange: true, quantityBefore: true,
         quantityAfter: true, reason: true, note: true, referenceType: true,
         referenceId: true, createdAt: true,
@@ -295,10 +296,10 @@ export class ReportRowsRepository {
     return { units: result._sum.quantity ?? 0, lines: result._count._all };
   }
 
-  static receivingReconciliation(period: ResolvedReportsPeriod) {
+  static receivingReconciliation(period: ResolvedReportsPeriod, scope?: BranchScope) {
     const { from, toExclusive } = boundaries(period);
     return prisma.supplierReceiving.findMany({
-      where: { receivedOn: { gte: from, lt: toExclusive } },
+      where: { ...(scope ? scopeWhere(scope) : {}), receivedOn: { gte: from, lt: toExclusive } },
       select: {
         id: true, referenceNumber: true, receivedOn: true, status: true,
         supplier: { select: { id: true, name: true } },

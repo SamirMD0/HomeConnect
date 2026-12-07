@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 import { invalidateUserSessionStatus } from '../lib/user-session-status';
 
 export class UsersService {
-  static async createUser(data: { username: string; passwordString: string; fullName: string; role?: 'ADMIN' | 'EMPLOYEE' }) {
+  static async createUser(data: { username: string; passwordString: string; fullName: string; role?: 'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT' }) {
     const existing = await UsersRepository.findByUsername(data.username);
     if (existing) {
       throw new ValidationError('Username already exists');
@@ -41,7 +41,7 @@ export class UsersService {
 
   static async updateUser(
     id: string,
-    data: { fullName?: string; passwordString?: string; role?: 'ADMIN' | 'EMPLOYEE'; isActive?: boolean },
+    data: { fullName?: string; passwordString?: string; role?: 'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT'; isActive?: boolean },
     actorUserId: string,
   ) {
     const user = await UsersRepository.findById(id);
@@ -66,7 +66,7 @@ export class UsersService {
       const before = await UsersRepository.findById(id, tx);
       if (!before) throw new NotFoundError('User not found');
       const updated = await UsersRepository.update(id, updateData, tx);
-      if (before.role === 'ADMIN' && updated.role === 'EMPLOYEE') {
+      if (before.role === 'ADMIN' && updated.role !== 'ADMIN') {
         await grantSoleBranchToEmployee(updated, tx);
       }
       return updated;

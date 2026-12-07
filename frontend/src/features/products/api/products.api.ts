@@ -79,6 +79,6 @@ export const productsApi = {
     (await api.get(`/products/imports/${id}`)).data.data,
   updateImport: async (id: string, categoryMappings: Record<string, string | null>): Promise<ProductImportPreview> =>
     (await api.patch(`/products/imports/${id}`, { categoryMappings })).data.data,
-  commitImport: async (id: string, input: { decisions: ProductImportDecision[]; accountPassword?: string }): Promise<ProductImportCommitResult> =>
+  commitImport: async (id: string, input: { decisions: ProductImportDecision[] }): Promise<ProductImportCommitResult> =>
     (await api.post(`/products/imports/${id}/commit`, input)).data.data,
 };

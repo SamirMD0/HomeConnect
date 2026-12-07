@@ -10,7 +10,7 @@ import { customerParentGuard, supplierParentGuard } from './middleware/branch-pa
 
 interface Layer {
   handle: unknown;
-  route?: { path: string | string[]; methods: Record<string, boolean> };
+  route?: { path: string | string[]; methods: Record<string, boolean>; stack?: { handle: unknown }[] };
 }
 interface Middleware {
   path: string;
@@ -53,15 +53,25 @@ const scopedPrefixes: { prefix: string; parentGuard?: unknown }[] = [
   { prefix: '/api/v1/sync/changes' },
 ];
 
-// D3: stock counts, movements and onboarding stay global. New inventory routes
-// must be explicitly classified here or added to the scoped receiving registry.
-const globalInventory = [
-  'GET /api/v1/inventory/onboarding/pending',
-  'POST /api/v1/inventory/onboarding/batch',
-  'GET /api/v1/inventory/summary',
-  'GET /api/v1/inventory/low-stock',
-  'GET /api/v1/inventory/movements',
-];
+// Exact stock routes remain explicit: a new endpoint must be classified.
+const scopedStockRoutes = new Set([
+  'GET /api/v1/products',
+  'PUT /api/v1/products/:productId/image', 'DELETE /api/v1/products/:productId/image',
+  'GET /api/v1/products/:productId/inventory', 'POST /api/v1/products/:productId/opening-count',
+  'POST /api/v1/products/:productId/stock-movements', 'PATCH /api/v1/products/:productId/pricing',
+  'PATCH /api/v1/products/:productId/sku', 'POST /api/v1/products/:productId/regenerate-sku',
+  'PATCH /api/v1/products/:productId/stock', 'PATCH /api/v1/products/:productId/features',
+  'POST /api/v1/products/:productId/archive', 'POST /api/v1/products/:productId/restore',
+  'PATCH /api/v1/products/:productId', 'GET /api/v1/products/:productId',
+  'GET /api/v1/inventory/onboarding/pending', 'POST /api/v1/inventory/onboarding/batch',
+  'GET /api/v1/inventory/summary', 'GET /api/v1/inventory/low-stock', 'GET /api/v1/inventory/movements',
+  'GET /api/v1/inventory/transfers', 'GET /api/v1/inventory/transfers/branches',
+  'POST /api/v1/inventory/transfers', 'GET /api/v1/inventory/transfers/:transferId',
+  'POST /api/v1/inventory/transfers/:transferId/send', 'POST /api/v1/inventory/transfers/:transferId/receive',
+  'POST /api/v1/inventory/transfers/:transferId/cancel', 'GET /api/v1/inventory/unassigned',
+  'POST /api/v1/inventory/unassigned/place', 'POST /api/v1/inventory/unassigned/write-off',
+]);
+const scopedInventory = [...scopedStockRoutes].filter(key => key.includes('/api/v1/inventory/'));
 
 // Express 5 hides mount paths inside matcher closures. Record the registration
 // metadata in this test, then walk the actual router stack (including nested routers).
@@ -100,7 +110,7 @@ function inventory(application: Application): CoveredRoute[] {
           );
           if (!fullPath.startsWith('/api/v1/')) continue;
           const has = (handle: unknown) =>
-            preceding.some(
+            (layer.route?.stack?.slice(0, -1).some(item => item.handle === handle) ?? false) || preceding.some(
               (item) =>
                 item.handle === handle &&
                 (item.path === '/' ||
@@ -183,7 +193,7 @@ describe('branch-scope route coverage registry (Phase 3D)', () => {
         )
         .map((r) => r.method + ' ' + r.path)
         .sort()
-    ).toEqual([...globalInventory].sort());
+    ).toEqual([...scopedInventory].sort());
     expect(
       routes
         .filter((r) => r.path.startsWith('/api/v1/inventory/receivings'))
@@ -201,7 +211,7 @@ describe('branch-scope route coverage registry (Phase 3D)', () => {
     );
     for (const route of routes) {
       const key = route.method + ' ' + route.path;
-      const scoped = scopedPrefixes.some(({ prefix }) => route.path === prefix || route.path.startsWith(prefix + '/'));
+      const scoped = scopedStockRoutes.has(key) || scopedPrefixes.some(({ prefix }) => route.path === prefix || route.path.startsWith(prefix + '/'));
       expect(scoped || globalRoutes.has(key), 'Unclassified route: ' + key).toBe(true);
       expect(scoped && globalRoutes.has(key), 'Ambiguous classification: ' + key).toBe(false);
       expect(route.scoped, key).toBe(scoped);
@@ -246,7 +256,7 @@ describe('branch-scope route coverage registry (Phase 3D)', () => {
     expect(routes.map((r) => r.method + ' ' + r.path)).toEqual([
       'GET /api/v1/inventory/unclassified',
     ]);
-    expect(routes.filter((r) => !globalInventory.includes(r.method + ' ' + r.path)).length).toBe(1);
+    expect(routes.filter((r) => !scopedInventory.includes(r.method + ' ' + r.path)).length).toBe(1);
     expect(routes[0].scoped).toBe(false);
   });
   it('detects a router registered before the scope boundary', () => {

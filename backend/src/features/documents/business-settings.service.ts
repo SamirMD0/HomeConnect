@@ -10,6 +10,8 @@ const EMPTY_SETTINGS = {
   logoUrl: null,
   email: null,
   returnWindowDays: 14,
+  accountantReturnMaxUsd: '200.00',
+  accountantDailyReturnMaxUsd: '500.00',
   updatedAt: null,
 } as const;
 
@@ -34,6 +36,8 @@ function serialize(settings: Awaited<ReturnType<typeof BusinessSettingsRepositor
     logoUrl: settings.logoUrl,
     email: settings.email,
     returnWindowDays: settings.returnWindowDays,
+    accountantReturnMaxUsd: settings.accountantReturnMaxUsd.toFixed(2),
+    accountantDailyReturnMaxUsd: settings.accountantDailyReturnMaxUsd.toFixed(2),
     updatedAt: settings.updatedAt.toISOString(),
   };
 }

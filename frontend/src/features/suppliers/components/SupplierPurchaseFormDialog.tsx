@@ -36,7 +36,6 @@ const emptyForm = () => ({
   paymentStatus: 'UNPAID' as PurchasePaymentStatus,
   paidAmount: '',
   paymentReference: '',
-  accountPassword: '',
 });
 
 /**

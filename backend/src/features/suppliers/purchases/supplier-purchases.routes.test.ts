@@ -45,7 +45,7 @@ describe('supplier purchase routes', () => {
   it('lets an admin post a purchase', async () => {
     const response = await request(app).post(`/api/v1/suppliers/${supplierId}/purchases`).set(auth(admin)).send(body());
     expect(response.status).toBe(201);
-    expect(service.create).toHaveBeenCalledWith(supplierId, expect.objectContaining({ receiptNumber: 'INV-2291' }), expect.objectContaining({ role: 'ADMIN' }), expect.any(Object), phase3bScope);
+    expect(service.create).toHaveBeenCalledWith(supplierId, expect.objectContaining({ receiptNumber: 'INV-2291' }), expect.objectContaining({ role: 'ADMIN' }), expect.any(Object), { ...phase3bScope, mode: 'single' });
   });
 
   /**

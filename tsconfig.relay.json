@@ -3,6 +3,6 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.cache/home-connect/relay.tsbuildinfo"
   },
-  "include": ["backend/src/relay"],
+  "include": ["backend/src/relay", "shared/branch-stock-projection.ts"],
   "exclude": ["node_modules", "dist", "backend/src/relay/**/*.test.ts"]
 }

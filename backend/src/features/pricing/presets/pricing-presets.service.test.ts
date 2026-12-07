@@ -2,13 +2,13 @@ import { PricingCalculationMode, PricingRoundingMode } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PricingPresetsService } from './pricing-presets.service';
 
-const { repository, verify, writeAudit, labelSecretSettings } = vi.hoisted(() => ({
+const { repository, verify, verifyLabelSecret, writeAudit, labelSecretSettings } = vi.hoisted(() => ({
   repository: { findById: vi.fn(), findDuplicateName: vi.fn(), create: vi.fn(), update: vi.fn(), clearDefault: vi.fn(), list: vi.fn() },
-  verify: vi.fn(), writeAudit: vi.fn(),
+  verify: vi.fn(), verifyLabelSecret: vi.fn(), writeAudit: vi.fn(),
   labelSecretSettings: { findFirst: vi.fn(), update: vi.fn() },
 }));
 vi.mock('./pricing-presets.repository', () => ({ PricingPresetsRepository: repository }));
-vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verify }));
+vi.mock('../../../lib/admin-verification', () => ({ requireCurrentAdmin: verify, verifyAdminPassword: verifyLabelSecret }));
 vi.mock('../../service/audit/service-audit', () => ({ writeServiceAudit: writeAudit }));
 vi.mock('../../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (callback: (tx: unknown) => unknown) => callback({ user: { findUnique: vi.fn().mockResolvedValue({ fullName: 'Admin', username: 'admin' }) }, labelSecretSettings }) }));
 
@@ -36,21 +36,22 @@ describe('pricing preset service', () => {
   });
 
   it('sets one default transactionally and writes one audit', async () => {
-    const result = await PricingPresetsService.setDefault(preset.id, { reason: 'Use AC by default', accountPassword: 'secret' }, user, context);
+    const result = await PricingPresetsService.setDefault(preset.id, { reason: 'Use AC by default' }, user, context);
     expect(repository.clearDefault).toHaveBeenCalledWith(preset.id, expect.anything());
     expect(result.isDefault).toBe(true);
     expect(writeAudit).toHaveBeenCalledTimes(1);
+    expect(verify).toHaveBeenCalledWith(user.userId, expect.objectContaining({ action: 'SET_DEFAULT_PRICING_PRESET' }), expect.anything());
   });
 
   it('refuses to archive the current default', async () => {
     repository.findById.mockResolvedValue({ ...preset, isDefault: true });
-    await expect(PricingPresetsService.archive(preset.id, { reason: 'Retire old formula', accountPassword: 'secret' }, user, context)).rejects.toMatchObject({ code: 'DEFAULT_PRICING_PRESET' });
+    await expect(PricingPresetsService.archive(preset.id, { reason: 'Retire old formula' }, user, context)).rejects.toMatchObject({ code: 'DEFAULT_PRICING_PRESET' });
     expect(verify).not.toHaveBeenCalled();
   });
 
   it('chooses one secret label preset with a verified password and an audit', async () => {
     const result = await PricingPresetsService.setLabelSecret(preset.id, { accountPassword: 'secret' }, user, context);
-    expect(verify).toHaveBeenCalledWith(user.userId, 'secret', expect.objectContaining({ action: 'SET_LABEL_SECRET_PRICING_PRESET' }), expect.anything());
+    expect(verifyLabelSecret).toHaveBeenCalledWith(user.userId, 'secret', expect.objectContaining({ action: 'SET_LABEL_SECRET_PRICING_PRESET' }), expect.anything());
     expect(result.isLabelSecretAllowed).toBe(true);
     expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({ beforeValues: { isLabelSecretAllowed: false }, afterValues: { isLabelSecretAllowed: true } }), expect.anything());
   });
@@ -58,7 +59,7 @@ describe('pricing preset service', () => {
   it('clears the secret label preset with a verified password and an audit', async () => {
     repository.findById.mockResolvedValue({ ...preset, isLabelSecretAllowed: true });
     const result = await PricingPresetsService.clearLabelSecret(preset.id, { accountPassword: 'secret' }, user, context);
-    expect(verify).toHaveBeenCalledWith(user.userId, 'secret', expect.objectContaining({ action: 'CLEAR_LABEL_SECRET_PRICING_PRESET' }), expect.anything());
+    expect(verifyLabelSecret).toHaveBeenCalledWith(user.userId, 'secret', expect.objectContaining({ action: 'CLEAR_LABEL_SECRET_PRICING_PRESET' }), expect.anything());
     expect(result.isLabelSecretAllowed).toBe(false);
     expect(writeAudit).toHaveBeenCalledTimes(1);
   });
@@ -89,7 +90,7 @@ describe('pricing preset service', () => {
 
   it('refuses to archive the secret label preset until it is cleared', async () => {
     repository.findById.mockResolvedValue({ ...preset, isLabelSecretAllowed: true });
-    await expect(PricingPresetsService.archive(preset.id, { reason: 'Retire old formula', accountPassword: 'secret' }, user, context)).rejects.toMatchObject({ code: 'LABEL_SECRET_PRICING_PRESET' });
+    await expect(PricingPresetsService.archive(preset.id, { reason: 'Retire old formula' }, user, context)).rejects.toMatchObject({ code: 'LABEL_SECRET_PRICING_PRESET' });
     expect(verify).not.toHaveBeenCalled();
   });
 
@@ -98,13 +99,13 @@ describe('pricing preset service', () => {
     expect(repository.update).not.toHaveBeenCalled();
   });
 
-  it('does not place the account password in audit values', async () => {
+  it('re-checks the admin and places no password in audit values', async () => {
     repository.create.mockResolvedValue(preset);
     await PricingPresetsService.create({
       name: 'AC', productType: null, expensePercent: '10', profitPercent: '7', discountBufferPercent: '7',
       installmentMarkupPercent: '20', downPaymentPercent: '40', defaultInstallmentMonths: 3,
       calculationMode: PricingCalculationMode.COMPOUND, roundingMode: PricingRoundingMode.NONE,
-      notes: null, reason: 'Create AC formula', accountPassword: 'secret',
+      notes: null, reason: 'Create AC formula',
     }, user, context);
     const auditPayload = writeAudit.mock.calls[0][0];
     expect(JSON.stringify(auditPayload)).not.toContain('secret');

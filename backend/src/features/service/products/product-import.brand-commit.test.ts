@@ -7,6 +7,7 @@ const { tx } = vi.hoisted(() => ({ tx: {
   stockMovement: { findMany: vi.fn(), create: vi.fn() },
   user: { findUniqueOrThrow: vi.fn() },
 } }));
+vi.mock('../../inventory/branch-stock.service', () => ({ BranchStockService: { writeBranch: () => 'branch-a', open: vi.fn() } }));
 vi.mock('../../../lib/prisma', () => ({ prisma: tx }));
 vi.mock('../../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (work: (client: unknown) => unknown) => work(tx) }));
 vi.mock('../audit/service-audit', () => ({ writeServiceAudit: vi.fn() }));
@@ -42,7 +43,7 @@ describe('brand values written by CSV import', () => {
       id: 'draft', fileName: 'all.csv', fileHash: 'hash', sourceSystem: 'legacy', brand: selection,
       status: 'DRAFT', rows, categoryMappings: { 'type:TVs': null, 'type:Cookware': null, unclassified: null }, createdAt: new Date(),
     });
-    const result = await ProductImportService.commit('draft', { decisions: [] }, user, { requestId: null, ipAddress: null });
+    const result = await ProductImportService.commit('draft', { decisions: [] }, user, { requestId: null, ipAddress: null, branchScope: { mode: 'single', branchIds: ['branch-a'] } });
     expect(result).toMatchObject({ summary: { created: 3 } });
     expect(tx.product.create.mock.calls.map(([input]) => input.data.brand)).toEqual(expected);
     expect(tx.productImport.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'COMMITTED' }) }));

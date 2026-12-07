@@ -8,7 +8,7 @@ import {
   supplierReceivingParamsSchema, updateSupplierReceivingMetadataSchema, voidSupplierReceivingSchema,
 } from './supplier-receivings.validator';
 
-const allowed = requireRole([Role.ADMIN, Role.EMPLOYEE]);
+const allowed = requireRole([Role.ADMIN, Role.EMPLOYEE, Role.ACCOUNTANT]);
 // Employees receive stock and read documents. Correcting a document that already
 // posted — and giving its stock back — is an admin act, and there is deliberately
 // no DELETE route on this router: posted inventory history is never erased.

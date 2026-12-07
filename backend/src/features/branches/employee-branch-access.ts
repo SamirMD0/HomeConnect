@@ -10,7 +10,8 @@ export async function grantSoleBranchToEmployee(
   user: { id: string; role: string },
   tx: Prisma.TransactionClient
 ): Promise<void> {
-  if (user.role !== 'EMPLOYEE') return;
+  // Every non-admin (employee or accountant) works only in granted branches.
+  if (user.role === 'ADMIN') return;
   const branches = await tx.branch.findMany({
     where: { isActive: true },
     select: { id: true, createdById: true },

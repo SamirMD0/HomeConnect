@@ -1,3 +1,4 @@
+import { collectionsRoutes } from './features/financial/collections/collections.routes';
 import { customerImportRoutes } from './features/customers/customer-import.routes';
 import { customerMergeRoutes } from './features/customers/customer-merge.routes';
 import { branchScopeMiddleware } from './middleware/branch-scope.middleware';
@@ -123,6 +124,7 @@ app.use('/api/v1/installment-plans', requireAuth, branchScopeMiddleware, recordS
 app.use('/api/v1/payments', requireAuth, branchScopeMiddleware, recordScopeGuard('payment'), paymentsRoutes);
 app.use('/api/v1/admin/exchange-rates', requireAuth, exchangeRatesRoutes);
 app.use('/api/v1/financial-ledger', requireAuth, branchScopeMiddleware, financialLedgerRoutes);
+app.use('/api/v1/collections', requireAuth, branchScopeMiddleware, collectionsRoutes);
 app.use('/api/v1/receivables', requireAuth, branchScopeMiddleware, receivablesRoutes);
 app.use('/api/v1/prepaid-purchases', requireAuth, branchScopeMiddleware, recordScopeGuard('prepaid'), prepaidRoutes);
 app.use('/api/v1/products', requireAuth, productsRoutes);

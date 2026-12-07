@@ -79,6 +79,7 @@ const returnSelect = {
   baseReceivableReliefAmount: true,
   refundableAmount: true,
   refundMethod: true,
+  reversesReturnId: true,
   receivableAllocations: {
     select: { id: true, debtId: true, installmentId: true, baseAmount: true, createdAt: true },
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],

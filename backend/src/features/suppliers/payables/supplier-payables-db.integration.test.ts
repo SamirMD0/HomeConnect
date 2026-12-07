@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { SupplierPayablesService } from './supplier-payables.service';
 import { SupplierPurchasesService } from '../purchases/supplier-purchases.service';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
-const phase3bScope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(db)] });
+const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(db)] });
 
 
 

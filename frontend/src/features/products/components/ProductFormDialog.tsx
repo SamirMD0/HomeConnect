@@ -53,7 +53,6 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
   const [labelBarcodeSource, setLabelBarcodeSource] = useState<LabelBarcodeSource>('AUTO');
   const [pricingCardTemplateId, setPricingCardTemplateId] = useState('');
   const [reason, setReason] = useState('');
-  const [accountPassword, setAccountPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
   const [notice, setNotice] = useState('');
@@ -87,7 +86,6 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
     setLabelBarcodeSource(product?.labelBarcodeSource ?? 'AUTO');
     setPricingCardTemplateId(product?.pricingCardTemplateId ?? '');
     setReason('');
-    setAccountPassword('');
     setErrors({});
     setServerError('');
     setNotice('');
@@ -139,21 +137,16 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
       setErrors((current) => ({ ...current, lowStockThreshold: 'Low-stock threshold must be a non-negative whole number' }));
       return;
     }
-    // Pricing changes need a justification and password. Pricing-card
-    // assignments and feature changes need the password only; ordinary product
-    // identity and stock settings keep their server-generated audit reasons.
+    // Pricing changes need a reason; everything else keeps its
+    // server-generated audit reason.
     if (product && pricingChanged) {
-      const correction = productCorrectionSchema.safeParse({ reason, accountPassword });
+      const correction = productCorrectionSchema.safeParse({ reason });
       if (!correction.success) {
         setErrors((current) => ({ ...current, ...Object.fromEntries(correction.error.issues.map((issue) => [String(issue.path[0]), issue.message])) }));
         return;
       }
     }
     const featuresChanged = Boolean(product) && isAdmin && highlightsChanged(product?.featureHighlights, featureHighlights);
-    if ((featuresChanged || templateAssignmentChanged) && !accountPassword.trim()) {
-      setErrors((current) => ({ ...current, accountPassword: 'Account password is required for pricing-card assignments and features' }));
-      return;
-    }
 
     const values = parsed.data;
     if (!product) {
@@ -165,7 +158,6 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
           ...toCreateInput(
             values, isAdmin ? pricingInput : undefined, specifications, specificationNotes,
             labelBarcodeSource, requestedStockSettings, pricingCardTemplateId,
-            templateAssignmentChanged ? accountPassword : undefined,
           ),
           ...(categoryId ? { categoryId } : {}),
         });
@@ -183,7 +175,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
       return;
     }
 
-    const input = changedInput(product, values, specifications, specificationNotes, labelBarcodeSource, pricingCardTemplateId, accountPassword);
+    const input = changedInput(product, values, specifications, specificationNotes, labelBarcodeSource, pricingCardTemplateId);
     if (isAdmin && categoryId !== (product.categoryId ?? '')) input.categoryId = categoryId || null;
     if (Object.keys(input).length === 0 && !pricingChanged && !stockChanged && !featuresChanged && !imageFile && !savedImageRemoved) {
       setNotice('No product changes were entered / لم يتم إدخال أي تعديل');
@@ -191,8 +183,8 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
     }
     try {
       if (Object.keys(input).length > 0) await updateProduct.mutateAsync({ id: product.id, input });
-      if (isAdmin && pricingChanged) await updatePricing.mutateAsync({ id: product.id, input: { ...pricingInput, reason: reason.trim(), accountPassword } });
-      if (featuresChanged) await updateFeatures.mutateAsync({ id: product.id, input: { featureHighlights: reposition(featureHighlights), accountPassword } });
+      if (isAdmin && pricingChanged) await updatePricing.mutateAsync({ id: product.id, input: { ...pricingInput, reason: reason.trim() } });
+      if (featuresChanged) await updateFeatures.mutateAsync({ id: product.id, input: { featureHighlights: reposition(featureHighlights) } });
       if (stockChanged) await updateStock.mutateAsync({ id: product.id, input: {
         trackStock: stock.trackStock,
         lowStockThreshold: stock.lowStockThreshold,
@@ -260,10 +252,9 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
 
         {isAdmin && <section className="space-y-4"><SectionHeader title="Pricing / التسعير" divided /><ProductFormPricingPanel value={pricing} onChange={setPricing} manualPrice={form.price} manualDiscount={form.discount} onManualPriceChange={(value) => set('price', value)} onManualDiscountChange={(value) => set('discount', value)} errors={errors} /></section>}
 
-        {isAdmin && (pricingChanged || templateAssignmentChanged || Boolean(product && highlightsChanged(product.featureHighlights, featureHighlights))) && <div className="grid gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:grid-cols-2">
-          <p className="text-xs text-amber-800 sm:col-span-2">{pricingChanged ? 'Pricing changes need a reason and your account password / تتطلب تعديلات التسعير سببًا وكلمة مرور حسابك' : 'Pricing-card assignment and feature changes need your account password.'}</p>
-          {product && pricingChanged && <ProductTextField label={productLabels.reason} value={reason} onChange={setReason} error={errors.reason} textarea required />}
-          <ProductTextField label={productLabels.accountPassword} value={accountPassword} onChange={setAccountPassword} error={errors.accountPassword} type="password" userText={false} required />
+        {isAdmin && product && pricingChanged && <div className="grid gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:grid-cols-2">
+          <p className="text-xs text-amber-800 sm:col-span-2">Pricing changes need a reason / تتطلب تعديلات التسعير سببًا</p>
+          <ProductTextField label={productLabels.reason} value={reason} onChange={setReason} error={errors.reason} textarea required />
         </div>}
 
         {!duplicateDismissed && duplicateMatches.length > 0 && <ProductDuplicateWarning matches={duplicateMatches} onContinue={() => setDuplicateDismissed(true)} onView={onViewDuplicate} />}
@@ -333,7 +324,7 @@ function normalized(value: unknown): string {
   return value == null ? '' : String(value).trim();
 }
 
-export function toCreateInput(values: ProductFormValues, pricing?: ProductPricingConfigurationInput, specifications: ProductSpecification[] = [], specificationNotes = '', labelBarcodeSource: LabelBarcodeSource = 'AUTO', stock?: ProductStockInput, pricingCardTemplateId = '', accountPassword?: string) {
+export function toCreateInput(values: ProductFormValues, pricing?: ProductPricingConfigurationInput, specifications: ProductSpecification[] = [], specificationNotes = '', labelBarcodeSource: LabelBarcodeSource = 'AUTO', stock?: ProductStockInput, pricingCardTemplateId = '') {
   return {
     name: values.name.trim(), model: values.model.trim(), brand: values.brand.trim() || null,
     barcode: values.barcode.trim() || null, price: values.price.trim() || null,
@@ -345,12 +336,12 @@ export function toCreateInput(values: ProductFormValues, pricing?: ProductPricin
       trackStock: stock.trackStock,
       lowStockThreshold: stock.trackStock ? stock.lowStockThreshold : null,
     } : {}),
-    ...(pricingCardTemplateId ? { pricingCardTemplateId, accountPassword } : {}),
+    ...(pricingCardTemplateId ? { pricingCardTemplateId } : {}),
     ...pricing,
   };
 }
 
-function changedInput(product: Product, values: ProductFormValues, specifications: ProductSpecification[], specificationNotes: string, labelBarcodeSource: LabelBarcodeSource, pricingCardTemplateId: string, accountPassword: string): UpdateProductInput {
+function changedInput(product: Product, values: ProductFormValues, specifications: ProductSpecification[], specificationNotes: string, labelBarcodeSource: LabelBarcodeSource, pricingCardTemplateId: string): UpdateProductInput {
   const next = toCreateInput(values);
   const input: UpdateProductInput = {};
   for (const key of ['name','model','brand','barcode','price','discount','imageUrl','notes'] as const) {
@@ -362,7 +353,6 @@ function changedInput(product: Product, values: ProductFormValues, specification
   if (labelBarcodeSource !== product.labelBarcodeSource) input.labelBarcodeSource = labelBarcodeSource;
   if (pricingCardTemplateId !== (product.pricingCardTemplateId ?? '')) {
     input.pricingCardTemplateId = pricingCardTemplateId || null;
-    input.accountPassword = accountPassword;
   }
   return input;
 }
@@ -454,10 +444,7 @@ export function renderedProductFields(
   fields.add('price');
   fields.add('discount');
   fields.add('pricingCardTemplateId');
-  if (pricingCorrectionVisible) {
-    fields.add('reason');
-    fields.add('accountPassword');
-  }
+  if (pricingCorrectionVisible) fields.add('reason');
   if (pricing.mode === 'PRESET' || pricing.mode === 'CUSTOM') {
     fields.add('costPrice');
     fields.add('pricingPresetId');

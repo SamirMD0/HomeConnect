@@ -13,7 +13,7 @@ const setupSchema = z.object({
   fullName: z.string().min(2, 'Full name must be at least 2 characters'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   confirmPassword: z.string().min(1, 'Please confirm your password'),
-  role: z.enum(['ADMIN', 'EMPLOYEE']),
+  role: z.enum(['ADMIN', 'EMPLOYEE', 'ACCOUNTANT']),
   adminUsername: z.string().optional(),
   adminPassword: z.string().optional(),
 }).refine((data) => data.password === data.confirmPassword, {
@@ -124,6 +124,7 @@ export const Setup: React.FC = () => {
                 className="w-full bg-white border border-slate-300 text-slate-900 rounded-lg px-4 py-3.5 focus:outline-none focus:ring-2 focus:ring-brand-500/50 focus:border-brand-500 transition-all"
               >
                 <option value="EMPLOYEE">Employee</option>
+                <option value="ACCOUNTANT">Accountant</option>
                 <option value="ADMIN">Admin</option>
               </select>
             </div>

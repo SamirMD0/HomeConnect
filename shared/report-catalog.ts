@@ -111,16 +111,21 @@ export const REPORT_CATALOG = [
     id: 'customers-not-paid',
     title: 'Customers Who Did Not Pay',
     description:
-      'Customers carrying a balance who made no payment in the period, with their movement and risk labels.',
+      'Customers who still owe and paid nothing in the chosen month.',
     category: 'customers',
     kind: 'rows',
     slice: 'customers-not-paid',
   },
   {
+    id: 'collections-follow-up', title: 'Collections Follow-up',
+    description: 'Customer contacts, Promises to Pay and collections in the chosen month.',
+    category: 'customers', kind: 'rows', slice: 'collections-follow-up',
+  },
+  {
     id: 'customers-paid',
     title: 'Customers Who Paid',
     description:
-      'Customers who paid during the period, how much they paid, and what they still owe.',
+      'Customers who paid in the chosen month: what they owed, what they paid and what is left.',
     category: 'customers',
     kind: 'rows',
     slice: 'customers-paid',
@@ -276,6 +281,7 @@ export const REPORT_PATHS = {
   'customers-aging': 'customers/receivables-aging',
   'customers-not-paid': 'customers/not-paid',
   'customers-paid': 'customers/paid',
+  'collections-follow-up': 'customers/collections-follow-up',
   'suppliers-debts': 'suppliers/debts',
   'suppliers-aging': 'suppliers/payables-aging',
   'suppliers-receiving': 'suppliers/receiving',

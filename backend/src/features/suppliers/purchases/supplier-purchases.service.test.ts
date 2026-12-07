@@ -1,6 +1,9 @@
-import { Currency, Prisma, PricingCalculationMode, PricingRoundingMode, Role, StockMovementType, SupplierPurchaseLineKind, SupplierTransactionDirection, SupplierTransactionType } from '@prisma/client';
+import { Currency, Prisma, PricingCalculationMode, PricingRoundingMode, Role, SupplierPurchaseLineKind, SupplierTransactionDirection, SupplierTransactionType } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { stock } = vi.hoisted(() => ({ stock: { open: vi.fn() } }));
+vi.mock('../../inventory/branch-stock.service', async importOriginal => ({ ...await importOriginal<typeof import('../../inventory/branch-stock.service')>(), BranchStockService: { ...(await importOriginal<typeof import('../../inventory/branch-stock.service')>()).BranchStockService, writeBranch: (scope: { mode: string; branchIds: string[] }) => { if (scope.mode !== 'single') throw new Error('Select a branch'); return scope.branchIds[0]; }, open: stock.open } }));
 
 const tx = { id: 'tx', user: { findUnique: vi.fn() } };
 const {
@@ -37,7 +40,7 @@ vi.mock('../../financial/infrastructure/transaction', () => ({
 }));
 
 import { SupplierPurchasesService } from './supplier-purchases.service';
-const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
+const phase3bScope = { mode: 'single' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
 vi.mock('../../branches/parent-branch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../branches/parent-branch')>()),
   assertRecordInScope: vi.fn().mockResolvedValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
@@ -92,7 +95,7 @@ describe('SupplierPurchasesService.create', () => {
     vi.clearAllMocks();
     process.env.BUSINESS_TIMEZONE = 'Asia/Beirut';
     tx.user.findUnique.mockResolvedValue({ fullName: 'Owner', username: 'owner' });
-    suppliersRepository.findById.mockResolvedValue({ id: supplierId, name: 'TCL Distributor', isActive: true });
+    suppliersRepository.findById.mockResolvedValue({ id: supplierId, name: 'TCL Distributor', branchId: phase3bScope.branchIds[0], isActive: true });
     inventoryRepository.findProduct.mockResolvedValue({ id: productId, sku: 'HC-000042', name: 'TCL AC 1.5HP', isActive: true, trackStock: true, stockQuantity: 4, lowStockThreshold: null, costPrice: '200.00', taxProfileId: null, priceCurrency: Currency.USD });
     productsRepository.update.mockResolvedValue({});
     productsRepository.findById.mockResolvedValue(pricingProduct());
@@ -464,7 +467,7 @@ describe('SupplierPurchasesService quick add', () => {
     vi.clearAllMocks();
     process.env.BUSINESS_TIMEZONE = 'Asia/Beirut';
     tx.user.findUnique.mockResolvedValue({ fullName: 'Owner', username: 'owner' });
-    suppliersRepository.findById.mockResolvedValue({ id: supplierId, name: 'TCL Distributor', isActive: true });
+    suppliersRepository.findById.mockResolvedValue({ id: supplierId, name: 'TCL Distributor', branchId: phase3bScope.branchIds[0], isActive: true });
     sku.generateProductSku.mockResolvedValue('HC-000099');
     productsRepository.findByBarcode.mockResolvedValue(null);
     productsRepository.create.mockResolvedValue({ id: newProductId, sku: 'HC-000099', name: 'TCL AC 2HP', model: 'TAC-24', barcode: null, brand: null, price: null });
@@ -489,11 +492,7 @@ describe('SupplierPurchasesService quick add', () => {
     expect(productsRepository.create).toHaveBeenCalledWith(expect.objectContaining({
       sku: 'HC-000099', name: 'TCL AC 2HP', model: 'TAC-24', trackStock: true, stockQuantity: 0,
     }), tx);
-    expect(inventoryRepository.createMovement).toHaveBeenCalledWith(expect.objectContaining({
-      productId: newProductId,
-      movementType: StockMovementType.OPENING_BALANCE,
-      quantityChange: 0, quantityBefore: 0, quantityAfter: 0,
-    }), tx);
+    expect(stock.open).toHaveBeenCalledWith(tx, expect.objectContaining({ productId: newProductId, branchId: phase3bScope.branchIds[0], quantity: 0, userId: admin.userId }));
     // Onboarding must be visible in the product's own audit trail, not only the
     // supplier ledger's.
     expect(audits.writeServiceAudit).toHaveBeenCalledWith(expect.objectContaining({
@@ -503,7 +502,7 @@ describe('SupplierPurchasesService quick add', () => {
 
   it('onboards the product before the receiving that depends on it', async () => {
     await SupplierPurchasesService.create(supplierId, purchase({ lines: [quickAddLine], accountPassword: 'secret' }), admin, context, phase3bScope);
-    expect(inventoryRepository.createMovement.mock.invocationCallOrder[0])
+    expect(stock.open.mock.invocationCallOrder[0])
       .toBeLessThan(receiving.postSupplierReceiving.mock.invocationCallOrder[0]);
   });
 

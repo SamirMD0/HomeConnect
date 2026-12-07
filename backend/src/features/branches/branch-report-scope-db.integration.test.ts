@@ -580,8 +580,9 @@ describe.runIf(enabled)('Phase 3C reports and dashboards branch isolation', () =
             details: '{}',
           });
           const itemId = randomUUID();
-          const before = side === 'a' ? 0 : 1;
+          const before = 0;
           await add('receivingMovement', 'stock_movements', {
+            branchId,
             productId: product,
             createdById: admin,
             movementType: 'PURCHASE_RECEIPT',
@@ -599,6 +600,7 @@ describe.runIf(enabled)('Phase 3C reports and dashboards branch isolation', () =
             quantity: 1,
             stockMovementId: r.receivingMovement,
           });
+          await tx.productBranchStock.create({ data: { productId: product, branchId, quantity: 1, openedAt: stamp, openedById: admin } });
 
           await add('photo', 'supplier_receiving_receipts', {
             supplierId: r.supplier,
@@ -667,7 +669,10 @@ describe.runIf(enabled)('Phase 3C reports and dashboards branch isolation', () =
         where: { correctedById: { in: [admin, employee] } },
       });
       await db.stockMovement.deleteMany({ where: { createdById: { in: [admin, employee] } } });
-      if (product) await db.product.deleteMany({ where: { id: product } });
+      if (product) {
+        await db.productBranchStock.deleteMany({ where: { productId: product } });
+        await db.product.deleteMany({ where: { id: product } });
+      }
       await db.taxProfile.deleteMany({ where: { id: taxProfileId } });
       await db.taxRate.deleteMany({ where: { id: taxRateId } });
       await db.customer.deleteMany({ where: { branchId: branch } });
@@ -906,9 +911,26 @@ describe.runIf(enabled)('Phase 3C reports and dashboards branch isolation', () =
     30000
   );
   it.each(globalRows)(
-    'global report %s preserves shared inventory data and labels it',
+    'report %s preserves shared catalog data and scopes physical stock',
     async (name) => {
       const { left, right, total } = await scopeValues(reportUrl(name));
+      if (name.startsWith('inventory/')) {
+        const own = (data: Record<string, unknown>) => (data.rows as Array<Record<string, any>>).filter(row => row.productId === product || row.product?.id === product);
+        const l = own(left), r = own(right), all = own(total);
+        expect(left.inventoryScope).toBe('branch'); expect(right.inventoryScope).toBe('branch'); expect(total.inventoryScope).toBe('all-branches');
+        expect(l).toHaveLength(1); expect(r).toHaveLength(1);
+        expect(all).toEqual(expect.arrayContaining([...l, ...r]));
+        if (name === 'inventory/movements') {
+          expect(l[0]).toMatchObject({ branchId: a, quantityBefore: 0, quantityChange: 1, quantityAfter: 1 });
+          expect(r[0]).toMatchObject({ branchId: b, quantityBefore: 0, quantityChange: 1, quantityAfter: 1 });
+          expect(all).toHaveLength(3); expect(all.filter(row => row.branchId === null)).toHaveLength(1);
+        } else {
+          expect(l[0]).toMatchObject({ receivingId: records.a.receiving, quantity: 1, status: 'OK', issues: [] });
+          expect(r[0]).toMatchObject({ receivingId: records.b.receiving, quantity: 1, status: 'OK', issues: [] });
+          expect(all).toHaveLength(2);
+        }
+        return;
+      }
       expect(clean(left)).toEqual(clean(right));
       expect(clean(left)).toEqual(clean(total));
       expect(left.inventoryScope).toBe('all-branches');

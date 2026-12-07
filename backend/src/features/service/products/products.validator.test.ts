@@ -17,8 +17,8 @@ describe('product validation', () => {
     expect(createProductSchema.parse({ name: 'TV', model: 'T1', pricingCardTemplateId: templateId, accountPassword: 'secret' }))
       .toMatchObject({ pricingCardTemplateId: templateId });
     expect(updateProductSchema.parse({ pricingCardTemplateId: '', accountPassword: 'secret' }))
-      .toEqual({ pricingCardTemplateId: null, accountPassword: 'secret' });
-    expect(() => updateProductSchema.parse({ pricingCardTemplateId: templateId })).toThrow('Account password');
+      .toEqual({ pricingCardTemplateId: null });
+    expect(updateProductSchema.parse({ pricingCardTemplateId: templateId })).toEqual({ pricingCardTemplateId: templateId });
     expect(() => updateProductSchema.parse({ pricingCardTemplateId: 'not-a-uuid' })).toThrow();
   });
 
@@ -138,8 +138,8 @@ describe('product validation', () => {
       expect(() => updateProductSchema.parse({ name: 'Fan', [pricingField]: '10.00' })).toThrow();
     }
   });
-  it('no longer accepts a typed reason or account password on a product update', () => {
+  it('rejects a typed reason and drops a password an older client sends', () => {
     expect(() => updateProductSchema.parse({ name: 'Fan', reason: 'Correct the name' })).toThrow();
-    expect(() => updateProductSchema.parse({ name: 'Fan', accountPassword: 'secret' })).toThrow();
+    expect(JSON.stringify(updateProductSchema.parse({ name: 'Fan', accountPassword: 'secret' }))).toBe('{"name":"Fan"}');
   });
 });

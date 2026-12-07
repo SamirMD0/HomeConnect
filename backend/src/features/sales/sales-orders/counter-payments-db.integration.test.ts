@@ -31,6 +31,8 @@ const summaryQuery = () => customerFinancialSummaryQuerySchema.parse({ includePa
 const command = (overrides: Record<string, unknown> = {}) => createSalesOrderSchema.parse({
   idempotencyKey: randomUUID(), salesChannel: 'SHOP_DIRECT', orderDate: today, fulfillmentStatus: 'DELIVERED',
   currency: 'USD', exchangeRate: '1.000000', paidAmount: '100.00',
+  // A rate typed by the admin is an audited override when no daily rate matches.
+  overrideReason: 'Rate agreed at the counter',
   items: [{ manualProductName: 'Counter appliance', quantity: 1, unitPrice: '100.00', taxProfileId, priceIncludesVat: true }],
   ...overrides,
 });
@@ -160,9 +162,9 @@ describeDb('new counter Payment invariants (INV-09)', () => {
   }, 30_000);
 
   it('records only new cash deltas on an unlinked draft, with concurrent replay and immutable earlier receipts', async () => {
-    vi.spyOn(adminVerification, 'verifyAdminPassword').mockResolvedValue(undefined);
+    vi.spyOn(adminVerification, 'requireCurrentAdmin').mockResolvedValue(undefined);
     const sale = await SalesOrdersService.create(command({ customerId, paidAmount: '0.00', fulfillmentStatus: 'DRAFT' }), { userId, role: 'ADMIN' }, {}, await phase3bScope());
-    const cash = { paidAmount: '25.00', reason: 'New counter receipt', accountPassword: 'unused', idempotencyKey: randomUUID() };
+    const cash = { paidAmount: '25.00', reason: 'New counter receipt', idempotencyKey: randomUUID() };
     await Promise.all([SalesOrdersService.changePayment(sale.id, cash, { userId, role: 'ADMIN' }, {}, await phase3bScope()), SalesOrdersService.changePayment(sale.id, cash, { userId, role: 'ADMIN' }, {}, await phase3bScope())]);
     const first = await db.payment.findFirstOrThrow({ where: { salesOrderId: sale.id } });
     expect(first.totalAmount.toFixed(2)).toBe('25.00');

@@ -42,7 +42,6 @@ export interface CreateSupplierPurchaseInput {
   /** Settled on the spot. Posted as a separate payment, never as a smaller debt. */
   paidAmount?: string | null;
   paymentReference?: string | null;
-  accountPassword?: string;
   lines: SupplierPurchaseLineInput[];
 }
 

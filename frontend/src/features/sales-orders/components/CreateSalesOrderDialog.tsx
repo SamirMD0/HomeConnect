@@ -49,6 +49,7 @@ export function CreateSalesOrderDialog({ isOpen, onClose, prefill = null }: { is
   const [deliveryTaxTreatment, setDeliveryTaxTreatment] = useState<DeliveryTaxTreatment>('STANDARD');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
   useBusyLock('sales-order-in-progress', isOpen, 'Sale in progress');
   const appliedPrefillId = useRef<string | null>(null);
   const total = useMemo(() => calculatePreview(items, channel === 'SHOP_DIRECT' ? '0.00' : deliveryFee), [items, channel, deliveryFee]);
@@ -65,7 +66,7 @@ export function CreateSalesOrderDialog({ isOpen, onClose, prefill = null }: { is
     appliedPrefillId.current = prefill.productId;
   }, [isOpen, prefill?.productId, prefillProduct.data, resetCredit]);
 
-  const reset = () => { credit.reset(); receiptKey.current = crypto.randomUUID(); setCurrency('USD'); setStep(0); setCustomerId(''); setChannel('SHOP_DIRECT'); setItems([emptySalesLine()]); setPaymentMode('FULL'); setPartialAmount('0.00'); setDebtDueDate(''); setDeliveryDate(''); setDeliveryFee('0.00'); setDeliveryTaxTreatment('STANDARD'); setDeliveryAddress(''); setDeliveryNotes(''); };
+  const reset = () => { credit.reset(); receiptKey.current = crypto.randomUUID(); setCurrency('USD'); setStep(0); setCustomerId(''); setChannel('SHOP_DIRECT'); setItems([emptySalesLine()]); setPaymentMode('FULL'); setPartialAmount('0.00'); setDebtDueDate(''); setDeliveryDate(''); setDeliveryFee('0.00'); setDeliveryTaxTreatment('STANDARD'); setDeliveryAddress(''); setDeliveryNotes(''); setOverrideReason(''); };
   const close = () => { reset(); appliedPrefillId.current = null; onClose(); };
   const next = () => {
     if (step === 0 && paymentMode !== 'FULL' && !debtDueDate) return toast.error('Enter the debt due date');
@@ -87,6 +88,7 @@ export function CreateSalesOrderDialog({ isOpen, onClose, prefill = null }: { is
       customerId: customerId || null, salesChannel: channel, orderDate: today(), fulfillmentStatus,
       paidAmount, debtDueDate: paymentMode === 'FULL' || fulfillmentStatus === 'DRAFT' ? null : debtDueDate,
       items,
+      ...(user?.role === 'ADMIN' && overrideReason.trim() ? { overrideReason: overrideReason.trim() } : {}),
       ...(channel !== 'SHOP_DIRECT' ? { deliveryDate: deliveryDate || null, deliveryFee, deliveryTaxTreatment, deliveryAddressSnapshot: deliveryAddress || null, deliveryNotes: deliveryNotes || null } : {}),
     };
     try { await create.mutateAsync(input); toast.success('Sales order created'); close(); } catch (error) { if (!credit.capture(error)) toast.error('Unable to create sales order'); }
@@ -104,7 +106,7 @@ export function CreateSalesOrderDialog({ isOpen, onClose, prefill = null }: { is
     {step === 2 && <div className="grid gap-3 sm:grid-cols-3">{([['SHOP_DIRECT', <ShoppingBag />], ['SHOP_DELIVERY', <Truck />], ['PHONE_ORDER', <Phone />]] as const).map(([value, icon]) => <Card key={value} variant="interactive" role="button" tabIndex={0} onClick={() => setChannel(value)} className={channel === value ? 'border-brand-500 ring-2 ring-brand-500/20' : ''}><div className="mb-3 text-brand-600 [&>svg]:h-6 [&>svg]:w-6">{icon}</div><p className="font-semibold">{SALES_CHANNEL_LABELS[value]}</p></Card>)}</div>}
     {step === 3 && <SalesOrderItemsEditor items={items} onChange={setItems} />}
     {step === 4 && <div className="grid gap-4 sm:grid-cols-2"><FormField label="Delivery date / تاريخ التوصيل">{(field) => <Input {...field} type="date" min={today()} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} />}</FormField><FormField label="Delivery fee / رسم التوصيل">{(field) => <Input {...field} numeric value={deliveryFee} onChange={(event) => setDeliveryFee(event.target.value)} />}</FormField><FormField label="Delivery VAT treatment / معاملة ضريبة التوصيل" hint="Standard VAT is the default. Choose zero-rated or exempt only when that delivery service qualifies.">{(field) => <Select {...field} value={deliveryTaxTreatment} onChange={(event) => setDeliveryTaxTreatment(event.target.value as DeliveryTaxTreatment)}><option value="STANDARD">Standard VAT / الضريبة القياسية</option><option value="ZERO_RATED">Zero-rated / خاضع لنسبة صفر</option><option value="EXEMPT">Exempt / معفى</option></Select>}</FormField><FormField className="sm:col-span-2" label="Delivery address / عنوان التوصيل">{(field) => <Textarea {...field} userText value={deliveryAddress} onChange={(event) => setDeliveryAddress(event.target.value)} />}</FormField><FormField className="sm:col-span-2" label="Delivery notes / ملاحظات التوصيل">{(field) => <Textarea {...field} userText value={deliveryNotes} onChange={(event) => setDeliveryNotes(event.target.value)} />}</FormField></div>}
-    {step === 5 && <div className="grid gap-4 sm:grid-cols-2"><Review label="Customer" value={customer.data?.name ?? (customerId ? 'Selected customer / الزبون المحدد' : 'Customer')} userText /><Review label="Channel" value={SALES_CHANNEL_LABELS[channel]} /><Review label="Items" value={`${items.length} line(s)`} /><Review label="Payment" value={`${paymentMode} · paid ${formatMoney(paidAmount, currency)}`} /><Review label="Total" value={formatMoney(total, currency)} /><Review label="Remaining" value={formatMoney(remaining, currency)} />{paymentMode !== 'FULL' && <Review label="Debt due" value={debtDueDate || 'Required to confirm / مطلوب للتأكيد'} />}</div>}
+    {step === 5 && <div className="grid gap-4 sm:grid-cols-2"><Review label="Customer" value={customer.data?.name ?? (customerId ? 'Selected customer / الزبون المحدد' : 'Customer')} userText /><Review label="Channel" value={SALES_CHANNEL_LABELS[channel]} /><Review label="Items" value={`${items.length} line(s)`} /><Review label="Payment" value={`${paymentMode} · paid ${formatMoney(paidAmount, currency)}`} /><Review label="Total" value={formatMoney(total, currency)} /><Review label="Remaining" value={formatMoney(remaining, currency)} />{paymentMode !== 'FULL' && <Review label="Debt due" value={debtDueDate || 'Required to confirm / مطلوب للتأكيد'} />}{user?.role === 'ADMIN' && <FormField className="sm:col-span-2" label="Admin override reason / سبب تجاوز المسؤول" hint="Only needed when a price is below the minimum. It is saved in the order history.">{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}</div>}
   </Modal>;
 }
 

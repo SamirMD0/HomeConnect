@@ -1,3 +1,4 @@
+import type { BranchScope } from '../../branches/branch-scope';
 import { Role } from '@prisma/client';
 
 export interface SalesMutationUser {
@@ -6,6 +7,7 @@ export interface SalesMutationUser {
 }
 
 export interface SalesRequestContext {
+  branchScope?: BranchScope;
   requestId?: string | null;
   ipAddress?: string | null;
 }

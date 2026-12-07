@@ -6,8 +6,8 @@ import type { QueryKey } from '@tanstack/react-query';
  *
  * The axios instance is module-level, so the current scope lives here and the
  * React provider keeps it in sync. The backend reads `X-Branch-Scope` (a branch
- * id or "all") on every branch-owned route; a request with no header is treated
- * as "all accessible branches", which is also today's single-branch behaviour.
+ * id or "all") on every branch-owned route. A missing header selects the only
+ * accessible branch; with several branches it means all accessible branches.
  */
 export const BRANCH_SCOPE_HEADER = 'X-Branch-Scope';
 export const BRANCH_ACCESS_DENIED_EVENT = 'branch_access_denied';
@@ -72,7 +72,7 @@ export function scopeHeaderForRequest(method: string | undefined, explicit: unkn
   return currentHeader;
 }
 
-/** The header value a selection sends. `none` sends nothing: the server answers with an empty set. */
+/** The header value a selection sends. `none` sends nothing; the server resolves current access. */
 export function headerForSelection(selection: BranchSelection): string | null {
   if (selection.kind === 'branch') return selection.branchId;
   if (selection.kind === 'all') return 'all';

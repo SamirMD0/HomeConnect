@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { ChevronRight, RotateCw, type LucideIcon } from 'lucide-react-native';
 import { Pressable } from '../ui/Pressable';
@@ -193,16 +192,6 @@ export function InlineError({ message, onRetry }: { message: string; onRetry?: (
           <RotateCw size={18} color={colors['red-700']} />
         </Pressable>
       ) : null}
-    </View>
-  );
-}
-
-/** Wraps a block so it can be shown in the Design preview with a caption. */
-export function Specimen({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="gap-2">
-      <Text className="font-sans-semibold text-xs uppercase tracking-wider text-muted-foreground">{title}</Text>
-      {children}
     </View>
   );
 }

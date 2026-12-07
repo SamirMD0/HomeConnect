@@ -26,6 +26,16 @@ declare global {
   }
 }
 
+const ROLE_RANK: Record<string, number> = { EMPLOYEE: 0, ACCOUNTANT: 1, ADMIN: 2 };
+
+/**
+ * A token keeps the role it was issued with. Someone demoted since then works
+ * with the role they have now; a promotion waits for the next sign-in.
+ */
+function lowerRole(tokenRole: string, currentRole: string): string {
+  return (ROLE_RANK[currentRole] ?? 0) < (ROLE_RANK[tokenRole] ?? 0) ? currentRole : tokenRole;
+}
+
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
 
@@ -43,8 +53,8 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
   }
 
   try {
-    await requireActiveUserSession(decoded.userId);
-    req.user = decoded;
+    const current = await requireActiveUserSession(decoded.userId);
+    req.user = { ...decoded, role: lowerRole(decoded.role, current.role) };
     return next();
   } catch (error) {
     return next(error);

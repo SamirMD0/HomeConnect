@@ -7,7 +7,7 @@ import { assertPricingAdmin } from '../pricing/authorization/pricing-policy';
 import { SHOP_PROFILE_ID, ShopProfileRepository } from './shop-profile.repository';
 import { ShopProfileDto } from './shop-profile.types';
 import { UpdateShopProfileInput } from './shop-profile.validator';
-import { verifyAdminPassword } from '../../lib/admin-verification';
+import { requireCurrentAdmin } from '../../lib/admin-verification';
 
 type ShopProfileRecord = NonNullable<Awaited<ReturnType<typeof ShopProfileRepository.findSingleton>>>;
 
@@ -24,7 +24,7 @@ export class ShopProfileService {
       const existing = await ShopProfileRepository.findSingleton(tx);
       if (!existing) throw new NotFoundError('Shop profile not found');
       if (input.categoryDefaultTemplates !== undefined) {
-        await verifyAdminPassword(user.userId, input.accountPassword!, {
+        await requireCurrentAdmin(user.userId, {
           action: 'UPDATE_CATEGORY_DEFAULT_TEMPLATES', recordType: 'SHOP_PROFILE', recordId: SHOP_PROFILE_ID,
           ipAddress: context.ipAddress, domainLabel: 'pricing-card category assignments',
         }, tx);

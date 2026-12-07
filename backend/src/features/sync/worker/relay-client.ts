@@ -1,3 +1,4 @@
+import { legacyStockProjection } from '../../../../../shared/branch-stock-projection';
 export class RelayFailure extends Error {
   constructor(readonly status: number, readonly code?: string) { super('Cloud sync request failed'); }
 }
@@ -7,11 +8,15 @@ const MAX_RATE_LIMIT_WAITS = 3;
 const defaultWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 export class WorkerRelay {
   private first = true;
+  private branchStock = false;
   constructor(private readonly url: string, private readonly secret: string,
     private readonly deadline: number, private readonly fetcher: typeof fetch = fetch,
     private readonly wait: (ms: number) => Promise<void> = defaultWait) {}
 
   async request(path: string, body?: unknown, raw = false, waits = 0): Promise<any> {
+    if (path === '/capabilities') this.branchStock = false;
+    const records = (body as { records?: any[] } | undefined)?.records;
+    if (records && !this.branchStock) body = { ...(body as object), records: records.map(record => record.entity === 'product' ? { ...record, data: legacyStockProjection(record.data) } : record) };
     // Detail projections can make a count-bounded batch exceed the relay's 2 MB limit.
     const batch = body as { records?: unknown[] } | undefined;
     if (batch?.records && batch.records.length > 1 && Buffer.byteLength(JSON.stringify(body), 'utf8') > 1500000) {
@@ -45,6 +50,8 @@ export class WorkerRelay {
       throw new RelayFailure(response.status, data.code ?? data.error?.code);
     }
     if (raw) return { bytes: await response.arrayBuffer(), mime: response.headers.get('content-type')?.split(';')[0] };
-    return response.json();
+    const data = await response.json();
+    if (path === '/capabilities') this.branchStock = data?.branchStock === true;
+    return data;
   }
 }

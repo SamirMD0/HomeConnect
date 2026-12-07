@@ -1,9 +1,10 @@
+import { collectionMonthQuery, currentBusinessMonth, isCollectionReport, monthLabel, shiftReportMonth } from '@shared/report-month';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, RefreshControl, ScrollView, Share, View } from 'react-native';
 import type { ScrollView as ScrollViewType } from 'react-native';
-import { CloudDownload, FileDown, Info, Share2, Upload } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, CloudDownload, FileDown, Info, Share2, Upload } from 'lucide-react-native';
 import { reportColumns, summaryFor } from '@shared/report-columns';
 import { REPORT_CATALOG } from '@shared/report-catalog';
 import { formatDateTime } from '@shared/money-format';
@@ -71,15 +72,16 @@ export function ReportDetailScreen() {
     router = useRouter();
   const definition = REPORT_CATALOG.find((report) => report.id === id);
   const months = recentMonths();
+  const monthlyCollection = isCollectionReport(id);
   const [range, setRange] = useState(monthRange),
     [period, setPeriod] = useState<Period>('thisMonth'),
-    [month, setMonth] = useState(months[0]!.value),
+    [month, setMonth] = useState(() => monthlyCollection ? currentBusinessMonth() : months[0]!.value),
     [exporting, setExporting] = useState(false),
     [about, setAbout] = useState(false),
     [rangeOpen, setRangeOpen] = useState(false),
     [exportOpen, setExportOpen] = useState(false),
     [draft, setDraft] = useState(range);
-  const filters = { period, ...range, month };
+  const filters = monthlyCollection ? { ...collectionMonthQuery(month), month } : { period, ...range, month };
   const outbox = useOutbox(false, session.mode === 'cloud');
   const [requested, setRequested] = useState<{ id: string; key: string } | undefined>(),
     [requesting, setRequesting] = useState(false),
@@ -103,10 +105,11 @@ export function ReportDetailScreen() {
       const payload = JSON.parse(row.payload);
       setPeriod(payload.filters.period);
       if (payload.filters.month) setMonth(payload.filters.month);
+      else if (monthlyCollection && payload.filters.from) setMonth(payload.filters.from.slice(0, 7));
       if (payload.filters.from && payload.filters.to) setRange({ from: payload.filters.from, to: payload.filters.to });
       restored.current = requestId;
     } catch {}
-  }, [requestId, outbox.data]);
+  }, [requestId, outbox.data, monthlyCollection]);
   const legacy = Boolean(definition?.kind.startsWith('legacy'));
   const report = useQuery({
     queryKey: key('report', { id, ...filters }),
@@ -132,7 +135,7 @@ export function ReportDetailScreen() {
   if (!definition) return <Redirect href="/(tabs)/more/reports" />;
 
   const slice = sliceOf(definition);
-  const automaticSnapshot = (definition.kind === 'rows' && ['today', 'thisMonth'].includes(period)) || (legacy && month === months[0]!.value);
+  const automaticSnapshot = !monthlyCollection && ((definition.kind === 'rows' && ['today', 'thisMonth'].includes(period)) || (legacy && month === months[0]!.value));
   // Identity first, main figures next, references last (phone order; PC data unchanged).
   const columns = orderColumns(slice, reportColumns(slice));
   const data = report.data;
@@ -142,7 +145,7 @@ export function ReportDetailScreen() {
   const hero = figures.find((figure) => figure.money) ?? figures[0];
   const tiles = figures.filter((figure) => figure !== hero).slice(0, 4);
   const title = reportTitle(id);
-  const periodLabel = legacy
+  const periodLabel = monthlyCollection ? monthLabel(month) : legacy
     ? (months.find((item) => item.value === month)?.label ?? month)
     : period === 'custom'
       ? compactRange(range.from, range.to)
@@ -194,7 +197,11 @@ export function ReportDetailScreen() {
         {/* Sticky period pills */}
         <View className="border-b border-border bg-background">
           <ScrollView ref={pillRow} horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 px-4 py-2.5">
-            {legacy
+            {monthlyCollection ? <View className="flex-row items-center gap-2">
+              <HeaderIcon label="Previous month" icon={ChevronLeft} onPress={() => setMonth(shiftReportMonth(month, -1))} />
+              <Text accessibilityLiveRegion="polite" className="font-sans-semibold text-sm">{monthLabel(month)}</Text>
+              <HeaderIcon label="Next month" icon={ChevronRight} disabled={month >= currentBusinessMonth()} onPress={() => setMonth(shiftReportMonth(month, 1))} />
+            </View> : legacy
               ? months.map((item) => <ChoiceChip key={item.value} label={item.label} selected={month === item.value} onPress={() => setMonth(item.value)} />)
               : [
                   ...periodPills.map((item) => (

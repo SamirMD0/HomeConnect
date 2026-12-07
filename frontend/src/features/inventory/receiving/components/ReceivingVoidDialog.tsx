@@ -1,8 +1,8 @@
 import { AlertTriangle } from 'lucide-react';
 import React, { useState } from 'react';
-import { Button, FormField, Input, Modal, Textarea } from '../../../../components/ui';
+import { Button, FormField, Modal, Textarea } from '../../../../components/ui';
 import { useVoidSupplierReceiving } from '../hooks/useSupplierReceivings';
-import { receivingCorrectionErrorMessage, reversibleLines, voidRequestError } from '../utils/receiving-correction';
+import { correctionReasonError, receivingCorrectionErrorMessage, reversibleLines } from '../utils/receiving-correction';
 import type { SupplierReceiving } from '../types/supplier-receiving.types';
 
 /**
@@ -16,7 +16,6 @@ export const ReceivingVoidDialog: React.FC<{
   onClose: () => void;
 }> = ({ receiving, isOpen, onClose }) => {
   const [reason, setReason] = useState('');
-  const [accountPassword, setAccountPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const mutation = useVoidSupplierReceiving(receiving.id);
   const lines = reversibleLines(receiving);
@@ -24,14 +23,12 @@ export const ReceivingVoidDialog: React.FC<{
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
-    const invalid = voidRequestError(reason, accountPassword);
+    const invalid = correctionReasonError(reason);
     if (invalid) return setError(invalid);
     try {
-      await mutation.mutateAsync({ reason: reason.trim(), accountPassword });
-      setAccountPassword('');
+      await mutation.mutateAsync({ reason: reason.trim() });
       onClose();
     } catch (caught) {
-      setAccountPassword('');
       setError(receivingCorrectionErrorMessage(caught));
     }
   };
@@ -72,9 +69,6 @@ export const ReceivingVoidDialog: React.FC<{
 
       <FormField label="Reason for voiding / سبب الإلغاء" required hint="Recorded on the document and on every reversal movement / يُسجَّل على المستند وعلى كل حركة عكسية">
         {(field) => <Textarea {...field} value={reason} onChange={(event) => setReason(event.target.value)} rows={2} maxLength={1000} />}
-      </FormField>
-      <FormField label="Your account password / كلمة مرور حسابك" required hint="Required for every admin action that removes stock / مطلوبة لكل إجراء إداري يُخرج مخزونًا">
-        {(field) => <Input {...field} type="password" autoComplete="current-password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} />}
       </FormField>
 
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}

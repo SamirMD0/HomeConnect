@@ -18,6 +18,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { SupplierStatementPanel } from '../../features/documents/components/SupplierStatementPanel';
 import { SupplierReceivingHistory } from '../../features/inventory/receiving/components/SupplierReceivingHistory';
 import { branchIdOf, useRecordBranch } from '../../features/branches/scope/branch-ui';
+import { useLeaveOnBranchChange } from '../../features/branches/scope/useLeaveOnBranchChange';
 
 type Action = { kind: 'archive'|'restore'|'delete' } | { kind: 'removeTransaction'|'restoreTransaction'; transaction: SupplierTransaction } | null;
 
@@ -52,6 +53,11 @@ export const SupplierProfilePage: React.FC = () => {
     navigate(location.pathname, { replace: true, state: null });
   }, [canMutate, location.pathname, navigate, routePrefill, supplier.data?.isActive, supplier.isLoading]);
 
+  // Picking another branch in the header goes to that branch's supplier list
+  // instead of showing "Supplier not found" for this one.
+  const leavingForBranch = useLeaveOnBranchChange('/suppliers');
+
+  if (leavingForBranch) return null;
   if (supplier.isLoading) return <PageState text="Loading supplier..." />;
   if (supplier.isError || !supplier.data) return <PageState error text="Supplier not found" />;
   const item = supplier.data;

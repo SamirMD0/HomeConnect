@@ -1,3 +1,4 @@
+import { CollectionsService } from '../../financial/collections/collections.service';
 import { branchFields } from '../../branches/branch-breakdown';
 import { withEnvelopeBranchBreakdown } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
@@ -75,7 +76,7 @@ export class ReportRowsService {
     }) } : payload;
     return {
       meta: { ...period, generatedAt, currency: 'USD' as const },
-      data: CATEGORY_REPORTS.has(slice) ? {...data, inventoryScope: 'all-branches' as const} : data,
+      data: CATEGORY_REPORTS.has(slice) ? {...data, inventoryScope: slice.startsWith('inventory-') && scope.mode === 'single' ? 'branch' as const : 'all-branches' as const} : data,
     };
   }
 
@@ -169,11 +170,11 @@ export class ReportRowsService {
       || left.customer.name.localeCompare(right.customer.name));
   }
 
-  private static movementSummary(slice: ReportSlice, rows: CustomerMovementRow[]) {
+  /** Old summary keys for phones on the pre-7419b4d8 bundle (OTA on hold); remove after the next OTA. */
+  private static legacyMovementSummary(slice: ReportSlice, rows: CustomerMovementRow[]) {
     const total = (key: keyof CustomerMovementRow) =>
       moneyToApiString(sumMoney(rows.map((row) => new Decimal(row[key] as string))));
     return {
-      count: rows.length,
       openingBalance: total('openingBalance'),
       newDebt: total('newDebt'),
       returnCredits: moneyToApiString(sumMoney(rows.map((row) => row.returnCredits ?? ZERO_MONEY))),
@@ -186,6 +187,7 @@ export class ReportRowsService {
   }
 
   private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope) {
+    if (slice === 'collections-follow-up') return CollectionsService.monthlyReport(period.from, period.to, scope);
     if (isErpReportSlice(slice)) return loadErpReport(slice, period, scope);
     if (slice === 'customers-new') {
       const records = await ReportRowsRepository.newCustomers(period, scope);
@@ -226,8 +228,31 @@ export class ReportRowsService {
 
     if (slice === 'customers-not-paid' || slice === 'customers-paid') {
       const movements = await this.customerMovements(period, scope);
-      const rows = movements.filter((row) => (slice === 'customers-paid' ? row.paymentCount > 0 : row.paymentCount === 0));
-      return { summary: this.movementSummary(slice, rows), rows };
+      const rows = movements
+        .filter(row => slice === 'customers-paid' ? row.paymentCount > 0 : row.paymentCount === 0 && new Decimal(row.closingBalance).greaterThan(ZERO_MONEY))
+        .map(row => {
+          const paid = new Decimal(row.paidInPeriod);
+          const remaining = Decimal.max(new Decimal(row.closingBalance), ZERO_MONEY);
+          return {
+            // Legacy movement fields kept for phones on the pre-7419b4d8 bundle (OTA on hold),
+            // which still render Opening/Paid/Closing from these keys; remove after the next OTA.
+            ...row,
+            customer: row.customer, ...branchFields(row),
+            paid: moneyToApiString(paid), remaining: moneyToApiString(remaining),
+            total: moneyToApiString(sumMoney([paid, remaining])), lastPaymentDate: row.lastPaymentDate,
+            ...(slice === 'customers-paid' ? { status: remaining.equals(ZERO_MONEY) ? 'PAID_IN_FULL' : 'PARTLY_PAID' } : {}),
+          };
+        })
+        .sort((left, right) => new Decimal(right.remaining).comparedTo(left.remaining) || left.customer.name.localeCompare(right.customer.name));
+      const total = (key: 'paid' | 'remaining' | 'total') => moneyToApiString(sumMoney(rows.map(row => row[key])));
+      return {
+        summary: {
+          ...this.legacyMovementSummary(slice, rows),
+          count: rows.length, remaining: total('remaining'),
+          ...(slice === 'customers-paid' ? { total: total('total'), paid: total('paid') } : {}),
+        },
+        rows,
+      };
     }
 
     if (slice === 'products-bought') {
@@ -401,9 +426,9 @@ export class ReportRowsService {
     }
 
     if (slice === 'inventory-movements') {
-      const records = await ReportRowsRepository.stockMovements(period);
+      const records = await ReportRowsRepository.stockMovements(period, scope);
       const rows = records.map((record) => ({
-        ...record, createdAt: record.createdAt.toISOString(),
+        ...record, branchName: record.branch?.name ?? 'Before branch stock / قبل مخزون الفروع', createdAt: record.createdAt.toISOString(),
       }));
       const movementsByType = Object.fromEntries(Object.values(StockMovementType).map((type) => [type, {
         count: records.filter((record) => record.movementType === type).length,
@@ -473,7 +498,7 @@ export class ReportRowsService {
       return { operationalSnapshot: true, summary: financialIntegritySummary(rows, 'reportedBalance', 'independentBalance'), rows };
     }
 
-    const records = await ReportRowsRepository.receivingReconciliation(period);
+    const records = await ReportRowsRepository.receivingReconciliation(period, scope);
     const rows = records.flatMap((receiving) => receiving.items.map((item) => {
       const issues = reconciliationIssues(receiving, item);
       return {
@@ -553,12 +578,13 @@ function financialIntegritySummary<Row extends { status: 'OK' | 'MISMATCH' }>(
 
 function csvDefinition(slice: ReportSlice, rows: Array<Record<string, unknown>>): { headers: CsvValue[]; rows: CsvValue[][] } {
   const definitions: Record<ReportSlice, { headers: string[]; values: (row: Record<string, unknown>) => CsvValue[] }> = {
+    'collections-follow-up': { headers: ['Customer', 'Phone', 'Contacts', 'No answer', 'Promised', 'Kept', 'Broken', 'Collected', 'Status at month end'], values: row => { const customer = row.customer as { name: string; phone: string }; return [customer.name, customer.phone, row.contacts as number, row.noAnswer as number, row.promised as string, row.kept as string, row.broken as number, row.collected as string, row.status as string]; } },
     'customers-new': { headers: ['Date', 'Customer', 'Phone', 'Active'], values: (r) => [r.createdOn as string, r.name as string, r.phone as string, r.isActive as boolean] },
     'customers-debts': { headers: ['Customer', 'Phone', 'Outstanding', 'Due by cutoff', 'Overdue', 'Last payment'], values: (r) => { const c = r.customer as Record<string, unknown>; return [c.name as string, c.phone as string, r.totalOutstanding as string, r.amountDueByCutoff as string, r.overdueAmountAtCutoff as string, r.lastPaymentDate as string | null]; } },
     'customers-payments': { headers: ['Date', 'Customer', 'Phone', 'Amount', 'Currency', 'Exchange rate', 'Base USD', 'Method', 'Reference'], values: (r) => { const c = r.customer as Record<string, unknown> | null; return [r.paymentDate as string, c?.name as string ?? 'Walk-in / زبون عابر', c?.phone as string ?? '', r.amount as string, r.currency as string, r.exchangeRate as string, r.baseAmount as string, r.paymentMethod as string, r.reference as string | null]; } },
     'customers-aging': { headers: ['Customer', 'Phone', 'Reference', 'Created', 'Due', 'Original', 'Paid', 'Remaining', 'Days unpaid', 'Bucket', 'Last payment', 'Status'], values: (r) => { const c = r.customer as Record<string, unknown>; return [c.name as string, c.phone as string, r.reference as string | null, r.createdOn as string, r.dueDate as string, r.originalAmount as string, r.paidAmount as string, r.remainingAmount as string, r.daysUnpaid as number, r.bucket as string, r.lastPaymentDate as string | null, r.status as string]; } },
-    'customers-not-paid': { headers: movementCsvHeaders, values: movementCsvRow },
-    'customers-paid': { headers: movementCsvHeaders, values: movementCsvRow },
+    'customers-not-paid': { headers: ['Customer', 'Phone', 'Remaining', 'Last payment'], values: row => collectionCsvRow(row, false) },
+    'customers-paid': { headers: ['Customer', 'Phone', 'Total', 'Paid', 'Remaining', 'Last payment', 'Status'], values: row => collectionCsvRow(row, true) },
     'products-bought': { headers: ['Date', 'SKU', 'Product', 'Supplier', 'Reference', 'Quantity', 'Current stock', 'Sold in period', 'Line status', 'Received by', 'Linked debt'], values: (r) => { const p = r.product as Record<string, unknown>; const s = r.supplier as Record<string, unknown> | null; const b = r.receivedBy as Record<string, unknown> | null; const d = r.linkedDebt as Record<string, unknown> | null; return [r.receivedOn as string, p.sku as string, p.name as string, s?.name as string | undefined, r.referenceNumber as string | null, r.quantity as number, r.currentStock as number, r.soldInPeriod as number, r.status as string, b?.fullName as string | undefined, d?.amount as string | undefined]; } },
     'products-cost-changes': { headers: ['Changed at', 'SKU', 'Product', 'Currency', 'Old cost', 'New cost', 'Old selling price', 'New selling price', 'Selling price source', 'Selling price changed', 'Change %', 'Source', 'Receipt', 'Changed by', 'Reason'], values: (r) => { const p = r.product as Record<string, unknown>; const a = r.changedBy as Record<string, unknown>; return [r.changedAt as string, p.sku as string, p.name as string, r.priceCurrency as string, r.oldCost as string | null, r.newCost as string | null, r.oldSellingPrice as string | null, r.newSellingPrice as string | null, r.sellingPriceSource as string | null, r.sellingPriceChanged as boolean, r.percentageChange as string | null, r.source as string, r.receiptNumber as string | null, a.fullName as string, r.reason as string]; } },
     'suppliers-debts': { headers: ['Date', 'Supplier', 'Type', 'Direction', 'Amount', 'Description', 'Reference', 'Receipt'], values: (r) => { const s = r.supplier as Record<string, unknown>; return [r.transactionDate as string, s.name as string, r.type as string, r.direction as string, r.amount as string, r.description as string, r.reference as string | null, r.receiptNumber as string | null]; } },
@@ -578,17 +604,12 @@ function csvDefinition(slice: ReportSlice, rows: Array<Record<string, unknown>>)
     : { headers: definition.headers, rows: rows.map(definition.values) };
 }
 
-const movementCsvHeaders = ['Customer', 'Phone', 'Opening', 'New debt', 'Return credits', 'Paid', 'Closing', 'Payments', 'Unpaid items', 'Last payment', 'Days since payment', 'Risk'];
-
-function movementCsvRow(row: Record<string, unknown>): CsvValue[] {
+function collectionCsvRow(row: Record<string, unknown>, paid: boolean): CsvValue[] {
   const customer = row.customer as Record<string, unknown>;
-  return [
-    customer.name as string, customer.phone as string, row.openingBalance as string,
-    row.newDebt as string, (row.returnCredits as string | undefined) ?? '0.00', row.paidInPeriod as string, row.closingBalance as string,
-    row.paymentCount as number, row.unpaidDebtCount as number,
-    row.lastPaymentDate as string | null, row.daysSinceLastPayment as number | null,
-    (row.riskLabels as string[]).join('; '),
-  ];
+  return [customer.name as string, customer.phone as string,
+    ...(paid ? [row.total as string, row.paid as string] : []), row.remaining as string,
+    (row.lastPaymentDate as string | null) ?? 'Never',
+    ...(paid ? [row.status === 'PAID_IN_FULL' ? 'Paid in full' : 'Partly paid'] : [])];
 }
 
 function nextDayAfter(businessDate: string): Date {

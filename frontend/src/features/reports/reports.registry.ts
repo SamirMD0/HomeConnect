@@ -166,7 +166,7 @@ export const reportDefinitions: ReportDefinition[] = [
   {
     id: 'customers-not-paid',
     title: 'Customers Who Did Not Pay',
-    description: 'Customers carrying a balance who made no payment in the period, with their movement and risk labels.',
+    description: 'Customers who still owe and paid nothing in the chosen month.',
     icon: UserX,
     category: 'customers',
     kind: 'rows',
@@ -174,9 +174,15 @@ export const reportDefinitions: ReportDefinition[] = [
     headline: (data) => ({ label: 'Did not pay', value: String(data.customers.didNotPayCount) }),
   },
   {
+    id: 'collections-follow-up', title: 'Collections Follow-up',
+    description: 'Customer contacts, Promises to Pay and collections in the chosen month.',
+    category: 'customers', kind: 'rows', slice: 'collections-follow-up',
+    icon: UserCheck,
+  },
+  {
     id: 'customers-paid',
     title: 'Customers Who Paid',
-    description: 'Customers who paid during the period, how much they paid, and what they still owe.',
+    description: 'Customers who paid in the chosen month: what they owed, what they paid and what is left.',
     icon: UserCheck,
     category: 'customers',
     kind: 'rows',
