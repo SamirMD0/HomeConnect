@@ -77,12 +77,14 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
             {item.customer.phone}
             {!item.customer.isActive && ' · inactive'}
           </p>
+          {/* Below xl the Branch column is hidden, so the badge sits under the name. */}
+          {showBranch && <span className="mt-1 block xl:hidden"><BranchBadge branchId={item.branchId} /></span>}
           </div>
           </div>
         </td>
 
         {showBranch && (
-          <td className="px-3 py-3 align-middle">
+          <td className="hidden px-3 py-3 align-middle xl:table-cell">
             <BranchBadge branchId={item.branchId} />
           </td>
         )}
@@ -104,10 +106,10 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
         <td className="px-3 py-3 align-middle">
           <FollowUpChip label={item.followUpLabel} />
           {item.followUpReason && <p className="mt-1 text-xs text-slate-500">{item.followUpReason}</p>}
-          {/* Below lg the Promise column is hidden, so its score sits under the chip. */}
-          <p className="mt-1 text-xs text-slate-500 lg:hidden">{scoreLabel(item.promiseScore)}</p>
+          {/* Below xl the Promise column is hidden, so its score sits under the chip. */}
+          <p className="mt-1 text-xs text-slate-500 xl:hidden">{scoreLabel(item.promiseScore)}</p>
         </td>
-        <td className="hidden whitespace-nowrap px-3 py-3 align-middle text-xs lg:table-cell">{scoreLabel(item.promiseScore)}</td>
+        <td className="hidden whitespace-nowrap px-3 py-3 align-middle text-xs xl:table-cell">{scoreLabel(item.promiseScore)}</td>
 
         <td className="w-px py-3 pl-2 pr-3 align-middle">
           <div className="flex items-center justify-end gap-1">

@@ -30,7 +30,7 @@ export interface CollectionDetail extends CollectionMetadata {
   overdueAmount: string;
   nextDueAmount?: string;
   followUps: Array<{ id: string; outcome: Outcome; channel: string; businessDate: string; note: string | null; voidedAt: string | null }>;
-  promises: Array<{ id: string; promisedAmount: string; promisedDate: string; status: string; paidTowardAmount: string }>;
+  promises: Array<{ id: string; followUpId: string; promisedAmount: string; promisedDate: string; status: string; paidTowardAmount: string }>;
 }
 const scoped = (branchId?: string) => branchId ? { headers: { 'X-Branch-Scope': branchId } } : {};
 export const collectionsApi = {

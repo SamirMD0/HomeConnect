@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../hooks/useAuth';
 import { Modal } from '../../components/ui/Modal';
-import { formatMoney } from '../customer-financial/utils/financial-format';
+import { formatBusinessDate, formatMoney } from '../customer-financial/utils/financial-format';
 import { collectionFilters, collectionsApi, outcomes, type CollectionFilter, type CollectionMetadata, type FollowUpPayload, type Outcome } from './collections.api';
 import { useWhatsAppMessage } from '../customer-communication/hooks/useWhatsAppMessage';
 import { WhatsAppMessageComposer } from '../customer-communication/components/WhatsAppMessageComposer';
@@ -15,6 +15,8 @@ const shiftDate = (date: string, days: number) => { const value = new Date(`${da
 const LATE_LOGGING_DAYS = 60;
 const primaryButton = 'min-h-11 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50';
 const futureDate = () => { const date = new Date(`${businessToday()}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 7); return date.toISOString().slice(0, 10); };
+const CHANNEL_LABEL: Record<string, string> = { CALL: 'Call', WHATSAPP: 'WhatsApp', IN_PERSON: 'In person', OTHER: 'Other' };
+const PROMISE_STATUS: Record<string, string> = { OPEN: 'Open', KEPT: 'Kept', PARTLY_KEPT: 'Partly kept', BROKEN: 'Broken', REPLACED: 'Replaced' };
 const button = 'min-h-11 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50';
 const FILTER_AR: Record<CollectionFilter, string> = {
   contactToday: 'للمتابعة اليوم', dueSoon: 'يستحق قريبًا', promised: 'وعد بالدفع', brokePromise: 'لم يفِ بالوعد',
@@ -34,7 +36,7 @@ export function FollowUpChip({ label = 'Not contacted' }: { label?: string }) {
   return <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{label}</span>;
 }
 export function FollowUpFilters({ counts, selected, onChange }: { counts?: Partial<Record<CollectionFilter, number>>; selected?: CollectionFilter; onChange: (value?: CollectionFilter) => void }) {
-  return <nav aria-label="Follow-up filters" className="flex flex-wrap gap-2">
+  return <nav aria-label="Follow-up filters" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>button]:shrink-0">
     <button className={`${button} ${!selected ? 'border-brand-600 bg-brand-50 text-brand-800' : ''}`} type="button" aria-pressed={!selected} onClick={() => onChange(undefined)}><Bi en="All customers" ar="كل الزبائن" /></button>
     {collectionFilters.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key} onClick={() => onChange(key)} className={`${button} ${selected === key ? 'border-brand-600 bg-brand-50 text-brand-800' : ''}`}><span className="block">{label} <span className="tabular-nums">{counts?.[key] ?? 0}</span></span><span lang="ar" dir="rtl" className="block text-xs font-normal text-slate-500">{FILTER_AR[key]}</span></button>)}
   </nav>;
@@ -122,9 +124,9 @@ export function FollowUpSection({ customer, limit = 10 }: { customer: FollowUpCu
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-slate-900">Follow-up</h2>{data && <FollowUpButton customer={customer} overdueAmount={data.overdueAmount} nextDueAmount={data.nextDueAmount} outstanding={data.outstanding} />}</div>
     {isLoading && <p role="status">Loading follow-up…</p>}{isError && <button type="button" className={button} onClick={() => void refetch()}>Retry follow-up history</button>}
     {data && <><div className="flex flex-wrap gap-3 text-sm"><FollowUpChip label={data.followUpLabel} /><span>{scoreLabel(data.promiseScore)}</span></div>
-      <ol className="divide-y divide-slate-100">{data.followUps.slice(0, limit).map(contact => <li key={contact.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{contact.businessDate.slice(0, 10)} · {outcomes.find(([value]) => value === contact.outcome)?.[1]} · {contact.channel.replaceAll('_', ' ')}{contact.voidedAt ? ' · Voided' : ''}{contact.note ? ` · ${contact.note}` : ''}</span>{user?.role === 'ADMIN' && !contact.voidedAt && <button type="button" className="text-red-700 underline" onClick={async () => { try { await collectionsApi.void(contact.id, customer.branchId); await queryClient.invalidateQueries({ queryKey: ['collections'] }); await queryClient.invalidateQueries({ queryKey: ['receivables'] }); } catch { setError('Could not void follow-up. Try again.'); } }}>Void</button>}</li>)}</ol>
+      <ol className="divide-y divide-slate-100">{data.followUps.slice(0, limit).map(contact => <li key={contact.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{formatBusinessDate(contact.businessDate.slice(0, 10))} · {outcomes.find(([value]) => value === contact.outcome)?.[1]} · {CHANNEL_LABEL[contact.channel] ?? contact.channel}{contact.voidedAt ? ' · Voided' : ''}{contact.note ? ` · ${contact.note}` : ''}</span>{user?.role === 'ADMIN' && !contact.voidedAt && <button type="button" className="text-red-700 underline" onClick={async () => { try { await collectionsApi.void(contact.id, customer.branchId); await queryClient.invalidateQueries({ queryKey: ['collections'] }); await queryClient.invalidateQueries({ queryKey: ['receivables'] }); } catch { setError('Could not void follow-up. Try again.'); } }}>Void</button>}</li>)}</ol>
       {!data.followUps.length && <p className="text-sm text-slate-500">No follow-ups yet.</p>}
-      <h3 className="text-sm font-semibold">Promises to Pay</h3><ul className="space-y-2 text-sm">{data.promises.map(promise => <li key={promise.id}>{formatMoney(promise.promisedAmount)} · {promise.promisedDate.slice(0, 10)} · {({ OPEN: 'Open', KEPT: 'Kept', PARTLY_KEPT: 'Partly kept', BROKEN: 'Broken', REPLACED: 'Replaced' } as Record<string, string>)[promise.status]} · {formatMoney(promise.paidTowardAmount)} paid</li>)}</ul>
+      <h3 className="text-sm font-semibold">Promises to Pay</h3><ul className="space-y-2 text-sm">{data.promises.map(promise => { const voided = data.followUps.some(contact => contact.id === promise.followUpId && contact.voidedAt); return <li key={promise.id} className={voided ? 'text-slate-400' : undefined}>{formatMoney(promise.promisedAmount)} · {formatBusinessDate(promise.promisedDate.slice(0, 10))} · {voided ? 'Voided' : PROMISE_STATUS[promise.status] ?? promise.status} · {formatMoney(promise.paidTowardAmount)} paid</li>; })}</ul>
     </>}{error && <p role="alert" className="text-red-700">{error}</p>}
   </section>;
 }

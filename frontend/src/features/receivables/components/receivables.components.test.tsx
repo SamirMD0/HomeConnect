@@ -262,7 +262,7 @@ describe('receivables components', () => {
     expect(html).toContain('Never');
     expect(html).toContain('· inactive');
     expect(html).toContain('aria-sort="descending"');
-    expect(html).toContain('md:hidden');
+    expect(html).toContain('lg:hidden');
     expect(html).not.toContain('id="receivable-panel-customer-1"');
   });
 

@@ -46,7 +46,7 @@ const columns: ColumnDefinition[] = [
     headerClassName: 'text-right',
   },
   { key: 'followUp', header: 'Follow-up', className: 'px-3' },
-  { key: 'promise', header: 'Promise', className: 'hidden px-3 lg:table-cell' },
+  { key: 'promise', header: 'Promise', className: 'hidden px-3 xl:table-cell' },
   { key: 'actions', header: '', className: 'w-px pl-2 pr-3' },
 ];
 
@@ -63,12 +63,12 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const showBranch = useShowBranchColumn();
   const visibleColumns = showBranch
-    ? [...columns.slice(0, 1), { key: 'branch', header: BRANCH_COLUMN_LABEL, className: 'px-3' } as ColumnDefinition, ...columns.slice(1)]
+    ? [...columns.slice(0, 1), { key: 'branch', header: BRANCH_COLUMN_LABEL, className: 'hidden px-3 xl:table-cell' } as ColumnDefinition, ...columns.slice(1)]
     : columns;
 
   return (
     <>
-      <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm md:block">
+      <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm lg:block">
         <table className="w-full text-left text-sm text-slate-600">
           <caption className="sr-only">
             Customer accounts receivable standing, sorted by {sortBy}
@@ -127,7 +127,7 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
         </table>
       </div>
 
-      <div className="space-y-3 md:hidden">
+      <div className="grid gap-3 md:grid-cols-2 lg:hidden">
         {items.map((item) => (
           <ReceivableMobileCard
             key={item.customer.id}
