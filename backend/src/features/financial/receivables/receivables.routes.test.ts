@@ -82,6 +82,7 @@ describe('receivables routes', () => {
       month: undefined,
       tier: [],
       onlyWithBalance: false,
+      paid: false,
       includeInactive: false,
       page: 1,
       limit: 25,

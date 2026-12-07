@@ -5,9 +5,11 @@ import { ReceivablesSummary } from '../types/receivables.types';
 
 interface ReceivablesSummaryCardsProps {
   summary: ReceivablesSummary;
+  /** Fully paid customers, kept out of the owing count. */
+  paidCount?: number;
 }
 
-export const ReceivablesSummaryCards: React.FC<ReceivablesSummaryCardsProps> = ({ summary }) => {
+export const ReceivablesSummaryCards: React.FC<ReceivablesSummaryCardsProps> = ({ summary, paidCount }) => {
   const cards = [
     {
       label: 'Total Outstanding',
@@ -23,9 +25,10 @@ export const ReceivablesSummaryCards: React.FC<ReceivablesSummaryCardsProps> = (
     },
     {
       label: 'Customers Owing',
-      value: `${summary.customersWithBalance} / ${summary.customerCount}`,
+      value: paidCount === undefined ? `${summary.customersWithBalance} / ${summary.customerCount}` : String(summary.customersWithBalance),
       icon: Users,
       tone: 'text-slate-500',
+      ...(paidCount === undefined ? {} : { caption: `${paidCount} fully paid` }),
     },
     {
       label: 'At Risk',

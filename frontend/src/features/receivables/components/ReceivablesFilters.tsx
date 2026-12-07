@@ -7,6 +7,8 @@ import { getReceivableTierStyle, receivableTierOrder } from '../utils/receivable
 interface ReceivablesFiltersProps {
   filters: ReceivableFilters;
   tierCounts: ReceivableTierCounts;
+  /** Customers with nothing left to pay, shown as their own section. */
+  paidCount?: number;
   onChange: (filters: ReceivableFilters) => void;
 }
 
@@ -18,6 +20,7 @@ export function resetReceivableFilters(filters: ReceivableFilters): ReceivableFi
     search: undefined,
     month: undefined,
     tier: [],
+    paid: false,
     onlyWithBalance: false,
     includeInactive: false,
     page: 1,
@@ -27,10 +30,12 @@ export function resetReceivableFilters(filters: ReceivableFilters): ReceivableFi
 export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
   filters,
   tierCounts,
+  paidCount,
   onChange,
 }) => {
   const [searchDraft, setSearchDraft] = useState(filters.search ?? '');
-  const activeTiers = filters.tier ?? [];
+  const showingPaid = Boolean(filters.paid);
+  const activeTiers = showingPaid ? [] : filters.tier ?? [];
   const setFilter = (patch: ReceivableFilters) => onChange({ ...filters, ...patch, page: 1 });
 
   // Keep the input in sync when filters are cleared from outside this component.
@@ -53,7 +58,7 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
     const next = activeTiers.includes(tier)
       ? activeTiers.filter((value) => value !== tier)
       : [...activeTiers, tier];
-    setFilter({ tier: next });
+    setFilter({ tier: next, paid: false });
   };
 
   return (
@@ -125,10 +130,10 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            aria-pressed={activeTiers.length === 0}
-            onClick={() => setFilter({ tier: [] })}
+            aria-pressed={activeTiers.length === 0 && !showingPaid}
+            onClick={() => setFilter({ tier: [], paid: false })}
             className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
-              activeTiers.length === 0
+              activeTiers.length === 0 && !showingPaid
                 ? 'bg-brand-100 text-brand-800'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
@@ -161,6 +166,20 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
               </button>
             );
           })}
+          {paidCount !== undefined && (
+            <button
+              type="button"
+              aria-pressed={showingPaid}
+              onClick={() => setFilter({ paid: !showingPaid, tier: [], followUp: undefined })}
+              className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
+                showingPaid ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              Fully paid
+              <span className={`tabular-nums text-xs ${showingPaid ? 'text-slate-300' : 'text-slate-500'}`}>{paidCount}</span>
+            </button>
+          )}
         </div>
       </div>
     </section>

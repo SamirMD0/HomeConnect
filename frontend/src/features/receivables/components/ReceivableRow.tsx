@@ -6,7 +6,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { LedgerActionItem, LedgerRowActions } from '../../financial-ledger/components/LedgerRowActions';
 import { ReceivableItem } from '../types/receivables.types';
-import { formatDaysAgo, getReceivableTierStyle } from '../utils/receivables-tier';
+import { formatDaysAgo, getReceivableTierStyle, isFullyPaid } from '../utils/receivables-tier';
 import { BillsPaidMeter } from './BillsPaidMeter';
 import { ReceivableExpandedPanel } from './ReceivableExpandedPanel';
 import { StandingChip } from './StandingChip';
@@ -35,6 +35,7 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
 }) => {
   const showBranch = useShowBranchColumn();
   const style = getReceivableTierStyle(item.tier);
+  const fullyPaid = isFullyPaid(item);
   const panelId = `receivable-panel-${item.customer.id}`;
   const hasOverdue = item.overdueItemCount > 0;
   const actions: LedgerActionItem[] = [
@@ -90,7 +91,7 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
         )}
 
         <td className="px-3 py-3 align-middle">
-          <StandingChip tier={item.tier} reason={item.tierReason} />
+          <StandingChip tier={item.tier} reason={item.tierReason} fullyPaid={fullyPaid} />
         </td>
 
         <td className={`px-3 py-3 text-right align-middle tabular-nums font-medium ${style.amountTextClass}`}>
@@ -104,16 +105,18 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
         </td>
 
         <td className="px-3 py-3 align-middle">
+          {fullyPaid ? <span className="text-xs text-slate-400">Nothing to follow up</span> : <>
           <FollowUpChip label={item.followUpLabel} />
           {item.followUpReason && <p className="mt-1 text-xs text-slate-500">{item.followUpReason}</p>}
           {/* Below xl the Promise column is hidden, so its score sits under the chip. */}
           <p className="mt-1 text-xs text-slate-500 xl:hidden">{scoreLabel(item.promiseScore)}</p>
+          </>}
         </td>
         <td className="hidden whitespace-nowrap px-3 py-3 align-middle text-xs xl:table-cell">{scoreLabel(item.promiseScore)}</td>
 
         <td className="w-px py-3 pl-2 pr-3 align-middle">
           <div className="flex items-center justify-end gap-1">
-            <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />
+            {!fullyPaid && <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />}
             <LedgerRowActions
               menuKey={`receivable-${item.customer.id}`}
               openMenuKey={openMenuKey}

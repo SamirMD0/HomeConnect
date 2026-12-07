@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { ReceivableItem } from '../types/receivables.types';
-import { formatDaysAgo, getReceivableTierStyle } from '../utils/receivables-tier';
+import { formatDaysAgo, getReceivableTierStyle, isFullyPaid } from '../utils/receivables-tier';
 import { BillsPaidMeter } from './BillsPaidMeter';
 import { ReceivableExpandedPanel } from './ReceivableExpandedPanel';
 import { StandingChip } from './StandingChip';
@@ -25,6 +25,7 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
   onRecordPayment,
 }) => {
   const style = getReceivableTierStyle(item.tier);
+  const fullyPaid = isFullyPaid(item);
   const panelId = `receivable-card-panel-${item.customer.id}`;
   const hasOverdue = item.overdueItemCount > 0;
 
@@ -44,7 +45,7 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
             {!item.customer.isActive && ' · inactive'}
           </p>
         </div>
-        <StandingChip tier={item.tier} reason={item.tierReason} />
+        <StandingChip tier={item.tier} reason={item.tierReason} fullyPaid={fullyPaid} />
       </div>
 
       <dl className="grid grid-cols-2 gap-3 px-4 pb-3 text-sm">
@@ -91,11 +92,11 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
         </div>
       </dl>
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3 text-xs text-slate-500">
+      {!fullyPaid && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3 text-xs text-slate-500">
         <FollowUpChip label={item.followUpLabel} />
         {item.followUpReason && <span>{item.followUpReason}</span>}
         <span>· {scoreLabel(item.promiseScore)}</span>
-      </div>
+      </div>}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-white/60 px-4 py-2">
         <button
@@ -122,7 +123,7 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
           </button>
         )}
         <span className="ml-auto">
-          <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />
+          {!fullyPaid && <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />}
         </span>
       </div>
 

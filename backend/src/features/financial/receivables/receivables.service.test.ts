@@ -197,6 +197,7 @@ function query(overrides: Partial<ReceivablesQueryInput> = {}): ReceivablesQuery
     month: undefined,
     tier: [],
     onlyWithBalance: false,
+    paid: false,
     includeInactive: false,
     page: 1,
     limit: 25,
@@ -397,6 +398,35 @@ describe('ReceivablesService', () => {
     expect(result.summary.totalOutstanding).toBe('1000.00');
     expect(result.tierCounts.CRITICAL).toBe(2);
     expect(result.tierCounts.WATCH).toBe(1);
+  });
+
+  it('keeps fully paid customers out of the owing list and counts, in their own section', async () => {
+    repositoryMock.loadReceivableRecords.mockResolvedValue({
+      customers: [alice, carla],
+      debts: [
+        makeDebt({ paymentAllocations: [makePaymentAllocation('500.00')] }),
+        makeDebt({
+          id: '55555555-5555-4555-8555-555555555552',
+          customerId: carla.id,
+          originalAmount: new Decimal('400.00'),
+        }),
+      ],
+      plans: [],
+      payments: [makePayment(alice.id, '2026-07-05', '500.00')],
+    });
+
+    const owing = await ReceivablesService.getReceivables(query(), phase3bScope);
+    expect(owing.items.map((item) => item.customer.name)).toEqual(['Carla Rizk']);
+    expect(owing.paidCount).toBe(1);
+    expect(owing.summary.customerCount).toBe(1);
+    expect(Object.values(owing.tierCounts).reduce((sum, count) => sum + count, 0)).toBe(1);
+
+    const paid = await ReceivablesService.getReceivables(query({ paid: true }), phase3bScope);
+    expect(paid.items.map((item) => item.customer.name)).toEqual(['Alice Karam']);
+    expect(paid.paidCount).toBe(1);
+    // The cards keep describing who owes, even on the fully paid section.
+    expect(paid.summary.customerCount).toBe(1);
+    expect(paid.summary.totalOutstanding).toBe('400.00');
   });
 
   describe('month filter', () => {

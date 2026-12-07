@@ -118,3 +118,7 @@ export function formatDaysAgo(days: number | null): string {
   if (days === 1) return '1 day ago';
   return `${days} days ago`;
 }
+
+/** Has bills and nothing left to pay on them (the Fully paid section). */
+export const isFullyPaid = (item: { billsTotal: number; outstanding: string }): boolean =>
+  item.billsTotal > 0 && Number(item.outstanding) <= 0;

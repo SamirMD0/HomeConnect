@@ -105,9 +105,14 @@ export class ReceivablesService {
 
     const enriched = await CollectionsService.enrich(computations.map(c => c.item), scope, businessDate);
     computations = computations.map((computation, index) => ({ ...computation, item: enriched[index] }));
-    const baseFiltered = computations.filter((computation) =>
+    const matching = computations.filter((computation) =>
       this.matchesBaseFilters(computation, query, matchedCustomerIds)
     );
+    // Fully paid customers (bills recorded, nothing left) have their own section:
+    // they are not in the owing list, its tier chips or its counts.
+    const paidCount = matching.filter((computation) => this.isFullyPaid(computation)).length;
+    const owing = matching.filter((computation) => !this.isFullyPaid(computation));
+    const baseFiltered = query.paid ? matching.filter((computation) => this.isFullyPaid(computation)) : owing;
     // Tier counts intentionally ignore the tier filter so the filter chips keep
     // showing how many customers sit in each tier while a tier is selected.
     const tierCounts = this.countTiers(baseFiltered);
@@ -129,8 +134,9 @@ export class ReceivablesService {
       // The follow-up chip only narrows the list; the cards keep the totals the
       // tier and base filters give, so opening on "Contact today" never makes
       // receivables look smaller.
-      summary: this.buildSummary(tierFiltered),
+      summary: this.buildSummary(query.paid ? owing : tierFiltered),
       tierCounts,
+      paidCount,
       followUpCounts,
       items,
       pagination: {
@@ -437,6 +443,11 @@ export class ReceivablesService {
         paymentCount: payments.length,
       },
     };
+  }
+
+  /** Has bills and owes nothing on them. Customers with no bills stay "No activity". */
+  private static isFullyPaid(computation: ReceivableComputation): boolean {
+    return computation.item.billsTotal > 0 && !computation.outstanding.greaterThan(ZERO_MONEY);
   }
 
   private static matchesBaseFilters(

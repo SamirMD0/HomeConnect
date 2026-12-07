@@ -89,6 +89,8 @@ export interface ReceivablesResponseView {
   businessDate: string;
   summary: ReceivablesSummaryView;
   tierCounts: ReceivableTierCounts;
+  /** Customers with bills and nothing left to pay (their own section). */
+  paidCount: number;
   followUpCounts: Record<FollowUpFilter, number>;
   items: ReceivableItemView[];
   pagination: {

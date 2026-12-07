@@ -17,6 +17,8 @@ export interface ReceivableFilters {
   month?: string;
   tier?: ReceivableTier[];
   onlyWithBalance?: boolean;
+  /** Show the fully paid section instead of customers who owe. */
+  paid?: boolean;
   includeInactive?: boolean;
   page?: number;
   limit?: number;
@@ -69,6 +71,8 @@ export interface ReceivablesResponseData {
   followUpCounts?: Partial<Record<CollectionFilter, number>>;
   summary: ReceivablesSummary;
   tierCounts: ReceivableTierCounts;
+  /** Customers with bills and nothing left to pay; older servers omit it. */
+  paidCount?: number;
   items: ReceivableItem[];
   pagination: {
     page: number;
