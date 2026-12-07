@@ -167,6 +167,8 @@ export class CustomerMergeService {
           credit_applications: (await tx.customerCreditApplication.updateMany({ where, data })).count,
           service_jobs: (await tx.serviceJob.updateMany({ where, data })).count,
           corrections: (await tx.financialCorrectionAudit.updateMany({ where, data })).count,
+          collection_follow_ups: (await tx.collectionFollowUp.updateMany({ where, data })).count,
+          payment_promises: (await tx.paymentPromise.updateMany({ where, data })).count,
         };
         await tx.$executeRawUnsafe(`SET LOCAL homeconnect.customer_merge = 'off'`);
 

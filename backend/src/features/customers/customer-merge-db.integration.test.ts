@@ -100,6 +100,8 @@ const outstanding = async (customerId: string) =>
       WHERE c.contype = 'f' AND c.confrelid = 'customers'::regclass`;
     expect(tables.map((row) => row.table.replaceAll('"', '')).sort()).toEqual(
       [
+        'CollectionFollowUp',
+        'PaymentPromise',
         'cash_refunds',
         'customer_credit_applications',
         'customer_credits',
