@@ -20,6 +20,8 @@ export interface FollowUpPayload {
   outcome: Outcome;
   channel: 'CALL' | 'WHATSAPP' | 'IN_PERSON' | 'OTHER';
   note?: string;
+  /** When the call happened, if not today (logged late). */
+  contactedOn?: string;
   callBackOn?: string;
   promise?: { amount: string; date: string };
 }

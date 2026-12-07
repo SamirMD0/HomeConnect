@@ -36,7 +36,10 @@ export class CollectionsService {
       for (const promise of promises) {
         const customerPayments = payments.filter(payment => payment.customerId === promise.customerId);
         const result = resolvePromise(promise, customerPayments, today);
-        const newer = allPromises.some(other => other.customerId === promise.customerId && other.id !== promise.id && other.createdAt >= promise.createdAt);
+        // Already-replaced promises never count as "newer": a late-logged promise is dated
+        // before the one it replaced and must stay open.
+        const newer = allPromises.some(other => other.customerId === promise.customerId && other.id !== promise.id
+          && other.status !== 'REPLACED' && other.createdAt >= promise.createdAt);
         const status = result.status === 'OPEN' && newer ? 'REPLACED' : result.status;
         if (promise.status === status && promise.paidTowardAmount.equals(result.paidTowardAmount)) continue;
         let resolvedOn: Date | null = null;
@@ -77,10 +80,14 @@ export class CollectionsService {
       const projections = await ReceivablesService.computeReceivableProjections({ customerIds: [input.customerId], scope });
       const outstanding = projections.get(input.customerId)?.outstanding ?? '0.00';
       if (input.promise && new Decimal(input.promise.amount).greaterThan(outstanding)) throw new ValidationError('Promise to Pay cannot exceed outstanding');
-      const now = new Date();
+      // A late-logged call is dated to its day (mid-morning business time), so history,
+      // retries and the promise window all start from when the call really happened.
+      const today = todayInBusinessTimezone();
+      const contactedOn = input.contactedOn ?? today;
+      const now = contactedOn === today ? new Date() : new Date(`${contactedOn}T09:00:00Z`);
       const followUp = await tx.collectionFollowUp.create({ data: {
         customerId: input.customerId, branchId, createdById: userId, contactedAt: now,
-        businessDate: businessDateToPrisma(todayInBusinessTimezone(undefined, now)), channel: input.channel, outcome: input.outcome,
+        businessDate: businessDateToPrisma(contactedOn), channel: input.channel, outcome: input.outcome,
         note: input.note || null, callBackOn: input.callBackOn ? businessDateToPrisma(input.callBackOn) : null,
       } });
       if (input.promise) {

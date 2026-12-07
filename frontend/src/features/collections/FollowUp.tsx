@@ -10,6 +10,10 @@ import { WhatsAppMessageComposer } from '../customer-communication/components/Wh
 
 export const businessToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Beirut', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const cents = (amount: string) => { const [whole, fraction = ''] = amount.split('.'); return BigInt(whole || '0') * 100n + BigInt(fraction.padEnd(2, '0')); };
+const shiftDate = (date: string, days: number) => { const value = new Date(`${date}T12:00:00Z`); value.setUTCDate(value.getUTCDate() + days); return value.toISOString().slice(0, 10); };
+/** Matches the backend's LATE_LOGGING_DAYS: a forgotten call can be logged up to 60 days late. */
+const LATE_LOGGING_DAYS = 60;
+const primaryButton = 'min-h-11 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50';
 const futureDate = () => { const date = new Date(`${businessToday()}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + 7); return date.toISOString().slice(0, 10); };
 const button = 'min-h-11 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:opacity-50';
 export const scoreLabel = (score: CollectionMetadata['promiseScore']) => score ? `${score.kept}/${score.total} kept` : 'No promises yet';
@@ -30,6 +34,9 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [amount, setAmount] = useState(overdueAmount !== '0.00' ? overdueAmount : nextDueAmount ?? '0.00');
   const [date, setDate] = useState(futureDate);
+  const today = businessToday();
+  const [contactedOn, setContactedOn] = useState(today);
+  const earliestCall = shiftDate(today, -LATE_LOGGING_DAYS);
   const [note, setNote] = useState('');
   const [channel, setChannel] = useState<FollowUpPayload['channel']>('CALL');
   const [busy, setBusy] = useState(false);
@@ -40,10 +47,12 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
   const save = async (value: Outcome, selectedChannel = channel) => {
     setError('');
     if (value === 'PROMISED' && (!/^\d+(\.\d{1,2})?$/.test(amount) || cents(amount) <= 0n || cents(amount) > cents(outstanding))) { setError('Enter a Promise to Pay amount greater than zero and no more than outstanding.'); return; }
-    if (['PROMISED', 'CALL_BACK'].includes(value) && (!date || date < businessToday())) { setError('Choose today or a later date.'); return; }
+    if (!contactedOn || contactedOn > today || contactedOn < earliestCall) { setError(`Choose a call date from the last ${LATE_LOGGING_DAYS} days.`); return; }
+    if (['PROMISED', 'CALL_BACK'].includes(value) && (!date || date < contactedOn)) { setError('The date cannot be before the call date.'); return; }
     setBusy(true);
     try {
       await collectionsApi.log({ customerId: customer.id, outcome: value, channel: selectedChannel, note: note || undefined,
+        ...(contactedOn !== today ? { contactedOn } : {}),
         ...(value === 'PROMISED' ? { promise: { amount, date } } : {}), ...(value === 'CALL_BACK' ? { callBackOn: date } : {}) }, customer.branchId);
       onSaved(); onClose();
     } catch (failure) { setError(normalizeFinancialError(failure).message); }
@@ -53,14 +62,23 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
   return <>
     <Modal isOpen={!composer} onClose={() => { if (!busy) onClose(); }} title={`Log result · ${customer.name}`} size="md" description="Choose the customer's answer. No answer and Reminded save immediately.">
       {confirmSent ? <div className="space-y-3"><p>Did you send it?</p><button type="button" className={button} disabled={busy} onClick={() => void save('REMINDED', 'WHATSAPP')}>Yes</button> <button type="button" className={button} onClick={() => setConfirmSent(false)}>No</button></div> : <>
+      <label className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-700">Call date
+        <input className="rounded-lg border border-slate-300 p-2" type="date" min={earliestCall} max={today} value={contactedOn} onChange={event => setContactedOn(event.target.value)} />
+        {contactedOn !== today && <span className="text-xs text-amber-800">Logging a past call</span>}
+      </label>
       <div className="grid grid-cols-2 gap-2">{outcomes.map(([value, label]) => <button key={value} type="button" className={`${button} min-h-14 ${value === outcome ? 'border-brand-600 bg-brand-50' : ''}`} disabled={busy} aria-pressed={outcome === value} onClick={() => {
         if (value === 'NO_ANSWER' || value === 'REMINDED') void save(value);
-        else { setOutcome(value); if (value === 'CALL_BACK') setDate(businessToday()); }
+        else { setOutcome(value); if (value === 'CALL_BACK') setDate(today); }
       }}>{label}</button>)}</div>
       {outcome && <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void save(outcome); }}>
         {outcome === 'PROMISED' && <label className="block text-sm">Promise to Pay (USD)<input autoFocus className="mt-1 block w-full rounded-lg border p-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>}
-        {['PROMISED', 'CALL_BACK'].includes(outcome) && <label className="block text-sm">{outcome === 'PROMISED' ? 'Promised date' : 'Call back on'}<input className="mt-1 block w-full rounded-lg border p-2" type="date" min={businessToday()} value={date} onChange={event => setDate(event.target.value)} required /></label>}
-        <button className={`${button} bg-brand-600 text-white`} type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</button>
+        {['PROMISED', 'CALL_BACK'].includes(outcome) && <label className="block text-sm">{outcome === 'PROMISED' ? 'Promised date' : 'Call back on'}<input className="mt-1 block w-full rounded-lg border p-2" type="date" min={earliestCall} value={date} onChange={event => {
+          const value = event.target.value;
+          setDate(value);
+          // A date before the call means the call itself was earlier (logged late).
+          if (value && value < contactedOn && value >= earliestCall) setContactedOn(value);
+        }} required /></label>}
+        <button className={primaryButton} type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save follow-up'}</button>
       </form>}
       <details className="mt-4 text-sm"><summary className="cursor-pointer">Note and channel (optional)</summary><label className="mt-2 block">Note<textarea className="mt-1 block w-full rounded-lg border p-2" maxLength={4000} value={note} onChange={event => setNote(event.target.value)} /></label><label className="mt-2 block">Channel<select className="ml-2 rounded-lg border p-2" value={channel} onChange={event => setChannel(event.target.value as FollowUpPayload['channel'])}><option value="CALL">Call</option><option value="WHATSAPP">WhatsApp</option><option value="IN_PERSON">In person</option><option value="OTHER">Other</option></select></label></details>
       <button className="mt-4 text-sm font-semibold text-brand-700 underline" type="button" onClick={() => setComposer(true)}>Send WhatsApp reminder</button>
@@ -74,13 +92,14 @@ function ReminderComposer({ customer, onOpened, onClose }: { customer: FollowUpC
   const { state, actions } = useWhatsAppMessage({ customer, presetType: 'DEBT_REMINDER', onWhatsAppOpened: onOpened });
   return <Modal isOpen onClose={onClose} title="Send WhatsApp reminder" size="xl"><WhatsAppMessageComposer state={state} actions={actions} /></Modal>;
 }
-export function FollowUpButton({ customer, overdueAmount = '0.00', nextDueAmount, outstanding = '0.00' }: { customer: FollowUpCustomer; overdueAmount?: string; nextDueAmount?: string; outstanding?: string }) {
+const compactButton = 'inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600';
+export function FollowUpButton({ customer, overdueAmount = '0.00', nextDueAmount, outstanding = '0.00', compact = false }: { customer: FollowUpCustomer; overdueAmount?: string; nextDueAmount?: string; outstanding?: string; compact?: boolean }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const refresh = () => { for (const key of ['collections', 'receivables', 'dashboard', 'report-rows']) void queryClient.invalidateQueries({ queryKey: [key] }); };
   if (!['ADMIN', 'ACCOUNTANT'].includes(user?.role ?? '')) return null;
-  return <><button className={button} type="button" onClick={() => setOpen(true)}>Log result</button>{open && <LogResultDialog customer={customer} overdueAmount={overdueAmount} nextDueAmount={nextDueAmount} outstanding={outstanding} onClose={() => setOpen(false)} onSaved={refresh} />}</>;
+  return <><button className={compact ? compactButton : button} type="button" onClick={() => setOpen(true)} aria-label={`Log result for ${customer.name}`}>Log result</button>{open && <LogResultDialog customer={customer} overdueAmount={overdueAmount} nextDueAmount={nextDueAmount} outstanding={outstanding} onClose={() => setOpen(false)} onSaved={refresh} />}</>;
 }
 export function FollowUpSection({ customer, limit = 10 }: { customer: FollowUpCustomer; limit?: number }) {
   const { user } = useAuth();

@@ -55,6 +55,25 @@ describe('Log result', () => {
     await click('Save follow-up');
     expect(collectionsApi.log).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'PROMISED', promise: { amount: '40.00', date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) } }), 'b1');
   });
+  it('accepts a past promised date by moving the call date back, and the Save button is readable', async () => {
+    await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={() => {}} />);
+    await click('Promised');
+    const [callDate, promiseDate] = [...container.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+    const today = callDate.value;
+    const past = new Date(`${today}T12:00:00Z`); past.setUTCDate(past.getUTCDate() - 3);
+    const pastDate = past.toISOString().slice(0, 10);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(promiseDate, pastDate);
+      promiseDate.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(callDate.value).toBe(pastDate);
+    expect(container.textContent).toContain('Logging a past call');
+    const save = [...container.querySelectorAll('button')].find(button => button.textContent === 'Save follow-up')!;
+    expect(save.className).toContain('bg-brand-600');
+    expect(save.className).not.toContain('bg-white');
+    await click('Save follow-up');
+    expect(collectionsApi.log).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'PROMISED', contactedOn: pastDate, promise: { amount: '40.00', date: pastDate } }), 'b1');
+  });
   it('validates Promised before sending and uses the next due amount when no amount is overdue', async () => {
     await mount(<LogResultDialog customer={customer} outstanding="100.00" overdueAmount="0.00" nextDueAmount="120.00" onSaved={() => {}} onClose={() => {}} />);
     await click('Promised'); await click('Save follow-up');

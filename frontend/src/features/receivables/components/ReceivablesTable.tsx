@@ -29,7 +29,7 @@ interface ColumnDefinition {
 }
 
 const columns: ColumnDefinition[] = [
-  { key: 'customer', header: 'Customer', sortKey: 'name', className: 'px-3' },
+  { key: 'customer', header: 'Customer', sortKey: 'name', className: 'pl-12 pr-3' },
   { key: 'standing', header: 'Standing', sortKey: 'standing', className: 'px-3' },
   {
     key: 'outstanding',
@@ -46,8 +46,8 @@ const columns: ColumnDefinition[] = [
     headerClassName: 'text-right',
   },
   { key: 'followUp', header: 'Follow-up', className: 'px-3' },
-  { key: 'promise', header: 'Promise', className: 'px-3' },
-  { key: 'actions', header: '', className: 'w-14 px-2' },
+  { key: 'promise', header: 'Promise', className: 'hidden px-3 lg:table-cell' },
+  { key: 'actions', header: '', className: 'w-px pl-2 pr-3' },
 ];
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({

@@ -84,6 +84,25 @@ describe.skipIf(!enabled)('collections persistence, branch scope and API', () =>
     await PaymentsService.voidPayment(payment.id, { reason: 'Test receipt void', sourceScreen: 'CUSTOMER_PROFILE' }, user, scope);
     expect((await prisma.paymentPromise.findFirstOrThrow({ where: { customerId } })).status).toBe('OPEN');
   });
+  it('logs a forgotten call late: past promise date, counted payments, and it stays the open promise', async () => {
+    await logPromise();
+    const call = addDays(today, -6), promised = addDays(today, -2);
+    const late = await CollectionsService.log({ customerId, channel: 'CALL', outcome: 'PROMISED', contactedOn: call, promise: { amount: '100.10', date: promised } }, userId, scope);
+    expect(late.businessDate).toEqual(businessDateToPrisma(call));
+    await prisma.payment.create({ data: { customerId, branchId: scope.branchIds[0], createdById: userId, totalAmount: '100.10', baseAmount: '100.10', currency: 'USD', paymentDate: businessDateToPrisma(addDays(today, -4)) } });
+    await CollectionsService.refreshPromises(scope);
+    const promises = await prisma.paymentPromise.findMany({ where: { customerId }, orderBy: { createdAt: 'asc' } });
+    expect(promises.map(p => p.status).sort()).toEqual(['KEPT', 'REPLACED']);
+    expect(promises.find(p => p.status === 'KEPT')?.followUpId).toBe(late.id);
+  });
+  it('validates late logging dates', async () => {
+    const post = (body: Record<string, unknown>) => request(app).post('/collections/follow-ups').set('x-test-role', 'ADMIN').send({ customerId, ...body });
+    expect((await post({ outcome: 'NO_ANSWER', contactedOn: addDays(today, 1) })).status).toBe(400);
+    expect((await post({ outcome: 'NO_ANSWER', contactedOn: addDays(today, -61) })).status).toBe(400);
+    expect((await post({ outcome: 'PROMISED', contactedOn: addDays(today, -3), promise: { amount: '10.00', date: addDays(today, -5) } })).status).toBe(400);
+    expect((await post({ outcome: 'PROMISED', promise: { amount: '10.00', date: addDays(today, -1) } })).status).toBe(400);
+    expect((await post({ outcome: 'NO_ANSWER', contactedOn: addDays(today, -3) })).status).toBe(200);
+  });
   it('never lets collections refresh failure reject a payment success path', async () => {
     const failure = vi.spyOn(CollectionsService, 'refreshPromises').mockRejectedValueOnce(new Error('unavailable'));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});

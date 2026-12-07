@@ -47,13 +47,14 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
   return (
     <>
       <tr className={`transition-colors ${style.rowClass} ${style.rowHoverClass} ${style.rowAccentClass}`}>
-        <td className="px-2 py-3 align-middle">
+        <td className="py-3 pl-2 pr-3 align-middle">
+          <div className="flex min-w-0 items-center gap-1">
           <button
             type="button"
             aria-expanded={isExpanded}
             aria-controls={panelId}
             onClick={() => onToggle(item.customer.id)}
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-md ${style.secondaryTextClass} hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30`}
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${style.secondaryTextClass} hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30`}
           >
             {isExpanded ? (
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -64,6 +65,7 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
               {isExpanded ? 'Hide details for' : 'Show details for'} {item.customer.name}
             </span>
           </button>
+          <div className="min-w-0">
           <Link
             to={`/customers/${item.customer.id}`}
             dir="auto"
@@ -75,6 +77,8 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
             {item.customer.phone}
             {!item.customer.isActive && ' · inactive'}
           </p>
+          </div>
+          </div>
         </td>
 
         {showBranch && (
@@ -97,17 +101,24 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
           {hasOverdue ? formatMoney(item.overdueAmount) : '—'}
         </td>
 
-        <td className="px-3 py-3 align-middle"><FollowUpChip label={item.followUpLabel} />{item.followUpReason && <p className="mt-1 text-xs text-slate-500">{item.followUpReason}</p>}</td>
-        <td className="px-3 py-3 align-middle text-xs">{scoreLabel(item.promiseScore)}</td>
+        <td className="px-3 py-3 align-middle">
+          <FollowUpChip label={item.followUpLabel} />
+          {item.followUpReason && <p className="mt-1 text-xs text-slate-500">{item.followUpReason}</p>}
+          {/* Below lg the Promise column is hidden, so its score sits under the chip. */}
+          <p className="mt-1 text-xs text-slate-500 lg:hidden">{scoreLabel(item.promiseScore)}</p>
+        </td>
+        <td className="hidden whitespace-nowrap px-3 py-3 align-middle text-xs lg:table-cell">{scoreLabel(item.promiseScore)}</td>
 
-        <td className="px-2 py-3 text-right align-middle">
-          <FollowUpButton customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />
-          <LedgerRowActions
-            menuKey={`receivable-${item.customer.id}`}
-            openMenuKey={openMenuKey}
-            actions={actions}
-            onOpenChange={onOpenMenuChange}
-          />
+        <td className="w-px py-3 pl-2 pr-3 align-middle">
+          <div className="flex items-center justify-end gap-1">
+            <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />
+            <LedgerRowActions
+              menuKey={`receivable-${item.customer.id}`}
+              openMenuKey={openMenuKey}
+              actions={actions}
+              onOpenChange={onOpenMenuChange}
+            />
+          </div>
         </td>
       </tr>
 
