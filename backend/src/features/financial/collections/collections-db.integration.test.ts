@@ -14,7 +14,8 @@ import { ReceivablesService } from '../receivables/receivables.service';
 import { receivablesQuerySchema } from '../receivables/receivables.validator';
 import { ReportRowsService } from '../../reports/rows/report-rows.service';
 
-const enabled = process.env.RUN_COLLECTIONS_DB_TESTS === '1';
+// Runs with the other financial database suites in test:ci (RUN_COLLECTIONS_DB_TESTS still works locally).
+const enabled = process.env.RUN_FINANCIAL_DB_TESTS === '1' || process.env.RUN_COLLECTIONS_DB_TESTS === '1';
 if (enabled && !isIsolatedTestDatabase(process.env.DATABASE_URL)) throw new Error('Collections DB tests require a guarded test database');
 
 describe.skipIf(!enabled)('collections persistence, branch scope and API', () => {
