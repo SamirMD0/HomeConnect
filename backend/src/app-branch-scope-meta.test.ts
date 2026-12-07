@@ -36,6 +36,8 @@ const scopedPrefixes: { prefix: string; parentGuard?: unknown }[] = [
   { prefix: '/api/v1/payments' },
   { prefix: '/api/v1/financial-ledger' },
   { prefix: '/api/v1/receivables' },
+  // Follow-ups are written and voided only inside the caller's branch scope.
+  { prefix: '/api/v1/collections' },
   { prefix: '/api/v1/prepaid-purchases' },
   { prefix: '/api/v1/corrections' },
   { prefix: '/api/v1/sales-orders' },
@@ -163,6 +165,7 @@ describe('branch-scope route coverage registry (Phase 3D)', () => {
       '/api/v1/payments',
       '/api/v1/financial-ledger',
       '/api/v1/receivables',
+      '/api/v1/collections',
       '/api/v1/prepaid-purchases',
       '/api/v1/corrections',
       '/api/v1/sales-orders',

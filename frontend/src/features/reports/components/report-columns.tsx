@@ -114,14 +114,16 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
     agingBucketColumn(), text('Last payment', 'lastPaymentDate'),
     statusBadge('Status', 'status', (value) => value === 'PARTIALLY_PAID'),
   ];
+  if (slice === 'collections-follow-up') return [partyLink('Customer', 'customer', '/customers/'), nestedText('Phone', 'customer', 'phone'), count('Contacts', 'contacts'), count('No answer', 'noAnswer'), money('Promised', 'promised'), money('Kept', 'kept'), count('Broken', 'broken'), money('Collected', 'collected'), text('Status at month end', 'status')];
   if (slice === 'customers-not-paid' || slice === 'customers-paid') return [
     partyLink('Customer', 'customer', '/customers/'), nestedText('Phone', 'customer', 'phone'),
-    money('Opening', 'openingBalance'), money('New debt', 'newDebt'),
-    money('Return credits', 'returnCredits'),
-    money('Paid', 'paidInPeriod'), money('Closing', 'closingBalance'),
-    count('Payments', 'paymentCount'), count('Unpaid items', 'unpaidDebtCount'),
-    text('Last payment', 'lastPaymentDate'), count('Days since', 'daysSinceLastPayment'),
-    riskLabelsColumn(),
+    ...(slice === 'customers-paid' ? [money('Total', 'total'), money('Paid', 'paid')] : []),
+    money('Remaining', 'remaining'),
+    { label: 'Last payment', render: row => record(row).lastPaymentDate == null ? 'Never' : display(record(row).lastPaymentDate) },
+    ...(slice === 'customers-paid' ? [{ label: 'Status', render: (row: ReportRow) => {
+      const full = record(row).status === 'PAID_IN_FULL';
+      return <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${full ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{full ? 'Paid in full' : 'Partly paid'}</span>;
+    } }] : []),
   ];
   if (slice === 'products-bought') return [
     categoryColumn(),
@@ -236,12 +238,13 @@ export function summariesFor(
   summary: Record<string, string | number | boolean | Record<string, unknown>>
 ): ReportSummaryItem[] {
   const definitions: Partial<Record<ReportSlice, Array<[string, string, boolean?]>>> = {
+    'collections-follow-up': [['Customers contacted', 'customersContacted'], ['Promised amount', 'promisedAmount', true], ['Kept amount', 'keptAmount', true], ['Broke a promise', 'brokePromise'], ['Unreachable', 'unreachable']],
     'customers-new': [['New customers', 'count']],
     'customers-debts': [['Customers with debt', 'customerCount'], ['Outstanding', 'totalOutstanding', true], ['Due', 'totalAmountDueByCutoff', true], ['Overdue', 'totalOverdueAtCutoff', true]],
     'customers-payments': [['Payments', 'count'], ['Collected', 'totalAmount', true]],
     'customers-aging': [['Total receivables', 'totalReceivables', true], ['Overdue', 'totalOverdue', true], ['Customers owing', 'customersOwing'], ['Over 30 days', 'over30', true], ['Over 60 days', 'over60', true], ['Over 90 days', 'over90', true]],
-    'customers-not-paid': [['Customers', 'count'], ['Opening', 'openingBalance', true], ['New debt', 'newDebt', true], ['Closing', 'closingBalance', true], ['Old balances', 'withOldBalance']],
-    'customers-paid': [['Customers', 'count'], ['Payments', 'paymentCount'], ['Collected', 'paidInPeriod', true], ['Closing', 'closingBalance', true]],
+    'customers-not-paid': [['Customers', 'count'], ['Remaining', 'remaining', true]],
+    'customers-paid': [['Customers', 'count'], ['Total', 'total', true], ['Paid', 'paid', true], ['Remaining', 'remaining', true]],
     'products-bought': [['Received lines', 'activeLines'], ['Total units', 'totalUnits'], ['Distinct products', 'distinctProducts'], ['Received not sold', 'receivedNotSold'], ['Reversed lines', 'reversedLines']],
     'products-cost-changes': [['Cost changes', 'count'], ['Increases', 'increases'], ['Decreases', 'decreases'], ['From purchases', 'fromPurchases']],
     'suppliers-debts': [['Transactions', 'count'], ['New owed', 'increased', true], ['Paid or credited', 'decreased', true], ['Net change', 'netChange', true]],
@@ -308,19 +311,6 @@ export const RISK_LABELS: Record<string, string> = {
   DEBT_INCREASED: 'Debt increased',
   HIGH_BALANCE: 'High balance',
 };
-
-function riskLabelsColumn(): ReportColumn {
-  return {
-    label: 'Risk',
-    render: (row) => {
-      const labels = (record(row).riskLabels as string[] | undefined) ?? [];
-      if (labels.length === 0) return '—';
-      return <div className="flex flex-wrap gap-1">{labels.map((label) => (
-        <span key={label} className="inline-block whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">{RISK_LABELS[label] ?? display(label)}</span>
-      ))}</div>;
-    },
-  };
-}
 
 function record(row: ReportRow) { return row as unknown as Record<string, unknown>; }
 

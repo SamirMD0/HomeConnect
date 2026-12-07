@@ -1,3 +1,4 @@
+import { collectionMonthQuery, currentBusinessMonth, monthLabel, shiftReportMonth } from '../../../../../shared/report-month';
 import { CalendarRange, RefreshCw } from 'lucide-react';
 import type { MonthlyReviewQuery, ReportsPeriodPreset } from '../types/monthly-review.types';
 
@@ -12,17 +13,25 @@ export function ReportPeriodSelector({
   onRefresh,
   isRefreshing,
   generatedAt,
+  monthOnly = false,
 }: {
   value: MonthlyReviewQuery;
   onChange: (value: MonthlyReviewQuery) => void;
   onRefresh: () => void;
   isRefreshing: boolean;
   generatedAt?: string;
+  monthOnly?: boolean;
 }) {
+  const month = value.from?.slice(0, 7) ?? currentBusinessMonth();
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <CalendarRange className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+        {monthOnly ? <div className="flex items-center gap-2">
+          <button type="button" aria-label="Previous month" className={`${periodButton(false)} min-h-11 min-w-11`} onClick={() => onChange(collectionMonthQuery(shiftReportMonth(month, -1)))}>←</button>
+          <span aria-live="polite" className="text-sm font-semibold">{monthLabel(month)}</span>
+          <button type="button" aria-label="Next month" disabled={month >= currentBusinessMonth()} className={`${periodButton(false)} min-h-11 min-w-11 disabled:opacity-40`} onClick={() => onChange(collectionMonthQuery(shiftReportMonth(month, 1)))}>→</button>
+        </div> : <>
         {presets.map((preset) => (
           <button
             key={preset.value}
@@ -61,6 +70,7 @@ export function ReportPeriodSelector({
             />
           </div>
         )}
+        </>}
       </div>
       <div className="flex items-center gap-3">
         {generatedAt && (

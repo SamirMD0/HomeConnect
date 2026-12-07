@@ -34,6 +34,9 @@ let cleanupStarted = false;
 if (process.env.HOME_CONNECT_USER_DATA) app.setPath('userData', path.resolve(process.env.HOME_CONNECT_USER_DATA));
 
 app.commandLine.appendSwitch('disable-crash-reporter');
+// The shop reads dates as dd/mm/yyyy. Native date pickers and default date
+// formatting follow the app locale, not the page, so pin it to en-GB.
+app.commandLine.appendSwitch('lang', 'en-GB');
 
 const gotTheLock = app.requestSingleInstanceLock();
 

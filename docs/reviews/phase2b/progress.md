@@ -6,7 +6,7 @@ The owner's approved rule makes inventory value authoritative. All shares round 
 
 ## 1. Schema and backfill
 
-- New migration: `20261204010000_average_cost` (transactional; old migrations and SQL scanner unchanged).
+- New migration: `20261207090000_average_cost` (transactional; old migrations and SQL scanner unchanged).
 - New scanner test first failed because the migration did not exist. The real database tests then verified USD, LBP, missing cost, unassigned, in-transit and zero-quantity products, including nonterminating FX conversion. Old movement, fulfillment and return-item costs remain null, and old quantities/prices remain unchanged.
 - Missing prior LBP rate raises a clear exception; the transaction leaves no partial new columns.
 - A scanner failure on two complex expressions was corrected by using scanner-compatible, NULL-guarded SQL expressions; no scanner or allowlist change.
@@ -48,7 +48,7 @@ The strict purchase API accepts no existing receiving ID/item ID. Phase 2B will 
 - Losses are separate: damage, count loss, unassigned write-off, damaged/quarantined returns and transfer shortages. Recovery credits use the recovery date, preserving earlier months rather than silently restating their loss. The item itself still shows its current outstanding loss as required.
 - USD valuation includes LBP-priced products, unassigned stock and in-transit value separately; location values use shares of authoritative product value. Missing cost is disclosed. Potential retail profit is unknown when retail price or cost is missing.
 - Owed now reads linked debts/installments after non-voided allocations, signed return relief and existing credit-application rows; unlinked sales are zero. Paid/Owed at sale snapshots remain unchanged. There is no credit-application API in the current code, so its existing ledger model is seeded for the report test; no new application workflow is added.
-- Follow-up migration `20261204020000_average_cost_adjustment_basis` preserves the basis when a transfer loss is posted, so a later purchase cannot relabel it. Existing migrations are unchanged; new column backfill is NULL-guarded. Both new migrations pass the unchanged scanner. All 98 migrations deployed only to the owned local Phase 2B database.
+- Follow-up migration `20261207090100_average_cost_adjustment_basis` preserves the basis when a transfer loss is posted, so a later purchase cannot relabel it. Existing migrations are unchanged; new column backfill is NULL-guarded. Both new migrations pass the unchanged scanner. All 98 migrations deployed only to the owned local Phase 2B database.
 - New tests first observed missing COGS/estimated flags, excluded LBP valuation, absent current debt and export fields. Targeted eight-file verification: 88 passed, 0 failed, 0 skipped. Includes real debt/plan payments, voided payments, return relief and credit applications. Backend typecheck exited 0.
 
 ## 6. Cost visibility and sync
@@ -56,7 +56,7 @@ The strict purchase API accepts no existing receiving ID/item ID. Phase 2B will 
 - A shared recursive read policy removes cost/value/profit fields for every non-admin PC JSON response, nested records and relay records/action results. Dates/Decimal objects retain their normal serialization. Existing admin-only report/CSV routes remain guarded.
 - Admin-token requests recheck the current role rather than trusting the 30-second session cache. Tests first reproduced a warm-cache demotion leak, then verified immediate cost removal. Employee/accountant cache behavior is unchanged.
 - Admin products/inventory and fulfillment records include the canonical snapshots. The system sync source carries them, but per-device projections remove all costs for non-admin roles, including legacy product shapes and cached results from a former admin.
-- New relays declare `inventoryCostUsd: true`. The transport strips costs from all payloads until that exact affirmative response. Gaining or losing support replaces the snapshot once. Migration `20261204030000_average_cost_sync_capability` adds the NULL-guarded default-false state; old migrations remain unchanged. All 99 migrations applied only to the owned local database; all three new files pass the scanner.
+- New relays declare `inventoryCostUsd: true`. The transport strips costs from all payloads until that exact affirmative response. Gaining or losing support replaces the snapshot once. Migration `20261207090200_average_cost_sync_capability` adds the NULL-guarded default-false state; old migrations remain unchanged. All 99 migrations applied only to the owned local database; all three new files pass the scanner.
 - Targeted eleven-file unit run: 205 passed, 0 failed/skipped. Combined migration/core/saved-cost database run: 32 passed, 0 failed/skipped, including real HTTP employee/accountant/demoted-admin access, exports and sync denial. Backend and relay typechecks exited 0.
 - Some combined local database runs timed out while the saved-cost file passed alone. The new database fixtures now share and close the service Prisma client instead of leaving a second service pool open. The combined 32-case run then passed without changing assertions or increasing timeouts. No temporary timing instrumentation remains.
 

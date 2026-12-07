@@ -1,3 +1,4 @@
+import { FollowUpButton, FollowUpChip, FollowUpSection, scoreLabel } from '../../collections/FollowUp';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -5,13 +6,13 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { LedgerActionItem, LedgerRowActions } from '../../financial-ledger/components/LedgerRowActions';
 import { ReceivableItem } from '../types/receivables.types';
-import { formatDaysAgo, getReceivableTierStyle } from '../utils/receivables-tier';
+import { formatDaysAgo, getReceivableTierStyle, isFullyPaid, receivablePaidStyle } from '../utils/receivables-tier';
 import { BillsPaidMeter } from './BillsPaidMeter';
 import { ReceivableExpandedPanel } from './ReceivableExpandedPanel';
 import { StandingChip } from './StandingChip';
 import { BranchBadge, useShowBranchColumn } from '../../branches/scope/branch-ui';
 
-export const RECEIVABLE_COLUMN_COUNT = 9;
+export const RECEIVABLE_COLUMN_COUNT = 7;
 
 interface ReceivableRowProps {
   item: ReceivableItem;
@@ -33,7 +34,8 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
   onOpenMenuChange,
 }) => {
   const showBranch = useShowBranchColumn();
-  const style = getReceivableTierStyle(item.tier);
+  const fullyPaid = isFullyPaid(item);
+  const style = fullyPaid ? receivablePaidStyle : getReceivableTierStyle(item.tier);
   const panelId = `receivable-panel-${item.customer.id}`;
   const hasOverdue = item.overdueItemCount > 0;
   const actions: LedgerActionItem[] = [
@@ -46,13 +48,14 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
   return (
     <>
       <tr className={`transition-colors ${style.rowClass} ${style.rowHoverClass} ${style.rowAccentClass}`}>
-        <td className="px-2 py-3 align-middle">
+        <td className="py-3 pl-2 pr-3 align-middle">
+          <div className="flex min-w-0 items-center gap-1">
           <button
             type="button"
             aria-expanded={isExpanded}
             aria-controls={panelId}
             onClick={() => onToggle(item.customer.id)}
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-md ${style.secondaryTextClass} hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30`}
+            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${style.secondaryTextClass} hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30`}
           >
             {isExpanded ? (
               <ChevronDown className="h-4 w-4" aria-hidden="true" />
@@ -63,9 +66,7 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
               {isExpanded ? 'Hide details for' : 'Show details for'} {item.customer.name}
             </span>
           </button>
-        </td>
-
-        <td className="px-3 py-3 align-middle">
+          <div className="min-w-0">
           <Link
             to={`/customers/${item.customer.id}`}
             dir="auto"
@@ -77,16 +78,20 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
             {item.customer.phone}
             {!item.customer.isActive && ' · inactive'}
           </p>
+          {/* Below xl the Branch column is hidden, so the badge sits under the name. */}
+          {showBranch && <span className="mt-1 block xl:hidden"><BranchBadge branchId={item.branchId} /></span>}
+          </div>
+          </div>
         </td>
 
         {showBranch && (
-          <td className="px-3 py-3 align-middle">
+          <td className="hidden px-3 py-3 align-middle xl:table-cell">
             <BranchBadge branchId={item.branchId} />
           </td>
         )}
 
         <td className="px-3 py-3 align-middle">
-          <StandingChip tier={item.tier} reason={item.tierReason} />
+          <StandingChip tier={item.tier} reason={item.tierReason} fullyPaid={fullyPaid} />
         </td>
 
         <td className={`px-3 py-3 text-right align-middle tabular-nums font-medium ${style.amountTextClass}`}>
@@ -100,41 +105,25 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
         </td>
 
         <td className="px-3 py-3 align-middle">
-          <BillsPaidMeter
-            billsPaid={item.billsPaid}
-            billsTotal={item.billsTotal}
-            paidRatioPercent={item.paidRatioPercent}
-          />
+          {fullyPaid ? <span className="text-xs text-slate-400">Nothing to follow up</span> : <>
+          <FollowUpChip label={item.followUpLabel} />
+          {item.followUpReason && <p className="mt-1 text-xs text-slate-500">{item.followUpReason}</p>}
+          {/* Below xl the Promise column is hidden, so its score sits under the chip. */}
+          <p className="mt-1 text-xs text-slate-500 xl:hidden">{scoreLabel(item.promiseScore)}</p>
+          </>}
         </td>
+        <td className="hidden whitespace-nowrap px-3 py-3 align-middle text-xs xl:table-cell">{scoreLabel(item.promiseScore)}</td>
 
-        <td className="px-3 py-3 align-middle">
-          {item.lastPaymentDate ? (
-            <>
-              <span className={`block ${style.secondaryTextClass}`}>
-                {formatBusinessDate(item.lastPaymentDate)}
-              </span>
-              <span className={`text-xs ${style.mutedTextClass}`}>
-                {formatDaysAgo(item.daysSinceLastPayment)}
-              </span>
-            </>
-          ) : (
-            <span className={item.billsTotal > 0 ? 'text-red-800' : style.mutedTextClass}>
-              {item.billsTotal > 0 ? 'Never' : '—'}
-            </span>
-          )}
-        </td>
-
-        <td className={`hidden px-3 py-3 align-middle ${style.secondaryTextClass} lg:table-cell`}>
-          {item.nextDueDate ? formatBusinessDate(item.nextDueDate) : <span className={style.mutedTextClass}>—</span>}
-        </td>
-
-        <td className="px-2 py-3 text-right align-middle">
-          <LedgerRowActions
-            menuKey={`receivable-${item.customer.id}`}
-            openMenuKey={openMenuKey}
-            actions={actions}
-            onOpenChange={onOpenMenuChange}
-          />
+        <td className="w-px py-3 pl-2 pr-3 align-middle">
+          <div className="flex items-center justify-end gap-1">
+            {!fullyPaid && <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />}
+            <LedgerRowActions
+              menuKey={`receivable-${item.customer.id}`}
+              openMenuKey={openMenuKey}
+              actions={actions}
+              onOpenChange={onOpenMenuChange}
+            />
+          </div>
         </td>
       </tr>
 
@@ -146,6 +135,29 @@ export const ReceivableRow: React.FC<ReceivableRowProps> = ({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.15 }}
             >
+              <dl className="mb-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+                <div>
+                  <dt className="text-xs text-slate-500">Bills paid</dt>
+                  <dd><BillsPaidMeter billsPaid={item.billsPaid} billsTotal={item.billsTotal} paidRatioPercent={item.paidRatioPercent} /></dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Last payment</dt>
+                  <dd className="text-slate-800">
+                    {item.lastPaymentDate
+                      ? <>{formatBusinessDate(item.lastPaymentDate)} <span className="text-xs text-slate-500">{formatDaysAgo(item.daysSinceLastPayment)}</span></>
+                      : item.billsTotal > 0 ? <span className="text-red-800">Never</span> : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Next due</dt>
+                  <dd className="text-slate-800">{item.nextDueDate ? formatBusinessDate(item.nextDueDate) : '—'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Payments</dt>
+                  <dd className="tabular-nums text-slate-800">{item.paymentCount}</dd>
+                </div>
+              </dl>
+              <FollowUpSection customer={{ ...item.customer, branchId: item.branchId }} />
               <ReceivableExpandedPanel
                 customerId={item.customer.id}
                 customerName={item.customer.name}

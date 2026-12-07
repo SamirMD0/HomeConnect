@@ -8,12 +8,12 @@ export const ReceivablesLoadingState: React.FC = () => (
         <div key={index} className="h-28 animate-pulse rounded-lg border border-slate-200 bg-slate-100" />
       ))}
     </div>
-    <div className="space-y-3 md:hidden">
+    <div className="grid gap-3 md:grid-cols-2 lg:hidden">
       {Array.from({ length: 3 }).map((_, index) => (
         <div key={index} className="h-36 animate-pulse rounded-lg border border-slate-200 bg-slate-100" />
       ))}
     </div>
-    <div className="hidden rounded-xl border border-slate-200 bg-white p-4 md:block">
+    <div className="hidden rounded-xl border border-slate-200 bg-white p-4 lg:block">
       {Array.from({ length: 8 }).map((_, index) => (
         <div
           key={index}

@@ -152,7 +152,7 @@ export const DiagnosticsPanel: React.FC = () => {
                         [{error.errorCode || 'ERROR'}] {error.method} {error.path}
                       </div>
                       <span className="text-xs text-slate-500 whitespace-nowrap ml-4">
-                        {new Date(error.timestamp).toLocaleString()}
+                        {new Date(error.timestamp).toLocaleString('en-GB')}
                       </span>
                     </div>
                     <div className="text-sm text-slate-800 mb-2 font-medium">{error.message}</div>

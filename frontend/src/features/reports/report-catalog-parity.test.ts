@@ -9,9 +9,10 @@ import { REPORT_CATALOG } from '../../../../shared/report-catalog';
  * updating the phone's copy.
  */
 describe('mobile report catalog matches the desktop registry', () => {
-  const desktop = reportDefinitions.map(({ id, title, category, kind, slice }) => ({
+  const desktop = reportDefinitions.map(({ id, title, description, category, kind, slice }) => ({
     id,
     title,
+    description,
     category,
     kind,
     slice: slice ?? null,
@@ -19,6 +20,7 @@ describe('mobile report catalog matches the desktop registry', () => {
   const mobile = REPORT_CATALOG.map((report) => ({
     id: report.id,
     title: report.title,
+    description: report.description,
     category: report.category,
     kind: report.kind,
     slice: ('slice' in report ? report.slice : null) ?? null,

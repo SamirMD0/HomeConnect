@@ -99,6 +99,7 @@ export interface WhatsAppMessageActions {
 }
 
 export interface UseWhatsAppMessageInput {
+  onWhatsAppOpened?: () => void;
   customer: { id: string; name: string; phone: string };
   presetType?: MessageType;
   /** Set to false while the section is collapsed so nothing is fetched unused. */
@@ -116,6 +117,7 @@ export function useWhatsAppMessage({
   customer,
   presetType,
   enabled = true,
+  onWhatsAppOpened,
 }: UseWhatsAppMessageInput): { state: WhatsAppMessageState; actions: WhatsAppMessageActions } {
   const [draft, setDraft] = useState<MessageDraft>(() => ({
     ...createInitialDraft(presetType),
@@ -290,6 +292,7 @@ export function useWhatsAppMessage({
     openWhatsApp: () => {
       if (!actionGate.canOpenWhatsApp || !actionGate.url) return;
       void openWhatsAppLink(actionGate.url).then((result) => {
+        if (result.opened) onWhatsAppOpened?.();
         if (!result.opened) {
           toast.error(result.error ?? 'WhatsApp could not be opened / تعذّر فتح واتساب');
         }

@@ -51,7 +51,7 @@ export async function inventoryCostChecks(client: Client, productIds?: string[])
       SELECT r."id" AS "returnItemId", r."salesReturnId" AS "returnId", r."salesOrderItemId" AS "itemId", p."id" AS "productId", p."sku", p."name", r.quantity, r."createdAt"
       FROM "sales_return_items" r LEFT JOIN "products" p ON p.id = r."productId"
       WHERE r."stockDisposition" = 'SELLABLE' AND r."createdAt" >= COALESCE(p."costBackfilledAt",
-        (SELECT started_at FROM "_prisma_migrations" WHERE migration_name = '20261204010000_average_cost' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1))
+        (SELECT started_at FROM "_prisma_migrations" WHERE migration_name = '20261207090000_average_cost' AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1))
         AND (r."costUsd" IS NULL OR r."unitCostUsd" IS NULL OR r."costBasis" IS NULL) ${products}`),
     client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
       SELECT p."id" AS "productId", p."sku", p."name", p."valuedQuantity", p."stockQuantity", p."costBasis"

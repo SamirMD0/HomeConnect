@@ -13,7 +13,7 @@ describe('supplier aging report presentation', () => {
     expect(html).toContain('123.45');
     expect(html).toContain('67.89');
     expect(html).toContain('Oldest overdue payable');
-    expect(html).toContain('2026-08-01');
+    expect(html).toContain('01/08/2026'); expect(html).toContain('As of: 14/09/2026');
     expect(html).toContain('dir="auto"');
   });
 });

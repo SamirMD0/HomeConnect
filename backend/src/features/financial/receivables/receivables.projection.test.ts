@@ -1,3 +1,4 @@
+vi.mock('../collections/collections.service', () => ({ CollectionsService: { safeRefresh: vi.fn(), refreshPromises: vi.fn(), enrich: vi.fn(async (items: unknown[]) => items.map(item => ({ ...(item as object), matches: {} }))) } }));
 import { DebtStatus, InstallmentPlanFrequency, InstallmentPlanStatus, InstallmentStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -152,6 +153,7 @@ function query(overrides: Partial<ReceivablesQueryInput> = {}): ReceivablesQuery
     month: undefined,
     tier: [],
     onlyWithBalance: false,
+    paid: false,
     includeInactive: false,
     page: 1,
     limit: 25,

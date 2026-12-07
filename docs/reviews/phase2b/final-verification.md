@@ -1,5 +1,7 @@
 # Phase 2B review handoff
 
+This records the original feature-parent gate. The subsequent 2.6.0 merge and repeated final gate are recorded in [catchup-2.6.0.md](catchup-2.6.0.md). Migration names below use their final unreleased names; earlier development deployments used the original December 4 timestamps.
+
 Status: requested test gate passed; one separately reproduced baseline lint error remains unchanged.
 
 Worktree: `D:\User\Documents\HomeConnect-phase2b`, branch `feature/phase-2b-average-cost`, base `3ee87d9d`.
@@ -20,9 +22,9 @@ Worktree: `D:\User\Documents\HomeConnect-phase2b`, branch `feature/phase-2b-aver
 
 ## Migrations
 
-- `20261204010000_average_cost`
-- `20261204020000_average_cost_adjustment_basis`
-- `20261204030000_average_cost_sync_capability`
+- `20261207090000_average_cost`
+- `20261207090100_average_cost_adjustment_basis`
+- `20261207090200_average_cost_sync_capability`
 
 Existing migrations and `sql-safety-scanner.ts` are unchanged. All three new migrations are scanned by the new migration test. Old movement, fulfillment and return snapshots stay null. Development migrations ran only against the newly created local `homeconnect_test_phase2b`.
 
@@ -138,9 +140,9 @@ Paths are relative to the worktree.
 ### Schema and migration verification
 
 - `backend/prisma/average-cost-migration-db.integration.test.ts`
-- `backend/prisma/migrations/20261204010000_average_cost/migration.sql`
-- `backend/prisma/migrations/20261204020000_average_cost_adjustment_basis/migration.sql`
-- `backend/prisma/migrations/20261204030000_average_cost_sync_capability/migration.sql`
+- `backend/prisma/migrations/20261207090000_average_cost/migration.sql`
+- `backend/prisma/migrations/20261207090100_average_cost_adjustment_basis/migration.sql`
+- `backend/prisma/migrations/20261207090200_average_cost_sync_capability/migration.sql`
 - `backend/prisma/schema.prisma`
 
 ### Central stock and receiving

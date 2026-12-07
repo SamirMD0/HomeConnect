@@ -1,7 +1,8 @@
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'ADMIN' } }) }));
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ReceivablesFilters, resetReceivableFilters } from './ReceivablesFilters';
 import {
   ReceivablesEmptyState,
@@ -198,10 +199,18 @@ describe('receivables query utils', () => {
 });
 
 describe('receivables components', () => {
-  it('renders summary cards from backend totals', () => {
+  it('renders the manager summary cards from backend totals', () => {
     const html = renderToStaticMarkup(
       <ReceivablesSummaryCards
+        paidCount={4}
         summary={{
+          collectedMonth: '2026-12',
+          collectedAmount: '350.00',
+          collectedCustomers: 2,
+          dueNext30Amount: '120.00',
+          dueNext30Customers: 1,
+          over90Amount: '250.00',
+          over90Customers: 1,
           customerCount: 3,
           customersWithBalance: 2,
           customersOverdue: 1,
@@ -213,9 +222,13 @@ describe('receivables components', () => {
     );
 
     expect(html).toContain('$1,000.00');
-    expect(html).toContain('$900.00');
-    expect(html).toContain('2 / 3');
-    expect(html).toContain('1 customer overdue');
+    expect(html).toContain('2 customers owe · 4 fully paid');
+    expect(html).toContain('Collected · December 2026');
+    expect(html).toContain('$350.00');
+    expect(html).toContain('Due in next 30 days');
+    expect(html).toContain('1 customer · not late yet');
+    expect(html).toContain('25% of outstanding · 1 customer');
+    expect(html).not.toContain('Total Overdue');
   });
 
   it('renders the standing chip with its explanation as an accessible label', () => {
@@ -261,7 +274,7 @@ describe('receivables components', () => {
     expect(html).toContain('Never');
     expect(html).toContain('· inactive');
     expect(html).toContain('aria-sort="descending"');
-    expect(html).toContain('md:hidden');
+    expect(html).toContain('lg:hidden');
     expect(html).not.toContain('id="receivable-panel-customer-1"');
   });
 
@@ -282,8 +295,9 @@ describe('receivables components', () => {
       />
     );
 
-    expect(html).toContain('Critical · 90d+');
-    expect(html).toContain('Watch · 1-30d');
+    expect(html).toContain('>Critical<');
+    expect(html).not.toContain('90d+');
+    expect(html).toContain('never paid');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('Only customers with a balance');
     expect(html).toContain('Include inactive customers');

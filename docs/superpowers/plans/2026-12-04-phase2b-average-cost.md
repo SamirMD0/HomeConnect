@@ -22,7 +22,7 @@
 
 ## 1. Schema and backfill
 
-Files: `backend/prisma/schema.prisma`, new `20261204010000_average_cost/migration.sql`, `backend/prisma/average-cost-migration-db.integration.test.ts`, `backend/src/test/phase2b-database.ts`.
+Files: `backend/prisma/schema.prisma`, new `20261207090000_average_cost/migration.sql`, `backend/prisma/average-cost-migration-db.integration.test.ts`, `backend/src/test/phase2b-database.ts`.
 
 - [x] Observe the missing migration/scanner test fail, then add product value/quantity/average/basis/backfill fields; nullable movement, fulfillment and return cost snapshots; damaged-return recovery fields; and a restrictive append-only cost-adjustment table.
 - [x] Backfill USD, LBP at latest prior rate, no-cost, unassigned and in-transit products. Fail atomically when a needed rate is missing. Preserve old history and all existing constraints.
@@ -95,3 +95,14 @@ Files: existing product details and scoped report/inventory valuation components
 - [x] Record final evidence, limits and skills/download sources. The final session message records the post-commit local AST-only Graphify refresh and clean-worktree check.
 
 Execution is native in this session; Claude reviews afterwards as requested. The owner's explicit continue instruction supplies execution authorization.
+
+## 10. Catch up with 2.6.0 and repeat the final gate (2026-12-07)
+
+Spec: owner's Phase 2B catch-up instruction; native execution remains authorized.
+
+- [x] Merge `refs/heads/develop` at `6b66d382` without rebasing. Preserve collections and dd/mm/yyyy dates together with cost columns, phone cost suppression, bilingual labels and invariant checks. Combine additive schema relations and report-service imports too.
+- [x] Rename only the three unreleased average-cost migrations to `20261207090000`, `20261207090100` and `20261207090200`; preserve SQL bytes/order and update every reference. Verify the scanner against all three names.
+- [x] Run plain `npm test` without database URLs, then the complete CI gate in the owned `hc-phase2b-ci` PostgreSQL 16 tmpfs container on loopback 55432/55433. Keep random credentials in memory, follow CI setup order, assert zero skipped tests and remove only that container even on failure.
+- [x] Run phone tests and frontend/backend/relay/phone typechecks. Update the local structural graph, record exact totals and conflict decisions, commit on the feature branch and verify a clean worktree.
+
+Hard limits above remain in force except that the owner explicitly authorizes merging develop into this feature branch. No push, merge into develop, release, phone update or live database access.

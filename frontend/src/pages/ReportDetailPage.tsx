@@ -1,3 +1,4 @@
+import { collectionMonthQuery, currentBusinessMonth, isCollectionReport, monthLabel } from '../../../shared/report-month';
 import React, { useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
@@ -66,7 +67,7 @@ export const ReportDetailPage: React.FC = () => {
         All reports
       </Link>
       {definition.kind === 'rows' && definition.slice
-        ? <RowsReport definition={definition} slice={definition.slice} />
+        ? <RowsReport key={definition.id} definition={definition} slice={definition.slice} />
         : definition.kind === 'review'
         ? <ReportFrame definition={definition}><MonthlyReview /></ReportFrame>
         : definition.kind === 'analysis'
@@ -83,13 +84,14 @@ export const ReportDetailPage: React.FC = () => {
 const ReportFrame: React.FC<{
   definition: ReportDefinition;
   period?: string;
+  month?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ definition, period, actions, children }) => (
+}> = ({ definition, period, month, actions, children }) => (
   <>
     <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-2xl font-bold text-slate-900">{definition.title}</h1>
+        <h1 className="text-2xl font-bold text-slate-900">{definition.title}{month ? ` — ${month}` : ''}</h1>
         <p className="mt-1 text-sm text-slate-500">{definition.description}</p>
         <div className="mt-2 hidden text-sm text-slate-600 print:block">
           <p className="font-semibold">Home Connects</p>
@@ -160,7 +162,8 @@ function CashByMethod({ summary }: { summary: Record<string, unknown> }) {
 
 function RowsReport({ definition, slice }: { definition: ReportDefinition; slice: ReportSlice }) {
   const bilingual = isCostOrCurrentDebtView(slice);
-  const [period, setPeriod] = useState<ReportRowsQuery>({ period: 'thisMonth' });
+  const monthlyCollection = isCollectionReport(slice);
+  const [period, setPeriod] = useState<ReportRowsQuery>(() => monthlyCollection ? collectionMonthQuery(currentBusinessMonth()) : { period: 'thisMonth' });
   const report = useReportRows(slice, period);
   const incompleteCustom = period.period === 'custom' && (!period.from || !period.to);
   const meta = report.data?.meta;
@@ -173,10 +176,12 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
   return (
     <ReportFrame
       definition={definition}
+      month={monthlyCollection ? monthLabel(period.from!.slice(0, 7)) : undefined}
       period={meta ? `${meta.from} → ${meta.to}` : undefined}
       actions={<ReportExportActions onExportCsv={report.data ? exportCsv : undefined} />}
     >
       <ReportPeriodSelector
+        monthOnly={monthlyCollection}
         value={period}
         onChange={setPeriod}
         onRefresh={() => void report.refetch()}

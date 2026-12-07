@@ -70,7 +70,7 @@ export const ExchangeRatePanel: React.FC = () => {
               {rates.data.map((entry) => (
                 <tr key={entry.id} className="border-b border-slate-100">
                   <td className="py-2 pr-4 font-medium">{entry.rate} LBP</td>
-                  <td className="py-2 pr-4">{new Date(entry.effectiveFrom).toLocaleString()}</td>
+                  <td className="py-2 pr-4">{new Date(entry.effectiveFrom).toLocaleString('en-GB')}</td>
                   <td className="py-2 pr-4">{entry.createdBy.fullName}</td>
                   <td className="py-2">{entry.note ?? '—'}</td>
                 </tr>

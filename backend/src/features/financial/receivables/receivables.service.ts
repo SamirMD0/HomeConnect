@@ -1,3 +1,5 @@
+import { CollectionsService } from '../collections/collections.service';
+import { addDays, followUpFilters } from '../collections/collections.domain';
 import type { BranchScope } from '../../branches/branch-scope';
 import { Currency, DebtKind, DebtStatus, InstallmentPlanStatus, InstallmentStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -46,6 +48,12 @@ interface ReceivableComputation {
   rank: number;
   outstanding: Decimal;
   overdueAmount: Decimal;
+  /** Unpaid on bills more than 90 days past due. */
+  over90: Decimal;
+  /** Unpaid on bills falling due in the next 30 days (not late yet). */
+  dueNext30: Decimal;
+  /** Payments received in the reporting month (the chosen month, else this month). */
+  collected: Decimal;
 }
 
 /**
@@ -76,6 +84,7 @@ function isWithinRange(businessDate: string, range: MonthRange | null): boolean 
 
 export class ReceivablesService {
   static async getReceivables(query: ReceivablesQueryInput, scope: BranchScope): Promise<ReceivablesResponseView> {
+    await CollectionsService.safeRefresh(scope);
     const matchedIds = await findSearchMatchIds('customer', query.search, undefined, scope);
     const matchedCustomerIds = matchedIds === null ? null : new Set(matchedIds);
     const records = await ReceivablesRepository.loadReceivableRecords({
@@ -89,7 +98,7 @@ export class ReceivablesService {
     const plansByCustomer = groupBy(records.plans, (plan) => plan.customerId);
     const paymentsByCustomer = groupBy(records.payments.filter((payment): payment is typeof payment & { customerId: string } => payment.customerId !== null), (payment) => payment.customerId);
 
-    const computations = records.customers.map((customer) =>
+    let computations = records.customers.map((customer) =>
       this.computeCustomer(
         customer,
         debtsByCustomer.get(customer.id) ?? [],
@@ -100,17 +109,28 @@ export class ReceivablesService {
       )
     );
 
-    const baseFiltered = computations.filter((computation) =>
+    const enriched = await CollectionsService.enrich(computations.map(c => c.item), scope, businessDate);
+    computations = computations.map((computation, index) => ({ ...computation, item: enriched[index] }));
+    const matching = computations.filter((computation) =>
       this.matchesBaseFilters(computation, query, matchedCustomerIds)
     );
+    // Fully paid customers (bills recorded, nothing left) have their own section:
+    // they are not in the owing list, its tier chips or its counts.
+    const paidCount = matching.filter((computation) => this.isFullyPaid(computation)).length;
+    // Customers with no bills at all are not receivables: they are left out entirely.
+    const owing = matching.filter((computation) => computation.item.billsTotal > 0 && !this.isFullyPaid(computation));
+    const baseFiltered = query.paid ? matching.filter((computation) => this.isFullyPaid(computation)) : owing;
     // Tier counts intentionally ignore the tier filter so the filter chips keep
     // showing how many customers sit in each tier while a tier is selected.
-    const tierCounts = this.countTiers(baseFiltered);
-    const filtered =
+    // Always the owing customers' tiers, also while the fully paid section is open.
+    const tierCounts = this.countTiers(owing);
+    const tierFiltered =
       query.tier.length > 0
         ? baseFiltered.filter((computation) => query.tier.includes(computation.item.tier))
         : baseFiltered;
 
+    const followUpCounts = Object.fromEntries(followUpFilters.map(key => [key, tierFiltered.filter(c => (c.item as typeof enriched[number]).matches[key]).length])) as Record<typeof followUpFilters[number], number>;
+    const filtered = query.followUp ? tierFiltered.filter(c => (c.item as typeof enriched[number]).matches[query.followUp!]) : tierFiltered;
     const sorted = this.sortComputations(filtered, query);
     const total = sorted.length;
     const totalPages = total === 0 ? 0 : Math.ceil(total / query.limit);
@@ -119,8 +139,18 @@ export class ReceivablesService {
 
     return {
       businessDate,
-      summary: this.buildSummary(filtered),
+      // The follow-up chip only narrows the list; the cards keep the totals the
+      // tier and base filters give, so opening on "Contact today" never makes
+      // receivables look smaller.
+      summary: this.buildSummary(
+        query.paid ? owing : tierFiltered,
+        // Cash in counts every payer, the fully paid included, unless a tier narrows the view.
+        query.tier.length > 0 && !query.paid ? tierFiltered : matching,
+        (monthRange ?? monthToRange(businessDate.slice(0, 7))).from.slice(0, 7)
+      ),
       tierCounts,
+      paidCount,
+      followUpCounts,
       items,
       pagination: {
         page: query.page,
@@ -178,6 +208,7 @@ export class ReceivablesService {
       );
 
       projections.set(customer.id, {
+        nextDueAmount: item.nextDueAmount,
         customerId: customer.id,
         tier: item.tier,
         tierReason: item.tierReason,
@@ -220,8 +251,10 @@ export class ReceivablesService {
     const paidAmounts: Decimal[] = [];
     const outstandingAmounts: Decimal[] = [];
     const overdueAmounts: Decimal[] = [];
+    const over90Amounts: Decimal[] = [];
     const overdueDueDates: string[] = [];
     const nextDueDates: string[] = [];
+    const upcoming: Array<{ date: string; amount: string; createdOn: string }> = [];
 
     let billsTotal = 0;
     let billsPaid = 0;
@@ -267,11 +300,13 @@ export class ReceivablesService {
       if (balance.remainingBalance.greaterThan(ZERO_MONEY)) {
         openDebtCount += 1;
         nextDueDates.push(dueDate);
+        if (dueDate >= businessDate) upcoming.push({ date: dueDate, amount: moneyToApiString(baseBalance.remainingBalance), createdOn: todayInBusinessTimezone(undefined, debt.createdAt) });
 
         if (status === DebtStatus.OVERDUE) {
           overdueItemCount += 1;
           overdueAmounts.push(baseBalance.remainingBalance);
           overdueDueDates.push(dueDate);
+          if (this.daysBetween(dueDate, businessDate) > 90) over90Amounts.push(baseBalance.remainingBalance);
         }
       }
     }
@@ -328,11 +363,13 @@ export class ReceivablesService {
 
         if (balance.remainingBalance.greaterThan(ZERO_MONEY)) {
           nextDueDates.push(dueDate);
+          if (dueDate >= businessDate && !planIsCancelled) upcoming.push({ date: dueDate, amount: moneyToApiString(baseBalance.remainingBalance), createdOn: todayInBusinessTimezone(undefined, plan.createdAt) });
 
           if (status === InstallmentStatus.OVERDUE) {
             overdueItemCount += 1;
             overdueAmounts.push(baseBalance.remainingBalance);
             overdueDueDates.push(dueDate);
+            if (this.daysBetween(dueDate, businessDate) > 90) over90Amounts.push(baseBalance.remainingBalance);
           }
         }
       }
@@ -370,6 +407,7 @@ export class ReceivablesService {
       outstandingAmounts.push(subtractMoney(baseTotal, basePaid));
     }
 
+    upcoming.sort((a, b) => a.date.localeCompare(b.date));
     const totalObligated = sumMoney(obligatedAmounts);
     const totalPaid = sumMoney(paidAmounts);
     const outstanding = sumMoney(outstandingAmounts);
@@ -385,11 +423,21 @@ export class ReceivablesService {
       paymentCount: payments.length,
     });
 
+    const dueBy = addDays(businessDate, 30);
+    const collectRange = monthRange ?? monthToRange(businessDate.slice(0, 7));
     return {
       rank: tier.rank,
       outstanding,
       overdueAmount,
+      over90: sumMoney(over90Amounts),
+      dueNext30: sumMoney(upcoming.filter((entry) => entry.date <= dueBy).map((entry) => parseMoney(entry.amount))),
+      collected: sumMoney(allPayments
+        .filter((payment) => isWithinRange(prismaDateToBusinessDate(payment.paymentDate), collectRange))
+        .map((payment) => parseMoney(payment.baseAmount ?? payment.totalAmount))),
       item: {
+        nextDueAmount: upcoming[0]?.amount ?? '0.00',
+        obligationCreatedOn: upcoming[0]?.createdOn ?? null,
+        followUpDueDate: upcoming[0]?.date ?? null,
         branchId: customer.branchId,
         customer: {
           id: customer.id,
@@ -418,6 +466,11 @@ export class ReceivablesService {
         paymentCount: payments.length,
       },
     };
+  }
+
+  /** Has bills and owes nothing on them. Customers with no bills stay "No activity". */
+  private static isFullyPaid(computation: ReceivableComputation): boolean {
+    return computation.item.billsTotal > 0 && !computation.outstanding.greaterThan(ZERO_MONEY);
   }
 
   private static matchesBaseFilters(
@@ -498,10 +551,24 @@ export class ReceivablesService {
     return compareBusinessDates(right, left);
   }
 
-  private static buildSummary(computations: ReceivableComputation[]): ReceivablesSummaryView {
+  private static buildSummary(
+    computations: ReceivableComputation[],
+    payers: ReceivableComputation[],
+    collectedMonth: string
+  ): ReceivablesSummaryView {
     const atRiskTiers: ReceivableTier[] = ['SEVERE', 'CRITICAL'];
+    const over90 = computations.filter((computation) => computation.over90.greaterThan(ZERO_MONEY));
+    const dueSoon = computations.filter((computation) => computation.dueNext30.greaterThan(ZERO_MONEY));
+    const paidThisMonth = payers.filter((computation) => computation.collected.greaterThan(ZERO_MONEY));
 
     return {
+      collectedMonth,
+      collectedAmount: moneyToApiString(sumMoney(paidThisMonth.map((computation) => computation.collected))),
+      collectedCustomers: paidThisMonth.length,
+      dueNext30Amount: moneyToApiString(sumMoney(dueSoon.map((computation) => computation.dueNext30))),
+      dueNext30Customers: dueSoon.length,
+      over90Amount: moneyToApiString(sumMoney(over90.map((computation) => computation.over90))),
+      over90Customers: over90.length,
       customerCount: computations.length,
       customersWithBalance: computations.filter((computation) =>
         computation.outstanding.greaterThan(ZERO_MONEY)

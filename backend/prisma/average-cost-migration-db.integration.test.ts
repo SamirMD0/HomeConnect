@@ -6,14 +6,15 @@ import { scanSqlForUnsafeStatements } from '../src/features/maintenance/sql-safe
 import { splitSqlStatements } from '../src/features/maintenance/sql-statement-splitter';
 
 const directory = join(process.cwd(), 'backend/prisma/migrations');
-const names = readdirSync(directory).filter(name => name.startsWith('20261204') && name.includes('average_cost'));
+const names = readdirSync(directory).filter(name => name.includes('average_cost'));
 const migration = () => readFileSync(join(directory, names[0], 'migration.sql'), 'utf8');
 // The fixture's enclosing transaction supplies the migration's BEGIN/COMMIT.
 const statements = () => splitSqlStatements(migration()).filter(statement => !/^\s*(BEGIN|COMMIT)\s*;?\s*$/i.test(statement));
 
 describe('average cost migration safety', () => {
   it('adds the cost backfill without a violation from the unchanged SQL scanner', () => {
-    expect(names).toEqual(['20261204010000_average_cost', '20261204020000_average_cost_adjustment_basis', '20261204030000_average_cost_sync_capability']);
+    expect(names).toEqual(['20261207090000_average_cost', '20261207090100_average_cost_adjustment_basis', '20261207090200_average_cost_sync_capability']);
+    expect(names.every(name => name > '20261205120000_collections_follow_up')).toBe(true);
     for (const name of names) expect(scanSqlForUnsafeStatements(readFileSync(join(directory, name, 'migration.sql'), 'utf8')).violations).toEqual([]);
   });
 });

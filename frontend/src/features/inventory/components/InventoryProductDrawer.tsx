@@ -7,7 +7,7 @@ import { useProductInventory } from '../hooks/useInventory';
 export const InventoryProductDrawer: React.FC<{ productId: string | null; onClose: () => void }> = ({ productId, onClose }) => {
   const dialog = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
   const inventory = useProductInventory(productId ?? '');
   useEffect(() => {
     if (!productId) return;

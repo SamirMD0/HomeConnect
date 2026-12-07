@@ -2,6 +2,7 @@ import type { MonthlyReviewMeta, MonthlyReviewQuery } from './monthly-review.typ
 import type { InventoryLossReport } from './inventory-cost.types';
 
 export type ReportSlice =
+  | 'collections-follow-up'
   | 'customers-new' | 'customers-debts' | 'customers-payments'
   | 'customers-aging' | 'customers-not-paid' | 'customers-paid'
   | 'suppliers-debts' | 'suppliers-receiving' | 'suppliers-aging'
@@ -37,7 +38,7 @@ export type ReportRow =
   | { supplier: NamedParty; increaseTotal: string; decreaseTotal: string; reportedBalance: string; independentBalance: string; difference: string; status: 'OK' | 'MISMATCH'; issues: string[] }
   | ({ id: string; changedAt: string; product: { id: string; name: string; sku: string }; oldCost: string | null; newCost: string | null; percentageChange: string | null; source: 'SUPPLIER_PURCHASE' | 'MANUAL'; receiptNumber: string | null; reason: string; changedBy: { fullName: string; username: string } } & CategoryClassification)
   | { debtId: string; customer: NamedParty; description: string; reference: string | null; createdOn: string; dueDate: string; originalAmount: string; paidAmount: string; remainingAmount: string; daysUnpaid: number; bucket: string; lastPaymentDate: string | null; status: string }
-  | { customer: NamedParty; openingBalance: string; newDebt: string; returnCredits?: string; paidInPeriod: string; closingBalance: string; paymentCount: number; unpaidDebtCount: number; lastPaymentDate: string | null; daysSinceLastPayment: number | null; riskLabels: string[] }
+  | { customer: NamedParty; total: string; paid: string; remaining: string; lastPaymentDate: string | null; status?: 'PAID_IN_FULL' | 'PARTLY_PAID' }
   | ({ itemId: string; product: { id: string; name: string; sku: string }; sku: string; barcode: string | null; currentStock: number; supplier: NamedParty | null; receivingId: string; referenceNumber: string | null; receivedOn: string; quantity: number; status: 'ACTIVE' | 'REVERSED'; soldInPeriod: number; linkedDebt: { id: string; amount: string } | null } & CategoryClassification);
 
 export interface CategoryClassification { categoryId?: string | null; categoryPath?: string | null }

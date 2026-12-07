@@ -180,30 +180,26 @@ describe('Report detail page — ERP reports', () => {
     expect(html).toContain('Rami');
   });
 
-  it('renders customers who did not pay with movement columns and risk labels', () => {
-    rows.value = withRows(
-      { count: 1, openingBalance: '100.00', newDebt: '50.00', closingBalance: '150.00', withOldBalance: 1 },
-      [{ customer: { id: 'c1', name: 'Ali', phone: '71' }, openingBalance: '100.00', newDebt: '50.00', paidInPeriod: '0.00', closingBalance: '150.00', paymentCount: 0, unpaidDebtCount: 2, lastPaymentDate: '2026-05-01', daysSinceLastPayment: 108, riskLabels: ['NO_PAYMENT_THIS_PERIOD', 'DEBT_INCREASED'] }]
-    );
-    const html = render('customers-not-paid');
-
-    expect(html).toContain('Customers Who Did Not Pay');
-    expect(html).toContain('Opening');
-    expect(html).toContain('Closing');
-    expect(html).toContain('No payment this month');
-    expect(html).toContain('Debt increased');
-  });
-
-  it('renders customers who paid with their payment counts', () => {
-    rows.value = withRows(
-      { count: 1, paymentCount: 2, paidInPeriod: '30.00', closingBalance: '20.00' },
-      [{ customer: { id: 'c2', name: 'Maya', phone: '72' }, openingBalance: '50.00', newDebt: '0.00', paidInPeriod: '30.00', closingBalance: '20.00', paymentCount: 2, unpaidDebtCount: 1, lastPaymentDate: '2026-08-10', daysSinceLastPayment: 7, riskLabels: [] }]
-    );
-    const html = render('customers-paid');
-
-    expect(html).toContain('Customers Who Paid');
-    expect(html).toContain('Payments');
-    expect(html).toContain('Maya');
+  it.each(['customers-paid', 'customers-not-paid'])('renders %s as a monthly report for screen and print', id => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+    try {
+      rows.value = withRows({ count: 1, total: '50.00', paid: '30.00', remaining: '20.00' },
+        [{ customer: { id: 'c2', name: 'Maya', phone: '72' }, total: '50.00', paid: '30.00', remaining: '20.00', lastPaymentDate: null, status: 'PARTLY_PAID' }]);
+      const html = render(id);
+      expect(html).toContain('December 2026</h1>');
+      expect(html).toContain('Previous month');
+      expect(html).toContain('aria-label="Next month" disabled=""');
+      expect(html).not.toContain('This month');
+      expect(html).not.toContain('>Custom</button>');
+      expect(html).not.toContain('Opening');
+      expect(html).not.toContain('Risk');
+      expect(html).toContain('Remaining');
+      expect(html).toContain('Never');
+      expect(html).toContain('href="/customers/c2"');
+      if (id === 'customers-paid') expect(html).toContain('Partly paid');
+      else expect(html).not.toMatch(/<th[^>]*>Paid<\/th>/);
+    } finally { vi.useRealTimers(); }
   });
 
   /** Receiving records no cost, so the report must never imply a purchase value. */
@@ -283,3 +279,17 @@ function render(reportId: string) {
     </QueryClientProvider>
   );
 }
+
+it('renders Collections Follow-up with the month and the agreed printable columns', () => {
+  auth.user.role = 'ADMIN';
+  vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+  try {
+    rows.value = withRows({ customersContacted: 1, promisedAmount: '100.00', keptAmount: '0.00', brokePromise: 1, unreachable: 0 },
+      [{ customer: { id: 'c1', name: 'Rami', phone: '70' }, contacts: 3, noAnswer: 2, promised: '100.00', kept: '0.00', broken: 1, collected: '40.00', status: 'Broke promise · 2026-12-03' }]);
+    const html = render('collections-follow-up');
+    expect(html).toContain('Collections Follow-up — December 2026</h1>');
+    expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map(match => match[1])).toEqual(['Customer', 'Phone', 'Contacts', 'No answer', 'Promised', 'Kept', 'Broken', 'Collected', 'Status at month end']);
+    expect(html).toContain('Broke promise · 2026-12-03');
+    expect(html).toContain('Customers contacted');
+  } finally { vi.useRealTimers(); }
+});

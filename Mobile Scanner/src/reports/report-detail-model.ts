@@ -191,6 +191,8 @@ export const periodPills: { value: PeriodPill; label: string }[] = [
 
 /** Per report: identity first, then the main money or quantity columns. Unlisted columns keep their order after these. */
 const columnPriority: Record<string, string[]> = {
+  'customers-paid': ['Customer', 'Remaining', 'Paid', 'Total', 'Status', 'Last payment'],
+  'customers-not-paid': ['Customer', 'Remaining', 'Last payment'],
   'suppliers-paid': ['Supplier', 'Paid', 'Owed now', 'New bills', 'Payments', 'Owed at start', 'Credits', 'Last payment'],
   'suppliers-not-paid': ['Supplier', 'Owed now', 'Owed at start', 'New bills', 'Credits', 'Paid', 'Last payment'],
   'sales-by-product': ['Product', 'Net sales', 'Units sold', 'Sales (ex VAT)', 'Returned', 'Returns', 'VAT', 'Avg price'],

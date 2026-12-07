@@ -2,11 +2,17 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams } from 'expo-router';
-import { Image, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Image, Platform, ScrollView, TextInput, View } from 'react-native';
 import { Camera, Check, ChevronDown, ClipboardCheck, Image as ImageIcon, RotateCcw, Search } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import { cloudMode } from '../offline/cloud-mode';
-import { enqueueCloudAction } from '../offline/outbox-runtime';
+import { enqueueCloudAction, listOwnOutbox } from '../offline/outbox-runtime';
+import {
+  findEarlierLanPayment,
+  findEarlierSupplierPayment,
+  paymentAmount,
+  rememberLanPayment,
+} from '../suppliers/duplicate-payment';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { supplierPaymentAction, supplierBillAction } from '../offline/action-payloads';
 import { Pressable } from '../ui/Pressable';
@@ -207,11 +213,44 @@ export function SupplierPaymentScreen({
     setStep('REVIEW');
   };
 
+  /**
+   * The same supplier, amount and currency already paid from this phone in the
+   * last 24 hours: ask before recording it a second time.
+   */
+  const confirmNotDuplicate = async () => {
+    if (!supplier) return false;
+    const identity = { supplierId: supplier.id, amount: paymentAmount(numericAmount, currency), currency };
+    const earlier = cloudMode()
+      ? findEarlierSupplierPayment(await listOwnOutbox(), identity)
+      : findEarlierLanPayment(identity);
+    if (!earlier) return true;
+    const when = new Date(earlier.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const what = `${formatMoney(identity.amount, currency)} to ${supplier.name}`;
+    const message = earlier.waiting
+      ? `You already saved a payment of ${what} at ${when}. It is still waiting for the shop PC and will be recorded when it arrives. Record a second payment?`
+      : `You already recorded a payment of ${what} at ${when}. Record a second payment?`;
+    // react-native-web has no Alert dialog (browser preview).
+    if (Platform.OS === 'web') return globalThis.confirm?.(`Already paid\n\n${message}`) ?? false;
+    return new Promise<boolean>((resolve) =>
+      Alert.alert(
+        'Already paid',
+        message,
+        [
+          { text: 'Don’t record', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Record again', style: 'destructive', onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) }
+      )
+    );
+  };
+
   const submit = async () => {
     if (!supplier || !validAmount || submitting) return;
     setSubmitting(true);
     setBanner(null);
     try {
+      // Saving the remaining bill photos reuses the key: never ask twice.
+      if (!submissionKey.current && !(await confirmNotDuplicate())) return;
       if (cloudMode()) {
         submissionKey.current ??= randomUUID();
         const action = await enqueueCloudAction({
@@ -250,6 +289,7 @@ export function SupplierPaymentScreen({
         paymentMethod,
         ...(note.trim() ? { note: note.trim() } : {}),
       });
+      rememberLanPayment({ supplierId: supplier.id, amount: paymentAmount(numericAmount, currency), currency });
       setStep('DONE');
       void attachBill(payment.id);
     } catch (error) {

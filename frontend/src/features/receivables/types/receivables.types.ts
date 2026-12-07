@@ -1,3 +1,4 @@
+import type { CollectionMetadata, CollectionFilter } from '../../collections/collections.api';
 export type ReceivableTier =
   | 'NO_ACTIVITY'
   | 'CURRENT'
@@ -10,11 +11,14 @@ export type ReceivableSortBy = 'standing' | 'outstanding' | 'overdue' | 'name' |
 export type ReceivableSortOrder = 'asc' | 'desc';
 
 export interface ReceivableFilters {
+  followUp?: CollectionFilter;
   search?: string;
   /** YYYY-MM. Scopes amounts to obligations due and payments made in that month. */
   month?: string;
   tier?: ReceivableTier[];
   onlyWithBalance?: boolean;
+  /** Show the fully paid section instead of customers who owe. */
+  paid?: boolean;
   includeInactive?: boolean;
   page?: number;
   limit?: number;
@@ -29,7 +33,7 @@ export interface ReceivableCustomer {
   isActive: boolean;
 }
 
-export interface ReceivableItem {
+export interface ReceivableItem extends CollectionMetadata {
   branchId?: string;
   customer: ReceivableCustomer;
   tier: ReceivableTier;
@@ -52,6 +56,14 @@ export interface ReceivableItem {
 }
 
 export interface ReceivablesSummary {
+  /** YYYY-MM the collected figures cover. The figures below are missing from older servers. */
+  collectedMonth?: string;
+  collectedAmount?: string;
+  collectedCustomers?: number;
+  dueNext30Amount?: string;
+  dueNext30Customers?: number;
+  over90Amount?: string;
+  over90Customers?: number;
   customerCount: number;
   customersWithBalance: number;
   customersOverdue: number;
@@ -64,8 +76,11 @@ export type ReceivableTierCounts = Record<ReceivableTier, number>;
 
 export interface ReceivablesResponseData {
   businessDate: string;
+  followUpCounts?: Partial<Record<CollectionFilter, number>>;
   summary: ReceivablesSummary;
   tierCounts: ReceivableTierCounts;
+  /** Customers with bills and nothing left to pay; older servers omit it. */
+  paidCount?: number;
   items: ReceivableItem[];
   pagination: {
     page: number;

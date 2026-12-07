@@ -66,7 +66,7 @@ export function LedgerInvariantsResult({ report }: { report: LedgerInvariants })
   return <div className="mt-3 space-y-2">
     <p role="status" className="text-sm font-semibold text-slate-800">
       {report.failed || report.exceptions ? `${report.failed} failed, ${report.exceptions} to check / أخطاء: ${report.failed}، للمراجعة: ${report.exceptions}` : 'Everything adds up / كل شيء سليم'}
-      <time dateTime={report.checkedAt} className="mt-1 block text-xs font-normal text-slate-500"><bdi>{new Date(report.checkedAt).toLocaleString()}</bdi></time>
+      <time dateTime={report.checkedAt} className="mt-1 block text-xs font-normal text-slate-500"><bdi>{new Date(report.checkedAt).toLocaleString('en-GB')}</bdi></time>
     </p>
     <ul className="space-y-2">{report.checks.map((item) => <CheckRow key={item.key} check={item} />)}</ul>
   </div>;
