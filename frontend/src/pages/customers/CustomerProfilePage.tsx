@@ -1,3 +1,4 @@
+import { useLeaveOnBranchChange } from '../../features/branches/scope/useLeaveOnBranchChange';
 import { FollowUpSection } from '../../features/collections/FollowUp';
 import React, { useContext, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -50,6 +51,11 @@ export const CustomerProfilePage: React.FC = () => {
   useRecordBranch(customer?.branchId);
   const updateCustomer = useUpdateCustomer();
   const deleteCustomer = useDeleteCustomer();
+  // Picking another branch in the header goes to that branch's customer list
+  // instead of showing "Customer not found" for this one.
+  const leavingForBranch = useLeaveOnBranchChange('/customers');
+
+  if (leavingForBranch) return null;
 
   if (isLoading) {
     return (
