@@ -1,5 +1,5 @@
 let branchId: string;
-const scope = () => ({ mode: 'all' as const, branchIds: [branchId] });
+const scope = () => ({ mode: 'single' as const, branchIds: [branchId] });
 import { branchFixture } from "../../../test/branch-fixture";
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { Currency, PrismaClient } from '@prisma/client';
@@ -14,7 +14,8 @@ import { customerFinancialSummaryQuerySchema } from '../customer-summary/custome
 import { todayInBusinessTimezone } from '../domain/business-date';
 import { CustomersService } from '../../../services/customers.service';
 import { CreditLimitService } from './credit-limit.service';
-const phase3bScope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(db)] });
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
+const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(db)] });
 
 const describeDb = process.env.RUN_FINANCIAL_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL) ? describe : describe.skip;
 const db = new PrismaClient();
@@ -54,6 +55,7 @@ describeDb('customer credit-limit transaction invariants', () => {
     await db.customer.deleteMany({ where: { createdBy: userId } });
     await db.taxProfile.deleteMany({ where: { id: taxProfileId } });
     await db.taxRate.deleteMany({ where: { id: taxRateId } });
+    await deleteTreasuryRowsFor(db, { userIds: [userId] });
     await db.user.delete({ where: { id: userId } });
   }, 30_000);
   afterAll(() => db.$disconnect());

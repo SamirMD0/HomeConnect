@@ -496,7 +496,8 @@ export class InstallmentPlansService {
     tx: FinancialTransactionClient,
     planId: string,
     input: CreateInstallmentPlanPaymentInput,
-    user: AuthenticatedUser, scope: BranchScope
+    user: AuthenticatedUser, scope: BranchScope,
+    options: { treasuryExcludedReason?: 'CUSTOMER_IMPORT' } = {}
   ): Promise<InstallmentPlanView> {
     treasuryWriteBranch(scope);
     const paymentCurrency = input.currency ?? Currency.USD;
@@ -612,6 +613,7 @@ export class InstallmentPlansService {
       notes: input.notes ?? null,
       idempotencyKey,
       treasuryBoxId: input.treasuryBoxId,
+      treasuryExcludedReason: options.treasuryExcludedReason ?? null,
       idempotencyFingerprint: createIdempotencyFingerprint({ planId, amount: moneyToApiString(paymentAmount, paymentCurrency), currency: paymentCurrency, paymentDate, paymentMethod, idempotencyKey, createdById: user.userId, treasuryBoxId: input.treasuryBoxId ?? null }),
       createdById: user.userId,
     });

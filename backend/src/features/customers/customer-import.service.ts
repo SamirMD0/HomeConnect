@@ -1489,7 +1489,8 @@ export class CustomerImportService {
                     payment.id,
                     input,
                     actor,
-                    scope
+                    scope,
+                    { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
                   );
                 else
                   await InstallmentPlansService.recordPlanPaymentInTransaction(
@@ -1497,7 +1498,8 @@ export class CustomerImportService {
                     payment.id,
                     input,
                     actor,
-                    scope
+                    scope,
+                    { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
                   );
               }
               await tx.activityLog.create({
@@ -1748,7 +1750,8 @@ export class CustomerImportService {
                 obligation.id,
                 input,
                 actor,
-                scope
+                scope,
+                { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
               );
             else
               await InstallmentPlansService.recordPlanPaymentInTransaction(
@@ -1756,7 +1759,8 @@ export class CustomerImportService {
                 obligation.id,
                 input,
                 actor,
-                scope
+                scope,
+                { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
               );
             settledTotal = settledTotal.plus(
               toBaseAmount(

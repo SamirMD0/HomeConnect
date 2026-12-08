@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../features/financial/domain/business-date';
 import type { ReturnSalesOrderInput } from '../features/sales/sales-orders/sales-orders.validator';
 import { branchFixture } from './branch-fixture';
+import { deleteTreasuryRowsFor, fundTestCustody } from './treasury-cleanup';
 
 export const FIXTURE_PASSWORD = 'correct-password';
 
@@ -35,6 +36,11 @@ export class ReturnPolicyFixture {
     })) });
     const branchId = await branchFixture(this.db);
     await this.db.userBranchAccess.createMany({ data: [this.accountant, this.employee].map(actor => ({ userId: actor.userId, branchId, grantedById: this.admin.userId })) });
+    // Phase 3A: cash refunds leave the processing user's custody, so each fixture user starts with synthetic cash.
+    for (const actor of [this.admin, this.accountant, this.employee]) {
+      await fundTestCustody({ branchId, userId: actor.userId, amount: '100000' });
+      await fundTestCustody({ branchId, userId: actor.userId, amount: '10000000000', currency: 'LBP' });
+    }
     await this.db.customer.create({ data: { branchId, id: this.customerId, name: 'Policy Customer', phone: `rp-${this.customerId}`, createdBy: this.admin.userId } });
     const settings = { returnWindowDays: 14, accountantReturnMaxUsd: limits.perReturn ?? '200', accountantDailyReturnMaxUsd: limits.daily ?? '500' };
     await this.db.businessSettings.upsert({ where: { id: 'primary' }, create: { id: 'primary', ...settings }, update: settings });
@@ -121,6 +127,7 @@ export class ReturnPolicyFixture {
     await this.db.customer.deleteMany({ where: { id: this.customerId } });
     await this.db.adminVerificationLog.deleteMany({ where: { userId: { in: users } } });
     await this.db.userBranchAccess.deleteMany({ where: { userId: { in: users } } });
+    await deleteTreasuryRowsFor(this.db, { userIds: users });
     await this.db.user.deleteMany({ where: { id: { in: users } } });
   }
 }

@@ -101,6 +101,7 @@ export interface ListInstallmentPlansParams {
 
 export interface CreateInstallmentPlanPaymentData {
   treasuryBoxId?: string;
+  treasuryExcludedReason?: string | null;
   idempotencyFingerprint?: string | null;
   customerId: string;
   totalAmount: Decimal;

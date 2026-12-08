@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { SupplierPayablesService } from './supplier-payables.service';
 import { SupplierPurchasesService } from '../purchases/supplier-purchases.service';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
 const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(db)] });
 
 
@@ -74,6 +75,8 @@ describeDb('supplier payable database invariants', () => {
       await db.supplier.delete({ where: { id: supplierId } });
       await db.taxProfile.delete({ where: { id: taxProfileId } });
       await db.taxRate.delete({ where: { id: taxRateId } });
+      await deleteTreasuryRowsFor(db, { userIds: [userId] });
+      await db.adminVerificationLog.deleteMany({ where: { userId } });
       await db.user.delete({ where: { id: userId } });
     }
   }, 30_000);

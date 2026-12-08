@@ -9,6 +9,7 @@ import { branchFixture } from '../../../test/branch-fixture';
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { readChanges } from '../sync-feed.service';
 import { applyAction, type ClaimedAction } from './worker-actions';
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
 
 const enabled = process.env.RUN_SYNC_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL);
 (enabled ? describe : describe.skip)('sync worker applies through real PC HTTP on a test database', () => {
@@ -40,6 +41,8 @@ const enabled = process.env.RUN_SYNC_DB_TESTS === '1' && isIsolatedTestDatabase(
     await prisma.payment.deleteMany({ where: { createdById: userId } });
     await prisma.debt.deleteMany({ where: { customerId } });
     await prisma.customer.deleteMany({ where: { id: customerId } });
+    await deleteTreasuryRowsFor(prisma, { userIds: [userId] });
+    await prisma.adminVerificationLog.deleteMany({ where: { userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
     await prisma.syncChange.deleteMany({ where: { entityId: { in: [supplierId, customerId, userId] } } });
     await prisma.$disconnect();

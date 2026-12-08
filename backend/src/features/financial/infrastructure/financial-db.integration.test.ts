@@ -8,6 +8,7 @@ import { businessDateToPrisma, prismaDateToBusinessDate } from '../domain/busine
 import { moneyToApiString, parseMoney, roundMoney } from '../domain/money';
 import { DebtsService } from '../debts/debts.service';
 import { SuppliersRepository } from '../../suppliers/suppliers/suppliers.repository';
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
 
 
 config({ path: 'backend/.env' });
@@ -156,7 +157,7 @@ describeDatabase('financial Prisma integration', () => {
       const paid = await DebtsService.recordDebtPayment(debt.id, {
         amount: '4500000', currency: Currency.LBP, paymentDate: '2026-02-28',
         paymentMethod: 'CASH', reference: null, notes: null, idempotencyKey: `currency-${userId}`,
-      }, { userId, role: Role.ADMIN }, { mode: 'all', branchIds: [await branchFixture(prisma)] });
+      }, { userId, role: Role.ADMIN }, { mode: 'single', branchIds: [await branchFixture(prisma)] });
 
       // INV-18: the balance function consumed the USD obligation-side amount.
       expect(paid.remainingBalance).toBe('950.00');
@@ -211,6 +212,7 @@ describeDatabase('financial Prisma integration', () => {
       await prisma.exchangeRate.deleteMany({ where: { createdById: userId } });
       await prisma.supplier.deleteMany({ where: { id: supplierId } });
       await prisma.customer.deleteMany({ where: { id: customerId } });
+      await deleteTreasuryRowsFor(prisma, { userIds: [userId] });
       await prisma.user.deleteMany({ where: { id: userId } });
       await prisma.$disconnect();
     }

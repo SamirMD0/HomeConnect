@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../../app';
 import { insertMigrationRow } from '../../test/branch-migration-fixture';
 import { isIsolatedTestDatabase } from '../../test/database';
+import { deleteTreasuryRowsFor } from '../../test/treasury-cleanup';
 
 const enabled =
   process.env.RUN_FINANCIAL_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL);
@@ -662,6 +663,7 @@ describe.runIf(enabled)('Phase 3B financial and sales branch isolation (real dat
       await db.adminVerificationLog.deleteMany({ where: { userId: { in: [admin, employee] } } });
       await db.activityLog.deleteMany({ where: { userId: { in: [admin, employee] } } });
       await db.userBranchAccess.deleteMany({ where: { branchId: branch } });
+      await deleteTreasuryRowsFor(db, { branchIds: [a, b], userIds: [admin, employee] });
       await db.branch.deleteMany({ where: { id: branch } });
       await db.user.deleteMany({ where: { id: { in: [admin, employee] } } });
       if (createdSettings) await db.businessSettings.delete({ where: { id: 'primary' } });

@@ -4,6 +4,83 @@ Base: develop `80520794`; isolated branch `feature/phase-3a-treasury` in `D:\Use
 
 Owner clarifications are recorded in the spec: staff may record today-only debt/plan payments, corrections remain admin-only; zero is allowed only for OPENING vouchers; historical payment/supplier-payment exclusions survive corrections and replacements, with actual cash corrections requiring explicit admin adjustment.
 
+## Step 10 — Final gate and review handoff
+
+Step 9 commit: `341328ed`. Finished by Claude after Codex ran out of usage. Product behaviour changed only where this branch had broken it (the customer-import exclusion below). Everything else is test-fixture work that older suites needed once treasury existed.
+
+### Exact totals (all on this tree, after every fix)
+
+| Gate | Result |
+|---|---|
+| Plain `npm test` (DATABASE_URL and RELAY_DATABASE_URL unset) | 532 files: 475 passed, 57 skipped (database-gated), 0 failed. 4,617 tests: 3,906 passed, 711 skipped, 0 failed. |
+| `npm run test:ci` in throwaway Docker PostgreSQL 16 | 532 files passed of 532; 4,617 tests passed of 4,617; 0 failed, 0 skipped files, 0 skipped tests. `assert-zero-skips`: "CI gate passed". Duration 957 s. |
+| CI setup steps in workflow order | `prisma migrate deploy`, relay createdb/generate/migrate/typecheck, server declaration emit, `npm run typecheck` (frontend + backend + relay), `npm run lint`: all exit 0. |
+| Phone tests (`Mobile Scanner`, `npm test`) | 74 files passed of 74; 550 tests passed of 550. |
+| Type checks | frontend, backend and relay (via `npm run typecheck`, exit 0); `typecheck:electron` exit 0; phone `tsc --noEmit` exit 0. |
+
+CI container: `hc-phase3a-ci`, image `postgres:16` already present, published on `127.0.0.1:55432` only, data on tmpfs, no volume or folder mount. Password generated per run into the shell environment, passed to Docker by name only, never printed or written. Both URLs were checked before running: `127.0.0.1:55432/homeconnect_ci_phase4_phase5_phase6` and `127.0.0.1:55432/homeconnect_relay_ci`; the relay database was created inside the container. APPDATA pointed at a temporary scratch folder whose `backup-settings.json` was written and read back with `automaticBackupsEnabled=false`. Phone sync stays off because `sync_worker_state.enabled` defaults to false and nothing seeds it. Each run removed the container in an exit trap; it was confirmed absent afterwards. No other container, image or volume was touched, and no connection was made to port 5433 or to any homeconnect database outside the container. The real `Documents\HomeConnect Backups` folder has no file written today.
+
+### Dependencies
+
+The partial physical node_modules copies (root and phone) were replaced by clean `npm ci` installs in this worktree: root 889 packages including the Prisma engine postinstall, phone 1,169 packages. Before each install, the old tree was checked for junctions (none). No link to the main checkout, and no manifest or lockfile change. A fresh install also needs `npm run relay:generate` before the plain test run, exactly as CI does; without it 5 relay files fail to import `.prisma/relay-client`.
+
+### Failures fixed in this step
+
+The first full `test:ci` run failed 167 tests in 29 files; the phone run failed 3 tests in 1 file. Each cause came from this branch, and none of the affected suites failed on `80520794`, where none of these treasury rules exist.
+
+1. **Customer re-import could no longer lower a balance (product bug).** When a trial balance shows a smaller debt, the import records OTHER payments through the debt and installment-plan payment writers. Treasury refuses an OTHER receipt without an admin-chosen box, so every lower-balance re-import, missing-customer settle and staging import threw. The spec already says customer imports are excluded; only the deposit path carried `CUSTOMER_IMPORT`. Fix: `recordDebtPaymentInTransaction` and `recordPlanPaymentInTransaction` take an internal `options.treasuryExcludedReason`. This option is not in the API schema and not in the idempotency fingerprint. The four import call sites pass `'CUSTOMER_IMPORT'`, so those payments are stored as excluded and post no voucher, like import deposits.
+2. **Leaked branch broke every later suite.** Branch delete now hits `cash_boxes_branchId_fkey`, because custody boxes and vouchers are created during the test. In `branch-financial-scope`, that left an extra active branch, and `branchFixture` then refused to run ("Expected one active fixture branch"): 46 cascading failures. New helper `backend/src/test/treasury-cleanup.ts › deleteTreasuryRowsFor()` deletes treasury rows for owned branches and users: closes, shortages, entries, reversal vouchers first, then vouchers, keepers, boxes and sequences. A surviving shared box keeps its cached balance recomputed from remaining entries, so the ledger checks stay true. It now runs before branch or user deletion in 15 suites and in `ReturnPolicyFixture.cleanup()`.
+3. **Unfunded cash refunds.** The owner rule "staff refund cash only from cash they hold" also applies to admins without a chosen box. Older return suites build sales directly, so the refunding user held nothing. `fundTestCustody()` posts a `TEST_FUNDING` cash receipt into that user's custody, the convention the treasury suites already use. It is applied in `ReturnPolicyFixture.setup()` (USD and LBP), `branch-stock-writers` (both branches and the `staff()` helper), `saved-cost` and `sales-returns`.
+4. **All scope is now read-only for money.** Seven older suites wrote money with `{ mode: 'all', branchIds: [fixture] }`, which `treasuryWriteBranch` refuses by design. Their fixture scopes now use `mode: 'single'` for the same branch.
+5. **Fresh branch grant for staff receipts.** `sale-overrides` employee had no branch grant; treasury rechecks the recording user's current grant. The fixture grants it and removes it in cleanup.
+6. **Extra audit rows.** Treasury current-admin checks write `AdminVerificationLog` rows, so three older cleanups now delete them before deleting their users.
+7. **Phone parity and permission test.** `sales.test.ts` evaluates the desktop payment request, which now references `staffDate`, `todayAsBusinessDate` and `treasuryBoxId`; the test supplies the admin context. Its permission row still said only ADMIN records payments; it now follows the 2026-12-07 owner decision (EMPLOYEE and ACCOUNTANT may record).
+
+Kept from Codex's uncommitted work: `package.json` adds `RUN_TREASURY_DB_TESTS=1` to `test:ci`. Without it, the seven treasury database suites and the treasury migration suite skip, and `assert-zero-skips` fails the gate. Not kept: seven frontend snapshot files whose only change was CRLF to LF (git showed no content difference); they are restored to their committed form.
+
+### Money-writer map
+
+Voucher prefixes: RV receipt, PV payment, TV transfer, AV opening/adjustment, XV reversal. All treasury suites live in `backend/src/features/treasury/` unless noted.
+
+| Money writer (entry point) | Voucher it creates | Destination | Proving test |
+|---|---|---|---|
+| Debt payment — `DebtsRepository.createPayment` → `receivePayment` | RV | Cash → recorder's custody; card/transfer/CHECK → currency bank; OTHER → admin-chosen box | `treasury-payments-db` "rejects staff backdates but permits an admin backdate", "routes real card/OTHER receipts…", "routes customer CHECK receipts to the branch bank once…" |
+| Installment-plan payment — `InstallmentPlansRepository.createPayment` | RV | as above | `treasury-payments-db` same cases (plan variants), "applies a real employee cloud action once…" |
+| Counter-sale receipt — `PaymentsRepository.createCounterReceipt` | RV | recorder's custody | `treasury-payments-db` "posts both simultaneous counter sales to the same custody…" |
+| Prepaid deposit | RV | recorder's custody | `treasury-payments-db` "posts a prepaid deposit in the same transaction as its obligation" |
+| Customer payment void — `PaymentsService` → `reverseSource` | XV | original box, or explicit funded admin box after handover | `treasury-corrections-db` "voids after handover only from an explicit funded admin box…" |
+| Same-ID correction / amount reissue — `reverseSource` + `receivePayment` | XV + RV (new revision) | original route; today if date closed | `treasury-corrections-db` "reverses and reposts same-ID corrections and amount reissues…"; `treasury-close-db` "posts later payment corrections on today…" |
+| Historical payment correction / replacement | none (exclusion copied) | — | `treasury-corrections-db` "keeps historical sources and their replacement payment excluded" |
+| Installment reallocation | none | — | `treasury-corrections-db` "reallocates an installment payment without moving cash or adding a voucher" |
+| Cash refund — `SalesReturnsService` → `TreasuryService.refund` | PV | refunder's own custody (cash on hand required) or admin-chosen branch cash | `treasury-corrections-db` "refuses an unfunded staff refund, then posts a funded one…", "lets an approving admin choose the branch box…" |
+| Return reversal — `reverseRefund` | RV into reversing admin's custody if recovered; otherwise a StaffShortage for the refund payer, no voucher | — | `treasury-corrections-db` "assigns unrecovered cash to the staff refund payer…" |
+| Supplier payout — `SupplierTransactionsRepository` → `supplierPayment` | PV | admin custody/branch cash; bank for transfer/cheque | `treasury-corrections-db` "posts supplier edits, removal and restore once…" |
+| Supplier purchase settled portion | PV | chosen bank | `treasury-corrections-db` "posts the settled portion of a supplier purchase to the chosen bank…" |
+| Supplier edit / currency move | XV + PV | original or re-selected box | `treasury-corrections-db` "moves a supplier payment between currencies…", "allows one concurrent supplier edit…", "rolls a failed supplier correction back…" |
+| Supplier remove / restore | XV / PV | restore uses original selected box | `treasury-corrections-db` "restores a supplier payout from its original selected box" |
+| Opening count — `openBox` | AV (OPENING, zero allowed) | counted box | `treasury-handover-db` "opens once by reconciling expected cash to the count, including zero difference", "makes two opening counts compete…" |
+| Adjustment — `adjustBox` | AV (ADJUSTMENT) | chosen box | `treasury-handover-db` "posts signed, reasoned adjustments once…" |
+| Handover — `transfer` (custody → branch) | TV PENDING; POSTED on confirm, REJECTED on reject | branch cash | `treasury-handover-db` "reserves a handover without moving it…", "rejects with a reason…", "makes confirm and reject compete…" |
+| Admin instant transfer | TV POSTED | branch cash ↔ bank | `treasury-handover-db` "posts admin branch-bank transfers immediately…" |
+| Daily close — `closeDay` | AV only for a non-zero difference, plus StaffShortage on a shortage | counted box | `treasury-close-db` "closes an exact custody count without a zero adjustment…", "assigns a branch shortage to the current keeper…" |
+| Shortage settlement — `settleShortage` | RV | receiving admin's custody (or bank/OTHER route) | `treasury-api-db` "settles a scoped shortage once…" |
+| Branch creation — `seedBranchBoxes` | none; three unopened boxes | — | `treasury-api-db` "seeds exactly three unopened boxes atomically…" |
+| Customer import deposit and balance-decrease payments | none (`CUSTOMER_IMPORT`) | — | `treasury-reports-db` "shows historical and import exclusions…"; `customers/customer-import-db` (all 49 pass under test:ci) |
+| Core posting primitive — `postTreasuryVoucher` | numbering, entries, CAS balance | — | `treasury-db` (8 cases) and `treasury-money.test.ts` (exact money) |
+
+### Owner decisions applied
+
+- **Zero openings:** only an OPENING voucher may be zero; every other voucher amount is positive (database check plus `treasury-handover-db` zero-difference opening).
+- **Historical exclusion including replacements:** pre-treasury Payment, CashRefund and SupplierTransaction rows are marked HISTORICAL; void, correction, reissue and restore copy the exclusion to replacements. Any real cash change needs an explicit admin adjustment. Customer imports are excluded the same way, now including re-import balance payments.
+- **CHECK payments to BANK boxes:** customer CHECK receipts route to the branch's bank box in that currency (additive migration `20261207100100_customer_check_treasury`); a missing bank is refused. Cheque clearing stays out of scope.
+- **Staff today-only payments:** employees and accountants may record debt and plan payments (desktop, phone LAN and cloud) into their own custody, dated today in the business timezone only. Admins keep date choice. Voids, corrections, reissues and reallocations stay admin-only.
+
+### Branch summary
+
+Ten commits on `feature/phase-3a-treasury` from `develop` `80520794`. Two additive migrations: `20261207100000_treasury` and `20261207100100_customer_check_treasury`. Screenshots in `screenshots/`: 01 box list, 02 my cash and pending, 03 daily close and shortage, 04 printed voucher, plus the 320 px RTL review. No live database, shop PC, push, merge, release or phone update. Structural `graphify update .` rebuilt the local graph (15,784 nodes).
+
+Open for the planning review: the customer-import exclusion is the one product change made in this step. It follows the spec's exclusion rule, but the owner should know that lower balances from the old system post no voucher.
+
 ## Step 9 — Desktop treasury and destinations
 
 Step 8 commit: `18719b69`. Added scoped Funds box navigation/badge, balances with native currencies and clearly labelled current-rate USD valuation, box cards, My cash, pending handovers, date-filtered paginated statements, printable vouchers, count/open/adjust/transfer dialogs, keeper and box settings, staff shortage settlement, close history and period movements. Existing cash-flow now includes saved-rate treasury reconciliation with visible historical exclusions and posting-date differences. Staff controls omit admin adjustments, settings and shortages; All branches is read-only. Queries include current user, role and scope, and discard failed data.

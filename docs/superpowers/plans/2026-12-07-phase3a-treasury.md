@@ -120,8 +120,8 @@ Files: new `frontend/src/features/treasury/` components/API/hooks/types, treasur
 
 Files: package test:ci flags for treasury DB opt-in, `docs/reviews/phase3a/` evidence/report, plan progress.
 
-- [ ] Plain `npm test` with database URLs/RUN_* absent, no failures. Run serially with other expensive gates idle.
-- [ ] Full CI only in new `hc-phase3a-ci`, PostgreSQL 16 on loopback 55432 or 55433, tmpfs only, random memory-only credentials. Stop if the name exists; use existing image only. Validate both exact CI database URLs and follow workflow setup order.
-- [ ] `npm run test:ci` must pass with zero skips. Remove only the randomly labelled owned container in finally and confirm absent, including failure paths. Investigate suspected older failures on `80520794` before claiming baseline.
-- [ ] Phone tests and frontend/backend/relay/phone typechecks. Local structural `graphify update .`. Commit the final handoff and confirm a clean worktree.
-- [ ] Report ten commits, migrations/files, complete money-writer/voucher/test mapping, exact totals, four screenshots, skills/download sources, unsettled decisions and no live DB/push/merge/release/phone update.
+- [x] Plain `npm test` with database URLs/RUN_* absent, no failures. Run serially with other expensive gates idle.
+- [x] Full CI only in new `hc-phase3a-ci`, PostgreSQL 16 on loopback 55432 or 55433, tmpfs only, random memory-only credentials. Stop if the name exists; use existing image only. Validate both exact CI database URLs and follow workflow setup order.
+- [x] `npm run test:ci` must pass with zero skips. Remove only the randomly labelled owned container in finally and confirm absent, including failure paths. Investigate suspected older failures on `80520794` before claiming baseline.
+- [x] Phone tests and frontend/backend/relay/phone typechecks. Local structural `graphify update .`. Commit the final handoff and confirm a clean worktree.
+- [x] Report ten commits, migrations/files, complete money-writer/voucher/test mapping, exact totals, four screenshots, skills/download sources, unsettled decisions and no live DB/push/merge/release/phone update.

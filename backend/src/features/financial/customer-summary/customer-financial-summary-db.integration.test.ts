@@ -6,7 +6,8 @@ import { prisma } from '../../../lib/prisma';
 import { DebtsService } from '../debts/debts.service';
 import { InstallmentPlansService } from '../installment-plans/installment-plans.service';
 import { CustomerFinancialSummaryService } from './customer-financial-summary.service';
-const phase3bScope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(prisma)] });
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
+const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
 
 const runSummaryDbTests = process.env.RUN_PHASE6_CUSTOMER_SUMMARY_DB_TESTS === '1';
@@ -165,6 +166,7 @@ describeSummaryDb('customer financial summary database flow', () => {
       await prisma.installmentPlan.deleteMany({ where: { id: { in: planIds } } });
       await prisma.debt.deleteMany({ where: { id: { in: debtIds } } });
       await prisma.customer.deleteMany({ where: { id: customerId } });
+      await deleteTreasuryRowsFor(prisma, { userIds: [adminId] });
       await prisma.user.deleteMany({ where: { id: adminId } });
       await prisma.$disconnect();
     }

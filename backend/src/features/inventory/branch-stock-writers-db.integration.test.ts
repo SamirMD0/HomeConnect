@@ -17,6 +17,7 @@ import { BranchStockService } from './branch-stock.service';
 import { SupplierReceivingsService } from './receiving/supplier-receivings.service';
 import { ProductImportService } from '../service/products/product-import.service';
 import { SupplierPurchasesService } from '../suppliers/purchases/supplier-purchases.service';
+import { fundTestCustody } from '../../test/treasury-cleanup';
 
 const database = process.env.RUN_BRANCH_STOCK_DB_TESTS === '1' ? describe : describe.skip;
 const db = new PrismaClient();
@@ -31,6 +32,8 @@ database('branch provenance through document stock writers', () => {
     assertPhase2aDatabase();
     await db.user.create({ data: { id: fx.admin.userId, username: fx.admin.userId, password: 'unused', fullName: 'Document fixture admin', role: 'ADMIN' } });
     await db.branch.createMany({ data: [a, b].map((id) => ({ id, code: id, name: `Document branch ${id}`, createdById: fx.admin.userId })) });
+    // Phase 3A: cash refunds now leave the processing user's custody, so give the fixture admin synthetic cash in both branches.
+    for (const branchId of [a, b]) await fundTestCustody({ branchId, userId: fx.admin.userId, amount: '100000' });
     await db.businessSettings.upsert({ where: { id: 'primary' }, create: { id: 'primary', returnWindowDays: 14 }, update: {} });
   }, 30_000);
 
@@ -252,6 +255,7 @@ database('branch provenance through document stock writers', () => {
     const userId = randomUUID(), password = randomUUID();
     await db.user.create({ data: { id: userId, username: userId, password: await bcrypt.hash(password, 4), fullName: `Legacy ${role}`, role } });
     await db.userBranchAccess.createMany({ data: branchIds.map(branchId => ({ userId, branchId, grantedById: fx.admin.userId })) });
+    for (const branchId of branchIds) await fundTestCustody({ branchId, userId, amount: '100000' });
     return { actor: { userId, role }, password };
   }
 
