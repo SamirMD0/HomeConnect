@@ -149,7 +149,8 @@ describe('desktop payload parity', () => {
           ts.isCallExpression(node) && node.expression.getText() === 'recordPayment.mutateAsync'
             ? node.arguments[0]
             : undefined,
-        { values: form, canonicalMoneyInput, idempotencyKey: key }
+        // Phase 3A: compare with the admin desktop request (free date, no box chosen); staff dates are enforced server-side.
+        { values: form, canonicalMoneyInput, idempotencyKey: key, staffDate: false, todayAsBusinessDate: () => form.paymentDate, treasuryBoxId: undefined }
       );
       expect(buildPaymentPayload(form, key)).toEqual(expected);
       expect(buildPaymentPayload(form, key)).toMatchInlineSnapshot(`
@@ -352,7 +353,8 @@ describe('permissions and receipt document', () => {
     (role) => {
       expect(can('orders.create', { role })).toBe(role !== 'UNKNOWN');
       expect(can('customers.create', { role })).toBe(role !== 'UNKNOWN');
-      expect(can('payments.create', { role })).toBe(role === 'ADMIN');
+      // Phase 3A owner decision (2026-12-07): employees and accountants may record payments.
+      expect(can('payments.create', { role })).toBe(role !== 'UNKNOWN');
       expect(can('payments.create', null)).toBe(false);
     }
   );

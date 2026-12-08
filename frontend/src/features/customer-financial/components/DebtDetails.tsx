@@ -10,6 +10,7 @@ import { RecentPaymentsList } from './RecentPaymentsList';
 interface DebtDetailsProps {
   debtId: string | null;
   canMutate?: boolean;
+  canRecord?: boolean;
   onEditDebt?: (debt: DebtDetail) => void;
   onRecordPayment?: (debt: DebtDetail) => void;
   onCancelDebt?: (debt: DebtDetail) => void;
@@ -20,6 +21,7 @@ interface DebtDetailsProps {
 export const DebtDetails: React.FC<DebtDetailsProps> = ({
   debtId,
   canMutate = false,
+  canRecord = canMutate,
   onEditDebt,
   onRecordPayment,
   onCancelDebt,
@@ -52,9 +54,9 @@ export const DebtDetails: React.FC<DebtDetailsProps> = ({
           <FinancialStatusBadge type="debt" status={debt.calculatedStatus} />
         </div>
         <p className="text-sm text-slate-500">Created {formatDateTime(debt.createdAt)} by {debt.createdBy.name}</p>
-        {canMutate && (
+        {(canMutate || canRecord) && (
           <div className="mt-4 flex flex-wrap gap-2">
-            {onEditDebt && (
+            {canMutate && onEditDebt && (
               <button
                 type="button"
                 onClick={() => onEditDebt(debt)}
@@ -63,7 +65,7 @@ export const DebtDetails: React.FC<DebtDetailsProps> = ({
                 Edit
               </button>
             )}
-            {canRecordDebtPayment(debt.calculatedStatus) && onRecordPayment && (
+            {canRecord && canRecordDebtPayment(debt.calculatedStatus) && onRecordPayment && (
               <button
                 type="button"
                 onClick={() => onRecordPayment(debt)}
@@ -72,7 +74,7 @@ export const DebtDetails: React.FC<DebtDetailsProps> = ({
                 Record payment
               </button>
             )}
-            {onCancelDebt && canCancelDebt(debt.calculatedStatus, debt.totalPaid, debt.kind) && (
+            {canMutate && onCancelDebt && canCancelDebt(debt.calculatedStatus, debt.totalPaid, debt.kind) && (
               <button
                 type="button"
                 onClick={() => onCancelDebt(debt)}

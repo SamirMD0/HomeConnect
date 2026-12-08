@@ -9,6 +9,7 @@ const authState = vi.hoisted(() => ({ role: 'ADMIN' as NavigationRole, fullName:
 vi.stubGlobal('__APP_VERSION__', '0.0.0');
 
 const bills = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../features/treasury/hooks', () => ({ useTreasuryBadge: () => 0 }));
 vi.mock('../features/suppliers/hooks/useUnlinkedBillsCount', () => ({ useUnlinkedBillsCount: () => bills.count }));
 
 const returnsWaiting = vi.hoisted(() => ({ count: 0 }));

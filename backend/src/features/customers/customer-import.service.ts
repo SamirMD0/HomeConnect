@@ -1489,7 +1489,8 @@ export class CustomerImportService {
                     payment.id,
                     input,
                     actor,
-                    scope
+                    scope,
+                    { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
                   );
                 else
                   await InstallmentPlansService.recordPlanPaymentInTransaction(
@@ -1497,7 +1498,8 @@ export class CustomerImportService {
                     payment.id,
                     input,
                     actor,
-                    scope
+                    scope,
+                    { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
                   );
               }
               await tx.activityLog.create({
@@ -1660,6 +1662,7 @@ export class CustomerImportService {
             await PrepaidRepository.createForDebt(tx, { debtId: deposit.id });
             // Real money the customer handed over: a cash payment, held as a deposit.
             const payment = await DebtsRepository.createPayment(tx, {
+              treasuryExcludedReason: 'CUSTOMER_IMPORT',
               customerId,
               totalAmount: amount,
               currency: row.currency,
@@ -1747,7 +1750,8 @@ export class CustomerImportService {
                 obligation.id,
                 input,
                 actor,
-                scope
+                scope,
+                { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
               );
             else
               await InstallmentPlansService.recordPlanPaymentInTransaction(
@@ -1755,7 +1759,8 @@ export class CustomerImportService {
                 obligation.id,
                 input,
                 actor,
-                scope
+                scope,
+                { treasuryExcludedReason: 'CUSTOMER_IMPORT' }
               );
             settledTotal = settledTotal.plus(
               toBaseAmount(

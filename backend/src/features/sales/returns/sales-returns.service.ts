@@ -1,4 +1,6 @@
+import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { BranchStockService } from '../../inventory/branch-stock.service';
+import { TreasuryService } from '../../treasury/treasury.service';
 import { allocateSavedCost, currentCostShare, unitCostForDisplay, type CostBasis } from '../../inventory/inventory-cost';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -98,7 +100,8 @@ export class SalesReturnsService {
     user: SalesMutationUser,
     context: SalesRequestContext = {}, scope: BranchScope
   ) {
-    writeBranch(scope);
+    if (input.refundMethod === 'CASH_OUT') treasuryWriteBranch(scope);
+    else writeBranch(scope);
     assertSalesAdmin(user);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     if (!idempotencyKey) throw new ValidationError('Idempotency key is required');
@@ -395,6 +398,7 @@ export async function postReturn(
       reason: input.reason,
     } });
     settlementReference = cashRefund.id;
+    await TreasuryService.refund(tx, cashRefund, returnDate, input.treasuryBoxId);
   } else if (input.refundMethod === SalesReturnRefundMethod.STORE_CREDIT) {
     const credit = await tx.customerCredit.create({ data: {
       branchId: header.branchId,
@@ -717,6 +721,7 @@ export function returnFingerprint(salesOrderId: string, input: ReturnSalesOrderI
     returnDeliveryFee: input.returnDeliveryFee,
     refundMethod: input.refundMethod,
     reason: input.reason.trim(),
+    ...(input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId } : {}),
     overrideReturnWindow: input.overrideReturnWindow,
     windowOverrideReason: input.windowOverrideReason?.trim() || null,
   });

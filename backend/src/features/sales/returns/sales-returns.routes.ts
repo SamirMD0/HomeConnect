@@ -21,6 +21,7 @@ const reason = userTextSchema({ field: 'Reason', min: 5, max: 1000 });
 const accountPassword = ignoredAccountPassword;
 const requestListSchema = z.object({ status: z.nativeEnum(SalesReturnRequestStatus).optional() });
 const approveSchema = z.object({
+  treasuryBoxId: databaseUuidSchema().optional(),
   accountPassword,
   reason: reason.optional(),
   windowOverrideReason: reason.optional(),

@@ -21,6 +21,9 @@ import { EditDebtDialog } from './EditDebtDialog';
 import { EditInstallmentPlanDialog } from './EditInstallmentPlanDialog';
 import { ReallocatePaymentDialog } from './ReallocatePaymentDialog';
 import { VoidPaymentDialog } from './VoidPaymentDialog';
+import { canRecordCustomerPayment } from '../utils/financial-auth';
+import { RecordDebtPaymentDialog } from './RecordDebtPaymentDialog';
+import { RecordPlanPaymentDialog } from './RecordPlanPaymentDialog';
 
 const { authHookMock, debtDetailHookMock, planDetailHookMock, summaryHookMock } = vi.hoisted(() => ({
   authHookMock: vi.fn(),
@@ -282,6 +285,43 @@ describe('customer financial profile components', () => {
     expect(html).toContain('Next due');
     expect(html).not.toContain('Deposits held');
     expect(html).toContain('2 items past due date');
+  });
+
+  it('lets staff record from invoice and plan lists while keeping corrections hidden', () => {
+    const invoice = renderToStaticMarkup(<CustomerDebtsList debts={summary.debts} onOpenDebt={() => undefined} canRecord canMutate={false} onRecordPayment={() => undefined} onEditDebt={() => undefined} onCancelDebt={() => undefined} />);
+    const plan = renderToStaticMarkup(<InstallmentPlansList plans={summary.installmentPlans} onOpenPlan={() => undefined} canRecord canMutate={false} onRecordPayment={() => undefined} onCancelPlan={() => undefined} />);
+    for (const html of [invoice, plan]) {
+      expect(html).toContain('>Payment</button>');
+      expect(html).not.toMatch(/>Edit<|>Cancel<|>Delete/);
+    }
+  });
+
+  it.each(['EMPLOYEE', 'ACCOUNTANT'])('offers recording but no corrections in %s detail views', role => {
+    expect(canRecordCustomerPayment(role)).toBe(true);
+    expect(canRecordCustomerPayment('UNKNOWN')).toBe(false);
+    debtDetailHookMock.mockReturnValue({ data: { ...summary.debts[0], payments: [] }, isLoading: false });
+    planDetailHookMock.mockReturnValue({ data: { ...summary.installmentPlans[0], payments: [], schedule: [] }, isLoading: false });
+    const noop = () => undefined;
+    const views = [<DebtDetails debtId="debt-1" canRecord canMutate={false} onRecordPayment={noop} onEditDebt={noop} onCancelDebt={noop} />, <InstallmentPlanDetails planId="plan-1" canRecord canMutate={false} onRecordPayment={noop} onEditPlan={noop} onCancelPlan={noop} />];
+    for (const view of views) {
+      const html = renderToStaticMarkup(view);
+      expect(html).toContain('Record payment');
+      expect(html).not.toMatch(/>Edit<|>Delete|Reallocate|Void payment/);
+    }
+  });
+
+  it('explains and locks staff payment dates while leaving the admin date editable', () => {
+    for (const role of ['EMPLOYEE', 'ACCOUNTANT', 'ADMIN']) {
+      authHookMock.mockReturnValue({ user: { role } });
+      for (const dialog of [<RecordDebtPaymentDialog customerId="customer-1" debt={summary.debts[0]} onSuccess={() => undefined} />, <RecordPlanPaymentDialog customerId="customer-1" plan={summary.installmentPlans[0]} onSuccess={() => undefined} />]) {
+        const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>{dialog}</QueryClientProvider>);
+        if (role === 'ADMIN') expect(html).not.toContain('readOnly');
+        else {
+          expect(html).toMatch(/<input(?=[^>]*name="paymentDate")(?=[^>]*readOnly)[^>]*>/);
+          expect(html).toContain('today in the business timezone');
+        }
+      }
+    }
   });
 
   it('renders next due same-date items and the empty state', () => {

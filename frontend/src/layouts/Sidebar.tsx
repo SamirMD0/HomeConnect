@@ -7,6 +7,7 @@ import { NAVIGATION, isItemVisible, isPathActive, type NavigationItem } from './
 import { UpdateChip } from '../features/updates/UpdateChip';
 import { useReturnsWaitingCount } from '../features/sales-orders/hooks/useReturnsWaitingCount';
 import { useUnlinkedBillsCount } from '../features/suppliers/hooks/useUnlinkedBillsCount';
+import { useTreasuryBadge } from '../features/treasury/hooks';
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -27,9 +28,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
   const role = user?.role;
   const unlinkedBills = useUnlinkedBillsCount();
   const returnsWaiting = useReturnsWaitingCount();
+  const treasuryBadge = useTreasuryBadge();
   const badges: Partial<Record<string, { count: number; label: string }>> = {
     suppliers: { count: unlinkedBills, label: `unlinked bill${unlinkedBills === 1 ? '' : 's'}` },
     returns: { count: returnsWaiting, label: `return${returnsWaiting === 1 ? '' : 's'} waiting` },
+    treasury: { count: treasuryBadge, label: 'pending handovers and unclosed days / تسليمات معلقة وأيام غير مقفلة' },
   };
   const toggleLabel = collapsed ? 'Expand navigation' : 'Collapse navigation';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;

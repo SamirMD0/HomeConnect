@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { SalesOrdersService } from './sales-orders.service';
 import { addSalesOrderItemSchema, createSalesOrderSchema } from './sales-orders.validator';
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
 
 const describeDb = process.env.RUN_SALES_FULFILLMENT_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL) ? describe : describe.skip;
 const db = new PrismaClient();
@@ -16,7 +17,7 @@ let productId: string;
 let customerId: string;
 let taxRateId: string;
 let taxProfileId: string;
-const scope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(db)] });
+const scope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(db)] });
 const admin = () => ({ userId: adminId, role: 'ADMIN' });
 const employee = () => ({ userId: employeeId, role: 'EMPLOYEE' });
 
@@ -35,6 +36,8 @@ describeDb('admin-only price and exchange-rate overrides (finding #8)', () => {
       { id: adminId, username: `override-admin-${adminId}`, fullName: 'Override Admin', password: 'unused', role: 'ADMIN' },
       { id: employeeId, username: `override-employee-${employeeId}`, fullName: 'Override Employee', password: 'unused', role: 'EMPLOYEE' },
     ] });
+    // Phase 3A: counter receipts recheck the recording user's current branch grant.
+    await db.userBranchAccess.create({ data: { userId: employeeId, branchId: await branchFixture(db), grantedById: adminId } });
     await db.customer.create({ data: { branchId: await branchFixture(db), id: customerId, name: 'Override Customer', phone: `ovr-${customerId}`, createdBy: adminId } });
     await db.taxRate.create({ data: { id: taxRateId, code: `OVR_${taxRateId}`, name: 'Override 0%', nameAr: 'اختبار', ratePercent: '0.000', effectiveFrom: new Date('2020-01-01'), createdById: adminId } });
     await db.taxProfile.create({ data: { id: taxProfileId, code: `OVR_${taxProfileId}`, name: 'Override VAT', nameAr: 'اختبار', taxRateId } });
@@ -51,6 +54,8 @@ describeDb('admin-only price and exchange-rate overrides (finding #8)', () => {
     await db.customer.deleteMany({ where: { id: customerId } });
     await db.taxProfile.deleteMany({ where: { id: taxProfileId } });
     await db.taxRate.deleteMany({ where: { id: taxRateId } });
+    await deleteTreasuryRowsFor(db, { userIds: users });
+    await db.userBranchAccess.deleteMany({ where: { userId: { in: users } } });
     await db.user.deleteMany({ where: { id: { in: users } } });
   }, 30_000);
   afterAll(() => db.$disconnect());

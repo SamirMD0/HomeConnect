@@ -29,6 +29,8 @@ export interface ManualLineInput {
 export type SupplierPurchaseLineInput = ExistingProductLineInput | NewProductLineInput | ManualLineInput;
 
 export interface CreateSupplierPurchaseInput {
+  paymentMethod?: 'CASH_USD' | 'CASH_LBP' | 'BANK_TRANSFER' | 'CHEQUE';
+  treasuryBoxId?: string;
   idempotencyKey?: string | null;
   receiptNumber?: string | null;
   transactionDate: string;

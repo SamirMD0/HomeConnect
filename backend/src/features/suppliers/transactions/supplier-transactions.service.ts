@@ -1,3 +1,5 @@
+import { TreasuryService } from '../../treasury/treasury.service';
+import { treasuryAdmin, treasuryActor, treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { prisma } from '../../../lib/prisma';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
@@ -17,7 +19,8 @@ import { CreateSupplierTransactionInput, SupplierLedgerQueryInput, SupplierTrans
 
 export class SupplierTransactionsService {
   static async create(supplierId: string, input: CreateSupplierTransactionInput, user: SupplierMutationUser, context: SupplierRequestContext, scope: BranchScope) {
-    writeBranch(scope);
+    if (input.type === 'SUPPLIER_PAYMENT') treasuryWriteBranch(scope);
+    else writeBranch(scope);
     assertSupplierAdmin(user);
     const currency = input.currency ?? Currency.USD;
     const amount = assertPositiveMoney(input.amount, currency);
@@ -26,7 +29,7 @@ export class SupplierTransactionsService {
     return runFinancialTransaction(async (tx) => {
       if (input.idempotencyKey) {
         const previous = await tx.supplierTransaction.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: supplierTransactionInclude });
-        if (previous) return replaySupplierPayment(previous, supplierId, input, user.userId, scope);
+        if (previous) return replaySupplierPayment(previous, supplierId, input, user.userId, scope, tx);
       }
       const supplier = await SuppliersRepository.findById(supplierId, tx);
       if (!supplier) throw new NotFoundError('Supplier not found');
@@ -35,7 +38,7 @@ export class SupplierTransactionsService {
       if (!supplier.isActive) throw new AppError('Archived suppliers cannot receive new transactions', 409, 'SUPPLIER_ARCHIVED');
       await validateReceivingLink(supplierId, input, tx);
       const exchangeRate = await ExchangeRatesService.snapshotFor(currency, transactionDate, tx);
-      const transaction = await SupplierTransactionsRepository.create({ ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}), supplierId, supplierReceivingId: input.supplierReceivingId ?? null, type: input.type, direction, paymentMethod: input.paymentMethod ?? null, amount, currency, exchangeRate, baseAmount: toBaseAmount(amount, currency, exchangeRate, Prisma.Decimal.ROUND_HALF_UP), transactionDate, dueDate: input.dueDate ? businessDateToPrisma(input.dueDate) : null, description: input.description, reference: input.reference ?? null, notes: input.notes ?? null, createdById: user.userId }, tx);
+      const transaction = await SupplierTransactionsRepository.create({ ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}), supplierId, supplierReceivingId: input.supplierReceivingId ?? null, type: input.type, direction, paymentMethod: input.paymentMethod ?? null, treasuryBoxId: input.treasuryBoxId, amount, currency, exchangeRate, baseAmount: toBaseAmount(amount, currency, exchangeRate, Prisma.Decimal.ROUND_HALF_UP), transactionDate, dueDate: input.dueDate ? businessDateToPrisma(input.dueDate) : null, description: input.description, reference: input.reference ?? null, notes: input.notes ?? null, createdById: user.userId }, tx);
       const actor = await loadActor(user.userId, tx);
       await writeSupplierAudit({ recordType: SupplierAuditRecordType.SUPPLIER_TRANSACTION, recordId: transaction.id, supplierId, supplierTransactionId: transaction.id, action: SupplierAuditAction.CREATE, changedById: user.userId, changedByName: actor.fullName, changedByUsername: actor.username, reason: 'Supplier transaction created', beforeValues: {}, afterValues: supplierTransactionSnapshot(transaction), requestId: context.requestId, ipAddress: context.ipAddress }, tx);
       return serializeTransaction(transaction);
@@ -68,17 +71,33 @@ export class SupplierTransactionsService {
     return { summary: { ...summary, supplierCount, basis: 'filtered' as const }, items: result.items.map(serializeTransaction), pagination: { page: query.page, pageSize: query.pageSize, total: result.total, totalPages: Math.ceil(result.total / query.pageSize) } };
   }
 
-  static async update(id: string, input: UpdateSupplierTransactionInput, user: SupplierMutationUser, context: SupplierRequestContext) {
+  static async update(id: string, input: UpdateSupplierTransactionInput, user: SupplierMutationUser, context: SupplierRequestContext, scope?: BranchScope) {
     assertSupplierAdmin(user);
-    const fields = Object.keys(input).filter((f) => !['reason','accountPassword'].includes(f) && input[f as keyof UpdateSupplierTransactionInput] !== undefined);
+    const fields = Object.keys(input).filter((f) => !['reason','accountPassword','expectedRevision'].includes(f) && input[f as keyof UpdateSupplierTransactionInput] !== undefined);
     if (!fields.length) throw new ValidationError('At least one transaction field is required');
+    const expectedRevision = input.expectedRevision ?? (await SupplierTransactionsRepository.findById(id))?.treasuryRevision;
     return runFinancialTransaction(async (tx) => {
       const existing = await requiredTransaction(id, tx);
+      if (scope) {
+        await assertRecordInScope('supplierTransaction', id, scope, tx);
+        if (existing.type === 'SUPPLIER_PAYMENT' || input.type === 'SUPPLIER_PAYMENT') treasuryWriteBranch(scope);
+      }
       if (existing.status === SupplierTransactionStatus.REMOVED) throw new AppError('Restore the transaction before editing it', 409, 'SUPPLIER_TRANSACTION_REMOVED');
+      await treasuryActor(tx, user.userId, existing.branchId);
+      await treasuryAdmin(tx, user.userId, 'EDIT_SUPPLIER_TRANSACTION', id);
+      const changed = await tx.supplierTransaction.updateMany({ where: { id, treasuryRevision: expectedRevision ?? -1 }, data: { treasuryRevision: { increment: 1 } } });
+      if (changed.count !== 1) throw new AppError('This supplier transaction changed. Refresh before editing again.', 409, 'SUPPLIER_TRANSACTION_VERSION_CONFLICT');
+      const reversal = existing.type === 'SUPPLIER_PAYMENT' ? await TreasuryService.reverseSource(tx, { sourceType: 'SUPPLIER_PAYMENT', sourceId: id, sourceRevision: existing.treasuryRevision, branchId: existing.branchId, userId: user.userId, reason: input.reason, boxId: input.reversalBoxId, excluded: Boolean(existing.treasuryExcludedReason) }) : null;
       const type = input.type ?? existing.type;
       const requestedDirection = input.direction ?? (type === 'SUPPLIER_ADJUSTMENT' ? existing.direction : undefined);
       const data: Prisma.SupplierTransactionUncheckedUpdateInput = { updatedById: user.userId, type, direction: resolveSupplierDirection(type, requestedDirection) };
-      if (input.amount !== undefined) data.amount = assertPositiveMoney(input.amount);
+      const currency = input.currency ?? existing.currency;
+      if (type !== 'SUPPLIER_PAYMENT' && (input.currency !== undefined || input.paymentMethod !== undefined)) throw new ValidationError('Currency and payment method edits are only supported for supplier payments');
+      const amount = assertPositiveMoney(input.amount ?? existing.amount.toFixed(2), currency);
+      const effectiveAt = input.transactionDate ? businessDateToPrisma(input.transactionDate) : existing.transactionDate;
+      const exchangeRate = currency !== existing.currency || input.transactionDate !== undefined ? await ExchangeRatesService.snapshotFor(currency, effectiveAt, tx) : existing.exchangeRate;
+      Object.assign(data, { amount, currency, exchangeRate, baseAmount: toBaseAmount(amount, currency, exchangeRate, Prisma.Decimal.ROUND_HALF_UP) });
+      if (input.paymentMethod !== undefined) data.paymentMethod = input.paymentMethod;
       if (input.transactionDate !== undefined) data.transactionDate = businessDateToPrisma(input.transactionDate);
       if (input.dueDate !== undefined) data.dueDate = input.dueDate === null ? null : businessDateToPrisma(input.dueDate);
       if (input.description !== undefined) data.description = input.description;
@@ -86,22 +105,38 @@ export class SupplierTransactionsService {
       if (input.notes !== undefined) data.notes = input.notes;
       const beforeBalance = await supplierBalance(existing.supplierId, tx);
       const updated = await SupplierTransactionsRepository.update(id, data, tx);
+      const previousBox = currency === existing.currency && updated.paymentMethod === existing.paymentMethod ? reversal?.toBoxId ?? undefined : undefined;
+      await TreasuryService.supplierPayment(tx, updated, { userId: user.userId, boxId: input.treasuryBoxId ?? previousBox, currentDate: true });
       const afterBalance = await supplierBalance(existing.supplierId, tx);
       await auditChange(existing, updated, fields, SupplierAuditAction.UPDATE, input.reason, user.userId, context, tx, beforeBalance, afterBalance);
       return serializeTransaction(updated);
     });
   }
 
-  static remove(id: string, input: SupplierTransactionActionInput, user: SupplierMutationUser, context: SupplierRequestContext) { return this.setStatus(id, SupplierTransactionStatus.REMOVED, SupplierAuditAction.REMOVE, input, user, context); }
-  static restore(id: string, input: SupplierTransactionActionInput, user: SupplierMutationUser, context: SupplierRequestContext) { return this.setStatus(id, SupplierTransactionStatus.ACTIVE, SupplierAuditAction.RESTORE_TRANSACTION, input, user, context); }
+  static remove(id: string, input: SupplierTransactionActionInput, user: SupplierMutationUser, context: SupplierRequestContext, scope?: BranchScope) { return this.setStatus(id, SupplierTransactionStatus.REMOVED, SupplierAuditAction.REMOVE, input, user, context, scope); }
+  static restore(id: string, input: SupplierTransactionActionInput, user: SupplierMutationUser, context: SupplierRequestContext, scope?: BranchScope) { return this.setStatus(id, SupplierTransactionStatus.ACTIVE, SupplierAuditAction.RESTORE_TRANSACTION, input, user, context, scope); }
 
-  private static async setStatus(id: string, status: SupplierTransactionStatus, action: SupplierAuditAction, input: SupplierTransactionActionInput, user: SupplierMutationUser, context: SupplierRequestContext) {
+  private static async setStatus(id: string, status: SupplierTransactionStatus, action: SupplierAuditAction, input: SupplierTransactionActionInput, user: SupplierMutationUser, context: SupplierRequestContext, scope?: BranchScope) {
     assertSupplierAdmin(user);
+    const expectedRevision = (await SupplierTransactionsRepository.findById(id))?.treasuryRevision;
     return runFinancialTransaction(async (tx) => {
       const existing = await requiredTransaction(id, tx);
       if (existing.status === status) throw new AppError(`Transaction is already ${status.toLowerCase()}`, 409, 'SUPPLIER_TRANSACTION_STATE_CONFLICT');
+      if (scope) {
+        await assertRecordInScope('supplierTransaction', id, scope, tx);
+        if (existing.type === 'SUPPLIER_PAYMENT') treasuryWriteBranch(scope);
+      }
+      await treasuryActor(tx, user.userId, existing.branchId);
+      await treasuryAdmin(tx, user.userId, 'CHANGE_SUPPLIER_TRANSACTION_STATUS', id);
+      const changed = await tx.supplierTransaction.updateMany({ where: { id, treasuryRevision: expectedRevision ?? -1 }, data: { treasuryRevision: { increment: 1 } } });
+      if (changed.count !== 1) throw new AppError('This supplier transaction changed. Refresh and retry.', 409, 'SUPPLIER_TRANSACTION_VERSION_CONFLICT');
+      if (status === 'REMOVED' && existing.type === 'SUPPLIER_PAYMENT') await TreasuryService.reverseSource(tx, { sourceType: 'SUPPLIER_PAYMENT', sourceId: id, sourceRevision: existing.treasuryRevision, branchId: existing.branchId, userId: user.userId, reason: input.reason, boxId: input.treasuryBoxId, excluded: Boolean(existing.treasuryExcludedReason) });
       const beforeBalance = await supplierBalance(existing.supplierId, tx);
       const updated = await SupplierTransactionsRepository.update(id, status === SupplierTransactionStatus.REMOVED ? { status, removedAt: new Date(), removedById: user.userId, removedReason: input.reason, updatedById: user.userId } : { status, removedAt: null, removedById: null, removedReason: null, updatedById: user.userId }, tx);
+      if (status === 'ACTIVE' && updated.type === 'SUPPLIER_PAYMENT' && !updated.treasuryExcludedReason) {
+        const previous = await tx.treasuryVoucher.findFirst({ where: { sourceType: 'SUPPLIER_PAYMENT', sourceId: id, type: 'PAYMENT' }, orderBy: { sourceRevision: 'desc' } });
+        await TreasuryService.supplierPayment(tx, updated, { userId: user.userId, boxId: input.treasuryBoxId ?? previous?.fromBoxId ?? undefined, currentDate: true });
+      }
       const afterBalance = await supplierBalance(existing.supplierId, tx);
       await auditChange(existing, updated, ['status','removedAt','removedReason'], action, input.reason, user.userId, context, tx, beforeBalance, afterBalance);
       return serializeTransaction(updated);
@@ -143,7 +178,7 @@ function serializeTransaction(t: NonNullable<Awaited<ReturnType<typeof SupplierT
   };
 }
 
-function replaySupplierPayment(previous: NonNullable<Awaited<ReturnType<typeof SupplierTransactionsRepository.findById>>>, supplierId: string, input: CreateSupplierTransactionInput, userId: string, scope: BranchScope) {
+async function replaySupplierPayment(previous: NonNullable<Awaited<ReturnType<typeof SupplierTransactionsRepository.findById>>>, supplierId: string, input: CreateSupplierTransactionInput, userId: string, scope: BranchScope, tx?: Prisma.TransactionClient) {
   if (previous.supplierId !== supplierId || previous.createdById !== userId || !scope.branchIds.includes(previous.branchId) ||
     previous.type !== input.type || previous.currency !== (input.currency ?? 'USD') ||
     !previous.amount.equals(input.amount) || prismaDateToBusinessDate(previous.transactionDate) !== input.transactionDate ||
@@ -154,5 +189,7 @@ function replaySupplierPayment(previous: NonNullable<Awaited<ReturnType<typeof S
     (previous.dueDate ? prismaDateToBusinessDate(previous.dueDate) : null) !== (input.dueDate ?? null)) {
     throw new AppError('This payment identifier was already used for another transaction.', 409, 'IDEMPOTENCY_CONFLICT');
   }
+  const replay = (client: Prisma.TransactionClient) => TreasuryService.supplierPayment(client, previous, { boxId: input.treasuryBoxId });
+  if (tx) await replay(tx); else await runFinancialTransaction(replay);
   return serializeTransaction(previous);
 }

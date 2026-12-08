@@ -10,9 +10,10 @@ describe('financial authorization policy', () => {
     ).not.toThrow();
   });
 
-  it('rejects employees for financial mutations', () => {
-    expect(() =>
-      assertCanPerformFinancialMutation({ userId: 'employee-id', role: Role.EMPLOYEE }, 'record_payment')
-    ).toThrow(AuthorizationError);
+  it.each([Role.EMPLOYEE, Role.ACCOUNTANT])('allows %s to record but preserves admin-only financial changes', role => {
+    expect(() => assertCanPerformFinancialMutation({ userId: 'staff-id', role }, 'record_payment')).not.toThrow();
+    for (const action of ['create_debt', 'create_installment_plan', 'cancel_debt', 'cancel_installment_plan', 'void_payment'] as const) {
+      expect(() => assertCanPerformFinancialMutation({ userId: 'staff-id', role }, action)).toThrow(AuthorizationError);
+    }
   });
 });

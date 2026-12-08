@@ -26,4 +26,12 @@ describe('desktop-compatible mobile visibility', () => {
     expect(can('scan', null)).toBe(false);
     expect(can('supplierInvoices.write', undefined)).toBe(false);
   });
+  it.each(['ADMIN', 'ACCOUNTANT', 'EMPLOYEE'])('shows record payment for %s without granting supplier/settings rights', role => {
+    expect(can('payments.create', { role })).toBe(true);
+    expect(can('supplierPayments.write', { role })).toBe(role === 'ADMIN');
+    expect(can('settings.admin', { role })).toBe(role === 'ADMIN');
+  });
+  it.each(['MANAGER', 'CASHIER', ''])('does not give unknown role %s payment recording rights', role => {
+    expect(can('payments.create', { role })).toBe(false);
+  });
 });

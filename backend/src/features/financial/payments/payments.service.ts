@@ -1,3 +1,5 @@
+import { TreasuryService } from '../../treasury/treasury.service';
+import { treasuryWriteBranch, treasuryAdmin } from '../../treasury/treasury-policy';
 import { CollectionsService } from '../collections/collections.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
@@ -203,7 +205,7 @@ export class PaymentsService {
     input: VoidPaymentInput,
     user: AuthenticatedUser, scope: BranchScope
   ): Promise<PaymentCorrectionResult> {
-    writeBranch(scope);
+    treasuryWriteBranch(scope);
     await assertRecordInScope('payment', paymentId, scope);
     assertFinancialAdmin(user);
 
@@ -218,6 +220,7 @@ export class PaymentsService {
         throw new NotFoundError('Payment not found');
       }
       await assertPaymentReferencesInScope(payment, scope, tx);
+      await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
       this.assertPaymentNotUsedForReturn(payment);
       if (payment.salesOrderId) throw new ValidationError('Counter receipts require an audited sale correction; standalone void is not supported');
 
@@ -230,6 +233,7 @@ export class PaymentsService {
       const beforeValues = this.toPaymentAuditValues(payment);
       const affected = this.getAffectedTargets(payment);
       const voidedAt = new Date();
+      await TreasuryService.reverseSource(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision, branchId: payment.branchId, userId: user.userId, reason: input.reason, boxId: input.treasuryBoxId, excluded: Boolean(payment.treasuryExcludedReason) });
       const voidedPayment = await PaymentsRepository.voidPayment(tx, paymentId, {
         voidedAt,
         voidedById: user.userId,
@@ -280,7 +284,7 @@ export class PaymentsService {
     input: CorrectPaymentInput,
     user: AuthenticatedUser, scope: BranchScope
   ): Promise<PaymentCorrectionResult> {
-    writeBranch(scope);
+    treasuryWriteBranch(scope);
     await assertRecordInScope('payment', paymentId, scope);
     assertFinancialAdmin(user);
 
@@ -298,6 +302,7 @@ export class PaymentsService {
         throw new NotFoundError('Payment not found');
       }
       await assertPaymentReferencesInScope(payment, scope, tx);
+      await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
       if (payment.voidedAt) {
         throw new ValidationError('Voided payments cannot be corrected');
       }
@@ -312,12 +317,15 @@ export class PaymentsService {
       }
 
       const beforeValues = this.toPaymentAuditValues(payment);
+      await TreasuryService.reverseSource(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision, branchId: payment.branchId, userId: user.userId, reason: input.reason, boxId: input.reversalBoxId, excluded: Boolean(payment.treasuryExcludedReason) });
       const updatedPayment = await PaymentsRepository.updatePaymentDetails(tx, paymentId, {
         paymentDate: businessDateToPrisma(paymentDate),
+        treasuryRevision: (payment.treasuryRevision ?? 0) + 1,
         paymentMethod: input.paymentMethod,
         reference: input.reference ?? null,
         notes: input.notes ?? null,
       });
+      await TreasuryService.receivePayment(tx, updatedPayment, { boxId: input.treasuryBoxId, enforceStaffDate: false, correctingUserId: user.userId });
       const paymentDateChanged = prismaDateToBusinessDate(payment.paymentDate) !== paymentDate;
 
       await writeFinancialCorrectionAudit(
@@ -358,7 +366,7 @@ export class PaymentsService {
     input: ReallocatePaymentInput,
     user: AuthenticatedUser, scope: BranchScope
   ): Promise<PaymentCorrectionResult> {
-    writeBranch(scope);
+    treasuryWriteBranch(scope);
     await assertRecordInScope('payment', paymentId, scope);
     for (const allocation of input.allocations) {
       await assertRecordInScope('installment', allocation.installmentId, scope);
@@ -382,6 +390,7 @@ export class PaymentsService {
         throw new NotFoundError('Payment not found');
       }
       await assertPaymentReferencesInScope(payment, scope, tx);
+      await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
       if (payment.voidedAt) {
         throw new ValidationError('Voided payments cannot be reallocated');
       }
@@ -497,6 +506,7 @@ export class PaymentsService {
       voidedById: correctedById,
     });
 
+    await TreasuryService.reverseSource(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision, branchId: payment.branchId, userId: correctedById, reason: input.reason, boxId: input.reversalBoxId, excluded: Boolean(payment.treasuryExcludedReason) });
     await PaymentsRepository.voidPayment(tx, payment.id, {
       voidedAt,
       voidedById: correctedById,
@@ -524,7 +534,10 @@ export class PaymentsService {
       reference: input.reference ?? null,
       notes: input.notes ?? null,
       createdById: correctedById,
+      treasuryExcludedReason: payment.treasuryExcludedReason,
     });
+
+    await TreasuryService.receivePayment(tx, replacement, { boxId: input.treasuryBoxId, enforceStaffDate: false, correctingUserId: correctedById });
 
     if (affected.debtIds.length === 1 && affected.planIds.length === 0) {
       const debtId = affected.debtIds[0];

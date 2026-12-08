@@ -19,6 +19,7 @@ import { DebtsService } from '../../financial/debts/debts.service';
 import { StockTransfersService } from '../../stock-transfers/stock-transfers.service';
 import { InstallmentPlansService } from '../../financial/installment-plans/installment-plans.service';
 import { inventoryCostChecks } from '../../maintenance/invariants/inventory-cost-invariants';
+import { fundTestCustody } from '../../../test/treasury-cleanup';
 
 const admin = {userId: randomUUID(), role: 'ADMIN'};
 const branchId = randomUUID();
@@ -63,6 +64,8 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     expect(['/homeconnect_test_phase2b', '/homeconnect_ci_phase4_phase5_phase6']).toContain(url.pathname);
     await db.user.create({data: {id: admin.userId, username: admin.userId, password: 'unused', fullName: 'Saved cost test admin', role: 'ADMIN'}});
     await db.branch.create({data: {id: branchId, code: branchId, name: 'Saved cost test branch ' + branchId, createdById: admin.userId}});
+    // Phase 3A: cash refunds now leave the processing user's custody, so give the test admin synthetic cash.
+    await fundTestCustody({branchId, userId: admin.userId, amount: '1000000'});
     await db.businessSettings.upsert({where: {id: 'primary'}, create: {id: 'primary', returnWindowDays: 14}, update: {}});
   });
   afterAll(async () => {

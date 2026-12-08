@@ -1,3 +1,4 @@
+import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { purchaseCostUsd } from '../../inventory/inventory-cost';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -70,6 +71,7 @@ export class SupplierPurchasesService {
     context: SupplierRequestContext, scope: BranchScope
   ) {
     BranchStockService.writeBranch(scope);
+    if (Number(input.paidAmount ?? '0') > 0) treasuryWriteBranch(scope);
     assertSupplierAdmin(user);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     const receiptNumber = input.receiptNumber ?? null;
@@ -94,7 +96,7 @@ export class SupplierPurchasesService {
               input,
               idempotencyKey,
               user.userId,
-              tx
+              tx, Boolean(jsonObject(existingPurchase.audits[0]?.afterValues).treasuryTracked || input.paymentMethod || input.treasuryBoxId)
             ),
           });
           return serializeIdempotentPurchase(existingPurchase);
@@ -226,6 +228,8 @@ export class SupplierPurchasesService {
           type: SupplierTransactionType.SUPPLIER_PAYMENT,
           direction: SupplierTransactionDirection.DECREASE_OWED,
           amount: paid,
+          paymentMethod: input.paymentMethod ?? (currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD'),
+          treasuryBoxId: input.treasuryBoxId,
           currency,
           exchangeRate,
           baseAmount: toBaseAmount(paid, currency, exchangeRate, Decimal.ROUND_HALF_UP),
@@ -285,6 +289,9 @@ export class SupplierPurchasesService {
           stockLineCount: stockLines.length,
           quickAddedProducts: quickAddCount,
           paidAmount: moneyToApiString(paid, currency),
+          treasuryTracked: true,
+          paymentMethod: paid.greaterThan(ZERO_MONEY) ? input.paymentMethod ?? (currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD') : null,
+          treasuryBoxId: paid.greaterThan(ZERO_MONEY) ? input.treasuryBoxId ?? null : null,
           paymentReference: paid.greaterThan(ZERO_MONEY) ? input.paymentReference ?? null : null,
           remainingOwed: moneyToApiString(subtractMoney(amount, paid, currency), currency),
         },
@@ -553,7 +560,8 @@ async function createIncomingPurchaseFingerprint(
   input: CreateSupplierPurchaseInput,
   idempotencyKey: string,
   createdById: string,
-  tx: Prisma.TransactionClient
+  tx: Prisma.TransactionClient,
+  includeTreasury = true
 ): Promise<string> {
   const currency = input.currency ?? Currency.USD;
   const lines = [];
@@ -624,6 +632,7 @@ async function createIncomingPurchaseFingerprint(
     amountOverride: Boolean(input.amountOverride),
     amountOverrideReason: input.amountOverride ? input.amountOverrideReason ?? null : null,
     paidAmount: moneyToApiString(paidAmount, currency),
+    ...(includeTreasury ? { paymentMethod: paidAmount.greaterThan(ZERO_MONEY) ? input.paymentMethod ?? (currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD') : null, treasuryBoxId: paidAmount.greaterThan(ZERO_MONEY) ? input.treasuryBoxId ?? null : null } : {}),
     paymentReference: paidAmount.greaterThan(ZERO_MONEY) ? input.paymentReference ?? null : null,
     lines,
     idempotencyKey,
@@ -691,6 +700,7 @@ function createExistingPurchaseFingerprint(
     amountOverride: purchase.amountOverride,
     amountOverrideReason: purchase.amountOverrideReason,
     paidAmount: typeof auditValues.paidAmount === 'string' ? auditValues.paidAmount : moneyToApiString(ZERO_MONEY, currency),
+    ...(auditValues.treasuryTracked || incoming.paymentMethod || incoming.treasuryBoxId ? { paymentMethod: auditValues.paymentMethod ?? (Number(auditValues.paidAmount ?? '0') > 0 ? currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD' : null), treasuryBoxId: auditValues.treasuryBoxId ?? null } : {}),
     paymentReference: typeof auditValues.paymentReference === 'string' ? auditValues.paymentReference : null,
     lines,
     idempotencyKey: purchase.idempotencyKey,

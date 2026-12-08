@@ -8,6 +8,7 @@ import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/d
 import { SalesOrdersService } from './sales-orders.service';
 import { DebtsService } from '../../financial/debts/debts.service';
 import { InventoryService } from '../../inventory/inventory.service';
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
 
 const describeDatabase = process.env.RUN_SALES_FULFILLMENT_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL)
   ? describe
@@ -110,6 +111,7 @@ async function cleanupCancelFixture(fixture: Fixture) {
   await prisma.product.deleteMany({ where: { id: fixture.productId } });
   await prisma.customer.deleteMany({ where: { id: fixture.customerId } });
   await prisma.adminVerificationLog.deleteMany({ where: { userId: { in: [fixture.userId, fixture.employeeId] } } });
+  await deleteTreasuryRowsFor(prisma, { userIds: [fixture.userId, fixture.employeeId] });
   await prisma.user.deleteMany({ where: { id: { in: [fixture.userId, fixture.employeeId] } } });
 }
 

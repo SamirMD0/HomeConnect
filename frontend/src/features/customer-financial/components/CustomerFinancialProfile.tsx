@@ -12,7 +12,7 @@ import {
   InstallmentPlanSummaryItem,
   RecentFinancialPayment,
 } from '../types/customer-financial.types';
-import { isFinancialAdmin } from '../utils/financial-auth';
+import { isFinancialAdmin, canRecordCustomerPayment } from '../utils/financial-auth';
 import { AddFinancialObligationDialog } from './AddFinancialObligationDialog';
 import { CancelDebtDialog } from './CancelDebtDialog';
 import { CancelInstallmentPlanDialog } from './CancelInstallmentPlanDialog';
@@ -103,6 +103,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
     if (!month && data?.businessDate) setMonth(data.businessDate.slice(0, 7));
   }, [data?.businessDate, month]);
   const canMutateFinancialRecords = isFinancialAdmin(user?.role);
+  const canRecordPayments = canRecordCustomerPayment(user?.role);
 
   if (isLoading) {
     return <FinancialLoadingState />;
@@ -204,6 +205,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onOpenPlan={setSelectedPlanId}
             onEditDebt={setDebtForEdit}
             canMutate={canMutateFinancialRecords}
+            canRecord={canRecordPayments}
             onRecordDebtPayment={setDebtForPayment}
             onCancelDebt={setDebtForCancellation}
             onRecordPlanPayment={setPlanForPayment}
@@ -236,6 +238,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
         <DebtDetails
           debtId={selectedDebtId}
           canMutate={canMutateFinancialRecords}
+          canRecord={canRecordPayments}
           onEditDebt={(debt) => {
             setSelectedDebtId(null);
             setDebtForEdit(debt);
@@ -271,6 +274,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
         <InstallmentPlanDetails
           planId={selectedPlanId}
           canMutate={canMutateFinancialRecords}
+          canRecord={canRecordPayments}
           onEditPlan={(plan) => {
             setSelectedPlanId(null);
             setPlanForEdit(plan);
@@ -404,6 +408,7 @@ interface FinancialTabPanelProps {
   onOpenDebt: (debtId: string) => void;
   onOpenPlan: (planId: string) => void;
   canMutate: boolean;
+  canRecord: boolean;
   onRecordDebtPayment: (debt: DebtSummaryItem) => void;
   onCancelDebt: (debt: DebtSummaryItem) => void;
   onEditDebt: (debt: DebtSummaryItem) => void;
@@ -420,6 +425,7 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
   onOpenDebt,
   onOpenPlan,
   canMutate,
+  canRecord,
   onRecordDebtPayment,
   onCancelDebt,
   onEditDebt,
@@ -437,6 +443,7 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
         debts={data.debts.filter((debt) => debt.kind !== 'PREPAID_PURCHASE')}
         onOpenDebt={onOpenDebt}
         canMutate={canMutate}
+        canRecord={canRecord}
         onRecordPayment={onRecordDebtPayment}
         onCancelDebt={onCancelDebt}
         onEditDebt={onEditDebt}
@@ -454,6 +461,7 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
         plans={data.installmentPlans}
         onOpenPlan={onOpenPlan}
         canMutate={canMutate}
+        canRecord={canRecord}
         onRecordPayment={onRecordPlanPayment}
         onCancelPlan={onCancelPlan}
       />

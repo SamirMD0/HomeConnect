@@ -250,7 +250,7 @@ describe('debt routes', () => {
         paymentMethod: 'CASH',
       });
 
-    expect(employeePaymentResponse.status).toBe(403);
+    expect(employeePaymentResponse.status).toBe(201);
 
     const cancelResponse = await request(app)
       .post(`/api/v1/debts/${debtId}/cancel`)

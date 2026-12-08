@@ -10,6 +10,15 @@ const STATUS = {
   HAS_EXCEPTIONS: { label: 'To check / للمراجعة', className: 'bg-amber-50 text-amber-900' },
 } as const;
 const CHECK_LABELS: Record<string, string> = {
+  TREASURY_BOX_EQUALS_ENTRIES: 'Box balances match their entries / أرصدة الصناديق تطابق حركاتها',
+  TREASURY_VOUCHER_ENTRIES: 'Vouchers match their entries and sources / السندات تطابق حركاتها ومصادرها',
+  TREASURY_CUSTOMER_PAYMENT_LIFECYCLE: 'Customer receipts and reversals match payments / سندات القبض والعكس تطابق دفعات الزبائن',
+  TREASURY_CASH_REFUND_VOUCHERS: 'Cash refunds have matching vouchers / الردود النقدية لها سندات مطابقة',
+  TREASURY_SUPPLIER_PAYMENT_LIFECYCLE: 'Supplier payouts and reversals match their records / سندات دفع الموردين وعكسها تطابق سجلاتها',
+  TREASURY_OPENED_NEGATIVE_BOXES: 'Counted boxes respect their cash limits / الصناديق المعدودة تلتزم بحدود أرصدتها',
+  TREASURY_PENDING_HANDOVERS: 'Handovers awaiting a receiver / تسليمات بانتظار المستلم',
+  TREASURY_OPEN_SHORTAGES: 'Staff shortages awaiting settlement / نواقص العهدة بانتظار التسديد',
+  TREASURY_CUSTODY_BELOW_ZERO: 'Custody below zero — review / عهدة تحت الصفر — للمراجعة',
   INVENTORY_VALUE_EQUALS_LEDGER: 'Inventory value matches its history / قيمة المخزون تطابق سجلها',
   INVENTORY_AVERAGE_EQUALS_VALUE: 'Average cost matches inventory value / متوسط التكلفة يطابق قيمة المخزون',
   INVENTORY_VALUE_REQUIRES_QUANTITY: 'Inventory value has matching units / قيمة المخزون لها وحدات مطابقة',
@@ -26,6 +35,11 @@ const CHECK_LABELS: Record<string, string> = {
 };
 
 const FIELD_LABELS: Record<string, string> = {
+  balance: 'Box balance / رصيد الصندوق', entryBalance: 'Entries total / مجموع الحركات', amount: 'Amount / المبلغ',
+  ageHours: 'Age (hours) / العمر بالساعات', source: 'Source / المصدر', reason: 'Reason / السبب',
+  liveCount: 'Current vouchers / السندات الحالية', originalCount: 'Original vouchers / السندات الأصلية',
+  reversedCount: 'Reversed vouchers / السندات المعكوسة', matchingCount: 'Matching vouchers / السندات المطابقة',
+  entryCount: 'Entry count / عدد الحركات', voucherCount: 'Voucher count / عدد السندات',
   averageCostUsd: 'Average cost (USD) / متوسط التكلفة بالدولار', expectedAverageCostUsd: 'Expected average (USD) / المتوسط المتوقع بالدولار',
   inventoryValueUsd: 'Inventory value (USD) / قيمة المخزون بالدولار', expectedValueUsd: 'Expected value (USD) / القيمة المتوقعة بالدولار',
   costStartingValueUsd: 'Starting value (USD) / القيمة الافتتاحية بالدولار', movementCostUsd: 'Movement value (USD) / قيمة الحركات بالدولار',
@@ -104,6 +118,11 @@ function factText(key: string, value: unknown): string {
 /** The screen that shows the record. Debts, plans and credits open from their customer. */
 export function recordLink(row: Record<string, unknown>): { to: string; label: string } | null {
   const text = (key: string) => (typeof row[key] === 'string' && row[key] ? row[key] as string : null);
+  if (text('voucherId')) return { to: `/treasury/vouchers/${text('voucherId')}/print`, label: text('number') ?? 'Treasury voucher / سند صندوق' };
+  if (text('boxId')) return { to: `/treasury?boxId=${text('boxId')}`, label: text('name') ?? 'Funds box / الصندوق' };
+  if (text('paymentId')) return { to: `/payments/${text('paymentId')}/receipt`, label: 'Payment receipt / إيصال دفعة' };
+  if (text('transactionId')) return { to: text('supplierId') ? `/suppliers/${text('supplierId')}` : '/supplier-ledger', label: 'Supplier ledger / كشف المورد' };
+  if (text('shortageId')) return { to: '/treasury?tab=shortages', label: 'Staff shortage / نقص عهدة' };
   if (text('transferId')) return { to: `/inventory/transfers/${text('transferId')}`, label: text('number') ?? 'Transfer / تحويل' };
   if (text('returnId')) return {to: `/sales-returns/${text('returnId')}`, label: 'Sales return / مرتجع مبيعات'};
   if (text('orderId')) return { to: `/sales-orders/${text('orderId')}`, label: text('orderNumber') ?? 'Sale' };

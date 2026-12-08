@@ -1,5 +1,6 @@
 import { customerBranch, paymentBranch } from '../../branches/parent-branch';
 import { Currency, PaymentMethod, Prisma } from '@prisma/client';
+import { TreasuryService } from '../../treasury/treasury.service';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
@@ -102,6 +103,7 @@ export type PaymentWithDetails = Prisma.PaymentGetPayload<{ include: typeof paym
 export type PaymentReceiptRecord = Prisma.PaymentGetPayload<{ include: typeof paymentReceiptInclude }>;
 
 export interface CreateReplacementPaymentData {
+  treasuryExcludedReason?: string | null;
   customerId: string;
   totalAmount: Decimal;
   currency?: Currency;
@@ -119,7 +121,9 @@ export class PaymentsRepository {
     return tx.payment.findUnique({ where: { idempotencyKey } });
   }
   static async createCounterReceipt(tx: FinancialTransactionClient, data: Omit<Prisma.PaymentUncheckedCreateInput, 'branchId'>) {
-    return tx.payment.create({ data: { ...data, branchId: await paymentBranch(data, tx) } });
+    const payment = await tx.payment.create({ data: { ...data, branchId: await paymentBranch(data, tx) } });
+    await TreasuryService.receivePayment(tx, payment, { enforceStaffDate: false });
+    return payment;
   }
   static async findPaymentReceipt(paymentId: string): Promise<PaymentReceiptRecord | null> {
     return prisma.payment.findUnique({ where: { id: paymentId }, include: paymentReceiptInclude });
@@ -195,12 +199,17 @@ export class PaymentsRepository {
     tx: FinancialTransactionClient,
     paymentId: string,
     data: {
+      treasuryRevision?: number;
       paymentDate: Date;
       paymentMethod: PaymentMethod;
       reference?: string | null;
       notes?: string | null;
     }
   ) {
+    if (data.treasuryRevision !== undefined) {
+      const changed = await tx.payment.updateMany({ where: { id: paymentId, treasuryRevision: data.treasuryRevision - 1 }, data: { treasuryRevision: data.treasuryRevision } });
+      if (changed.count !== 1) throw new Prisma.PrismaClientKnownRequestError('Payment changed concurrently', { code: 'P2034', clientVersion: Prisma.prismaVersion.client });
+    }
     return tx.payment.update({
       where: { id: paymentId },
       data,

@@ -15,6 +15,7 @@ import {
   toApiLines, type PurchaseLineDraft,
 } from '../utils/supplier-purchase-form';
 import { PurchaseLineRow } from './PurchaseLineRow';
+import { DestinationField } from '../../treasury/DestinationField';
 
 interface Props {
   open: boolean;
@@ -46,6 +47,8 @@ const emptyForm = () => ({
 export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, onClose }) => {
   const idempotencyKeyRef = useRef(createClientIdempotencyKey('supplier-purchase'));
   const [form, setForm] = useState(emptyForm);
+  const [paymentMethod, setPaymentMethod] = useState<'CASH_USD' | 'BANK_TRANSFER' | 'CHEQUE'>('CASH_USD');
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
   const [lines, setLines] = useState<PurchaseLineDraft[]>(() => [emptyLine()]);
   /** Once the user writes their own description, stop overwriting it. */
   const [descriptionEdited, setDescriptionEdited] = useState(false);
@@ -89,6 +92,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
 
   const reset = () => {
     setForm(emptyForm());
+    setPaymentMethod('CASH_USD'); setTreasuryBoxId(undefined);
     setLines([emptyLine()]);
     setDescriptionEdited(false);
     idempotencyKeyRef.current = createClientIdempotencyKey('supplier-purchase');
@@ -114,6 +118,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
           amountOverrideReason: form.overrideEnabled ? form.amountOverrideReason.trim() : null,
           paidAmount: paidCents > 0n ? canonicalMoneyInput(paidAmount) : null,
           paymentReference: paidCents > 0n ? form.paymentReference.trim() || null : null,
+          ...(paidCents > 0n ? { paymentMethod, ...(treasuryBoxId ? { treasuryBoxId } : {}) } : {}),
           lines: toApiLines(lines),
         },
       });
@@ -264,6 +269,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
           </label>
         </div>}
 
+        {form.paymentStatus !== 'UNPAID' && <div className="space-y-3"><label className="block text-sm font-semibold">Payment method / طريقة الدفع<select className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-3" value={paymentMethod} onChange={e => { setPaymentMethod(e.target.value as typeof paymentMethod); setTreasuryBoxId(undefined); }}><option value="CASH_USD">Cash USD / نقد بالدولار</option><option value="BANK_TRANSFER">Bank transfer / تحويل مصرفي</option><option value="CHEQUE">Cheque / شيك</option></select></label><DestinationField direction="supplier" method={paymentMethod} value={treasuryBoxId} onChange={setTreasuryBoxId} /></div>}
         <dl className="grid gap-2 border-t border-slate-100 pt-3 text-sm sm:grid-cols-3">
           <div><dt className="text-xs text-slate-500">Bill total / إجمالي الفاتورة</dt><dd className="tabular-nums font-semibold text-slate-900">{total}</dd></div>
           <div><dt className="text-xs text-slate-500">Paid now / المدفوع الآن</dt><dd className="tabular-nums font-semibold text-slate-900">{paidCents > 0n ? paidAmount : '0.00'}</dd></div>

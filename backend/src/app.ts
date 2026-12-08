@@ -2,6 +2,7 @@ import { collectionsRoutes } from './features/financial/collections/collections.
 import { customerImportRoutes } from './features/customers/customer-import.routes';
 import { customerMergeRoutes } from './features/customers/customer-merge.routes';
 import { branchScopeMiddleware } from './middleware/branch-scope.middleware';
+import { treasuryRoutes } from './features/treasury/treasury.routes';
 import { customerParentGuard, supplierParentGuard, recordScopeGuard } from './middleware/branch-parent.middleware';
 import express from 'express';
 import cors from 'cors';
@@ -168,4 +169,5 @@ app.use('/api/v1/business-settings', requireAuth, businessSettingsRoutes);
 app.use('/api/v1/dashboard', requireAuth, branchScopeMiddleware, dashboardRoutes);
 
 // Global Error Handler
+app.use('/api/v1/treasury', requireAuth, branchScopeMiddleware, treasuryRoutes);
 app.use(errorHandler);

@@ -49,7 +49,7 @@ vi.mock('./sales-orders.repository', async (importOriginal) => {
 
 import { SalesOrdersService, serializeSalesOrder } from './sales-orders.service';
 import { createIdempotencyFingerprint } from '../../financial/infrastructure/idempotency';
-const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
+const phase3bScope = { mode: 'single' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
 vi.mock('../../branches/parent-branch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../branches/parent-branch')>()),
   assertRecordInScope: vi.fn().mockResolvedValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),

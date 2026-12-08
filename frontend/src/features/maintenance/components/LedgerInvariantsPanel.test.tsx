@@ -13,6 +13,13 @@ const check = (overrides: Partial<LedgerInvariantCheck> = {}): LedgerInvariantCh
 const report = (checks: LedgerInvariantCheck[]) => ({ available: true as const, checkedAt: '2026-12-03T08:00:00.000Z', failed: checks.filter((c) => c.status === 'FAILED').length, exceptions: checks.filter((c) => c.status === 'HAS_EXCEPTIONS').length, checks });
 
 describe('ledger invariants panel', () => {
+  it('names treasury diagnostics in both languages and links boxes and vouchers', () => {
+    const markup = html(<LedgerInvariantsResult report={report([check({ key: 'TREASURY_BOX_EQUALS_ENTRIES', status: 'FAILED', count: 1, rows: [{ boxId: 'box-1', balance: '100.00', entryBalance: '90.00' }] })])} />);
+    expect(markup).toContain('Box balances match their entries');
+    expect(markup).toContain('أرصدة الصناديق تطابق حركاتها');
+    expect(recordLink({ boxId: 'box-1' })?.to).toBe('/treasury?boxId=box-1');
+    expect(recordLink({ voucherId: 'voucher-1', number: 'RV-2026-000001' })?.to).toBe('/treasury/vouchers/voucher-1/print');
+  });
   beforeEach(() => { vi.mocked(useAuth).mockReturnValue({user: {role: 'ADMIN'}} as never); });
   it.each(['EMPLOYEE', 'ACCOUNTANT'])('shows no access and no cost data or run control to %s', role => {
     vi.mocked(useAuth).mockReturnValue({user: {role}} as never);

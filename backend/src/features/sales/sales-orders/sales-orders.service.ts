@@ -1,3 +1,4 @@
+import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
@@ -90,6 +91,7 @@ export class SalesOrdersService {
     }
     validateOrderDates(input.orderDate, input.deliveryDate);
     const currency = input.currency ?? Currency.USD;
+    if (compareMoney(input.paidAmount, ZERO_MONEY, currency) > 0) treasuryWriteBranch(scope);
     const key = normalizeIdempotencyKey(input.idempotencyKey);
     if (compareMoney(input.paidAmount, ZERO_MONEY, currency) > 0 && !key) throw new ValidationError('Idempotency key is required for a counter receipt');
     const fingerprint = createIdempotencyFingerprint({ input: { ...input, accountPassword: undefined }, userId: user.userId });
@@ -443,7 +445,7 @@ export class SalesOrdersService {
   static async changePayment(id: string, input: ChangeSalesOrderPaymentInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
     const key = normalizeIdempotencyKey(input.idempotencyKey);
     const fingerprint = createIdempotencyFingerprint({ orderId: id, input: { ...input, accountPassword: undefined }, userId: user.userId });
-    writeBranch(scope);
+    treasuryWriteBranch(scope);
     return runFinancialTransaction(async (tx) => {
       if (key) {
         const replay = await PaymentsRepository.findByIdempotencyKey(`counter-change:${key}`, tx);

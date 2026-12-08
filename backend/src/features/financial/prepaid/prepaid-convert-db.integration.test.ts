@@ -8,6 +8,7 @@ import { app } from '../../../app';
 import { prisma } from '../../../lib/prisma';
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { todayInBusinessTimezone } from '../index';
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
 
 const enabled =
   process.env.RUN_FINANCIAL_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL);
@@ -77,6 +78,7 @@ const installment = { mode: 'INSTALLMENT', startDate: '2030-01-15', installmentC
     await db.supplierTransaction.deleteMany({ where: { branchId: branch } });
     await db.supplier.deleteMany({ where: { branchId: branch } });
     await db.userBranchAccess.deleteMany({ where: { branchId: branch } });
+    await deleteTreasuryRowsFor(db, { branchIds: [branch], userIds: [owner, employee] });
     await db.branch.delete({ where: { id: branch } });
     await db.user.deleteMany({ where: { id: { in: [owner, employee] } } });
   });

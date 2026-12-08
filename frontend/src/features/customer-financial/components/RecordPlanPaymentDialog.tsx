@@ -1,4 +1,7 @@
-import React, { useRef, useState } from 'react';
+import { useAuth } from '../../../hooks/useAuth';
+import { isFinancialAdmin } from '../utils/financial-auth';
+import React, { useEffect, useRef, useState } from 'react';
+import { DestinationField } from '../../treasury/DestinationField';
 import { useBusyLock } from '../../updates/UpdateBusyContext';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -49,6 +52,8 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
   plan,
   onSuccess,
 }) => {
+  const { user } = useAuth();
+  const staffDate = !isFinancialAdmin(user?.role);
   const idempotencyKeyRef = useRef(createClientIdempotencyKey('plan-payment'));
   const recordPayment = useRecordInstallmentPlanPayment(customerId, plan.id);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -70,6 +75,9 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
     },
   });
   const amount = watch('amount');
+  const paymentMethod = watch('paymentMethod');
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
+  useEffect(() => setTreasuryBoxId(undefined), [paymentMethod]);
   useBusyLock('payment-in-progress', true, 'Payment in progress');
 
   const onSubmit = async (values: InstallmentPlanPaymentFormValues) => {
@@ -78,11 +86,12 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
       const idempotencyKey = idempotencyKeyRef.current;
       const result = await recordPayment.mutateAsync({
         amount: canonicalMoneyInput(values.amount),
-        paymentDate: values.paymentDate,
+        paymentDate: staffDate ? todayAsBusinessDate() : values.paymentDate,
         paymentMethod: values.paymentMethod,
         reference: values.reference?.trim() || null,
         notes: values.notes?.trim() || null,
         idempotencyKey,
+        ...(treasuryBoxId ? { treasuryBoxId } : {}),
       });
       const receiptPayment = result.payments.find((payment) => payment.idempotencyKey === idempotencyKey);
       idempotencyKeyRef.current = createClientIdempotencyKey('plan-payment');
@@ -116,13 +125,15 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
         />
       </TextField>
       <TextField label={englishLabel(businessLabels.financial.paymentDate)} error={errors.paymentDate?.message}>
-        <input {...register('paymentDate')} type="date" className={inputClass(Boolean(errors.paymentDate))} />
+        <input {...register('paymentDate')} type="date" readOnly={staffDate} aria-describedby={staffDate ? 'staff-payment-date-help' : undefined} className={inputClass(Boolean(errors.paymentDate))} />
       </TextField>
+      {staffDate && <p id="staff-payment-date-help" className="text-sm text-slate-600">Staff payments use today in the business timezone / دفعات الموظفين بتاريخ اليوم حسب توقيت المحل</p>}
       <TextField label={englishLabel(businessLabels.financial.paymentMethod)} error={errors.paymentMethod?.message}>
         <select {...register('paymentMethod')} className={inputClass(Boolean(errors.paymentMethod))}>
           {Object.entries(paymentMethodLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </TextField>
+      <DestinationField method={paymentMethod} value={treasuryBoxId} onChange={setTreasuryBoxId} />
       <TextField label={englishLabel(businessLabels.financial.reference)} error={errors.reference?.message}>
         <input {...register('reference')} dir="auto" className={inputClass(Boolean(errors.reference))} placeholder="Optional" />
       </TextField>
