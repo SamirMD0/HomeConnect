@@ -148,8 +148,9 @@ export class DebtsService {
   static async createPrepaidPurchase(
     customerId: string,
     input: CreatePrepaidPurchaseInput,
-    user: AuthenticatedUser
+    user: AuthenticatedUser, scope?: BranchScope
   ): Promise<DebtView> {
+    if (scope) treasuryWriteBranch(scope);
     const customer = await DebtsRepository.findActiveCustomerById(customerId);
     if (!customer) {
       throw new NotFoundError('Customer not found');

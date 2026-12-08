@@ -1,4 +1,4 @@
-import { Currency } from '@prisma/client';
+import { Currency, SupplierPaymentMethod } from '@prisma/client';
 import { z } from 'zod';
 import { compareBusinessDates, parseBusinessDate, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { isPositiveMoney } from '../../financial/domain/money';
@@ -67,6 +67,8 @@ const manualLine = z.object({
 const purchaseLine = z.discriminatedUnion('kind', [existingProductLine, newProductLine, manualLine]);
 
 export const createSupplierPurchaseSchema = z.object({
+  paymentMethod: z.nativeEnum(SupplierPaymentMethod).optional(),
+  treasuryBoxId: uuid.optional(),
   idempotencyKey: z.string().trim().max(128, 'Idempotency key is too long').optional().nullable(),
   receiptNumber: optionalText('Receipt number', 200),
   transactionDate: purchaseDate,

@@ -1,28 +1,81 @@
-import { Currency, PaymentMethod, Prisma, type Payment, type SupplierPaymentMethod } from '@prisma/client';
-import { AuthorizationError, ValidationError } from '../../lib/errors';
-import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, type TreasuryMovement } from './treasury-posting';
+import { Currency, PaymentMethod, Prisma, type CashRefund, type Payment, type SupplierTransaction, type SupplierPaymentMethod } from '@prisma/client';
+import { AppError, AuthorizationError, ValidationError } from '../../lib/errors';
+import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, type TreasurySource, type TreasuryMovement } from './treasury-posting';
 import { staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
-import { prismaDateToBusinessDate } from '../financial/domain/business-date';
+import { prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 
 export interface TreasuryReceipt extends TreasuryMovement {
   method: PaymentMethod;
   boxId?: string;
   enforceStaffDate?: boolean;
+  currentDateIfClosed?: boolean;
 }
 
 export interface TreasuryPayment extends TreasuryMovement {
   method: SupplierPaymentMethod;
   boxId?: string;
   requireCashOnHand?: boolean;
+  currentDateIfClosed?: boolean;
 }
 
 export class TreasuryService {
-  static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean } = {}) {
+  static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string } = {}) {
     if (payment.treasuryExcludedReason) return null;
+    if (options.correctingUserId) await treasuryAdmin(tx, options.correctingUserId, 'TREASURY_CORRECT_CUSTOMER_PAYMENT', payment.id);
     return this.receive(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision,
-      branchId: payment.branchId, userId: payment.createdById, amount: payment.totalAmount, currency: payment.currency,
+      branchId: payment.branchId, userId: options.correctingUserId ?? payment.createdById, amount: payment.totalAmount, currency: payment.currency,
       exchangeRate: payment.exchangeRate, baseUsd: payment.baseAmount, businessDate: prismaDateToBusinessDate(payment.paymentDate),
-      method: payment.paymentMethod, boxId: options.boxId, enforceStaffDate: options.enforceStaffDate ?? true });
+      method: payment.paymentMethod, boxId: options.boxId, enforceStaffDate: options.enforceStaffDate ?? true, currentDateIfClosed: Boolean(options.correctingUserId) });
+  }
+
+  static async reverseSource(tx: TreasuryTx, input: TreasurySource & { branchId: string; userId: string; reason: string; boxId?: string; excluded?: boolean }) {
+    await treasuryActor(tx, input.userId, input.branchId);
+    await treasuryAdmin(tx, input.userId, 'TREASURY_REVERSE_SOURCE', input.sourceId);
+    if (input.excluded) return null;
+    if (!input.reason.trim()) throw new ValidationError('A reversal reason is required');
+    const original = await tx.treasuryVoucher.findFirst({ where: { sourceType: input.sourceType, sourceId: input.sourceId, sourceRevision: input.sourceRevision ?? 0, type: { in: ['RECEIPT', 'PAYMENT'] } } });
+    if (!original || original.branchId !== input.branchId) throw new AppError('The original money voucher is missing; ask an admin to review treasury checks', 409, 'TREASURY_SOURCE_MISSING');
+    const previous = await tx.treasuryVoucher.findUnique({ where: { reversesVoucherId: original.id } });
+    if (previous) {
+      if (previous.reason !== input.reason.trim() || (input.boxId && ![previous.fromBoxId, previous.toBoxId].includes(input.boxId))) throw new AppError('This reversal was already recorded differently', 409, 'IDEMPOTENCY_CONFLICT');
+      return previous;
+    }
+    if (original.status !== 'POSTED') throw new ValidationError('Only a posted source voucher can be reversed');
+    const receipt = original.type === 'RECEIPT';
+    const boxId = input.boxId ?? (receipt ? original.toBoxId : original.fromBoxId)!;
+    const reverse = await postTreasuryVoucher(tx, { ...input, businessDate: todayInBusinessTimezone(), amount: original.amount, currency: original.currency,
+      exchangeRate: original.exchangeRate, baseUsd: original.baseUsd, type: 'REVERSAL', sourceDirection: 'REVERSAL',
+      reversesVoucherId: original.id, fromBoxId: receipt ? boxId : null, toBoxId: receipt ? null : boxId, requireCashOnHand: receipt });
+    const changed = await tx.treasuryVoucher.updateMany({ where: { id: original.id, status: 'POSTED' }, data: { status: 'REVERSED' } });
+    if (changed.count !== 1) throw treasuryConcurrent();
+    return reverse;
+  }
+
+  static async supplierPayment(tx: TreasuryTx, payment: SupplierTransaction, options: { userId?: string; boxId?: string; currentDate?: boolean } = {}) {
+    if (payment.type !== 'SUPPLIER_PAYMENT' || payment.treasuryExcludedReason) return null;
+    return this.pay(tx, { sourceType: 'SUPPLIER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision,
+      branchId: payment.branchId, userId: options.userId ?? payment.createdById, amount: payment.amount, currency: payment.currency,
+      exchangeRate: payment.exchangeRate, baseUsd: payment.baseAmount, businessDate: options.currentDate ? todayInBusinessTimezone() : prismaDateToBusinessDate(payment.transactionDate),
+      method: payment.paymentMethod ?? (payment.currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD'), boxId: options.boxId, currentDateIfClosed: options.currentDate });
+  }
+
+  static async refund(tx: TreasuryTx, refund: CashRefund, date: string, boxId?: string) {
+    if (refund.treasuryExcludedReason) return null;
+    return this.pay(tx, { sourceType: 'CUSTOMER_REFUND', sourceId: refund.id, branchId: refund.branchId, userId: refund.processedById,
+      amount: refund.amount, currency: refund.currency, exchangeRate: refund.exchangeRate, baseUsd: refund.baseAmount,
+      businessDate: date, method: refund.currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD', boxId });
+  }
+
+  static async reverseRefund(tx: TreasuryTx, refund: CashRefund, reversalId: string, userId: string, recovered: boolean, reason: string) {
+    await treasuryActor(tx, userId, refund.branchId);
+    await treasuryAdmin(tx, userId, 'TREASURY_RETURN_REVERSAL', reversalId);
+    if (recovered) return this.receive(tx, { sourceType: 'RETURN_REVERSAL', sourceId: reversalId, branchId: refund.branchId, userId,
+      amount: refund.amount, currency: refund.currency, exchangeRate: refund.exchangeRate, baseUsd: refund.baseAmount,
+      businessDate: todayInBusinessTimezone(), method: 'CASH', reason });
+    if (!reason.trim()) throw new ValidationError('Explain the unrecovered cash');
+    return tx.staffShortage.upsert({ where: { source_sourceId: { source: 'UNRECOVERED_REFUND', sourceId: reversalId } }, update: {},
+      create: { branchId: refund.branchId, userId: refund.processedById, currency: refund.currency, amount: refund.amount,
+        source: 'UNRECOVERED_REFUND', sourceId: reversalId, reason: reason.trim(), createdById: userId } });
   }
 
   static async custody(tx: TreasuryTx, actor: TreasuryActor, branchId: string, currency: Currency) {
@@ -59,7 +112,8 @@ export class TreasuryService {
       if (!input.boxId) throw new ValidationError('Choose a box for an OTHER payment / اختر صندوقًا لطريقة الدفع الأخرى');
       box = await activeBox(tx, input.boxId, input.branchId, input.currency);
     } else box = await this.custody(tx, actor, input.branchId, input.currency);
-    return postTreasuryVoucher(tx, { ...input, type: 'RECEIPT', sourceDirection: 'IN', toBoxId: box.id, fingerprint });
+    const businessDate = input.currentDateIfClosed && box.closedThrough && input.businessDate <= prismaDateToBusinessDate(box.closedThrough) ? todayInBusinessTimezone() : input.businessDate;
+    return postTreasuryVoucher(tx, { ...input, businessDate, type: 'RECEIPT', sourceDirection: 'IN', toBoxId: box.id, fingerprint });
   }
 
   static async pay(tx: TreasuryTx, input: TreasuryPayment) {
@@ -76,7 +130,9 @@ export class TreasuryService {
     else box = await this.custody(tx, actor, input.branchId, input.currency);
     if ((input.method === 'BANK_TRANSFER' || input.method === 'CHEQUE') && box.kind !== 'BANK') throw new ValidationError('Bank payments and cheques require a bank box');
     if (input.sourceType === 'CUSTOMER_REFUND' && box.kind !== 'CUSTODY' && box.kind !== 'BRANCH_CASH') throw new ValidationError('Cash refunds require custody or a branch cash box');
-    return postTreasuryVoucher(tx, { ...input, type: 'PAYMENT', sourceDirection: 'OUT', fromBoxId: box.id, fingerprint,
+    if (input.sourceType === 'CUSTOMER_REFUND' && box.kind === 'CUSTODY' && box.ownerUserId !== actor.id) throw new ValidationError('Pay a cash refund from your own custody or an admin-selected branch cash box');
+    const businessDate = input.currentDateIfClosed && box.closedThrough && input.businessDate <= prismaDateToBusinessDate(box.closedThrough) ? todayInBusinessTimezone() : input.businessDate;
+    return postTreasuryVoucher(tx, { ...input, businessDate, type: 'PAYMENT', sourceDirection: 'OUT', fromBoxId: box.id, fingerprint,
       requireCashOnHand: Boolean(input.requireCashOnHand) || (input.sourceType === 'CUSTOMER_REFUND' && box.kind === 'CUSTODY') });
   }
 }

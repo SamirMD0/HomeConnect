@@ -1,3 +1,4 @@
+import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import type { CostBasis } from '../../inventory/inventory-cost';
 import {
@@ -20,6 +21,7 @@ import { assertRecordInScope } from '../../branches/parent-branch';
 import { businessDateToPrisma, prismaDateToBusinessDate, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { moneyToApiString } from '../../financial/domain/money';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
+import { TreasuryService } from '../../treasury/treasury.service';
 import { InventoryRepository } from '../../inventory/inventory.repository';
 import { writeSalesAudit } from '../audit/sales-audit';
 import { assertSalesAdmin } from '../authorization/sales-policy';
@@ -84,7 +86,8 @@ export class SalesReturnReversalsService {
    * Undoes a posted return with a mirror document. The return is never
    * changed or deleted: units leave stock again, the receivable relief is
    * restored on the same debt or installments, and unspent store credit is
-   * cancelled. Unrecovered refund cash is a note until treasury ships.
+   * cancelled. Recovered cash is received into admin custody; unrecovered cash
+   * remains a shortage against the original refund payer.
    */
   static async reverse(id: string, input: ReverseReturnInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
     assertSalesAdmin(user);
@@ -143,6 +146,9 @@ export class SalesReturnReversalsService {
           createdAt: now,
         }, tx);
 
+        if (original.cashRefund) treasuryWriteBranch(scope);
+        if (original.cashRefund) await TreasuryService.reverseRefund(tx, original.cashRefund, header.id, user.userId,
+          Boolean(input.cashRefundRecovered), input.cashRefundRecovered ? input.reason : input.cashRefundNote!);
         const stock = await takeUnitsBackOut(original, header, user, now, tx);
 
         const allocations = original.receivableAllocations.map((allocation) => ({

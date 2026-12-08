@@ -103,6 +103,7 @@ export type PaymentWithDetails = Prisma.PaymentGetPayload<{ include: typeof paym
 export type PaymentReceiptRecord = Prisma.PaymentGetPayload<{ include: typeof paymentReceiptInclude }>;
 
 export interface CreateReplacementPaymentData {
+  treasuryExcludedReason?: string | null;
   customerId: string;
   totalAmount: Decimal;
   currency?: Currency;
@@ -198,12 +199,17 @@ export class PaymentsRepository {
     tx: FinancialTransactionClient,
     paymentId: string,
     data: {
+      treasuryRevision?: number;
       paymentDate: Date;
       paymentMethod: PaymentMethod;
       reference?: string | null;
       notes?: string | null;
     }
   ) {
+    if (data.treasuryRevision !== undefined) {
+      const changed = await tx.payment.updateMany({ where: { id: paymentId, treasuryRevision: data.treasuryRevision - 1 }, data: { treasuryRevision: data.treasuryRevision } });
+      if (changed.count !== 1) throw new Prisma.PrismaClientKnownRequestError('Payment changed concurrently', { code: 'P2034', clientVersion: Prisma.prismaVersion.client });
+    }
     return tx.payment.update({
       where: { id: paymentId },
       data,

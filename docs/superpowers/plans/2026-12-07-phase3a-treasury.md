@@ -68,10 +68,10 @@ Files: `sales/returns/sales-returns.service.ts`, `sales-return-reversals.service
 
 Interfaces: `TreasuryService.payRefund`, `reverseSource`, `receiveRecoveredRefund`, `recordUnrecoveredRefund`, and `postSupplierPayment` execute inside each business transaction. Correction options carry an admin-selected box; source revisions and optimistic CAS distinguish audited update/remove/restore events.
 
-- [ ] Red/green tests: staff cannot refund beyond spendable custody; admin branch-box refund; void after handover using an explicit admin box; same-ID correction and amount reissue reverse then post.
-- [ ] Supplier amount/currency/method edits, remove and restore append appropriate vouchers; concurrent edits have one winner. Reallocation creates no treasury entry.
-- [ ] Return reversal with recovered cash receipts into the acting admin's custody; unrecovered cash creates exactly one shortage against the original refund payer.
-- [ ] Preserve stock/value/VAT/receivable behavior and return password rules. Scope fixture cleanup to its own newly created treasury rows. Verify and commit.
+- [x] Red/green tests: staff cannot refund beyond spendable custody; admin branch-box refund; void after handover using an explicit admin box; same-ID correction and amount reissue reverse then post.
+- [x] Supplier amount/currency/method edits, remove and restore append appropriate vouchers; concurrent edits have one winner. Reallocation creates no treasury entry.
+- [x] Return reversal with recovered cash receipts into the acting admin's custody; unrecovered cash creates exactly one shortage against the original refund payer.
+- [x] Preserve stock/value/VAT/receivable behavior and return password rules. Scope fixture cleanup to its own newly created treasury rows. Verify and commit.
 
 ## Commit 5 — Opening, adjustments and handover
 

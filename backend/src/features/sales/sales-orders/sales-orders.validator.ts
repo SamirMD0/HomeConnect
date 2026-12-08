@@ -152,6 +152,7 @@ export const cancelSalesOrderSchema = z.object({
 });
 
 export const returnSalesOrderSchema = z.object({
+  treasuryBoxId: uuidSchema.optional(),
   idempotencyKey: z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/),
   items: z.array(z.object({
     salesOrderItemId: uuidSchema,

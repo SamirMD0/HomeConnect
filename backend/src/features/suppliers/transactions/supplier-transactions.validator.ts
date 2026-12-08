@@ -28,6 +28,7 @@ const filterDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-M
 });
 export const supplierDueDateSchema = z.preprocess(emptyToNull, filterDate.nullable().optional());
 const values = {
+  treasuryBoxId: z.string().uuid().optional(),
   idempotencyKey: z.string().uuid().optional(),
   type: z.nativeEnum(SupplierTransactionType), direction: z.nativeEnum(SupplierTransactionDirection).optional(),
   amount, currency: z.nativeEnum(Currency).default(Currency.USD), paymentMethod: z.nativeEnum(SupplierPaymentMethod).nullable().optional(),
@@ -58,11 +59,13 @@ export const createSupplierTransactionSchema = z.object(values).strict().superRe
   paymentCheck(value, ctx);
 });
 export const updateSupplierTransactionSchema = z.object({
+  currency: z.nativeEnum(Currency).optional(), paymentMethod: z.nativeEnum(SupplierPaymentMethod).nullable().optional(),
+  treasuryBoxId: z.string().uuid().optional(), reversalBoxId: z.string().uuid().optional(), expectedRevision: z.number().int().nonnegative().optional(),
   type: values.type.optional(), direction: values.direction, amount: values.amount.optional(), transactionDate: values.transactionDate.optional(),
   description: values.description.optional(), reference: values.reference, notes: values.notes, dueDate: values.dueDate,
   reason: optionalAdminReasonSchema('Reason'), accountPassword: z.string().optional(),
 }).strict();
-export const supplierTransactionActionSchema = z.object({ reason: optionalAdminReasonSchema('Reason'), accountPassword: z.string().optional() }).strict();
+export const supplierTransactionActionSchema = z.object({ reason: optionalAdminReasonSchema('Reason'), accountPassword: z.string().optional(), treasuryBoxId: z.string().uuid().optional() }).strict();
 export const supplierTransactionParamsSchema = z.object({ transactionId: z.string().uuid() });
 export const supplierTransactionSupplierParamsSchema = z.object({ supplierId: z.string().uuid() });
 export const supplierTransactionListQuerySchema = z.object({
