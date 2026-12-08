@@ -26,6 +26,8 @@ describe.runIf(treasuryDbEnabled)('treasury business corrections and money out',
   const actor = () => ({ userId: f.admin.id, role: 'ADMIN' });
   const reason = 'Synthetic treasury correction';
   const source = () => ({ branchId: f.branch.id, userId: f.admin.id, amount: '100', currency: 'USD' as const, exchangeRate: '1', businessDate: today(), sourceType: 'TEST_FUNDING', sourceId: randomUUID() });
+  // Review fix: an admin pays a supplier in cash from custody only with the cash on hand.
+  const fundCustody = (amount = '100', currency: 'USD' | 'LBP' = 'USD', exchangeRate = '1') => runFinancialTransaction(tx => TreasuryService.receive(tx, { ...source(), amount, currency, exchangeRate, method: 'CASH' }));
   const fundBranch = (amount = '200') => runFinancialTransaction(tx => TreasuryService.receive(tx, { ...source(), amount, method: 'OTHER', boxId: f.cashUsd.id }));
   const record = async (excluded = false) => {
     if (excluded) return runFinancialTransaction(async tx => {
@@ -90,6 +92,7 @@ describe.runIf(treasuryDbEnabled)('treasury business corrections and money out',
 
   const supplierInput = () => ({ type: 'SUPPLIER_PAYMENT' as const, amount: '50', currency: 'USD' as const, paymentMethod: 'CASH_USD' as const, transactionDate: today(), description: 'Synthetic payout', idempotencyKey: randomUUID() });
   it('posts supplier edits, removal and restore once and recomputes source USD values', async () => {
+    await fundCustody();
     const p = await SupplierTransactionsService.create(supplierId, supplierInput(), actor(), {}, f.scope);
     expect(await f.db.treasuryVoucher.count({ where: { sourceId: p.id, type: 'PAYMENT' } })).toBe(1);
     await SupplierTransactionsService.update(p.id, { amount: '60', paymentMethod: 'BANK_TRANSFER', reason } as never, actor(), {});
@@ -102,6 +105,7 @@ describe.runIf(treasuryDbEnabled)('treasury business corrections and money out',
   });
 
   it('allows one concurrent supplier edit, preserving historical exclusions on restore', async () => {
+    await fundCustody();
     const p = await SupplierTransactionsService.create(supplierId, supplierInput(), actor(), {}, f.scope);
     const edits = await Promise.allSettled(['60', '70'].map(amount => SupplierTransactionsService.update(p.id, { amount, reason, expectedRevision: 0 } as never, actor(), {})));
     expect(edits.filter(result => result.status === 'fulfilled')).toHaveLength(1);
@@ -122,6 +126,8 @@ describe.runIf(treasuryDbEnabled)('treasury business corrections and money out',
   it('moves a supplier payment between currencies using a new exact source snapshot', async () => {
     const rate = await f.db.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate: '90000', effectiveFrom: new Date(`${today()}T00:00:00Z`), createdById: f.admin.id } });
     try {
+      await fundCustody();
+      await fundCustody('9000000', 'LBP', '90000');
       const p = await SupplierTransactionsService.create(supplierId, supplierInput(), actor(), {}, f.scope);
       await SupplierTransactionsService.update(p.id, { currency: 'LBP', amount: '9000000', paymentMethod: 'CASH_LBP', reason }, actor(), {});
       const updated = await f.db.supplierTransaction.findUniqueOrThrow({ where: { id: p.id } });
@@ -143,13 +149,14 @@ describe.runIf(treasuryDbEnabled)('treasury business corrections and money out',
   });
 
   it('rolls a failed supplier correction back together with its reversal, revision and cash balance', async () => {
+    await fundCustody();
     const p = await SupplierTransactionsService.create(supplierId, supplierInput(), actor(), {}, f.scope);
     await f.db.cashBox.update({ where: { id: f.bankUsd.id }, data: { isActive: false } });
     await expect(SupplierTransactionsService.update(p.id, { amount: '60', paymentMethod: 'BANK_TRANSFER', reason }, actor(), {})).rejects.toThrow(/bank box/i);
     expect((await f.db.supplierTransaction.findUniqueOrThrow({ where: { id: p.id } })).treasuryRevision).toBe(0);
     expect(await f.db.treasuryVoucher.count({ where: { sourceId: p.id } })).toBe(1);
     expect((await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceId: p.id } })).status).toBe('POSTED');
-    expect((await f.db.cashBox.findFirstOrThrow({ where: { branchId: f.branch.id, ownerUserId: f.admin.id, currency: 'USD' } })).balance.toFixed(2)).toBe('-50.00');
+    expect((await f.db.cashBox.findFirstOrThrow({ where: { branchId: f.branch.id, ownerUserId: f.admin.id, currency: 'USD' } })).balance.toFixed(2)).toBe('50.00');
   });
 
   it.each(['counter', 'prepaid', 'refund', 'supplier edit'])('refuses All scope with a single branch for %s money writes', async kind => {
@@ -158,6 +165,7 @@ describe.runIf(treasuryDbEnabled)('treasury business corrections and money out',
       if (kind === 'counter') return SalesOrdersService.create({ paidAmount: '100', orderDate: today(), currency: 'USD', idempotencyKey: randomUUID() } as never, actor(), {}, all);
       if (kind === 'prepaid') return DebtsService.createPrepaidPurchase(customerId, { itemName: 'Synthetic prepaid', paymentAmount: '50', fullAmount: '100' }, actor(), all);
       if (kind === 'supplier edit') {
+        await fundCustody();
         const p = await SupplierTransactionsService.create(supplierId, supplierInput(), actor(), {}, f.scope);
         return SupplierTransactionsService.update(p.id, { amount: '60', reason }, actor(), {}, all);
       }

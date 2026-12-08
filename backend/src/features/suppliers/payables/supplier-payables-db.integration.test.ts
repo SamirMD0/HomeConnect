@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { SupplierPayablesService } from './supplier-payables.service';
 import { SupplierPurchasesService } from '../purchases/supplier-purchases.service';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
-import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
+import { deleteTreasuryRowsFor, fundTestCustody } from '../../../test/treasury-cleanup';
 const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(db)] });
 
 
@@ -51,7 +51,8 @@ describeDb('supplier payable database invariants', () => {
     const taxRateId = randomUUID();
     const taxProfileId = randomUUID();
     await db.user.create({ data: { id: userId, username: `due-${userId}`, fullName: 'Due Admin', role: 'ADMIN', password: 'unused-test-password-hash' } });
-    await db.supplier.create({ data: { branchId: await branchFixture(db), id: supplierId, name: 'Due Test Supplier', phone: `due-${supplierId}`, createdById: userId } });
+    const branchId = await branchFixture(db);
+    await db.supplier.create({ data: { branchId, id: supplierId, name: 'Due Test Supplier', phone: `due-${supplierId}`, createdById: userId } });
     try {
       await db.taxRate.create({ data: { id: taxRateId, code: `DUE_ZERO_${taxRateId}`, name: 'Due date test zero rate', nameAr: 'اختبار', ratePercent: '0.000', effectiveFrom: new Date('2020-01-01T00:00:00.000Z'), createdById: userId } });
       await db.taxProfile.create({ data: { id: taxProfileId, code: `DUE_ZERO_${taxProfileId}`, name: 'Due date test zero profile', nameAr: 'اختبار', taxRateId } });
@@ -59,6 +60,7 @@ describeDb('supplier payable database invariants', () => {
         description: 'Scheduled supplier purchase', receiveStock: false, paidAmount: '50.00',
         lines: [{ kind: 'MANUAL' as const, description: 'Supplier service', amount: '100.00', taxProfileId }],
       };
+      await fundTestCustody({ branchId, userId, amount: '50' });
       const first = await SupplierPurchasesService.create(supplierId, input, { userId, role: 'ADMIN' }, {}, await phase3bScope());
       expect(first.dueDate).toBe('2030-01-01');
       const replay = await SupplierPurchasesService.create(supplierId, input, { userId, role: 'ADMIN' }, {}, await phase3bScope());

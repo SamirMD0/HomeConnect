@@ -1,7 +1,7 @@
 import { Currency, PaymentMethod, Prisma, type CashRefund, type Payment, type SupplierTransaction, type SupplierPaymentMethod } from '@prisma/client';
 import { AppError, AuthorizationError, ValidationError } from '../../lib/errors';
 import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, type TreasurySource, type TreasuryMovement } from './treasury-posting';
-import { staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
+import { ADMIN_CUSTODY_CASH_MESSAGE, staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
 import { prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { adjustBox, decideTransfer, openBox, transfer } from './treasury-operations';
 import { closeDay, closePreview } from './treasury-close';
@@ -77,7 +77,8 @@ export class TreasuryService {
     const boxId = input.boxId ?? (receipt ? original.toBoxId : original.fromBoxId)!;
     const reverse = await postTreasuryVoucher(tx, { ...input, businessDate: todayInBusinessTimezone(), amount: original.amount, currency: original.currency,
       exchangeRate: original.exchangeRate, baseUsd: original.baseUsd, type: 'REVERSAL', sourceDirection: 'REVERSAL',
-      reversesVoucherId: original.id, fromBoxId: receipt ? boxId : null, toBoxId: receipt ? null : boxId, requireCashOnHand: receipt });
+      reversesVoucherId: original.id, fromBoxId: receipt ? boxId : null, toBoxId: receipt ? null : boxId, requireCashOnHand: receipt,
+      custodyCashMessage: ADMIN_CUSTODY_CASH_MESSAGE });
     const changed = await tx.treasuryVoucher.updateMany({ where: { id: original.id, status: 'POSTED' }, data: { status: 'REVERSED' } });
     if (changed.count !== 1) throw treasuryConcurrent();
     return reverse;
@@ -111,8 +112,9 @@ export class TreasuryService {
   }
 
   static async custody(tx: TreasuryTx, actor: TreasuryActor, branchId: string, currency: Currency) {
+    // A brand-new custody box is empty by definition, so it is counted (opened) at zero from creation.
     const box = await tx.cashBox.upsert({ where: { ownerUserId_branchId_currency: { ownerUserId: actor.id, branchId, currency } },
-      create: { ownerUserId: actor.id, branchId, currency, kind: 'CUSTODY', name: `${actor.fullName.slice(0, 140)} · ${currency}` }, update: {},
+      create: { ownerUserId: actor.id, branchId, currency, kind: 'CUSTODY', name: `${actor.fullName.slice(0, 140)} · ${currency}`, openedAt: new Date(), openedById: actor.id }, update: {},
     }).catch(error => { if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw treasuryConcurrent(); throw error; });
     if (!box.isActive) throw new ValidationError('Your custody box is inactive. Ask an admin to reactivate it.');
     return box;
@@ -165,6 +167,7 @@ export class TreasuryService {
     if (input.sourceType === 'CUSTOMER_REFUND' && box.kind === 'CUSTODY' && box.ownerUserId !== actor.id) throw new ValidationError('Pay a cash refund from your own custody or an admin-selected branch cash box');
     const businessDate = input.currentDateIfClosed && box.closedThrough && input.businessDate <= prismaDateToBusinessDate(box.closedThrough) ? todayInBusinessTimezone() : input.businessDate;
     return postTreasuryVoucher(tx, { ...input, businessDate, type: 'PAYMENT', sourceDirection: 'OUT', fromBoxId: box.id, fingerprint,
-      requireCashOnHand: Boolean(input.requireCashOnHand) || (input.sourceType === 'CUSTOMER_REFUND' && box.kind === 'CUSTODY') });
+      requireCashOnHand: Boolean(input.requireCashOnHand) || box.kind === 'CUSTODY',
+      custodyCashMessage: actor.role === 'ADMIN' ? ADMIN_CUSTODY_CASH_MESSAGE : undefined });
   }
 }

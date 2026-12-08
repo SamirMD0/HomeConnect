@@ -95,7 +95,7 @@ export function BoxCards({
                 {box.kind === 'CUSTODY' && box.ownerUserId === userId && (
                   <Button onClick={() => onAction('handover', box)}>Hand over / تسليم</Button>
                 )}
-                {admin && !box.openedAt && (
+                {admin && !box.openedAt && (box.kind !== 'CUSTODY' || box.balance.startsWith('-')) && (
                   <Button variant="secondary" onClick={() => onAction('open', box)}>
                     Open box / افتتاح
                   </Button>

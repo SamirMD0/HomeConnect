@@ -3,7 +3,7 @@ import type { InvariantCheck } from './ledger-invariants';
 
 export type TreasuryCheckKey = 'TREASURY_BOX_EQUALS_ENTRIES' | 'TREASURY_VOUCHER_ENTRIES' | 'TREASURY_CUSTOMER_PAYMENT_LIFECYCLE'
   | 'TREASURY_CASH_REFUND_VOUCHERS' | 'TREASURY_SUPPLIER_PAYMENT_LIFECYCLE' | 'TREASURY_OPENED_NEGATIVE_BOXES'
-  | 'TREASURY_PENDING_HANDOVERS' | 'TREASURY_OPEN_SHORTAGES';
+  | 'TREASURY_PENDING_HANDOVERS' | 'TREASURY_OPEN_SHORTAGES' | 'TREASURY_CUSTODY_BELOW_ZERO';
 type Client = PrismaClient | Prisma.TransactionClient;
 type Row = Record<string, unknown>;
 
@@ -12,7 +12,7 @@ export async function treasuryChecks(client: Client, scope?: { branchIds: string
   const branch = (alias: string) => scope ? scope.branchIds.length
     ? Prisma.sql`AND ${Prisma.raw(`${alias}."branchId"`)} IN (${Prisma.join(scope.branchIds.map(id => Prisma.sql`${id}::uuid`))})`
     : Prisma.sql`AND FALSE` : Prisma.empty;
-  const [balances, shapes, payments, refunds, suppliers, negatives, pending, shortages] = await Promise.all([
+  const [balances, shapes, payments, refunds, suppliers, negatives, pending, shortages, custodyBelowZero] = await Promise.all([
     client.$queryRaw<Row[]>(Prisma.sql`
       SELECT b.id AS "boxId", b.name, b."branchId", b.currency, b.balance,
         COALESCE(SUM(e.amount), 0) AS "entryBalance", b.balance - COALESCE(SUM(e.amount), 0) AS difference
@@ -79,6 +79,9 @@ export async function treasuryChecks(client: Client, scope?: { branchIds: string
       FROM treasury_vouchers v WHERE v.status = 'PENDING' ${branch('v')} ORDER BY v."createdAt"`),
     client.$queryRaw<Row[]>(Prisma.sql`SELECT s.id AS "shortageId", s."userId", s."branchId", s.currency, s.amount, s.source, s.reason, s."createdAt"
       FROM staff_shortages s WHERE s."settledAt" IS NULL ${branch('s')} ORDER BY s."createdAt"`),
+    // Custody boxes are counted from creation; one left unopened below zero predates that rule and needs a person.
+    client.$queryRaw<Row[]>(Prisma.sql`SELECT b.id AS "boxId", b.name, b."branchId", b."ownerUserId" AS "userId", b.currency, b.balance
+      FROM cash_boxes b WHERE b.kind = 'CUSTODY' AND b."openedAt" IS NULL AND b.balance < 0 ${branch('b')} ORDER BY b."createdAt"`),
   ]);
   const items: Array<[TreasuryCheckKey, string, Row[], boolean?]> = [
     ['TREASURY_BOX_EQUALS_ENTRIES', 'Cash box balances equal the sum of their signed entries', balances],
@@ -89,6 +92,7 @@ export async function treasuryChecks(client: Client, scope?: { branchIds: string
     ['TREASURY_OPENED_NEGATIVE_BOXES', 'Counted boxes are nonnegative unless bank overdraft is enabled', negatives],
     ['TREASURY_PENDING_HANDOVERS', 'Pending handovers awaiting a receiver, with their age', pending, true],
     ['TREASURY_OPEN_SHORTAGES', 'Staff shortages still awaiting settlement', shortages, true],
+    ['TREASURY_CUSTODY_BELOW_ZERO', 'Custody below zero — review', custodyBelowZero, true],
   ];
   return items.map(([key, description, rows, exception]) => ({ key, description, kind: exception ? 'EXCEPTION_LIST' : 'INVARIANT',
     status: !rows.length ? 'OK' : exception ? 'HAS_EXCEPTIONS' : 'FAILED', count: rows.length,

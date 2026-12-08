@@ -41,6 +41,12 @@ export function staffPaymentDate(actor: {role: string}, date: string) {
   }
 }
 
+/** Staff refunds and handovers keep the refusal they always had. */
+export const STAFF_CASH_MESSAGE = 'You do not hold enough cash for this refund. Ask an admin to pay it from the branch box. / لا تحمل مبلغًا كافيًا لهذا الرد. اطلب من المسؤول الدفع من صندوق الفرع.';
+/** An admin who chose no box pays from their own custody, which must hold the cash. */
+export const ADMIN_CUSTODY_CASH_MESSAGE = 'You do not hold enough cash. Choose the branch cash box to pay from. / لا تحمل مبلغًا نقديًا كافيًا. اختر صندوق نقد الفرع للدفع منه.';
+export const CUSTODY_CASH_MESSAGE = 'This custody box does not hold enough cash / لا يوجد في صندوق العهدة هذا مبلغ نقدي كافٍ';
+
 export function treasuryConcurrent(): Prisma.PrismaClientKnownRequestError {
   return new Prisma.PrismaClientKnownRequestError('Cash box changed concurrently; retry the transaction', { code: 'P2034', clientVersion: Prisma.prismaVersion.client });
 }

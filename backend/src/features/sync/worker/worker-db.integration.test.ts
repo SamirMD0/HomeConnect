@@ -9,7 +9,7 @@ import { branchFixture } from '../../../test/branch-fixture';
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { readChanges } from '../sync-feed.service';
 import { applyAction, type ClaimedAction } from './worker-actions';
-import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
+import { deleteTreasuryRowsFor, fundTestCustody } from '../../../test/treasury-cleanup';
 
 const enabled = process.env.RUN_SYNC_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL);
 (enabled ? describe : describe.skip)('sync worker applies through real PC HTTP on a test database', () => {
@@ -23,6 +23,7 @@ const enabled = process.env.RUN_SYNC_DB_TESTS === '1' && isIsolatedTestDatabase(
     branchId = await branchFixture(prisma);
     await prisma.user.create({ data: { id: userId, username: `worker-${userId}`, fullName: 'Worker fixture', role: 'ADMIN', password: 'unused' } });
     await prisma.supplier.create({ data: { id: supplierId, branchId, name: 'Worker supplier', phone: '123456789', createdById: userId } });
+    await fundTestCustody({ branchId, userId, amount: '20' });
     await prisma.customer.create({ data: { id: customerId, branchId, name: 'Worker customer', phone: '123456789', createdBy: userId } });
     const debt = await prisma.debt.create({ data: { branchId, customerId, description: 'Worker debt', originalAmount: '100.00', baseOriginalAmount: '100.00', dueDate: new Date('2026-11-01'), createdById: userId } });
     debtId = debt.id;

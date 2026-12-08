@@ -178,3 +178,24 @@ The first report suite failed on absent modules; further red tests proved orphan
 
 Final step 9 focused frontend run: 9 files, 91 passed, 0 failed/skipped. Frontend typecheck (including backend project build) passed, exit 0. git diff --check passed. Chrome review servers are no longer listening on 3028/5178.
 
+
+## Review fix — custody boxes counted from creation
+
+Owner-approved review fix: a personal custody box could go below zero without any check flagging it. New migration `20261207100200_custody_counted_from_creation`. It backfills unopened custody boxes with a balance of zero or more as opened at creation, by their owner, using the scanner-safe `UPDATE ... WHERE "openedAt" IS NULL AND "kind" = 'CUSTODY'`. Migration `20261207100000_treasury` is unchanged. A custody box that is already below zero stays unopened. It is listed in a ninth treasury check, an exception list named "Custody below zero — review", and an admin may open only those boxes by count. New custody boxes are created opened at 0 by their owner. For any other custody box, openBox is refused with `TREASURY_CUSTODY_COUNTED`, and the desktop hides its Open button.
+
+Money can leave a custody box only when the cash is there. This covers supplier payments and purchases, refunds, voids and reversals, and handovers. Staff keep the existing refusal. An admin who chose no box gets "You do not hold enough cash. Choose the branch cash box to pay from." in English and Arabic. If the cash is there but held by a pending handover, the existing reserved-cash message is shown. The desktop supplier payment, supplier purchase and refund dialogs already showed the box selector to admins, so they did not change.
+
+New suite `treasury-custody-db` (5 cases):
+- a new box opens at 0;
+- an admin supplier cash payment is refused with an empty custody and posts from the chosen branch box;
+- a staff payment, then a handover, confirmation and void, stays at or above zero at every step;
+- the backfill runs on a planted healthy box and a planted negative one, and the negative one is listed and can be opened by count;
+- of two concurrent 60 payouts from 100, exactly one succeeds and 40.00 remains.
+
+The migration scanner test covers the new migration and what it contains. Existing tests that paid suppliers from an empty admin custody, and asserted the old negative balance, now fund custody or choose the branch box (corrections, reports, supplier-payables, sync worker). The reports test expects nine checks, and one reports case no longer opens an already-counted custody.
+
+Gate:
+- Plain `npm test` (database URLs unset): 475 files passed, 58 skipped (533); 3908 tests passed, 716 skipped (4624).
+- `test:ci` in a fresh tmpfs `hc-phase3a-ci` container, which was removed afterwards: 533/533 files, 4624/4624 tests, 0 skipped, 787 s. Migrate, relay generate/migrate/typecheck, declaration emit, typecheck and lint each exited 0.
+- Phone: 74/74 files, 550/550 tests; phone typecheck passed.
+- Electron and frontend typechecks passed. graphify was updated.

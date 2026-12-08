@@ -3,7 +3,7 @@ import { Currency, Prisma, type CashBox, type TreasuryVoucherStatus, type Treasu
 import { AppError, NotFoundError, ValidationError } from '../../lib/errors';
 import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate } from '../financial/domain/business-date';
 import { treasuryAmount, treasuryBaseUsd, voucherAmount, type TreasuryMoneyInput } from './treasury-money';
-import { treasuryConcurrent, type TreasuryTx } from './treasury-policy';
+import { CUSTODY_CASH_MESSAGE, STAFF_CASH_MESSAGE, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 
 export interface TreasurySource {
   sourceType: string;
@@ -33,6 +33,8 @@ export interface TreasuryPosting extends TreasuryMovement {
   fingerprint?: string;
   requireCashOnHand?: boolean;
   cashFailureMessage?: string;
+  /** Used instead of cashFailureMessage when the box paying out is a custody box. */
+  custodyCashMessage?: string;
 }
 
 export const treasuryFingerprint = (values: unknown) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
@@ -74,15 +76,18 @@ export function assertBoxDate(box: CashBox, date: string) {
   }
 }
 
-export async function moveBox(tx: TreasuryTx, box: CashBox, delta: Prisma.Decimal, date: string, forceCash: boolean, reserve = false, cashFailureMessage?: string) {
+export async function moveBox(tx: TreasuryTx, box: CashBox, delta: Prisma.Decimal, date: string, forceCash: boolean, reserve = false, cashFailureMessage?: string, custodyCashMessage?: string) {
   assertBoxDate(box, date);
   const reserved = await reservedCash(tx, box.id);
   const available = box.balance.minus(reserved);
   const bankOverdraft = box.kind === 'BANK' && box.allowNegative;
   const outgoing = delta.isNegative() || reserve;
   const deduction = reserve ? delta.abs() : delta.negated();
-  if (outgoing && forceCash && !bankOverdraft && available.lt(deduction)) {
-    throw new ValidationError(cashFailureMessage ?? 'You do not hold enough cash for this refund. Ask an admin to pay it from the branch box. / لا تحمل مبلغًا كافيًا لهذا الرد. اطلب من المسؤول الدفع من صندوق الفرع.');
+  // Review fix: money can leave a personal custody box only if it is really there, whatever the source.
+  // When only pending handover money is in the way, the reserved-cash refusal below explains it better.
+  const custody = box.kind === 'CUSTODY' && !(reserved.gt(0) && box.balance.gte(deduction));
+  if (outgoing && (forceCash || custody) && !bankOverdraft && available.lt(deduction)) {
+    throw new ValidationError((custody ? custodyCashMessage : undefined) ?? cashFailureMessage ?? (forceCash ? STAFF_CASH_MESSAGE : CUSTODY_CASH_MESSAGE));
   }
   if (outgoing && reserved.gt(0) && available.lt(deduction)) throw new ValidationError('Pending handover money is reserved and cannot be spent / مبلغ التسليم المعلّق محجوز ولا يمكن صرفه');
   const next = reserve ? box.balance : treasuryAmount(box.balance.plus(delta), box.currency);
@@ -114,7 +119,8 @@ export async function postTreasuryVoucher(tx: TreasuryTx, input: TreasuryPosting
   for (const { box, delta } of changes) {
     if (pending && box.id !== from?.id) continue;
     await moveBox(tx, box, delta, date, Boolean(input.requireCashOnHand) || pending, pending,
-      input.cashFailureMessage ?? (pending ? 'You do not hold enough spendable cash for this handover / لا تحمل مبلغًا متاحًا كافيًا لهذا التسليم' : undefined));
+      input.cashFailureMessage ?? (pending ? 'You do not hold enough spendable cash for this handover / لا تحمل مبلغًا متاحًا كافيًا لهذا التسليم' : undefined),
+      input.custodyCashMessage);
   }
   const voucher = await tx.treasuryVoucher.create({ data: { branchId: input.branchId,
     number: `${prefix}-${year}-${String(counter.lastNumber).padStart(6, '0')}`, year, sequence: counter.lastNumber,

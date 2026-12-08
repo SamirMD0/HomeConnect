@@ -32,6 +32,11 @@ export async function openBox(tx: TreasuryTx, input: OpeningCommand) {
   const previous = await replayVoucher(tx, source, 'IN', fingerprint);
   if (previous) return previous;
   if (input.expectedVersion !== undefined && input.expectedVersion !== box.version) throw new AppError('Money in this box changed after your preview. Refresh and count again. / تغير رصيد الصندوق. حدّث المعاينة وأعد العد.', 409, 'TREASURY_COUNT_CHANGED');
+  // Custody boxes are counted from creation. Only an old custody box left below zero (listed in the
+  // treasury checks as "Custody below zero — review") may still be opened by count to correct it.
+  if (box.kind === 'CUSTODY' && !(box.openedAt === null && box.balance.lt(0))) {
+    throw new AppError('Personal custody boxes are counted from creation and need no opening count / صناديق العهدة الشخصية معدودة منذ إنشائها ولا تحتاج إلى عدّ افتتاحي', 409, 'TREASURY_CUSTODY_COUNTED');
+  }
   if (box.openedAt) throw new AppError('This box already has an opening count', 409, 'TREASURY_ALREADY_OPENED');
   const difference = counted.minus(box.balance);
   const voucher = await postTreasuryVoucher(tx, { ...input, ...source, type: 'OPENING', sourceDirection: 'IN', businessDate: date,

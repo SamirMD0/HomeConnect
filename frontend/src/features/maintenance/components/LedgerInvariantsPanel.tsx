@@ -18,6 +18,7 @@ const CHECK_LABELS: Record<string, string> = {
   TREASURY_OPENED_NEGATIVE_BOXES: 'Counted boxes respect their cash limits / الصناديق المعدودة تلتزم بحدود أرصدتها',
   TREASURY_PENDING_HANDOVERS: 'Handovers awaiting a receiver / تسليمات بانتظار المستلم',
   TREASURY_OPEN_SHORTAGES: 'Staff shortages awaiting settlement / نواقص العهدة بانتظار التسديد',
+  TREASURY_CUSTODY_BELOW_ZERO: 'Custody below zero — review / عهدة تحت الصفر — للمراجعة',
   INVENTORY_VALUE_EQUALS_LEDGER: 'Inventory value matches its history / قيمة المخزون تطابق سجلها',
   INVENTORY_AVERAGE_EQUALS_VALUE: 'Average cost matches inventory value / متوسط التكلفة يطابق قيمة المخزون',
   INVENTORY_VALUE_REQUIRES_QUANTITY: 'Inventory value has matching units / قيمة المخزون لها وحدات مطابقة',

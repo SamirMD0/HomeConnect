@@ -26,7 +26,7 @@ describe.runIf(treasuryDbEnabled)('treasury reports and independent invariant di
     const voucher = await f.db.treasuryVoucher.findFirstOrThrow({ where: { branchId: f.branch.id } });
     employeeBox = voucher.toBoxId!; paymentId = voucher.sourceId; paymentVoucherId = voucher.id;
     supplierId = (await f.db.supplier.create({ data: { branchId: f.branch.id, name: 'Synthetic report supplier', phone: randomUUID(), createdById: f.admin.id } })).id;
-    supplierPaymentId = (await SupplierTransactionsService.create(supplierId, { type: 'SUPPLIER_PAYMENT', amount: '30', currency: 'USD', paymentMethod: 'CASH_USD', transactionDate: today(), description: 'Synthetic payout' }, actor(), {}, f.scope)).id;
+    supplierPaymentId = (await SupplierTransactionsService.create(supplierId, { type: 'SUPPLIER_PAYMENT', amount: '30', currency: 'USD', paymentMethod: 'CASH_USD', transactionDate: today(), description: 'Synthetic payout', treasuryBoxId: f.cashUsd.id }, actor(), {}, f.scope)).id;
   }, 60000);
   afterEach(async () => { await f.close(); }, 60000);
 
@@ -42,11 +42,11 @@ describe.runIf(treasuryDbEnabled)('treasury reports and independent invariant di
     });
   }
 
-  it('passes all eight checks on correct source, voucher and entry data without changing rows', async () => {
+  it('passes all nine checks on correct source, voucher and entry data without changing rows', async () => {
     await refund(true);
     const before = [await f.db.treasuryVoucher.count(), await f.db.treasuryEntry.count(), await f.db.adminVerificationLog.count()];
     const report = await checks();
-    expect(report).toHaveLength(8); expect(report.every(check => check.status === 'OK')).toBe(true);
+    expect(report).toHaveLength(9); expect(report.every(check => check.status === 'OK')).toBe(true);
     const reconciliation = await runFinancialTransaction(tx => treasuryReconciliation(tx, f.admin.id, f.scope, period()));
     expect(reconciliation.unmatchedCount).toBe(0); expect(reconciliation.trackedSourceCount).toBe(3);
     expect(reconciliation.documentNetUsd).toBe('50.00');
@@ -97,7 +97,7 @@ describe.runIf(treasuryDbEnabled)('treasury reports and independent invariant di
   });
 
   it('rejects an impossible opened negative balance and lists pending ages and open shortages', async () => {
-    await runFinancialTransaction(tx => TreasuryService.openBox(tx, { branchId: f.branch.id, userId: f.admin.id, boxId: employeeBox, businessDate: today(), countedBalance: '100' }));
+    expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: employeeBox } })).openedAt).toBeInstanceOf(Date);
     await expect(f.db.cashBox.update({ where: { id: employeeBox }, data: { balance: '-1' } })).rejects.toThrow();
     await runFinancialTransaction(tx => TreasuryService.transfer(tx, { branchId: f.branch.id, userId: f.employee.id, fromBoxId: employeeBox, toBoxId: f.cashUsd.id, amount: '10', businessDate: today(), requestId: randomUUID() }));
     await runFinancialTransaction(tx => TreasuryService.closeDay(tx, { branchId: f.branch.id, userId: f.employee.id, boxId: employeeBox, businessDate: today(), countedBalance: '90', reason: 'Synthetic shortage' }));
