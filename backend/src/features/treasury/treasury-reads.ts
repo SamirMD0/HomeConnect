@@ -79,7 +79,7 @@ export async function voucherDetail(tx: TreasuryTx, userId: string, scope: Branc
   const voucher = await tx.treasuryVoucher.findFirst({ where: { id, branchId: { in: branchIds } }, include: { branch: { select: { name: true, code: true } },
     fromBox: true, toBox: true, createdBy: { select: { fullName: true, username: true } }, confirmedBy: { select: { fullName: true } }, rejectedBy: { select: { fullName: true } }, entries: true } });
   if (!voucher) throw new NotFoundError('Treasury voucher not found');
-  if (['CHEQUE_DEPOSIT', 'CHEQUE_OUT'].includes(voucher.sourceType) && actor.role !== 'ADMIN') throw new NotFoundError('Treasury voucher not found');
+  if (['CHEQUE_DEPOSIT', 'CHEQUE_OUT', 'CURRENCY_EXCHANGE'].includes(voucher.sourceType) && actor.role !== 'ADMIN') throw new NotFoundError('Treasury voucher not found');
   if (voucher.sourceType === 'EXPENSE' && actor.role !== 'ADMIN' && !(actor.role === 'ACCOUNTANT' && voucher.createdById === actor.id)) {
     throw new NotFoundError('Treasury voucher not found');
   }

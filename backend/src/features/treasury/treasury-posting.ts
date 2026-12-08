@@ -26,7 +26,7 @@ export interface TreasuryMovement extends TreasurySource {
 export interface TreasuryPosting extends TreasuryMovement {
   type: TreasuryVoucherType;
   status?: Extract<TreasuryVoucherStatus, 'POSTED' | 'PENDING'>;
-  sourceDirection: 'IN' | 'OUT' | 'TRANSFER' | 'REVERSAL';
+  sourceDirection: 'IN' | 'OUT' | 'TRANSFER' | 'REVERSAL' | 'IN_REVERSAL' | 'OUT_REVERSAL';
   fromBoxId?: string | null;
   toBoxId?: string | null;
   reversesVoucherId?: string;

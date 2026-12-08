@@ -16,6 +16,7 @@ import { NotFoundError } from '../../lib/errors';
 import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
 import { decideCheque, listCheques } from './cheques';
 import { CollectionsService } from '../financial/collections/collections.service';
+import { listCurrencyExchanges, recordCurrencyExchange, reverseCurrencyExchange } from './currency-exchanges';
 
 const uuid = databaseUuidSchema();
 const money = z.string().trim().regex(/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact decimal amount');
@@ -47,6 +48,19 @@ function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) =>
 }
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
 export const treasuryRoutes = Router();
+treasuryRoutes.get('/currency-exchanges', endpoint((req, tx, c) => listCurrencyExchanges(tx, c.userId, c.scope,
+  z.object({ from: date.optional(), to: date.optional() }).strict().parse(req.query))));
+treasuryRoutes.get('/currency-exchanges/:exchangeId', endpoint(async (req, tx, c) => {
+  const rows = await listCurrencyExchanges(tx, c.userId, c.scope), exchangeId = id(req, 'exchangeId');
+  const exchange = rows.find(row => row.id === exchangeId);
+  if (!exchange) throw new NotFoundError('Currency exchange not found');
+  return exchange;
+}));
+treasuryRoutes.post('/currency-exchanges', endpoint((req, tx, c) => recordCurrencyExchange(tx, {
+  ...z.object({ fromBoxId: uuid, toBoxId: uuid, fromAmount: money, toAmount: money, businessDate, reason, requestId: uuid,
+    rateUsed: z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/).optional() }).strict().parse(req.body), userId: c.userId, branchId: c.branchId }), true, 201));
+treasuryRoutes.post('/currency-exchanges/:exchangeId/reverse', endpoint((req, tx, c) => reverseCurrencyExchange(tx, {
+  ...z.object({ reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, exchangeId: id(req, 'exchangeId') }), true));
 const chequeStatuses = z.enum(['ON_HAND', 'DEPOSITED', 'CLEARED', 'BOUNCED', 'RETURNED_TO_CUSTOMER', 'ISSUED', 'CANCELLED']);
 treasuryRoutes.get('/cheques', endpoint((req, tx, c) => listCheques(tx, c.userId, c.scope, z.object({ direction: z.enum(['IN', 'OUT']).optional(),
   status: chequeStatuses.optional(), view: z.enum(['DUE_WEEK', 'OVERDUE', 'UNDEPOSITED']).optional() }).strict().parse(req.query))));

@@ -78,12 +78,15 @@ export class TreasuryService {
       method: payment.paymentMethod, boxId: options.boxId, enforceStaffDate: options.enforceStaffDate ?? true, currentDateIfClosed: Boolean(options.correctingUserId) });
   }
 
-  static async reverseSource(tx: TreasuryTx, input: TreasurySource & { branchId: string; userId: string; reason: string; boxId?: string; excluded?: boolean }) {
+  static async reverseSource(tx: TreasuryTx, input: TreasurySource & { branchId: string; userId: string; reason: string; boxId?: string; excluded?: boolean;
+    originalDirection?: 'IN' | 'OUT'; reversalDirection?: 'IN_REVERSAL' | 'OUT_REVERSAL' }) {
     await treasuryActor(tx, input.userId, input.branchId);
     await treasuryAdmin(tx, input.userId, 'TREASURY_REVERSE_SOURCE', input.sourceId);
     if (input.excluded) return null;
     if (!input.reason.trim()) throw new ValidationError('A reversal reason is required');
-    const original = await tx.treasuryVoucher.findFirst({ where: { sourceType: input.sourceType, sourceId: input.sourceId, sourceRevision: input.sourceRevision ?? 0, type: { in: ['RECEIPT', 'PAYMENT'] } } });
+    if (input.sourceType === 'CURRENCY_EXCHANGE' && (!input.originalDirection || !input.reversalDirection)) throw new ValidationError('Reverse both currency-exchange vouchers together');
+    const original = await tx.treasuryVoucher.findFirst({ where: { sourceType: input.sourceType, sourceId: input.sourceId, sourceRevision: input.sourceRevision ?? 0,
+      ...(input.originalDirection ? { sourceDirection: input.originalDirection } : {}), type: { in: ['RECEIPT', 'PAYMENT'] } } });
     if (!original || original.branchId !== input.branchId) throw new AppError('The original money voucher is missing; ask an admin to review treasury checks', 409, 'TREASURY_SOURCE_MISSING');
     const previous = await tx.treasuryVoucher.findUnique({ where: { reversesVoucherId: original.id } });
     if (previous) {
@@ -94,7 +97,7 @@ export class TreasuryService {
     const receipt = original.type === 'RECEIPT';
     const boxId = input.boxId ?? (receipt ? original.toBoxId : original.fromBoxId)!;
     const reverse = await postTreasuryVoucher(tx, { ...input, businessDate: todayInBusinessTimezone(), amount: original.amount, currency: original.currency,
-      exchangeRate: original.exchangeRate, baseUsd: original.baseUsd, type: 'REVERSAL', sourceDirection: 'REVERSAL',
+      exchangeRate: original.exchangeRate, baseUsd: original.baseUsd, type: 'REVERSAL', sourceDirection: input.reversalDirection ?? 'REVERSAL',
       reversesVoucherId: original.id, fromBoxId: receipt ? boxId : null, toBoxId: receipt ? null : boxId, requireCashOnHand: receipt,
       custodyCashMessage: ADMIN_CUSTODY_CASH_MESSAGE });
     const changed = await tx.treasuryVoucher.updateMany({ where: { id: original.id, status: 'POSTED' }, data: { status: 'REVERSED' } });

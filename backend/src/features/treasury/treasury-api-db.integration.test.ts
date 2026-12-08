@@ -80,6 +80,28 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     expect((await post(`/cheques/${cheque.id}/clear`, { businessDate: today() })).status).toBe(200);
   });
 
+  it('records paired currency exchanges and keeps their rows and vouchers hidden from staff keepers', async () => {
+    const rate = await f.db.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate: '90000',
+      effectiveFrom: new Date(`${today()}T00:00:00Z`), createdById: f.admin.id } });
+    try {
+      await runFinancialTransaction(tx => TreasuryService.openBox(tx, { branchId: f.branch.id, userId: f.admin.id, boxId: f.cashUsd.id,
+        countedBalance: '100', businessDate: today() }));
+      const input = { fromBoxId: f.cashUsd.id, toBoxId: f.cashLbp.id, fromAmount: '100', toAmount: '9100000', businessDate: today(),
+        reason: 'Synthetic exchange', requestId: randomUUID() };
+      const recorded = await post('/currency-exchanges', input);
+      expect(recorded.status, JSON.stringify(recorded.body)).toBe(201);
+      const id = recorded.body.data.id;
+      expect((await get(`/currency-exchanges/${id}`)).status).toBe(200);
+      expect((await get(`/currency-exchanges/${id}`, f.admin, f.foreignBranch.id)).status).toBe(404);
+      await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.employee.id });
+      const voucher = await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceType: 'CURRENCY_EXCHANGE', sourceId: id } });
+      expect((await get(`/vouchers/${voucher.id}`, f.employee)).status).toBe(404);
+      expect((await get('/currency-exchanges', f.accountant)).status).toBe(403);
+      expect((await post('/currency-exchanges', { ...input, requestId: randomUUID() }, f.accountant)).status).toBe(403);
+      expect((await post(`/currency-exchanges/${id}/reverse`, { reason: 'Wrong dealer quote' })).status).toBe(200);
+    } finally { await f.db.exchangeRate.delete({ where: { id: rate.id } }); }
+  });
+
   it('lets a named keeper receive a pending handover without exposing the sender custody statement', async () => {
     expect((await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.accountant.id })).status).toBe(200);
     const sent = await post('/handovers', { fromBoxId: employeeBox, toBoxId: f.cashUsd.id, amount: '100', businessDate: today(), requestId: randomUUID() }, f.employee);
