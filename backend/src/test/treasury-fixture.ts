@@ -6,8 +6,8 @@ export const treasuryDbEnabled = process.env.RUN_TREASURY_DB_TESTS === '1';
 export function assertTreasuryTestDatabase() {
   const url = new URL(process.env.DATABASE_URL ?? '');
   if (!['localhost', '127.0.0.1'].includes(url.hostname)
-    || !['/homeconnect_test_phase3a', '/homeconnect_ci_phase4_phase5_phase6'].includes(url.pathname)) {
-    throw new Error('Treasury tests require the owned Phase 3A or isolated CI database');
+    || !['/homeconnect_test_phase3a', '/homeconnect_test_phase3b', '/homeconnect_ci_phase4_phase5_phase6'].includes(url.pathname)) {
+    throw new Error('Treasury tests require an owned Phase 3A/3B or isolated CI database');
   }
 }
 
@@ -35,6 +35,14 @@ export async function treasuryFixture() {
     async close() {
       try {
         await db.$transaction(async tx => {
+          await tx.customerAdvanceApplication.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.customerAdvanceRefund.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.customerAdvance.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.chequeStatusChange.deleteMany({ where: { cheque: { branchId: { in: branchIds } } } });
+          await tx.cheque.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.currencyExchange.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.expensePhoto.deleteMany({ where: { expense: { branchId: { in: branchIds } } } });
+          await tx.expense.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.treasuryDailyClose.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.staffShortage.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.treasuryEntry.deleteMany({ where: { branchId: { in: branchIds } } });
