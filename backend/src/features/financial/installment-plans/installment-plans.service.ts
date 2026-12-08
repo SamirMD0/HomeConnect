@@ -554,6 +554,7 @@ export class InstallmentPlansService {
           idempotencyKey,
           createdById: user.userId,
           ...(existingPayment.idempotencyFingerprint || input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId ?? null } : {}),
+          ...(input.cheque ? { cheque: input.cheque } : {}),
         });
 
         assertIdempotentReplay({ existingFingerprint, incomingFingerprint });
@@ -613,8 +614,9 @@ export class InstallmentPlansService {
       notes: input.notes ?? null,
       idempotencyKey,
       treasuryBoxId: input.treasuryBoxId,
+      cheque: input.cheque,
       treasuryExcludedReason: options.treasuryExcludedReason ?? null,
-      idempotencyFingerprint: createIdempotencyFingerprint({ planId, amount: moneyToApiString(paymentAmount, paymentCurrency), currency: paymentCurrency, paymentDate, paymentMethod, idempotencyKey, createdById: user.userId, treasuryBoxId: input.treasuryBoxId ?? null }),
+      idempotencyFingerprint: createIdempotencyFingerprint({ planId, amount: moneyToApiString(paymentAmount, paymentCurrency), currency: paymentCurrency, paymentDate, paymentMethod, idempotencyKey, createdById: user.userId, treasuryBoxId: input.treasuryBoxId ?? null, ...(input.cheque ? { cheque: input.cheque } : {}) }),
       createdById: user.userId,
     });
 

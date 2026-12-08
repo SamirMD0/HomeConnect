@@ -1,4 +1,4 @@
-import { Prisma, type CashBox } from '@prisma/client';
+import { Prisma, type CashBox, type TreasuryVoucher } from '@prisma/client';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
@@ -88,24 +88,30 @@ export async function decideTransfer(tx: TreasuryTx, input: TransferDecision) {
     throw new AuthorizationError('Only an admin or a current keeper of the receiving box may decide this handover');
   }
   if (actor.role === 'ADMIN') await treasuryAdmin(tx, actor.id, 'DECIDE_CASH_HANDOVER', voucher.id);
-  const reject = input.decision === 'REJECT';
-  if (reject && !input.reason?.trim()) throw new ValidationError('A rejection reason is required / اكتب سبب الرفض');
+  return finalizePendingTransfer(tx, voucher, from, to, actor.id, input.decision, input.reason);
+}
+
+/** Shared posting mechanics; caller must authorize the exact source and box pair first. */
+export async function finalizePendingTransfer(tx: TreasuryTx, voucher: TreasuryVoucher, from: CashBox, to: CashBox,
+  userId: string, decision: 'CONFIRM' | 'REJECT', reason?: string, postingDate?: string) {
+  const reject = decision === 'REJECT';
+  if (reject && !reason?.trim()) throw new ValidationError('A rejection reason is required / اكتب سبب الرفض');
   const target = reject ? 'REJECTED' : 'POSTED';
   if (voucher.status === target) {
-    if (reject && voucher.rejectReason !== input.reason!.trim()) throw new AppError('This handover was rejected with a different reason', 409, 'IDEMPOTENCY_CONFLICT');
+    if (reject && voucher.rejectReason !== reason!.trim()) throw new AppError('This handover was rejected with a different reason', 409, 'IDEMPOTENCY_CONFLICT');
     return voucher;
   }
   if (voucher.status !== 'PENDING') throw new AppError('This handover has already been decided', 409, 'TREASURY_HANDOVER_DECIDED');
   const now = new Date();
-  let date = prismaDateToBusinessDate(voucher.businessDate);
+  let date = postingDate ? parseBusinessDate(postingDate) : prismaDateToBusinessDate(voucher.businessDate);
   if (!reject) {
     if (!from.isActive || !to.isActive) throw new ValidationError('Reactivate both boxes before confirming a handover');
-    if ([from, to].some(box => box.closedThrough && date <= prismaDateToBusinessDate(box.closedThrough))) date = todayInBusinessTimezone();
+    if (!postingDate && [from, to].some(box => box.closedThrough && date <= prismaDateToBusinessDate(box.closedThrough))) date = todayInBusinessTimezone();
     assertBoxDate(from, date); assertBoxDate(to, date);
   }
   const changed = await tx.treasuryVoucher.updateMany({ where: { id: voucher.id, status: 'PENDING' }, data: reject
-    ? { status: 'REJECTED', rejectedById: actor.id, rejectedAt: now, rejectReason: input.reason!.trim() }
-    : { status: 'POSTED', confirmedById: actor.id, confirmedAt: now, businessDate: businessDateToPrisma(date) } });
+    ? { status: 'REJECTED', rejectedById: userId, rejectedAt: now, rejectReason: reason!.trim() }
+    : { status: 'POSTED', confirmedById: userId, confirmedAt: now, businessDate: businessDateToPrisma(date) } });
   if (changed.count !== 1) throw treasuryConcurrent();
   if (reject) {
     const released = await tx.cashBox.updateMany({ where: { id: from.id, version: from.version }, data: { version: { increment: 1 } } });
@@ -113,7 +119,7 @@ export async function decideTransfer(tx: TreasuryTx, input: TransferDecision) {
   } else {
     const changes = [{ box: from, delta: voucher.amount.negated() }, { box: to, delta: voucher.amount }].sort((a, b) => a.box.id.localeCompare(b.box.id));
     for (const { box, delta } of changes) await moveBox(tx, box, delta, date, true, false, 'The sender no longer holds enough spendable cash for this handover');
-    await tx.treasuryEntry.createMany({ data: changes.map(({ box, delta }) => ({ branchId: input.branchId, voucherId: voucher.id, boxId: box.id, currency: voucher.currency, businessDate: businessDateToPrisma(date), amount: delta })) });
+    await tx.treasuryEntry.createMany({ data: changes.map(({ box, delta }) => ({ branchId: voucher.branchId, voucherId: voucher.id, boxId: box.id, currency: voucher.currency, businessDate: businessDateToPrisma(date), amount: delta })) });
   }
   return tx.treasuryVoucher.findUniqueOrThrow({ where: { id: voucher.id } });
 }

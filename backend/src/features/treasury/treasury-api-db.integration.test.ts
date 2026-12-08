@@ -58,6 +58,28 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     expect((await get(`/shortages/${randomUUID()}`, user)).status).toBe(403);
   });
 
+  it('keeps the cheque register and deposit decisions admin-only, including guessed ids', async () => {
+    const customer = await f.db.customer.create({ data: { branchId: f.branch.id, name: 'Synthetic cheque HTTP customer', phone: randomUUID(), createdBy: f.admin.id } });
+    const { DebtsService } = await import('../financial/debts/debts.service.js');
+    const debt = await DebtsService.createDebt(customer.id, { amount: '500', description: 'Cheque HTTP debt', dueDate: today() }, { userId: f.admin.id, role: 'ADMIN' });
+    await DebtsService.recordDebtPayment(debt.id, { amount: '500', currency: 'USD', paymentDate: today(), paymentMethod: 'CHECK', idempotencyKey: randomUUID(),
+      cheque: { number: randomUUID(), bankName: 'Synthetic bank', partyName: 'Drawer', issueDate: today(), dueDate: today() } }, { userId: f.employee.id, role: 'EMPLOYEE' }, f.scope);
+    const cheque = await f.db.cheque.findFirstOrThrow({ where: { customerId: customer.id } });
+    expect((await get('/cheques')).status).toBe(200);
+    for (const user of [f.employee, f.accountant]) {
+      expect((await get('/cheques', user)).status).toBe(403);
+      expect((await get(`/cheques/${cheque.id}`, user)).status).toBe(403);
+      expect((await post(`/cheques/${cheque.id}/deposit`, { bankBoxId: f.bankUsd.id, businessDate: today() }, user)).status).toBe(403);
+    }
+    expect((await get(`/cheques/${cheque.id}`, f.admin, f.foreignBranch.id)).status).toBe(404);
+    expect((await post(`/cheques/${cheque.id}/deposit`, { bankBoxId: f.bankUsd.id, businessDate: today() })).status).toBe(200);
+    const deposited = await f.db.cheque.findUniqueOrThrow({ where: { id: cheque.id } });
+    await post(`/boxes/${f.bankUsd.id}/keepers`, { userId: f.employee.id });
+    expect((await get(`/vouchers/${deposited.depositVoucherId}`, f.employee)).status).toBe(404);
+    expect((await post(`/handovers/${deposited.depositVoucherId}/confirm`, {})).status).toBe(404);
+    expect((await post(`/cheques/${cheque.id}/clear`, { businessDate: today() })).status).toBe(200);
+  });
+
   it('lets a named keeper receive a pending handover without exposing the sender custody statement', async () => {
     expect((await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.accountant.id })).status).toBe(200);
     const sent = await post('/handovers', { fromBoxId: employeeBox, toBoxId: f.cashUsd.id, amount: '100', businessDate: today(), requestId: randomUUID() }, f.employee);
@@ -168,12 +190,13 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     expect((await get(`/reports/reconciliation${dates}`)).status).toBe(200);
   });
 
-  it('seeds exactly three unopened boxes atomically when a branch is created', async () => {
+  it('seeds the original unopened boxes and two counted zero cheque wallets atomically for a new branch', async () => {
     const branch = await BranchesService.create({ code: randomUUID().slice(0, 10), name: `Synthetic ${randomUUID()}`, isActive: false }, { userId: f.admin.id, role: 'ADMIN' });
     f.ownedBranchIds.push(branch.id);
     const boxes = await f.db.cashBox.findMany({ where: { branchId: branch.id } });
-    expect(boxes.map(box => `${box.kind}:${box.currency}`).sort()).toEqual(['BANK:USD', 'BRANCH_CASH:LBP', 'BRANCH_CASH:USD']);
-    expect(boxes.every(box => !box.openedAt && box.balance.eq(0))).toBe(true);
+    expect(boxes.map(box => `${box.kind}:${box.currency}`).sort()).toEqual(['BANK:USD', 'BRANCH_CASH:LBP', 'BRANCH_CASH:USD', 'CHEQUE_WALLET:LBP', 'CHEQUE_WALLET:USD']);
+    expect(boxes.filter(box => box.kind !== 'CHEQUE_WALLET').every(box => !box.openedAt && box.balance.eq(0))).toBe(true);
+    expect(boxes.filter(box => box.kind === 'CHEQUE_WALLET').every(box => box.openedAt && box.openedById === f.admin.id && box.balance.eq(0))).toBe(true);
     expect(await f.db.treasuryVoucher.count({ where: { branchId: branch.id } })).toBe(0);
   });
 });

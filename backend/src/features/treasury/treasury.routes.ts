@@ -14,6 +14,8 @@ import { expenseReadWhere, listExpenseCategories, listExpenses, recordExpense, r
 import { getExpensePhoto, storeExpensePhoto } from './expense-photo';
 import { NotFoundError } from '../../lib/errors';
 import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
+import { decideIncomingCheque, listCheques } from './cheques';
+import { CollectionsService } from '../financial/collections/collections.service';
 
 const uuid = databaseUuidSchema();
 const money = z.string().trim().regex(/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact decimal amount');
@@ -29,13 +31,14 @@ const adjustmentSchema = z.object({ amount: money, businessDate, requestId: uuid
 const settlementSchema = z.object({ businessDate, method: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']), boxId: uuid.optional() }).strict();
 const statementSchema = z.object({ from: date.optional(), to: date.optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).strict();
 type Context = { userId: string; scope: BranchScope; branchId: string };
-function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) => Promise<unknown>, write = false, status = 200): RequestHandler {
+function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) => Promise<unknown>, write = false, status = 200, afterCommit?: (scope: BranchScope) => Promise<unknown>): RequestHandler {
   return async (req, res, next) => {
     try {
       if (!req.user || !req.branchScope) throw new AuthenticationError();
       const scope = req.branchScope;
       const branchId = write ? treasuryWriteBranch(scope) : '';
       const data = await runFinancialTransaction(tx => operation(req, tx, { userId: req.user!.userId, scope, branchId }));
+      if (afterCommit) await afterCommit(scope);
       res.status(status).json({ success: true, data, meta: { canWrite: scope.mode === 'single' && scope.branchIds.length === 1, businessDate: todayInBusinessTimezone() } });
     } catch (error) {
       next(error instanceof z.ZodError ? new ValidationError(`Validation failed: ${error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`) : error);
@@ -44,6 +47,24 @@ function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) =>
 }
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
 export const treasuryRoutes = Router();
+const chequeStatuses = z.enum(['ON_HAND', 'DEPOSITED', 'CLEARED', 'BOUNCED', 'RETURNED_TO_CUSTOMER', 'ISSUED', 'CANCELLED']);
+treasuryRoutes.get('/cheques', endpoint((req, tx, c) => listCheques(tx, c.userId, c.scope, z.object({ direction: z.enum(['IN', 'OUT']).optional(),
+  status: chequeStatuses.optional(), view: z.enum(['DUE_WEEK', 'OVERDUE', 'UNDEPOSITED']).optional() }).strict().parse(req.query))));
+treasuryRoutes.get('/cheques/:chequeId', endpoint(async (req, tx, c) => {
+  const rows = await listCheques(tx, c.userId, c.scope), chequeId = id(req, 'chequeId');
+  const cheque = rows.find(row => row.id === chequeId);
+  if (!cheque) throw new NotFoundError('Cheque not found');
+  return cheque;
+}));
+treasuryRoutes.post('/cheques/:chequeId/deposit', endpoint((req, tx, c) => decideIncomingCheque(tx, {
+  ...z.object({ bankBoxId: uuid, businessDate }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'DEPOSIT' }), true));
+treasuryRoutes.post('/cheques/:chequeId/clear', endpoint((req, tx, c) => decideIncomingCheque(tx, {
+  ...z.object({ businessDate }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CLEAR' }), true));
+treasuryRoutes.post('/cheques/:chequeId/bounce', endpoint((req, tx, c) => decideIncomingCheque(tx, {
+  ...z.object({ businessDate, reason, bankFee: z.object({ amount: money, boxId: uuid, note: reason.optional() }).strict().optional() }).strict().parse(req.body),
+  branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'BOUNCE' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
+treasuryRoutes.post('/cheques/:chequeId/return', endpoint((req, tx, c) => decideIncomingCheque(tx, {
+  ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'RETURN' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
 const categoryNames = { nameEn: userTextSchema({ field: 'English category name', min: 1, max: 160 }), nameAr: userTextSchema({ field: 'Arabic category name', min: 1, max: 160 }) };
 const categoryCreate = z.object({ ...categoryNames, kind: z.enum(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']).default('EXPENSE'), isActive: z.boolean().optional() }).strict();
 const categoryUpdate = z.object({ nameEn: categoryNames.nameEn.optional(), nameAr: categoryNames.nameAr.optional(), isActive: z.boolean().optional() }).strict();

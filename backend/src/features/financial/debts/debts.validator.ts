@@ -4,6 +4,7 @@ import { userTextSchema } from '../../../validators/user-text';
 import { optionalAdminReasonSchema } from '../corrections/corrections.validator';
 
 import { creditLimitOverrideFields } from '../credit-limits/credit-limit.validator';
+import { chequeDetailsSchema } from '../../treasury/cheque-validation';
 
 const uuidSchema = z.string().uuid('Invalid ID');
 const moneyStringSchema = z
@@ -85,6 +86,7 @@ export const listCustomerDebtsQuerySchema = z.object({
 
 export const createDebtPaymentSchema = z
   .object({
+    cheque: chequeDetailsSchema.optional(),
     treasuryBoxId: z.string().uuid().optional(),
     amount: moneyStringSchema,
     currency: z.nativeEnum(Currency).default(Currency.USD),

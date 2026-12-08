@@ -19,7 +19,7 @@ vi.mock('../../branches/parent-branch', async (importOriginal) => ({
   assertRecordInScope: vi.fn().mockResolvedValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
 }));
 
-const tx = { id: 'tx' };
+const tx = { id: 'tx', cheque: { findUnique: vi.fn(async () => null) } };
 
 const {
   correctionAuditMock,

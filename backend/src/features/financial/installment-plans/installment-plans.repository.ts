@@ -4,6 +4,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
 import { TreasuryService } from '../../treasury/treasury.service';
+import type { ChequeDetails } from '../../treasury/cheque-validation';
 
 const installmentPlanInclude = {
   customer: {
@@ -100,6 +101,7 @@ export interface ListInstallmentPlansParams {
 }
 
 export interface CreateInstallmentPlanPaymentData {
+  cheque?: ChequeDetails;
   treasuryBoxId?: string;
   treasuryExcludedReason?: string | null;
   idempotencyFingerprint?: string | null;
@@ -188,7 +190,7 @@ export class InstallmentPlansRepository {
   }
 
   static async createPayment(tx: FinancialTransactionClient, data: CreateInstallmentPlanPaymentData) {
-    const { treasuryBoxId, ...paymentData } = data;
+    const { treasuryBoxId, cheque, ...paymentData } = data;
     const payment = await tx.payment.create({
       data: {
         ...paymentData,
@@ -213,7 +215,7 @@ export class InstallmentPlansRepository {
         },
       },
     });
-    await TreasuryService.receivePayment(tx, payment, { boxId: treasuryBoxId });
+    await TreasuryService.receivePayment(tx, payment, { boxId: treasuryBoxId, cheque });
     return payment;
   }
 

@@ -203,25 +203,31 @@ export class PaymentsService {
   static async voidPayment(
     paymentId: string,
     input: VoidPaymentInput,
-    user: AuthenticatedUser, scope: BranchScope
+    user: AuthenticatedUser, scope: BranchScope,
+    options: { tx?: FinancialTransactionClient; chequeId?: string } = {}
   ): Promise<PaymentCorrectionResult> {
     treasuryWriteBranch(scope);
-    await assertRecordInScope('payment', paymentId, scope);
+    await assertRecordInScope('payment', paymentId, scope, options.tx);
     assertFinancialAdmin(user);
 
-    const correctingUser = await PaymentsRepository.findUserIdentity(user.userId);
+    const correctingUser = options.tx ? await options.tx.user.findUnique({ where: { id: user.userId }, select: { id: true, fullName: true, username: true } })
+      : await PaymentsRepository.findUserIdentity(user.userId);
     if (!correctingUser) {
       throw new NotFoundError('Correcting user not found');
     }
 
-    const result = await runFinancialTransaction(async (tx) => {
+    const perform = async (tx: FinancialTransactionClient) => {
       const payment = await PaymentsRepository.findPaymentById(paymentId, tx);
       if (!payment) {
         throw new NotFoundError('Payment not found');
       }
       await assertPaymentReferencesInScope(payment, scope, tx);
       await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
-      this.assertPaymentNotUsedForReturn(payment);
+      const cheque = await tx.cheque.findUnique({ where: { paymentId: payment.id } });
+      if (options.chequeId) {
+        if (!cheque || cheque.id !== options.chequeId || !['BOUNCED', 'RETURNED_TO_CUSTOMER'].includes(cheque.status)) throw new ValidationError('Use the cheque register to reverse a received cheque');
+      } else if (cheque) throw new ValidationError('Use the cheque register to bounce or return this payment');
+      if (!options.chequeId) this.assertPaymentNotUsedForReturn(payment);
       if (payment.salesOrderId) throw new ValidationError('Counter receipts require an audited sale correction; standalone void is not supported');
 
       assertCanVoidPayment({
@@ -274,8 +280,9 @@ export class PaymentsService {
         replacementPaymentId: null,
         voidedAt: voidedAt.toISOString(),
       };
-    });
-    await CollectionsService.refreshAfterPayment(scope);
+    };
+    const result = options.tx ? await perform(options.tx) : await runFinancialTransaction(perform);
+    if (!options.tx) await CollectionsService.refreshAfterPayment(scope);
     return result;
   }
 
@@ -305,6 +312,9 @@ export class PaymentsService {
       await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
       if (payment.voidedAt) {
         throw new ValidationError('Voided payments cannot be corrected');
+      }
+      if (await tx.cheque.findUnique({ where: { paymentId: payment.id } }) || input.paymentMethod === 'CHECK') {
+        throw new ValidationError('Use the cheque register to return or bounce a cheque, then record a new payment');
       }
       this.assertPaymentNotUsedForReturn(payment);
       if (payment.salesOrderId) throw new ValidationError('Counter receipt snapshots cannot be rewritten by a standalone payment correction');
