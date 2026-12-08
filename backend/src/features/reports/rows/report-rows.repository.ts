@@ -160,8 +160,8 @@ export class ReportRowsRepository {
         id: true, orderNumber: true, orderDate: true, paymentStatus: true,
         fulfillmentStatus: true, totalAmount: true, paidAmount: true, remainingAmount: true,
         baseTotalAmount: true, basePaidAmount: true, baseRemainingAmount: true,
-        debt: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true } },
-        installmentPlan: { include: { installments: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true } } } },
+        debt: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true, advanceApplications: true } },
+        installmentPlan: { include: { installments: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true, advanceApplications: true } } } },
         returns: { select: { baseReceivableReliefAmount: true } },
         customer: { select: { id: true, name: true, phone: true } },
       },
@@ -206,7 +206,7 @@ export class ReportRowsRepository {
         status: true, createdAt: true, cancelledAt: true,
         customer: { select: { id: true, name: true, phone: true } },
         salesOrder: { select: { id: true, orderNumber: true } },
-        returnAllocations: { select: { amount: true, baseAmount: true, salesReturn: { select: { returnDate: true } } } },
+        returnAllocations: { select: { amount: true, baseAmount: true, salesReturn: { select: { returnDate: true } } } }, advanceApplications: true,
         paymentAllocations: {
           select: {
             amount: true,
@@ -430,9 +430,24 @@ export class ReportRowsRepository {
           AND p."cancelledAt" IS NULL AND p."branchId" = ANY(${scope.branchIds}::uuid[])
           AND i."status" <> 'CANCELLED'
       ),
+      advance_allocation_rows AS (
+        SELECT a."customerId", a."baseUsd" - COALESCE(a."fxDifferenceUsd", 0) AS amount
+        FROM customer_advance_applications a JOIN customer_advances ca ON ca.id = a."advanceId"
+        LEFT JOIN payments source ON source.id = ca."paymentId"
+        JOIN debts d ON d.id = a."debtId"
+        WHERE a."voidedAt" IS NULL AND source."voidedAt" IS NULL AND d.kind = 'STANDARD' AND d.status <> 'CANCELLED' AND d."cancelledAt" IS NULL
+          AND a."branchId" = ANY(${scope.branchIds}::uuid[]) AND d."branchId" = a."branchId" AND d."customerId" = a."customerId"
+        UNION ALL
+        SELECT a."customerId", a."baseUsd" - COALESCE(a."fxDifferenceUsd", 0)
+        FROM customer_advance_applications a JOIN customer_advances ca ON ca.id = a."advanceId"
+        LEFT JOIN payments source ON source.id = ca."paymentId"
+        JOIN installments i ON i.id = a."installmentId" JOIN installment_plans p ON p.id = i."installmentPlanId"
+        WHERE a."voidedAt" IS NULL AND source."voidedAt" IS NULL AND p.status <> 'CANCELLED' AND p."cancelledAt" IS NULL AND i.status <> 'CANCELLED'
+          AND a."branchId" = ANY(${scope.branchIds}::uuid[]) AND p."branchId" = a."branchId" AND p."customerId" = a."customerId"
+      ),
       allocation_totals AS (
         SELECT "customerId", SUM(amount) AS amount, COUNT(*)::integer AS count
-        FROM allocation_rows
+        FROM (SELECT * FROM allocation_rows UNION ALL SELECT * FROM advance_allocation_rows) all_allocations
         GROUP BY "customerId"
       )
       SELECT

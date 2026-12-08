@@ -10,6 +10,8 @@ export interface MonthlyDebtCustomer {
 }
 
 export interface MonthlyDebtReportRow {
+  advanceHeld?: { USD: string; LBP: string };
+  advanceHeldUsd?: string;
   branchId?:string; branchName?:string;
   customer: MonthlyDebtCustomer;
   singleDebtOutstanding: string;
@@ -26,6 +28,8 @@ export interface MonthlyDebtReportRow {
 }
 
 export interface MonthlyDebtReportSummary {
+  advanceHeld?: { USD: string; LBP: string };
+  advanceHeldUsd?: string;
   month: string;
   cutoffDate: string;
   customerCount: number;
@@ -57,13 +61,17 @@ export interface MonthlyFinancialActivityItem {
   storeCreditAmount?: string;
   id: string;
   customer: MonthlyDebtCustomer | null;
-  type: 'DEBT_CREATED' | 'INSTALLMENT_PLAN_CREATED' | 'PAYMENT_RECEIVED' | 'SALES_RETURN';
+  type: 'DEBT_CREATED' | 'INSTALLMENT_PLAN_CREATED' | 'PAYMENT_RECEIVED' | 'SALES_RETURN' | 'ADVANCE_RECEIVED' | 'ADVANCE_APPLIED';
   date: string;
   description: string;
   amount: string;
 }
 
 export interface MonthlyFinancialActivitySummary {
+  advanceReceived?: string;
+  advancesApplied?: string;
+  advanceRefunds?: string;
+  advanceHeld?: { USD: string; LBP: string };
   month: string;
   startDate: string;
   endDate: string;

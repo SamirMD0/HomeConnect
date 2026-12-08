@@ -6,6 +6,7 @@ import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
 
 const paymentInclude = {
+  advance: { include: { applications: true, refunds: true } },
   customer: {
     select: {
       id: true,
@@ -29,12 +30,12 @@ const paymentInclude = {
   },
   allocations: {
     include: {
-      debt: { select: { returnAllocations: { select: { id: true } } } },
+      debt: { select: { returnAllocations: { select: { id: true } }, advanceApplications: true } },
       installment: {
         select: {
           id: true,
           installmentPlanId: true,
-          installmentPlan: { select: { installments: { select: { returnAllocations: { select: { id: true } } } } } },
+          installmentPlan: { select: { installments: { select: { returnAllocations: { select: { id: true } }, advanceApplications: true } } } },
         },
       },
     },
@@ -73,7 +74,7 @@ const paymentReceiptInclude = {
           description: true,
           originalAmount: true,
           currency: true,
-          returnAllocations: { select: { amount: true, createdAt: true } },
+          returnAllocations: { select: { amount: true, createdAt: true } }, advanceApplications: true,
           paymentAllocations: receiptAllocationHistory,
         },
       },
@@ -88,7 +89,7 @@ const paymentReceiptInclude = {
               totalAmount: true,
               currency: true,
               installments: {
-                select: { paymentAllocations: receiptAllocationHistory, returnAllocations: { select: { amount: true, createdAt: true } } },
+                select: { paymentAllocations: receiptAllocationHistory, returnAllocations: { select: { amount: true, createdAt: true } }, advanceApplications: true },
               },
             },
           },
@@ -290,7 +291,7 @@ export class PaymentsRepository {
             cancelledAt: true,
           },
         },
-        returnAllocations: { select: { amount: true } },
+        returnAllocations: { select: { amount: true } }, advanceApplications: true,
         paymentAllocations: {
           include: {
             payment: {

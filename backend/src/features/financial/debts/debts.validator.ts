@@ -86,6 +86,7 @@ export const listCustomerDebtsQuerySchema = z.object({
 
 export const createDebtPaymentSchema = z
   .object({
+    keepExtraAsAdvance: z.boolean().optional(),
     cheque: chequeDetailsSchema.optional(),
     treasuryBoxId: z.string().uuid().optional(),
     amount: moneyStringSchema,

@@ -4,7 +4,7 @@ import { prisma } from '../../../lib/prisma';
 
 export class MonthEndRepository {
   static async loadOperationalRecords(scope: BranchScope) {
-    const [supplierTransactions, serviceJobs] = await Promise.all([
+    const [supplierTransactions, serviceJobs, advances] = await Promise.all([
       prisma.supplierTransaction.findMany({
         where: { ...scopeWhere(scope),  status: SupplierTransactionStatus.ACTIVE },
         select: {
@@ -26,8 +26,9 @@ export class MonthEndRepository {
           cancelledAt: true,
         },
       }),
+      prisma.customerAdvance.findMany({ where: scopeWhere(scope), include: { applications: true, refunds: true, payment: { select: { voidedAt: true } } } }),
     ]);
-    return { supplierTransactions: supplierTransactions.map(row => ({ ...row, amount: row.baseAmount })), serviceJobs };
+    return { supplierTransactions: supplierTransactions.map(row => ({ ...row, amount: row.baseAmount })), serviceJobs, advances };
   }
 }
 

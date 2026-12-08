@@ -63,7 +63,7 @@ const debtInclude = {
       createdAt: 'asc',
     },
   },
-  returnAllocations: { orderBy: { createdAt: 'asc' } },
+  returnAllocations: { orderBy: { createdAt: 'asc' } }, advanceApplications: true,
 } satisfies Prisma.DebtInclude;
 
 export type DebtWithDetails = Prisma.DebtGetPayload<{ include: typeof debtInclude }>;

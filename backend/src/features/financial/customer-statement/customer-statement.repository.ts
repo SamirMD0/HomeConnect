@@ -92,6 +92,8 @@ export type StatementPaymentRecord = Prisma.PaymentGetPayload<{ select: typeof p
 export type StatementReturnRecord = Prisma.SalesReturnGetPayload<{ select: typeof returnSelect }>;
 
 export interface CustomerStatementRecordSet {
+  advances?: Prisma.CustomerAdvanceGetPayload<{ include: { applications: true; refunds: true; payment: { select: { voidedAt: true } } } }>[];
+  credits?: Prisma.CustomerCreditGetPayload<{ include: { applications: true } }>[];
   customer: { id: string; name: string; phone: string; address: string | null } | null;
   debts: StatementDebtRecord[];
   plans: StatementPlanRecord[];
@@ -101,7 +103,7 @@ export interface CustomerStatementRecordSet {
 
 export class CustomerStatementRepository {
   static async load(customerId: string): Promise<CustomerStatementRecordSet> {
-    const [customer, debts, plans, payments, returns] = await Promise.all([
+    const [customer, debts, plans, payments, returns, advances, credits] = await Promise.all([
       prisma.customer.findFirst({
         where: { id: customerId, deletedAt: null },
         select: { id: true, name: true, phone: true, address: true },
@@ -113,7 +115,9 @@ export class CustomerStatementRepository {
       prisma.installmentPlan.findMany({ where: { customerId }, select: planSelect }),
       prisma.payment.findMany({ where: { customerId }, select: paymentSelect }),
       prisma.salesReturn.findMany({ where: { customerId }, select: returnSelect }),
+      prisma.customerAdvance.findMany({ where: { customerId }, include: { applications: true, refunds: true, payment: { select: { voidedAt: true } } } }),
+      prisma.customerCredit.findMany({ where: { customerId }, include: { applications: true } }),
     ]);
-    return { customer, debts, plans, payments, returns };
+    return { customer, debts, plans, payments, returns, advances, credits };
   }
 }

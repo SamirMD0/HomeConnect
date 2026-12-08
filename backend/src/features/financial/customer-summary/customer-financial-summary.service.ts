@@ -1,3 +1,4 @@
+import { settlementCredits, summarizeAdvances, summarizeStoreCredit } from '../domain/settlement-credits';
 import {
   Currency,
   DebtKind,
@@ -173,6 +174,10 @@ interface CustomerFinancialSummaryView {
   businessDate: string;
   customer: CustomerView;
   summary: {
+    advanceHeld: { USD: string; LBP: string };
+    advanceHeldUsd: string;
+    storeCreditHeld: { USD: string; LBP: string };
+    storeCreditHeldUsd: string;
     totalOutstanding: string;
     singleDebtOutstanding: string;
     installmentPlanOutstanding: string;
@@ -319,6 +324,7 @@ export class CustomerFinancialSummaryService {
       : ZERO_MONEY;
     const monthRemaining = monthDebtAdded.greaterThan(monthPaid) ? subtractMoney(monthDebtAdded, monthPaid) : ZERO_MONEY;
 
+    const advances = summarizeAdvances(records.customer.advances ?? []), credits = summarizeStoreCredit(records.customer.customerCredits ?? []);
     return {
       businessDate,
       customer: {
@@ -330,6 +336,7 @@ export class CustomerFinancialSummaryService {
         isActive: records.customer.isActive,
       },
       summary: {
+        advanceHeld: advances.held, advanceHeldUsd: advances.heldUsd, storeCreditHeld: credits.held, storeCreditHeldUsd: credits.heldUsd,
         totalOutstanding: moneyToApiString(sumMoney([singleDebtOutstanding, installmentPlanOutstanding])),
         singleDebtOutstanding: moneyToApiString(singleDebtOutstanding),
         installmentPlanOutstanding: moneyToApiString(installmentPlanOutstanding),
@@ -379,7 +386,7 @@ export class CustomerFinancialSummaryService {
         amount: allocation.amount,
         isVoided: isPaymentAllocationVoided(allocation),
       })),
-      credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+      credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
     });
     const baseBalance = calculateDebtBalance({
       originalAmount: debt.baseOriginalAmount ?? debt.originalAmount,
@@ -387,7 +394,7 @@ export class CustomerFinancialSummaryService {
         amount: allocationBaseAmount(allocation),
         isVoided: isPaymentAllocationVoided(allocation),
       })),
-      credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+      credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.baseAmount })),
     });
     const dueDate = prismaDateToBusinessDate(debt.dueDate);
     const isCancelled = debt.status === DebtStatus.CANCELLED || Boolean(debt.cancelledAt);
@@ -451,7 +458,7 @@ export class CustomerFinancialSummaryService {
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
         })),
-        credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
       });
       const baseBalance = calculateInstallmentBalance({
         amountDue: installment.baseAmountDue ?? installment.amountDue,
@@ -459,7 +466,7 @@ export class CustomerFinancialSummaryService {
           amount: allocationBaseAmount(allocation),
           isVoided: isPaymentAllocationVoided(allocation),
         })),
-        credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
       });
       const dueDate = prismaDateToBusinessDate(installment.dueDate);
       const installmentIsCancelled = planIsCancelled || installment.status === InstallmentStatus.CANCELLED;
@@ -488,13 +495,13 @@ export class CustomerFinancialSummaryService {
     });
     const totalPaid = sumMoney(installments.map((installment) => installment.totalPaid));
     const totalCredits = sumMoney(plan.installments.flatMap((installment) =>
-      (installment.returnAllocations ?? []).map((allocation) => allocation.amount)
+      settlementCredits(installment).map((allocation) => allocation.amount)
     ));
     const remainingBalance = subtractMoney(plan.totalAmount, sumMoney([totalPaid, totalCredits]));
     const baseTotalAmount = plan.baseTotalAmount ?? plan.totalAmount;
     const baseTotalPaid = sumMoney(installments.map((installment) => installment.baseTotalPaid));
     const baseTotalCredits = sumMoney(plan.installments.flatMap((installment) =>
-      (installment.returnAllocations ?? []).map((allocation) => allocation.baseAmount)
+      settlementCredits(installment).map((allocation) => allocation.baseAmount)
     ));
     const baseRemainingBalance = subtractMoney(baseTotalAmount, sumMoney([baseTotalPaid, baseTotalCredits]));
     const activeInstallments = installments.filter((installment) => !installment.isCancelled);

@@ -102,6 +102,23 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     } finally { await f.db.exchangeRate.delete({ where: { id: rate.id } }); }
   });
 
+  it('lets branch staff record and apply an advance while reserving refunds for current admins', async () => {
+    const customer = await f.db.customer.create({ data: { branchId: f.branch.id, name: 'Synthetic advance HTTP customer', phone: randomUUID(), createdBy: f.admin.id } });
+    const { DebtsService } = await import('../financial/debts/debts.service.js');
+    const debt = await DebtsService.createDebt(customer.id, { amount: '10', description: 'Advance HTTP debt', dueDate: today() }, { userId: f.admin.id, role: 'ADMIN' });
+    const recorded = await post(`/customers/${customer.id}/advances`, { amount: '25', currency: 'USD', businessDate: today(), paymentMethod: 'CASH', requestId: randomUUID() }, f.employee);
+    expect(recorded.status, JSON.stringify(recorded.body)).toBe(201);
+    const advanceId = recorded.body.data.id;
+    expect((await post(`/customers/${customer.id}/advances/${advanceId}/apply`, { debtId: debt.id, amount: '10', requestId: randomUUID() }, f.accountant)).status).toBe(200);
+    expect((await get(`/customers/${customer.id}/advances`, f.employee)).body.data.held.USD).toBe('15.00');
+    expect((await get(`/customers/${customer.id}/advances`, f.admin, f.foreignBranch.id)).status).toBe(404);
+    const refund = { amount: '5', boxId: f.cashUsd.id, businessDate: today(), reason: 'Synthetic advance refund', requestId: randomUUID() };
+    expect((await post(`/customers/${customer.id}/advances/${advanceId}/refund`, refund, f.employee)).status).toBe(403);
+    await runFinancialTransaction(tx => TreasuryService.openBox(tx, { branchId: f.branch.id, userId: f.admin.id, boxId: f.cashUsd.id, countedBalance: '100', businessDate: today() }));
+    expect((await post(`/customers/${customer.id}/advances/${advanceId}/refund`, refund)).status).toBe(200);
+    expect((await get(`/customers/${customer.id}/advances`, f.employee)).body.data.held.USD).toBe('10.00');
+  });
+
   it('lets a named keeper receive a pending handover without exposing the sender custody statement', async () => {
     expect((await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.accountant.id })).status).toBe(200);
     const sent = await post('/handovers', { fromBoxId: employeeBox, toBoxId: f.cashUsd.id, amount: '100', businessDate: today(), requestId: randomUUID() }, f.employee);

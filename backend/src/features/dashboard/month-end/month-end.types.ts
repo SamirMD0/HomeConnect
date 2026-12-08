@@ -1,4 +1,6 @@
 export interface MonthEndMovement {
+  advanceReceived?: string;
+  advancesApplied?: string;
   opening: string;
   newAmount: string;
   collected: string;
@@ -10,6 +12,11 @@ export interface MonthEndMovement {
 }
 
 export interface MonthEndData {
+  advances: {
+    opening: { USD: string; LBP: string }; received: { USD: string; LBP: string }; applied: { USD: string; LBP: string };
+    refunded: { USD: string; LBP: string }; reversed: { USD: string; LBP: string }; closing: { USD: string; LBP: string };
+    openingUsd: string; closingUsd: string; reconciled: boolean;
+  };
   month: string;
   disclosure: {
     en: string;

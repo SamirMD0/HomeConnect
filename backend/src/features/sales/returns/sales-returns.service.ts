@@ -1,3 +1,4 @@
+import { settlementCredits } from '../../financial/domain/settlement-credits';
 import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { TreasuryService } from '../../treasury/treasury.service';
@@ -580,7 +581,7 @@ function deriveObligations(order: LoadedOrder) {
       throw new SalesConflictError('The linked debt does not safely belong to this order');
     }
     const paid = sumMoney(order.debt.paymentAllocations.filter((allocation) => !allocation.voidedAt && !allocation.payment.voidedAt).map((allocation) => allocation.amount), order.currency);
-    const returned = sumMoney(order.debt.returnAllocations.map((allocation) => allocation.amount), order.currency);
+    const returned = sumMoney(settlementCredits(order.debt).map((allocation) => allocation.amount), order.currency);
     return [{
       debtId: order.debt.id,
       installmentId: null,
@@ -594,7 +595,7 @@ function deriveObligations(order: LoadedOrder) {
     return order.installmentPlan.installments.map((installment) => {
       if (installment.status === InstallmentStatus.CANCELLED) throw new SalesConflictError('A linked installment is cancelled');
       const paid = sumMoney(installment.paymentAllocations.filter((allocation) => !allocation.voidedAt && !allocation.payment.voidedAt).map((allocation) => allocation.amount), order.currency);
-      const returned = sumMoney(installment.returnAllocations.map((allocation) => allocation.amount), order.currency);
+      const returned = sumMoney(settlementCredits(installment).map((allocation) => allocation.amount), order.currency);
       return {
         debtId: null,
         installmentId: installment.id,
@@ -642,7 +643,7 @@ export async function updateFinancialStatuses(
   if (order.debt) {
     const added = sumMoney(allocations.filter((item) => item.debtId === order.debt!.id).map((item) => item.amount), order.currency);
     const paid = sumMoney(order.debt.paymentAllocations.filter((item) => !item.voidedAt && !item.payment.voidedAt).map((item) => item.amount), order.currency);
-    const credited = sumMoney(order.debt.returnAllocations.map((item) => item.amount), order.currency);
+    const credited = sumMoney(settlementCredits(order.debt).map((item) => item.amount), order.currency);
     const totalSettled = sumMoney([paid, credited, added], order.currency);
     const remainingBalance = nonNegativeRemaining(order.debt.originalAmount, totalSettled, order.currency);
     await tx.debt.update({ where: { id: order.debt.id }, data: { status: determineDebtStatus({
@@ -655,7 +656,7 @@ export async function updateFinancialStatuses(
     for (const installment of order.installmentPlan.installments) {
       const added = sumMoney(allocations.filter((item) => item.installmentId === installment.id).map((item) => item.amount), order.currency);
       const paid = sumMoney(installment.paymentAllocations.filter((item) => !item.voidedAt && !item.payment.voidedAt).map((item) => item.amount), order.currency);
-      const credited = sumMoney(installment.returnAllocations.map((item) => item.amount), order.currency);
+      const credited = sumMoney(settlementCredits(installment).map((item) => item.amount), order.currency);
       const totalSettled = sumMoney([paid, credited, added], order.currency);
       const remainingBalance = nonNegativeRemaining(installment.amountDue, totalSettled, order.currency);
       const status = determineInstallmentStatus({

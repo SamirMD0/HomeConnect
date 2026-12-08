@@ -18,7 +18,7 @@ const paymentAllocationPaymentSelect = {
 
 const dashboardDebtInclude = {
   customer: { select: customerSelect },
-  returnAllocations: { select: { amount: true, baseAmount: true } },
+  returnAllocations: { select: { amount: true, baseAmount: true } }, advanceApplications: true,
   paymentAllocations: {
     include: {
       payment: { select: paymentAllocationPaymentSelect },
@@ -30,7 +30,7 @@ const dashboardPlanInclude = {
   customer: { select: customerSelect },
   installments: {
     include: {
-      returnAllocations: { select: { amount: true, baseAmount: true } },
+      returnAllocations: { select: { amount: true, baseAmount: true } }, advanceApplications: true,
       paymentAllocations: {
         include: {
           payment: { select: paymentAllocationPaymentSelect },

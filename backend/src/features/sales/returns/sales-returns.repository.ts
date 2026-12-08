@@ -44,7 +44,7 @@ export class SalesReturnsRepository {
         debt: {
           include: {
             paymentAllocations: { include: { payment: { select: { voidedAt: true } } } },
-            returnAllocations: true,
+            returnAllocations: true, advanceApplications: true,
           },
         },
         installmentPlan: {
@@ -52,7 +52,7 @@ export class SalesReturnsRepository {
             installments: {
               include: {
                 paymentAllocations: { include: { payment: { select: { voidedAt: true } } } },
-                returnAllocations: true,
+                returnAllocations: true, advanceApplications: true,
               },
               orderBy: [{ dueDate: 'asc' }, { installmentNumber: 'asc' }, { id: 'asc' }],
             },

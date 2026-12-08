@@ -1,3 +1,4 @@
+import { settlementCredits, summarizeAdvances, summarizeStoreCredit } from '../domain/settlement-credits';
 import { CollectionsService } from '../collections/collections.service';
 import { addDays, followUpFilters } from '../collections/collections.domain';
 import type { BranchScope } from '../../branches/branch-scope';
@@ -208,6 +209,7 @@ export class ReceivablesService {
       );
 
       projections.set(customer.id, {
+        advanceHeld: item.advanceHeld, advanceHeldUsd: item.advanceHeldUsd, storeCreditHeld: item.storeCreditHeld,
         nextDueAmount: item.nextDueAmount,
         customerId: customer.id,
         tier: item.tier,
@@ -267,7 +269,7 @@ export class ReceivablesService {
 
       const balance = calculateDebtBalance({
         originalAmount: debt.originalAmount,
-        credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
         allocations: debt.paymentAllocations.map((allocation) => ({
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
@@ -275,7 +277,7 @@ export class ReceivablesService {
       });
       const baseBalance = calculateDebtBalance({
         originalAmount: debt.baseOriginalAmount ?? debt.originalAmount,
-        credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+        credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.baseAmount })),
         allocations: debt.paymentAllocations.map((allocation) => ({
           amount: allocationBaseAmount(allocation),
           isVoided: isPaymentAllocationVoided(allocation),
@@ -327,7 +329,7 @@ export class ReceivablesService {
 
         const balance = calculateInstallmentBalance({
           amountDue: installment.amountDue,
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
           allocations: installment.paymentAllocations.map((allocation) => ({
             amount: allocation.amount,
             isVoided: isPaymentAllocationVoided(allocation),
@@ -335,7 +337,7 @@ export class ReceivablesService {
         });
         const baseBalance = calculateInstallmentBalance({
           amountDue: installment.baseAmountDue ?? installment.amountDue,
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
           allocations: installment.paymentAllocations.map((allocation) => ({
             amount: allocationBaseAmount(allocation),
             isVoided: isPaymentAllocationVoided(allocation),
@@ -425,6 +427,7 @@ export class ReceivablesService {
 
     const dueBy = addDays(businessDate, 30);
     const collectRange = monthRange ?? monthToRange(businessDate.slice(0, 7));
+    const advances = summarizeAdvances(customer.advances ?? []), credits = summarizeStoreCredit(customer.customerCredits ?? []);
     return {
       rank: tier.rank,
       outstanding,
@@ -435,6 +438,7 @@ export class ReceivablesService {
         .filter((payment) => isWithinRange(prismaDateToBusinessDate(payment.paymentDate), collectRange))
         .map((payment) => parseMoney(payment.baseAmount ?? payment.totalAmount))),
       item: {
+        advanceHeld: advances.held, advanceHeldUsd: advances.heldUsd, storeCreditHeld: credits.held,
         nextDueAmount: upcoming[0]?.amount ?? '0.00',
         obligationCreatedOn: upcoming[0]?.createdOn ?? null,
         followUpDueDate: upcoming[0]?.date ?? null,
@@ -563,6 +567,7 @@ export class ReceivablesService {
 
     return {
       collectedMonth,
+      advanceHeldUsd: moneyToApiString(sumMoney(payers.map(row => row.item.advanceHeldUsd ?? '0'))),
       collectedAmount: moneyToApiString(sumMoney(paidThisMonth.map((computation) => computation.collected))),
       collectedCustomers: paidThisMonth.length,
       dueNext30Amount: moneyToApiString(sumMoney(dueSoon.map((computation) => computation.dueNext30))),

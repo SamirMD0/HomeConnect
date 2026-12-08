@@ -10,6 +10,7 @@ describe('Phase 3B additive migrations', () => {
   it.each([
     '20261208100000_cheque_wallet_enum',
     '20261208100100_treasury_extras',
+    '20261208100200_advance_application_reversals',
   ])('accepts %s without replacing existing constraints or indexes', name => {
     const result = scanSqlForUnsafeStatements(fs.readFileSync(path.join(MIGRATIONS_DIR, name, 'migration.sql'), 'utf8'));
     expect(result.violations).toEqual([]);

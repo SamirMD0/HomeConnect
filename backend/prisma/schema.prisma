@@ -2809,6 +2809,10 @@ model CustomerAdvance {
 }
 
 model CustomerAdvanceApplication {
+  /// Voided with a bounced funding payment; original application rows are retained.
+  voidedAt DateTime?
+  voidedById String? @db.Uuid
+  voidReason String? @db.Text
   id String @id @default(uuid()) @db.Uuid
   advanceId String @db.Uuid
   advance CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)

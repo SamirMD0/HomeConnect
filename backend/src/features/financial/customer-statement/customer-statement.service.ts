@@ -1,4 +1,5 @@
 import { Currency, DebtStatus, InstallmentPlanStatus, InstallmentStatus } from '@prisma/client';
+import { summarizeAdvances, summarizeStoreCredit } from '../domain/settlement-credits';
 import { Decimal } from '@prisma/client/runtime/library';
 import { NotFoundError } from '../../../lib/errors';
 import { AGING_BUCKETS, agingBucket } from '../../reports/shared/receivables-aging';
@@ -20,7 +21,7 @@ import {
 } from './customer-statement.repository';
 import type { CustomerStatementQuery } from './customer-statement.validator';
 
-type StatementEntryType = 'DEBT' | 'INSTALLMENT' | 'PAYMENT' | 'RETURN';
+type StatementEntryType = 'DEBT' | 'INSTALLMENT' | 'PAYMENT' | 'RETURN' | 'ADVANCE_APPLICATION';
 type StatementEntryStatus = 'POSTED' | 'VOIDED' | 'CANCELLED';
 
 interface WorkingEntry {
@@ -41,7 +42,7 @@ interface WorkingEntry {
   reason: string | null;
 }
 
-const TYPE_ORDER: Record<StatementEntryType, number> = { DEBT: 0, INSTALLMENT: 1, PAYMENT: 2, RETURN: 3 };
+const TYPE_ORDER: Record<StatementEntryType, number> = { DEBT: 0, INSTALLMENT: 1, PAYMENT: 2, RETURN: 3, ADVANCE_APPLICATION: 4 };
 
 export class CustomerStatementService {
   static async get(customerId: string, query: CustomerStatementQuery) {
@@ -64,6 +65,13 @@ export function buildCustomerStatement(records: CustomerStatementRecordSet, quer
   ]));
 
   const allEntries: WorkingEntry[] = [
+    ...(records.advances ?? []).flatMap(advance => advance.applications.map((application): WorkingEntry => {
+      const amount = application.baseUsd.minus(application.fxDifferenceUsd ?? 0);
+      return { id: application.id, type: 'ADVANCE_APPLICATION', date: prismaDateToBusinessDate(application.businessDate), createdAt: application.appliedAt.toISOString(),
+        sortNumber: 0, description: 'Customer advance applied', reference: null, originalAmount: moneyToApiString(application.amount, application.currency),
+        currency: application.currency, exchangeRate: application.exchangeRate.toString(), baseAmount: amount,
+        effect: application.voidedAt ? ZERO_MONEY : amount.negated(), status: application.voidedAt ? 'VOIDED' : 'POSTED', dueDate: null, reason: application.voidReason };
+    })),
     ...records.debts.map((debt): WorkingEntry => {
       const cancelled = isDebtCancelled(debt);
       const amount = debt.baseOriginalAmount ?? debt.originalAmount;
@@ -136,6 +144,8 @@ export function buildCustomerStatement(records: CustomerStatementRecordSet, quer
 
   const closing = running;
   const agingItems = buildAgingItems(records, query.to);
+  const cutoff = new Date(`${query.to}T00:00:00Z`); cutoff.setUTCDate(cutoff.getUTCDate() + 1);
+  const advances = summarizeAdvances(records.advances ?? [], cutoff), credits = summarizeStoreCredit(records.credits ?? []);
   return {
     businessDate: todayInBusinessTimezone(),
     currency: Currency.USD,
@@ -144,6 +154,7 @@ export function buildCustomerStatement(records: CustomerStatementRecordSet, quer
     openingBalance: moneyToApiString(opening),
     entries,
     closingBalance: moneyToApiString(closing),
+    advanceHeld: advances.held, advanceHeldUsd: advances.heldUsd, storeCreditHeld: credits.held,
     aging: {
       asOf: query.to,
       total: moneyToApiString(sumMoney(agingItems.map((item) => item.remaining))),
@@ -175,6 +186,11 @@ function buildAgingItems(records: CustomerStatementRecordSet, cutoff: string) {
       if (!targetId) continue;
       paidByTarget.set(targetId, sumMoney([paidByTarget.get(targetId) ?? ZERO_MONEY, allocation.baseAmount]));
     }
+  }
+  for (const advance of records.advances ?? []) for (const application of advance.applications) {
+    if (application.voidedAt || prismaDateToBusinessDate(application.businessDate) > cutoff) continue;
+    const targetId = application.debtId ?? application.installmentId;
+    if (targetId) paidByTarget.set(targetId, sumMoney([paidByTarget.get(targetId) ?? ZERO_MONEY, application.baseUsd.minus(application.fxDifferenceUsd ?? 0)]));
   }
   const obligations = [
     ...records.debts.filter((debt) => !isDebtCancelled(debt)).map((debt) => ({ id: debt.id, date: timestampToBusinessDate(timezone, debt.createdAt), amount: debt.baseOriginalAmount ?? debt.originalAmount })),

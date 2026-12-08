@@ -68,6 +68,8 @@ describe('MonthlyDebtsService', () => {
       summary: {
         month: '2026-07',
         cutoffDate: '2026-07-31',
+        advanceHeld: { USD: '0.00', LBP: '0' },
+        advanceHeldUsd: '0.00',
         customerCount: 0,
         totalOutstanding: '0.00',
         singleDebtOutstandingTotal: '0.00',

@@ -1,3 +1,4 @@
+import { settlementCredits } from '../domain/settlement-credits';
 import { TreasuryService } from '../../treasury/treasury.service';
 import { treasuryWriteBranch, treasuryAdmin } from '../../treasury/treasury-policy';
 import { CollectionsService } from '../collections/collections.service';
@@ -123,7 +124,7 @@ export class PaymentsService {
         const paidAtReceipt = sumMoney(allocation.debt.paymentAllocations
           .filter((candidate) => this.wasAllocationActiveAt(candidate, cutoff))
           .map((candidate) => candidate.amount));
-        const creditedAtReceipt = sumMoney((allocation.debt.returnAllocations ?? []).filter((credit) => credit.createdAt <= cutoff).map((credit) => credit.amount));
+        const creditedAtReceipt = sumMoney(settlementCredits(allocation.debt).filter((credit) => credit.createdAt <= cutoff).map((credit) => credit.amount));
         remainingBalances.set(`DEBT:${allocation.debt.id}`, {
           obligationType: 'DEBT',
           obligationId: allocation.debt.id,
@@ -238,6 +239,12 @@ export class PaymentsService {
 
       const beforeValues = this.toPaymentAuditValues(payment);
       const affected = this.getAffectedTargets(payment);
+      if (payment.advance) {
+        const { voidAdvanceApplications } = await import('../../treasury/customer-advances.js');
+        const advanceTargets = await voidAdvanceApplications(tx, payment.id, user.userId, input.reason);
+        affected.debtIds = [...new Set([...affected.debtIds, ...advanceTargets.debtIds])].sort();
+        affected.planIds = [...new Set([...affected.planIds, ...advanceTargets.planIds])].sort();
+      }
       const voidedAt = new Date();
       await TreasuryService.reverseSource(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision, branchId: payment.branchId, userId: user.userId, reason: input.reason, boxId: input.treasuryBoxId, excluded: Boolean(payment.treasuryExcludedReason) });
       const voidedPayment = await PaymentsRepository.voidPayment(tx, paymentId, {
@@ -313,6 +320,7 @@ export class PaymentsService {
       if (payment.voidedAt) {
         throw new ValidationError('Voided payments cannot be corrected');
       }
+      if (payment.advance) throw new ValidationError('Advance receipts are corrected by voiding and recording a new receipt, or by refunding unused money');
       if (await tx.cheque.findUnique({ where: { paymentId: payment.id } }) || input.paymentMethod === 'CHECK') {
         throw new ValidationError('Use the cheque register to return or bounce a cheque, then record a new payment');
       }
@@ -404,6 +412,7 @@ export class PaymentsService {
       if (payment.voidedAt) {
         throw new ValidationError('Voided payments cannot be reallocated');
       }
+      if (payment.advance) throw new ValidationError('A payment with an advance cannot be manually reallocated');
       this.assertPaymentNotUsedForReturn(payment);
       if (payment.salesOrderId) throw new ValidationError('Counter cash is not an allocation against unrelated customer debt');
       if (payment.allocations.some((allocation) =>
@@ -567,7 +576,7 @@ export class PaymentsService {
       });
       const balance = calculateDebtBalance({
         originalAmount: debt.originalAmount,
-        credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
         allocations: debt.paymentAllocations.map((allocation) => ({
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
@@ -607,7 +616,7 @@ export class PaymentsService {
         installments: plan.installments.map((installment) => {
           const balance = calculateInstallmentBalance({
             amountDue: installment.amountDue,
-            credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+            credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
             allocations: installment.paymentAllocations.map((allocation) => ({
               amount: allocation.amount,
               isVoided: isPaymentAllocationVoided(allocation),
@@ -725,7 +734,7 @@ export class PaymentsService {
       }
       const balance = calculateInstallmentBalance({
         amountDue: installment.amountDue,
-        credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
         allocations: installment.paymentAllocations.map((allocation) => ({
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
@@ -737,7 +746,7 @@ export class PaymentsService {
     }
   }
 
-  private static async recomputeAffectedStatuses(
+  static async recomputeAffectedStatuses(
     tx: FinancialTransactionClient,
     affected: { debtIds: string[]; planIds: string[] },
     paidDate: string | null
@@ -748,7 +757,7 @@ export class PaymentsService {
       if (!debt) continue;
       const balance = calculateDebtBalance({
         originalAmount: debt.originalAmount,
-        credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
         allocations: debt.paymentAllocations.map((allocation) => ({
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
@@ -773,7 +782,7 @@ export class PaymentsService {
       for (const installment of plan.installments) {
         const balance = calculateInstallmentBalance({
           amountDue: installment.amountDue,
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
           allocations: installment.paymentAllocations.map((allocation) => ({
             amount: allocation.amount,
             isVoided: isPaymentAllocationVoided(allocation),

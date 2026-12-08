@@ -40,6 +40,7 @@ export function agingBucket(daysUnpaid: number): AgingBucketKey {
 }
 
 export interface AgingDebtRecord {
+  advanceApplications?: Array<{ amount: Decimal; baseUsd: Decimal; fxDifferenceUsd?: Decimal | null; businessDate: Date; appliedAt: Date; voidedAt?: Date | null }>;
   branchId?:string; branch?:{name:string};
   id: string;
   description: string;
@@ -91,7 +92,7 @@ export function buildAgingRows(debts: AgingDebtRecord[], cutoff: string, nextDay
       && (!allocation.payment.voidedAt || allocation.payment.voidedAt >= nextDayAfterCutoff));
 
     const paid = sumMoney(validAllocations.map((allocation) => toBaseAmount(allocation.paymentAmount ?? allocation.amount, allocation.payment.currency ?? Currency.USD, allocation.payment.exchangeRate ?? new Decimal(1), Decimal.ROUND_HALF_UP)));
-    const credited = sumMoney((debt.returnAllocations ?? []).filter((allocation) => allocation.salesReturn.returnDate < nextDayAfterCutoff).map((allocation) => allocation.baseAmount));
+    const credited = sumMoney(settlementCredits(debt, nextDayAfterCutoff).map((allocation) => allocation.baseAmount));
     const remaining = nonNegative(subtractMoney(debt.baseOriginalAmount ?? debt.originalAmount, sumMoney([paid, credited])));
     if (!remaining.greaterThan(ZERO_MONEY)) continue;
 
@@ -169,3 +170,4 @@ function resolveStatus(paid: Decimal, dueDate: string, cutoff: string): Receivab
 function nonNegative(value: Decimal): Decimal {
   return value.lessThan(ZERO_MONEY) ? ZERO_MONEY : value;
 }
+import { settlementCredits } from '../../financial/domain/settlement-credits';

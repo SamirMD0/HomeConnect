@@ -278,14 +278,17 @@ const currentSettlements = {
   paymentAllocations: {select: {amount: true, paymentAmount: true, voidedAt: true, payment: {select: {voidedAt: true, currency: true, exchangeRate: true}}}},
   returnAllocations: {select: {baseAmount: true}},
   creditApplications: {select: {baseAmount: true}},
+  advanceApplications: {where: {voidedAt: null}, select: {baseUsd: true, fxDifferenceUsd: true}},
 } as const;
 function currentRemaining(original: Decimal, row: {
   paymentAllocations: Array<{amount: Decimal; paymentAmount: Decimal; voidedAt: Date | null; payment: {voidedAt: Date | null; currency: Currency; exchangeRate: Decimal}}>;
   returnAllocations: Array<{baseAmount: Decimal}>; creditApplications: Array<{baseAmount: Decimal}>;
+  advanceApplications?: Array<{baseUsd: Decimal; fxDifferenceUsd: Decimal | null}>;
 }) {
   return subtractMoney(original, total([
     ...row.paymentAllocations.filter(item => !item.voidedAt && !item.payment.voidedAt).map(item => toBase(item.paymentAmount ?? item.amount, item.payment.currency, item.payment.exchangeRate)),
     ...row.returnAllocations.map(item => item.baseAmount), ...row.creditApplications.map(item => item.baseAmount),
+    ...(row.advanceApplications ?? []).map(item => item.baseUsd.minus(item.fxDifferenceUsd ?? 0)),
   ]));
 }
 

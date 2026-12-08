@@ -17,6 +17,8 @@ import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
 import { decideCheque, listCheques } from './cheques';
 import { CollectionsService } from '../financial/collections/collections.service';
 import { listCurrencyExchanges, recordCurrencyExchange, reverseCurrencyExchange } from './currency-exchanges';
+import { applyCustomerAdvance, customerAdvanceBalances, recordCustomerAdvance, refundCustomerAdvance } from './customer-advances';
+import { chequeDetailsSchema } from './cheque-validation';
 
 const uuid = databaseUuidSchema();
 const money = z.string().trim().regex(/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact decimal amount');
@@ -48,6 +50,17 @@ function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) =>
 }
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
 export const treasuryRoutes = Router();
+treasuryRoutes.get('/customers/:customerId/advances', endpoint((req, tx, c) => customerAdvanceBalances(tx, id(req, 'customerId'), c.userId, c.scope)));
+treasuryRoutes.post('/customers/:customerId/advances', endpoint((req, tx, c) => recordCustomerAdvance(tx, {
+  ...z.object({ amount: money, currency: z.enum(['USD', 'LBP']), businessDate, paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
+    requestId: uuid, boxId: uuid.optional(), note: reason.optional(), cheque: chequeDetailsSchema.optional() }).strict().parse(req.body),
+  branchId: c.branchId, userId: c.userId, customerId: id(req, 'customerId') }), true, 201, scope => CollectionsService.refreshAfterPayment(scope)));
+treasuryRoutes.post('/customers/:customerId/advances/:advanceId/apply', endpoint((req, tx, c) => applyCustomerAdvance(tx, {
+  ...z.object({ amount: money, requestId: uuid, debtId: uuid.optional(), installmentId: uuid.optional(), salesOrderId: uuid.optional() }).strict().parse(req.body),
+  branchId: c.branchId, userId: c.userId, customerId: id(req, 'customerId'), advanceId: id(req, 'advanceId') }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
+treasuryRoutes.post('/customers/:customerId/advances/:advanceId/refund', endpoint((req, tx, c) => refundCustomerAdvance(tx, {
+  ...z.object({ amount: money, requestId: uuid, boxId: uuid, businessDate, reason }).strict().parse(req.body), branchId: c.branchId,
+  userId: c.userId, customerId: id(req, 'customerId'), advanceId: id(req, 'advanceId') }), true));
 treasuryRoutes.get('/currency-exchanges', endpoint((req, tx, c) => listCurrencyExchanges(tx, c.userId, c.scope,
   z.object({ from: date.optional(), to: date.optional() }).strict().parse(req.query))));
 treasuryRoutes.get('/currency-exchanges/:exchangeId', endpoint(async (req, tx, c) => {

@@ -77,6 +77,7 @@ export const listCustomerInstallmentPlansQuerySchema = z.object({
 
 export const createInstallmentPlanPaymentSchema = z
   .object({
+    keepExtraAsAdvance: z.boolean().optional(),
     cheque: chequeDetailsSchema.optional(),
     treasuryBoxId: z.string().uuid().optional(),
     amount: moneyStringSchema,

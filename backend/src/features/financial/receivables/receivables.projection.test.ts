@@ -48,7 +48,7 @@ function makeCustomer(
   phone: string,
   isActive = true
 ): ReceivableCustomerRecord {
-  return { branchId: phase3bScope.branchIds[0], id, name, phone, isActive };
+  return { branchId: phase3bScope.branchIds[0], id, name, phone, isActive, advances: [], customerCredits: [] };
 }
 
 function businessDate(value: string): Date {

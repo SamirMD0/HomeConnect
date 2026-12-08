@@ -1,3 +1,4 @@
+import { settlementCredits } from '../../financial/domain/settlement-credits';
 import { branchFields } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
 import { Currency, DebtKind, DebtStatus, InstallmentPlanStatus, InstallmentStatus } from '@prisma/client';
@@ -158,7 +159,7 @@ export class CustomerAnalyticsService {
     if (!notCancelledDebt(record)) return [];
     const balance = calculateDebtBalance({
       originalAmount: record.baseOriginalAmount ?? record.originalAmount,
-      credits: (record.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+      credits: settlementCredits(record).map((allocation) => ({ amount: allocation.baseAmount })),
       allocations: record.paymentAllocations.map((allocation) => ({
         amount: allocationBaseAmount(allocation),
         isVoided: isPaymentAllocationVoided(allocation),
@@ -183,7 +184,7 @@ export class CustomerAnalyticsService {
           dueDate: prismaDateToBusinessDate(installment.dueDate),
           amountDue: installment.baseAmountDue ?? installment.amountDue,
           status: installment.status,
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
           allocations: installment.paymentAllocations.map((allocation) => ({
             amount: allocationBaseAmount(allocation),
             isVoided: isPaymentAllocationVoided(allocation),
@@ -196,7 +197,7 @@ export class CustomerAnalyticsService {
       if (installment.status === InstallmentStatus.CANCELLED) return [];
       const balance = calculateInstallmentBalance({
         amountDue: installment.baseAmountDue ?? installment.amountDue,
-        credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
         allocations: installment.paymentAllocations.map((allocation) => ({
           amount: allocationBaseAmount(allocation),
           isVoided: isPaymentAllocationVoided(allocation),

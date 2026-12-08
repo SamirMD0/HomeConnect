@@ -1,3 +1,4 @@
+import { settlementCredits } from '../../financial/domain/settlement-credits';
 import { branchFields, branchLabel } from '../../branches/branch-breakdown';
 import { CollectionsService } from '../../financial/collections/collections.service';
 import { withEnvelopeBranchBreakdown } from '../../branches/branch-breakdown';
@@ -39,6 +40,9 @@ const HIGH_BALANCE = new Decimal('500.00');
 const CATEGORY_REPORTS = new Set<ReportSlice>(['products-bought', 'products-cost-changes', 'inventory-movements', 'inventory-reconciliation', 'inventory-valuation', 'inventory-low-stock']);
 
 export interface CustomerMovementRow {
+  advanceReceived?: string;
+  advancesApplied?: string;
+  advanceHeld?: { USD: string; LBP: string };
   branchId?:string; branchName?:string;
   customer: { id: string; name: string; phone: string };
   openingBalance: string;
@@ -127,16 +131,21 @@ export class ReportRowsService {
 
     const openingByCustomer = new Map(opening.rows.map((row) => [row.customer.id, row]));
     const closingByCustomer = new Map(closing.rows.map((row) => [row.customer.id, row]));
-    const activityByCustomer = new Map<string, { newDebt: Decimal; paid: Decimal; paymentCount: number; returnCredits: Decimal }>();
+    const emptyMovement = () => ({ newDebt: ZERO_MONEY, paid: ZERO_MONEY, paymentCount: 0, returnCredits: ZERO_MONEY, advanceReceived: ZERO_MONEY, advancesApplied: ZERO_MONEY });
+    const activityByCustomer = new Map<string, ReturnType<typeof emptyMovement>>();
     for (const item of activity.items) {
       if (!item.customer) continue;
-      const entry = activityByCustomer.get(item.customer.id) ?? { newDebt: ZERO_MONEY, paid: ZERO_MONEY, paymentCount: 0, returnCredits: ZERO_MONEY };
+      const entry = activityByCustomer.get(item.customer.id) ?? emptyMovement();
       if (item.type === 'PAYMENT_RECEIVED') {
         entry.paid = sumMoney([entry.paid, new Decimal(item.amount)]);
         entry.paymentCount += 1;
       } else if (item.type === 'SALES_RETURN') {
         entry.returnCredits = subtractMoney(entry.returnCredits, item.amount);
-      } else {
+      } else if (item.type === 'ADVANCE_RECEIVED') {
+        entry.advanceReceived = entry.advanceReceived.plus(item.amount);
+      } else if (item.type === 'ADVANCE_APPLIED') {
+        entry.advancesApplied = entry.advancesApplied.plus(item.amount);
+      } else if (item.type === 'DEBT_CREATED' || item.type === 'INSTALLMENT_PLAN_CREATED') {
         entry.newDebt = sumMoney([entry.newDebt, new Decimal(item.amount)]);
       }
       activityByCustomer.set(item.customer.id, entry);
@@ -152,20 +161,26 @@ export class ReportRowsService {
         ?? activity.items.find((item) => item.customer?.id === customerId)?.customer;
       if (!customer) continue;
 
-      const entry = activityByCustomer.get(customerId) ?? { newDebt: ZERO_MONEY, paid: ZERO_MONEY, paymentCount: 0, returnCredits: ZERO_MONEY };
+      const entry = activityByCustomer.get(customerId) ?? emptyMovement();
       const openingBalance = new Decimal(openingRow?.totalOutstanding ?? '0.00');
       const closingBalance = new Decimal(closingRow?.totalOutstanding ?? '0.00');
       const lastPaymentDate = closingRow?.lastPaymentDate ?? openingRow?.lastPaymentDate ?? null;
       const daysSinceLastPayment = lastPaymentDate ? differenceInDays(lastPaymentDate, period.to) : null;
 
       // A customer with nothing owed and no activity is not part of this story.
-      if (closingBalance.equals(ZERO_MONEY) && openingBalance.equals(ZERO_MONEY) && entry.paymentCount === 0 && entry.returnCredits.equals(ZERO_MONEY)) continue;
+      const advanceHeld = closingRow?.advanceHeld;
+      const hasAdvanceHeld = advanceHeld && (new Decimal(advanceHeld.USD).gt(0) || new Decimal(advanceHeld.LBP).gt(0));
+      if (closingBalance.equals(ZERO_MONEY) && openingBalance.equals(ZERO_MONEY) && entry.paymentCount === 0 && entry.returnCredits.equals(ZERO_MONEY)
+        && entry.advancesApplied.eq(0) && entry.advanceReceived.eq(0) && !hasAdvanceHeld) continue;
 
       rows.push({
         ...branchFields(closingRow ?? openingRow ?? activity.items.find(item => item.customer?.id === customerId) ?? {}),
         customer,
         openingBalance: moneyToApiString(openingBalance),
         newDebt: moneyToApiString(entry.newDebt),
+        ...(!entry.advanceReceived.eq(0) ? { advanceReceived: moneyToApiString(entry.advanceReceived) } : {}),
+        ...(!entry.advancesApplied.eq(0) ? { advancesApplied: moneyToApiString(entry.advancesApplied) } : {}),
+        ...(hasAdvanceHeld ? { advanceHeld } : {}),
         ...(entry.returnCredits.greaterThan(ZERO_MONEY) ? { returnCredits: moneyToApiString(entry.returnCredits) } : {}),
         paidInPeriod: moneyToApiString(entry.paid),
         closingBalance: moneyToApiString(closingBalance),
@@ -190,6 +205,8 @@ export class ReportRowsService {
       openingBalance: total('openingBalance'),
       newDebt: total('newDebt'),
       returnCredits: moneyToApiString(sumMoney(rows.map((row) => row.returnCredits ?? ZERO_MONEY))),
+      advanceReceived: moneyToApiString(sumMoney(rows.map(row => row.advanceReceived ?? ZERO_MONEY))),
+      advancesApplied: moneyToApiString(sumMoney(rows.map(row => row.advancesApplied ?? ZERO_MONEY))),
       paidInPeriod: total('paidInPeriod'),
       closingBalance: total('closingBalance'),
       ...(slice === 'customers-paid'
@@ -417,7 +434,7 @@ export class ReportRowsService {
             amount: toBaseAmount(allocation.paymentAmount ?? allocation.amount, allocation.payment.currency, allocation.payment.exchangeRate, Decimal.ROUND_HALF_UP),
             isVoided: isPaymentAllocationVoided(allocation),
           })),
-          credits: obligation.returnAllocations.map((allocation) => ({ amount: allocation.baseAmount })),
+          credits: settlementCredits(obligation).map((allocation) => ({ amount: allocation.baseAmount })),
         });
         const remaining = record.debt
           ? calculateDebtBalance({ originalAmount: record.debt.baseOriginalAmount, ...balanceInput(record.debt) }).remainingBalance
@@ -638,7 +655,7 @@ function rank<T>(entries: Map<string, T>, project: (entry: T) => { units: number
 
 /** Deterministic, explainable labels — no scoring, no AI. */
 function riskLabelsFor(input: {
-  entry: { newDebt: Decimal; paid: Decimal; paymentCount: number; returnCredits: Decimal };
+  entry: { newDebt: Decimal; paid: Decimal; paymentCount: number; returnCredits: Decimal; advancesApplied?: Decimal };
   openingBalance: Decimal;
   closingBalance: Decimal;
   daysSinceLastPayment: number | null;
@@ -646,7 +663,7 @@ function riskLabelsFor(input: {
 }): string[] {
   const labels: string[] = [];
   const owesMoney = input.closingBalance.greaterThan(ZERO_MONEY);
-  if (owesMoney && input.entry.paymentCount === 0) labels.push('NO_PAYMENT_THIS_PERIOD');
+  if (owesMoney && input.entry.paymentCount === 0 && !input.entry.advancesApplied?.gt(0)) labels.push('NO_PAYMENT_THIS_PERIOD');
   if (owesMoney && (input.lastPaymentDate === null || (input.daysSinceLastPayment ?? 0) > STALE_PAYMENT_DAYS)) {
     labels.push('OLD_UNPAID_BALANCE');
   }

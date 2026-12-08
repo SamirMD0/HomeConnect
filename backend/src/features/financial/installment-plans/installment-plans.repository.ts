@@ -56,7 +56,7 @@ const installmentPlanInclude = {
           createdAt: 'asc',
         },
       },
-      returnAllocations: { orderBy: { createdAt: 'asc' } },
+      returnAllocations: { orderBy: { createdAt: 'asc' } }, advanceApplications: true,
     },
     orderBy: {
       installmentNumber: 'asc',
