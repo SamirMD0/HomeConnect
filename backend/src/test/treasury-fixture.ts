@@ -31,7 +31,7 @@ export async function treasuryFixture() {
   const branchIds = [data.branch.id, data.foreignBranch.id];
   const userIds = [data.admin.id, data.employee.id, data.accountant.id];
   return {
-    db, ...data, scope: { mode: 'single' as const, branchIds: [data.branch.id] },
+    db, ...data, ownedBranchIds: branchIds, scope: { mode: 'single' as const, branchIds: [data.branch.id] },
     async close() {
       try {
         await db.$transaction(async tx => {
@@ -64,6 +64,7 @@ export async function treasuryFixture() {
           await tx.supplierTransaction.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.supplier.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.adminVerificationLog.deleteMany({ where: { userId: { in: userIds } } });
+          await tx.activityLog.deleteMany({ where: { userId: { in: userIds } } });
           await tx.userBranchAccess.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.branch.deleteMany({ where: { id: { in: branchIds } } });
           await tx.user.deleteMany({ where: { id: { in: userIds } } });

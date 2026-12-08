@@ -93,10 +93,10 @@ Files: new treasury close service, types and targeted DB tests.
 
 Files: treasury routes/controller/validators/read service; `backend/src/app.ts`, `backend/src/app-branch-scope-meta.test.ts`, existing authorization registry and branch fixtures.
 
-- [ ] Add box list/statement, voucher detail, destinations, pending handovers, close history, admin shortages/settlement, badges and scoped mutation endpoints.
-- [ ] Staff reads include only own custody and kept boxes; admin reads include all boxes in scope. Test guessed IDs for accountant/employee/demoted admin, inactive users and withdrawn branch grants. Treat All scope as read-only even with one accessible branch.
-- [ ] Add admin box creation/activation/allow-negative-bank controls and keeper management without exposing unrelated user or custody data. Make new branches receive default boxes through their existing create transaction.
-- [ ] Verify API/role/branch architecture tests and commit.
+- [x] Add box list/statement, voucher detail, destinations, pending handovers, close history, admin shortages/settlement, badges and scoped mutation endpoints.
+- [x] Staff reads include only own custody and kept boxes; admin reads include all boxes in scope. Test guessed IDs for accountant/employee/demoted admin, inactive users and withdrawn branch grants. Treat All scope as read-only even with one accessible branch.
+- [x] Add admin box creation/activation/allow-negative-bank controls and keeper management without exposing unrelated user or custody data. Make new branches receive default boxes through their existing create transaction.
+- [x] Verify API/role/branch architecture tests and commit.
 
 ## Commit 8 — Reports and invariants
 

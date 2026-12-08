@@ -5,6 +5,9 @@ import { staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, typ
 import { prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { adjustBox, decideTransfer, openBox, transfer } from './treasury-operations';
 import { closeDay, closePreview } from './treasury-close';
+import { createBox, seedBranchBoxes, setKeeper, updateBox } from './treasury-admin';
+import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
+import { businessDateToPrisma } from '../financial/domain/business-date';
 
 export interface TreasuryReceipt extends TreasuryMovement {
   method: PaymentMethod;
@@ -27,6 +30,27 @@ export class TreasuryService {
   static decideTransfer = decideTransfer;
   static closeDay = closeDay;
   static closePreview = closePreview;
+  static createBox = createBox;
+  static updateBox = updateBox;
+  static setKeeper = setKeeper;
+  static seedBranchBoxes = seedBranchBoxes;
+
+  static async settleShortage(tx: TreasuryTx, input: { branchId: string; userId: string; shortageId: string; businessDate: string; method: PaymentMethod; boxId?: string }) {
+    await treasuryActor(tx, input.userId, input.branchId);
+    await treasuryAdmin(tx, input.userId, 'SETTLE_STAFF_SHORTAGE', input.shortageId);
+    const shortage = await tx.staffShortage.findFirst({ where: { id: input.shortageId, branchId: input.branchId }, include: { settledVoucher: true } });
+    if (!shortage) throw new AppError('Staff shortage not found', 404, 'NOT_FOUND');
+    const rate = shortage.settledVoucher?.exchangeRate ?? await ExchangeRatesService.snapshotFor(shortage.currency, businessDateToPrisma(input.businessDate), tx);
+    const voucher = await this.receive(tx, { ...input, sourceType: 'SHORTAGE_SETTLEMENT', sourceId: shortage.id, amount: shortage.amount,
+      currency: shortage.currency, exchangeRate: rate, reason: 'Staff shortage settled' });
+    if (shortage.settledAt) {
+      if (shortage.settledVoucherId !== voucher.id) throw new AppError('Review the shortage settlement voucher before recording another receipt', 409, 'TREASURY_SETTLEMENT_MISMATCH');
+      return voucher;
+    }
+    const changed = await tx.staffShortage.updateMany({ where: { id: shortage.id, settledAt: null }, data: { settledAt: new Date(), settledVoucherId: voucher.id } });
+    if (changed.count !== 1) throw treasuryConcurrent();
+    return voucher;
+  }
   static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string } = {}) {
     if (payment.treasuryExcludedReason) return null;
     if (options.correctingUserId) await treasuryAdmin(tx, options.correctingUserId, 'TREASURY_CORRECT_CUSTOMER_PAYMENT', payment.id);
