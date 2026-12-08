@@ -1,4 +1,4 @@
-import { Router, type Request, type RequestHandler } from 'express';
+import { Router, raw, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../lib/errors';
 import { databaseUuidSchema } from '../../validators/database-uuid';
@@ -10,6 +10,10 @@ import { treasuryActor, treasuryAdmin, treasuryWriteBranch, type TreasuryTx } fr
 import { badges, boxStatement, dailyCloses, destinations, handovers, listBoxes, shortages, treasuryReadContext, visibleBox, voucherDetail } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
 import { treasuryBalances, treasuryHistory, treasuryMovements, treasuryReconciliation } from './treasury-reports';
+import { expenseReadWhere, listExpenseCategories, listExpenses, recordExpense, reverseExpense, saveExpenseCategory } from './expenses';
+import { getExpensePhoto, storeExpensePhoto } from './expense-photo';
+import { NotFoundError } from '../../lib/errors';
+import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
 
 const uuid = databaseUuidSchema();
 const money = z.string().trim().regex(/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact decimal amount');
@@ -40,6 +44,50 @@ function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) =>
 }
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
 export const treasuryRoutes = Router();
+const categoryNames = { nameEn: userTextSchema({ field: 'English category name', min: 1, max: 160 }), nameAr: userTextSchema({ field: 'Arabic category name', min: 1, max: 160 }) };
+const categoryCreate = z.object({ ...categoryNames, kind: z.enum(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']).default('EXPENSE'), isActive: z.boolean().optional() }).strict();
+const categoryUpdate = z.object({ nameEn: categoryNames.nameEn.optional(), nameAr: categoryNames.nameAr.optional(), isActive: z.boolean().optional() }).strict();
+const expenseCreate = z.object({ categoryId: uuid, boxId: uuid, businessDate, amount: money, currency: z.enum(['USD', 'LBP']),
+  payee: userTextSchema({ field: 'Payee', max: 160 }).optional().nullable(), note: reason,
+  reference: userTextSchema({ field: 'Reference', max: 160 }).optional().nullable(), requestId: uuid }).strict();
+treasuryRoutes.get('/expense-categories', endpoint((_req, tx, c) => listExpenseCategories(tx, c.userId, c.scope)));
+treasuryRoutes.post('/expense-categories', endpoint(async (req, tx, c) => {
+  await treasuryActor(tx, c.userId, c.branchId);
+  return saveExpenseCategory(tx, { ...categoryCreate.parse(req.body), userId: c.userId });
+}, true, 201));
+treasuryRoutes.patch('/expense-categories/:categoryId', endpoint(async (req, tx, c) => {
+  await treasuryActor(tx, c.userId, c.branchId);
+  return saveExpenseCategory(tx, { ...categoryUpdate.parse(req.body), userId: c.userId, id: id(req, 'categoryId') });
+}, true));
+treasuryRoutes.get('/expenses', endpoint((req, tx, c) => listExpenses(tx, c.userId, c.scope,
+  z.object({ from: date.optional(), to: date.optional(), categoryId: uuid.optional() }).strict().parse(req.query))));
+treasuryRoutes.get('/expenses/:expenseId', endpoint(async (req, tx, c) => {
+  const where = await expenseReadWhere(tx, c.userId, c.scope);
+  const expense = await tx.expense.findFirst({ where: { AND: [where, { id: id(req, 'expenseId') }] }, include: { category: true,
+    createdBy: { select: { fullName: true } }, photo: { select: { id: true, mime: true } } } });
+  if (!expense) throw new NotFoundError('Expense not found');
+  return expense;
+}));
+treasuryRoutes.post('/expenses', endpoint((req, tx, c) => recordExpense(tx, { ...expenseCreate.parse(req.body), branchId: c.branchId, userId: c.userId }), true, 201));
+treasuryRoutes.post('/expenses/:expenseId/reverse', endpoint((req, tx, c) => reverseExpense(tx, { ...z.object({ reason }).strict().parse(req.body),
+  branchId: c.branchId, userId: c.userId, expenseId: id(req, 'expenseId') }), true));
+treasuryRoutes.post('/expenses/:expenseId/photo', raw({ type: RECEIPT_LIMITS.allowedMimes, limit: '8mb' }), async (req, res, next) => {
+  try {
+    if (!req.user || !req.branchScope) throw new AuthenticationError();
+    if (!Buffer.isBuffer(req.body)) throw new ValidationError('Send the bill photo as image bytes');
+    const photo = await storeExpensePhoto({ expenseId: id(req, 'expenseId'), userId: req.user.userId,
+      mime: req.headers['content-type']?.split(';')[0] ?? '', bytes: req.body }, req.branchScope);
+    res.status(201).json({ success: true, data: photo });
+  } catch (error) { next(error); }
+});
+treasuryRoutes.get('/expenses/:expenseId/photo', async (req, res, next) => {
+  try {
+    if (!req.user || !req.branchScope) throw new AuthenticationError();
+    const result = await getExpensePhoto(id(req, 'expenseId'), req.user.userId, req.branchScope);
+    res.setHeader('Content-Type', result.photo.mime); res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.send(result.bytes);
+  } catch (error) { next(error); }
+});
 const period = (req: Request) => z.object({ from: date, to: date }).strict().parse(req.query);
 treasuryRoutes.get('/reports/balances', endpoint((_req, tx, c) => treasuryBalances(tx, c.userId, c.scope)));
 treasuryRoutes.get('/reports/movements', endpoint((req, tx, c) => treasuryMovements(tx, c.userId, c.scope, period(req))));

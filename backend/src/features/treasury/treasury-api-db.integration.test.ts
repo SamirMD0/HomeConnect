@@ -29,6 +29,23 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
   }, 60000);
   afterEach(async () => { await f.close(); }, 60000);
 
+  it('records expenses without a password and blocks employee lists and guessed expense vouchers', async () => {
+    await runFinancialTransaction(tx => TreasuryService.openBox(tx, { branchId: f.branch.id, userId: f.admin.id, boxId: f.cashUsd.id,
+      countedBalance: '1000', businessDate: today() }));
+    const category = await f.db.expenseCategory.findUniqueOrThrow({ where: { seedKey: 'rent' } });
+    const input = { categoryId: category.id, boxId: f.cashUsd.id, currency: 'USD', amount: '100', businessDate: today(), note: 'Synthetic rent', requestId: randomUUID() };
+    const created = await post('/expenses', input);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect((await get('/expenses')).body.data.map((row: { id: string }) => row.id)).toContain(created.body.data.id);
+    expect((await get('/expenses', f.employee)).status).toBe(403);
+    expect((await post('/expenses', { ...input, requestId: randomUUID() }, f.employee)).status).toBe(403);
+    expect((await post(`/expenses/${created.body.data.id}/reverse`, { reason: 'Wrong branch' }, f.admin, f.foreignBranch.id)).status).toBe(404);
+    await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.employee.id });
+    const voucher = await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceType: 'EXPENSE', sourceId: created.body.data.id } });
+    expect((await get(`/vouchers/${voucher.id}`, f.employee)).status).toBe(404);
+    expect((await post(`/expenses/${created.body.data.id}/reverse`, { reason: 'Correct the bill' })).status).toBe(200);
+  });
+
   it.each(['employee', 'accountant'] as const)('limits %s reads to own custody and refuses guessed boxes, vouchers and shortages', async role => {
     const user = f[role], own = role === 'employee' ? employeeBox : accountantBox, other = role === 'employee' ? accountantBox : employeeBox;
     const list = await get('/boxes', user);

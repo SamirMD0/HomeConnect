@@ -24,6 +24,18 @@ export interface TreasuryPayment extends TreasuryMovement {
 }
 
 export class TreasuryService {
+  static async expenseMovement(tx: TreasuryTx, input: TreasuryMovement & { boxId: string; capital: boolean }) {
+    const actor = await treasuryActor(tx, input.userId, input.branchId);
+    const box = await activeBox(tx, input.boxId, input.branchId, input.currency);
+    if (actor.role === 'ADMIN') await treasuryAdmin(tx, actor.id, 'RECORD_EXPENSE', input.sourceId);
+    else {
+      if (actor.role !== 'ACCOUNTANT' || box.kind !== 'CUSTODY' || box.ownerUserId !== actor.id) throw new AuthorizationError('Accountants record expenses only from their own custody');
+      staffPaymentDate(actor, input.businessDate);
+    }
+    return postTreasuryVoucher(tx, { ...input, type: input.capital ? 'RECEIPT' : 'PAYMENT', sourceDirection: input.capital ? 'IN' : 'OUT',
+      fromBoxId: input.capital ? null : box.id, toBoxId: input.capital ? box.id : null, requireCashOnHand: !input.capital });
+  }
+
   static openBox = openBox;
   static adjustBox = adjustBox;
   static transfer = transfer;
