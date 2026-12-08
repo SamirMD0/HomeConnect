@@ -77,9 +77,9 @@ Interfaces: `TreasuryService.payRefund`, `reverseSource`, `receiveRecoveredRefun
 
 Files: treasury opening/transfer services and tests; keeper assignment policy and admin API as needed.
 
-- [ ] Red/green opening once (existing vouchers reconciled to count), negative-balance protection, signed adjustments with required reasons and fresh admin authorization.
-- [ ] Red/green custody handover reservation, keeper/admin confirm or reasoned reject, current branch access and same-branch/currency checks.
-- [ ] Test double-send/confirm/reject replay, concurrent reservations, staff sender ownership, admin-only instant branch/bank transfers and both-box atomic rollback. Verify and commit.
+- [x] Red/green opening once (existing vouchers reconciled to count), negative-balance protection, signed adjustments with required reasons and fresh admin authorization.
+- [x] Red/green custody handover reservation, keeper/admin confirm or reasoned reject, current branch access and same-branch/currency checks.
+- [x] Test double-send/confirm/reject replay, concurrent reservations, staff sender ownership, admin-only instant branch/bank transfers and both-box atomic rollback. Verify and commit.
 
 ## Commit 6 — Daily close
 

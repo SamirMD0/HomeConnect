@@ -3,6 +3,7 @@ import { AppError, AuthorizationError, ValidationError } from '../../lib/errors'
 import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, type TreasurySource, type TreasuryMovement } from './treasury-posting';
 import { staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
 import { prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
+import { adjustBox, decideTransfer, openBox, transfer } from './treasury-operations';
 
 export interface TreasuryReceipt extends TreasuryMovement {
   method: PaymentMethod;
@@ -19,6 +20,10 @@ export interface TreasuryPayment extends TreasuryMovement {
 }
 
 export class TreasuryService {
+  static openBox = openBox;
+  static adjustBox = adjustBox;
+  static transfer = transfer;
+  static decideTransfer = decideTransfer;
   static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string } = {}) {
     if (payment.treasuryExcludedReason) return null;
     if (options.correctingUserId) await treasuryAdmin(tx, options.correctingUserId, 'TREASURY_CORRECT_CUSTOMER_PAYMENT', payment.id);

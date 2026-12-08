@@ -32,6 +32,7 @@ export interface TreasuryPosting extends TreasuryMovement {
   reversesVoucherId?: string;
   fingerprint?: string;
   requireCashOnHand?: boolean;
+  cashFailureMessage?: string;
 }
 
 export const treasuryFingerprint = (values: unknown) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
@@ -73,7 +74,7 @@ export function assertBoxDate(box: CashBox, date: string) {
   }
 }
 
-async function moveBox(tx: TreasuryTx, box: CashBox, delta: Prisma.Decimal, date: string, forceCash: boolean, reserve = false) {
+export async function moveBox(tx: TreasuryTx, box: CashBox, delta: Prisma.Decimal, date: string, forceCash: boolean, reserve = false, cashFailureMessage?: string) {
   assertBoxDate(box, date);
   const reserved = await reservedCash(tx, box.id);
   const available = box.balance.minus(reserved);
@@ -81,7 +82,7 @@ async function moveBox(tx: TreasuryTx, box: CashBox, delta: Prisma.Decimal, date
   const outgoing = delta.isNegative() || reserve;
   const deduction = reserve ? delta.abs() : delta.negated();
   if (outgoing && forceCash && !bankOverdraft && available.lt(deduction)) {
-    throw new ValidationError('You do not hold enough cash for this refund. Ask an admin to pay it from the branch box. / لا تحمل مبلغًا كافيًا لهذا الرد. اطلب من المسؤول الدفع من صندوق الفرع.');
+    throw new ValidationError(cashFailureMessage ?? 'You do not hold enough cash for this refund. Ask an admin to pay it from the branch box. / لا تحمل مبلغًا كافيًا لهذا الرد. اطلب من المسؤول الدفع من صندوق الفرع.');
   }
   if (outgoing && reserved.gt(0) && available.lt(deduction)) throw new ValidationError('Pending handover money is reserved and cannot be spent / مبلغ التسليم المعلّق محجوز ولا يمكن صرفه');
   const next = reserve ? box.balance : treasuryAmount(box.balance.plus(delta), box.currency);
@@ -112,7 +113,8 @@ export async function postTreasuryVoucher(tx: TreasuryTx, input: TreasuryPosting
   const changes = [{ box: from, delta: amount.negated() }, { box: to, delta: amount }].filter((row): row is { box: CashBox; delta: Prisma.Decimal } => row.box !== null).sort((a, b) => a.box.id.localeCompare(b.box.id));
   for (const { box, delta } of changes) {
     if (pending && box.id !== from?.id) continue;
-    await moveBox(tx, box, delta, date, Boolean(input.requireCashOnHand) || pending, pending);
+    await moveBox(tx, box, delta, date, Boolean(input.requireCashOnHand) || pending, pending,
+      input.cashFailureMessage ?? (pending ? 'You do not hold enough spendable cash for this handover / لا تحمل مبلغًا متاحًا كافيًا لهذا التسليم' : undefined));
   }
   const voucher = await tx.treasuryVoucher.create({ data: { branchId: input.branchId,
     number: `${prefix}-${year}-${String(counter.lastNumber).padStart(6, '0')}`, year, sequence: counter.lastNumber,
