@@ -43,6 +43,7 @@ import { CostReportNotes } from '../features/reports/components/CostReportNotes'
 import { InventoryValuationNotes } from '../features/reports/components/InventoryValuationNotes';
 import { CostReportMetadata } from '../features/reports/components/CostReportMetadata';
 import { isCostOrCurrentDebtView } from '../features/reports/components/cost-report-labels';
+import { TreasuryReconciliationView } from '../features/treasury/TreasuryReports';
 
 /**
  * Layer 2 — one report, one page.
@@ -55,11 +56,11 @@ export const ReportDetailPage: React.FC = () => {
   const { user } = useAuth();
   const definition = findReport(reportId);
 
-  if (user?.role !== 'ADMIN') return <ReportsAdminOnlyNotice bilingual={Boolean(definition && ['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis'].includes(definition.id))} />;
+  if (user?.role !== 'ADMIN') return <ReportsAdminOnlyNotice bilingual={Boolean(definition && ['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis', 'cash-flow'].includes(definition.id))} />;
   if (!definition) return <Navigate to="/reports" replace />;
 
   return (
-    <EnglishOnlyLabels englishOnly={!['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis'].includes(definition.id)}>
+    <EnglishOnlyLabels englishOnly={!['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis', 'cash-flow'].includes(definition.id)}>
     <div className="mx-auto max-w-[1600px] space-y-5 report-print-root">
       <style media="print">{'@page { size: A4 landscape; margin: 10mm; }'}</style>
       <Link to="/reports" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 print:hidden">
@@ -215,7 +216,7 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
           {slice === 'inventory-valuation' && <InventoryValuationNotes data={report.data.data} />}
           {slice === 'profit' && <CostReportNotes summary={report.data.data.summary} losses={report.data.data.losses} />}
           {slice === 'suppliers-aging'  && <SupplierAgingSummary summary={report.data.data.summary} />}
-          {slice === 'cash-flow' && <CashByMethod summary={report.data.data.summary} />}
+          {slice === 'cash-flow' && <><CashByMethod summary={report.data.data.summary} />{meta && <TreasuryReconciliationView from={meta.from} to={meta.to} />}</>}
           {slice === 'inventory-movements' && (
             <StockMovementsByTypeChart data={movementSummaryRows(report.data.data.summary.movementsByType)} />
           )}

@@ -67,6 +67,14 @@ describe.runIf(treasuryDbEnabled)('treasury opening adjustments and confirmed ha
     expect(await f.db.treasuryVoucher.count({ where: { branchId: f.branch.id, type: 'OPENING' } })).toBe(1);
   });
 
+  it('refuses a stale opening preview after a new receipt', async () => {
+    const version = (await f.db.cashBox.findUniqueOrThrow({ where: { id: f.cashUsd.id } })).version;
+    await seed('100', true);
+    await expect(runFinancialTransaction(tx => TreasuryService.openBox(tx, { ...base(), boxId: f.cashUsd.id, countedBalance: '0', expectedVersion: version }))).rejects.toMatchObject({ code: 'TREASURY_COUNT_CHANGED' });
+    expect(await balance(f.cashUsd.id)).toBe('100.00');
+    expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: f.cashUsd.id } })).openedAt).toBeNull();
+  });
+
   it('reserves a handover without moving it, then lets a current keeper confirm once', async () => {
     const from = (await seed()).toBoxId!;
     const input = transfer(from);

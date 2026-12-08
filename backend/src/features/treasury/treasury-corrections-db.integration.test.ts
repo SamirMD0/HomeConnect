@@ -209,6 +209,18 @@ describe.runIf(treasuryDbEnabled)('treasury business corrections and money out',
     else { expect(vouchers).toHaveLength(0); expect(shortages).toMatchObject([{ userId: f.admin.id, amount: new Prisma.Decimal('100') }]); }
   });
 
+  it('lets an approving admin choose the branch box for a staff requested cash refund', async () => {
+    const s = await sale();
+    const password = 'Synthetic request confirmation';
+    await f.db.user.update({ where: { id: f.employee.id }, data: { password: await bcrypt.hash(password, 4) } });
+    const requested = await SalesReturnRequestsService.submit(s.row.id, { ...s.input, accountPassword: password }, { userId: f.employee.id, role: 'EMPLOYEE' }, {}, f.scope);
+    if (requested.outcome !== 'REQUESTED') throw new Error('Expected staff request');
+    await fundBranch();
+    const approved = await SalesReturnRequestsService.approve(requested.request.id, { treasuryBoxId: f.cashUsd.id } as never, actor(), {}, f.scope);
+    const refund = await f.db.cashRefund.findFirstOrThrow({ where: { salesReturnId: approved.salesReturn.id } });
+    expect(await f.db.treasuryVoucher.findFirst({ where: { sourceId: refund.id } })).toMatchObject({ fromBoxId: f.cashUsd.id, createdById: f.admin.id, amount: new Prisma.Decimal('100') });
+  });
+
   it('assigns unrecovered cash to the staff refund payer rather than the reversing admin', async () => {
     const s = await sale(); s.input.items[0].stockDisposition = 'SELLABLE' as never;
     const password = 'Synthetic treasury return password';

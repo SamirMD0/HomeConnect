@@ -241,6 +241,7 @@ export interface CreatePrepaidPurchaseRequest {
 }
 
 export interface RecordDebtPaymentRequest {
+  treasuryBoxId?: string;
   amount: string;
   paymentDate: string;
   paymentMethod: PaymentMethod;
@@ -263,6 +264,8 @@ export interface CancelFinancialRecordRequest {
 }
 
 export interface CorrectPaymentRequest {
+  treasuryBoxId?: string;
+  reversalBoxId?: string;
   amount?: string;
   paymentDate: string;
   paymentMethod: PaymentMethod;
@@ -272,6 +275,7 @@ export interface CorrectPaymentRequest {
 }
 
 export interface VoidPaymentRequest {
+  treasuryBoxId?: string;
   reason: string;
   sourceScreen: FinancialCorrectionSourceScreen;
 }
@@ -308,6 +312,7 @@ export interface UpdateInstallmentPlanRequest {
 }
 
 export interface RecordInstallmentPlanPaymentRequest {
+  treasuryBoxId?: string;
   amount: string;
   paymentDate: string;
   paymentMethod: PaymentMethod;

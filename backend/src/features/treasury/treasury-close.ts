@@ -8,7 +8,7 @@ import { assertBoxDate, postTreasuryVoucher, reservedCash } from './treasury-pos
 import { treasuryActor, treasuryAdmin, treasuryBoxVisible, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 
 export interface CloseQuery { branchId: string; userId: string; boxId: string; businessDate: string }
-export interface CloseCommand extends CloseQuery { countedBalance: TreasuryMoneyInput; reason?: string }
+export interface CloseCommand extends CloseQuery { countedBalance: TreasuryMoneyInput; reason?: string; expectedVersion?: number }
 
 async function closingBox(tx: TreasuryTx, input: CloseQuery) {
   const actor = await treasuryActor(tx, input.userId, input.branchId);
@@ -45,6 +45,7 @@ export async function closeDay(tx: TreasuryTx, input: CloseCommand) {
     if (!previous.countedBalance.eq(counted) || previous.reason !== reason) throw new AppError('This box already has a different count for that date', 409, 'IDEMPOTENCY_CONFLICT');
     return previous;
   }
+  if (input.expectedVersion !== undefined && input.expectedVersion !== box.version) throw new AppError('Money in this box changed after your preview. Refresh and count again. / تغير رصيد الصندوق. حدّث المعاينة وأعد العد.', 409, 'TREASURY_COUNT_CHANGED');
   assertBoxDate(box, date);
   const preview = await closePreview(tx, input);
   if (!preview.ledgerBalance.eq(box.balance)) throw new AppError('This box balance differs from its entries. Review treasury checks before counting.', 409, 'TREASURY_LEDGER_MISMATCH');

@@ -59,6 +59,7 @@ export function useCreateSupplierPurchase() {
         queryClient.invalidateQueries({ queryKey: supplierLedgerKeyPrefix }),
         queryClient.invalidateQueries({ queryKey: ['reports', 'rows', 'suppliers-aging'] }),
         queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['treasury'] }),
         queryClient.invalidateQueries({ queryKey: supplierReceivingKeys.all }),
         queryClient.invalidateQueries({ queryKey: inventoryKeys.all }),
         queryClient.invalidateQueries({ queryKey: productKeys.all }),

@@ -86,7 +86,7 @@ export async function destinations(tx: TreasuryTx, userId: string, scope: Branch
   const { actor, branchIds } = await treasuryReadContext(tx, userId, scope);
   return tx.cashBox.findMany({ where: { branchId: { in: branchIds }, currency, isActive: true,
     ...(actor.role === 'ADMIN' ? {} : { OR: [{ kind: { not: 'CUSTODY' } }, { kind: 'CUSTODY', ownerUserId: actor.id }] }) },
-    select: { id: true, name: true, kind: true, currency: true, branchId: true, ownerUserId: true }, orderBy: [{ kind: 'asc' }, { name: 'asc' }] });
+    select: { id: true, name: true, kind: true, currency: true, branchId: true, ownerUserId: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
 }
 
 export async function handovers(tx: TreasuryTx, userId: string, scope: BranchScope) {

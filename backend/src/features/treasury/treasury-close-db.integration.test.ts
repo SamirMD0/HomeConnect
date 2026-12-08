@@ -29,6 +29,15 @@ describe.runIf(treasuryDbEnabled)('treasury daily counts and closed dates', () =
     expect(await f.db.treasuryVoucher.count({ where: { branchId: f.branch.id } })).toBe(1);
   });
 
+  it('refuses a stale count preview after new money arrived', async () => {
+    const boxId = (await seed()).toBoxId!;
+    const version = (await f.db.cashBox.findUniqueOrThrow({ where: { id: boxId } })).version;
+    await seed(today(), false, '20');
+    await expect(runFinancialTransaction(tx => TreasuryService.closeDay(tx, { ...base(), userId: f.employee.id, boxId, countedBalance: '100', expectedVersion: version }))).rejects.toMatchObject({ code: 'TREASURY_COUNT_CHANGED' });
+    expect(await balance(boxId)).toBe('120.00');
+    expect(await f.db.treasuryDailyClose.count({ where: { boxId } })).toBe(0);
+  });
+
   it.each([['90', '-10.00'], ['110', '10.00']])('closes counted=%s with an adjustment and only a shortage when below expected', async (counted, difference) => {
     const boxId = (await seed()).toBoxId!;
     await expect(close(boxId, counted)).rejects.toThrow(/reason/i);

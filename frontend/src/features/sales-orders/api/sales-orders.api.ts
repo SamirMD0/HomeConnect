@@ -54,7 +54,7 @@ export const salesReturnsApi = {
     (await api.post(`/sales-returns/${id}/items/${itemId}/return-to-stock`, {reason})).data.data,
   get: async (id: string): Promise<SalesReturn> => (await api.get(`/sales-returns/${id}`)).data.data,
   requests: async (status?: SalesReturnRequest['status']): Promise<SalesReturnRequest[]> => (await api.get('/sales-returns/requests', { params: status ? { status } : {} })).data.data,
-  approve: async (id: string, input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod }): Promise<unknown> =>
+  approve: async (id: string, input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod; treasuryBoxId?: string }): Promise<unknown> =>
     (await api.post(`/sales-returns/requests/${id}/approve`, input)).data.data,
   reject: async (id: string, input: { reason: string }): Promise<unknown> => (await api.post(`/sales-returns/requests/${id}/reject`, input)).data.data,
   reviewList: async (status?: ReviewedSalesReturn['reviewStatus']): Promise<ReviewedSalesReturn[]> => (await api.get('/sales-returns/review', { params: status ? { status } : {} })).data.data,

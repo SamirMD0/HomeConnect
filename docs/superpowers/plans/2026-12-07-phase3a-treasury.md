@@ -111,10 +111,10 @@ Files: treasury report/invariant services; `maintenance/invariants/ledger-invari
 
 Files: new `frontend/src/features/treasury/` components/API/hooks/types, treasury page and existing route/menu registry; payment/refund/supplier dialogs; existing Returns badge pattern; bilingual ledger invariant labels.
 
-- [ ] Apply UI/UX and accessibility/layout/typography/color/writing/polish skills to each screen using existing components/tokens. No new design dependency or phone treasury screen.
-- [ ] Implement Funds box list/statement/print, My cash, pending receiver handovers, daily close, admin opening/adjustment/shortage settlement and cash-flow treasury view.
-- [ ] Every screen has loading, empty, error and no-access states. Display expected/counted/difference, currency, pending reservation and not-counted flags clearly; admins choose boxes only where authorized.
-- [ ] Test keyboard/dialog focus, English/Arabic/RTL, staff/admin controls and narrow layouts. Capture made-up-data screenshots: box list, My cash pending handover, shortage close and printed voucher. Verify and commit.
+- [x] Apply UI/UX and accessibility/layout/typography/color/writing/polish skills to each screen using existing components/tokens. No new design dependency or phone treasury screen.
+- [x] Implement Funds box list/statement/print, My cash, pending receiver handovers, daily close, admin opening/adjustment/shortage settlement and cash-flow treasury view.
+- [x] Every screen has loading, empty, error and no-access states. Display expected/counted/difference, currency, pending reservation and not-counted flags clearly; admins choose boxes only where authorized.
+- [x] Test keyboard/dialog focus, English/Arabic/RTL, staff/admin controls and narrow layouts. Capture made-up-data screenshots: box list, My cash pending handover, shortage close and printed voucher. Verify and commit.
 
 ## Commit 10 — Final gate and review handoff
 

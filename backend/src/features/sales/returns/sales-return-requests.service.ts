@@ -159,7 +159,7 @@ export class SalesReturnRequestsService {
 
   static async approve(
     id: string,
-    input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod },
+    input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod; treasuryBoxId?: string },
     user: SalesMutationUser,
     context: SalesRequestContext,
     scope: BranchScope
@@ -173,6 +173,7 @@ export class SalesReturnRequestsService {
       const returnInput = returnSalesOrderSchema.parse({
         ...(request.payload as Prisma.JsonObject),
         ...(input.refundMethod ? { refundMethod: input.refundMethod } : {}),
+        ...(input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId } : {}),
         idempotencyKey,
         overrideReturnWindow: Boolean(input.windowOverrideReason),
         windowOverrideReason: input.windowOverrideReason ?? null,

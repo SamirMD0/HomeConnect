@@ -7,7 +7,7 @@ import { activeBox, assertBoxDate, moveBox, postTreasuryVoucher, replayVoucher, 
 import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 
 export interface TreasuryCommand { branchId: string; userId: string; businessDate: string }
-export interface OpeningCommand extends TreasuryCommand { boxId: string; countedBalance: TreasuryMoneyInput; reason?: string }
+export interface OpeningCommand extends TreasuryCommand { boxId: string; countedBalance: TreasuryMoneyInput; reason?: string; expectedVersion?: number }
 export interface AdjustmentCommand extends TreasuryCommand { boxId: string; amount: TreasuryMoneyInput; reason: string; requestId: string }
 export interface TransferCommand extends TreasuryCommand { fromBoxId: string; toBoxId: string; amount: TreasuryMoneyInput; requestId: string; reason?: string }
 export interface TransferDecision { branchId: string; userId: string; voucherId: string; decision: 'CONFIRM' | 'REJECT'; reason?: string }
@@ -31,6 +31,7 @@ export async function openBox(tx: TreasuryTx, input: OpeningCommand) {
   const fingerprint = treasuryFingerprint({ ...source, branchId: input.branchId, userId: input.userId, date, counted: counted.toFixed(2), rate: rate.toFixed(6), reason: input.reason?.trim() || null });
   const previous = await replayVoucher(tx, source, 'IN', fingerprint);
   if (previous) return previous;
+  if (input.expectedVersion !== undefined && input.expectedVersion !== box.version) throw new AppError('Money in this box changed after your preview. Refresh and count again. / تغير رصيد الصندوق. حدّث المعاينة وأعد العد.', 409, 'TREASURY_COUNT_CHANGED');
   if (box.openedAt) throw new AppError('This box already has an opening count', 409, 'TREASURY_ALREADY_OPENED');
   const difference = counted.minus(box.balance);
   const voucher = await postTreasuryVoucher(tx, { ...input, ...source, type: 'OPENING', sourceDirection: 'IN', businessDate: date,

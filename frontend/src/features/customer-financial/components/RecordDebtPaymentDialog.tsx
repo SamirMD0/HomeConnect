@@ -1,6 +1,7 @@
 import { useAuth } from '../../../hooks/useAuth';
 import { isFinancialAdmin } from '../utils/financial-auth';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { DestinationField } from '../../treasury/DestinationField';
 import { useBusyLock } from '../../updates/UpdateBusyContext';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -65,6 +66,9 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
     },
   });
   const amount = watch('amount');
+  const paymentMethod = watch('paymentMethod');
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
+  useEffect(() => setTreasuryBoxId(undefined), [paymentMethod]);
   useBusyLock('payment-in-progress', true, 'Payment in progress');
 
   const onSubmit = async (values: DebtPaymentFormValues) => {
@@ -78,6 +82,7 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
         reference: values.reference?.trim() || null,
         notes: values.notes?.trim() || null,
         idempotencyKey,
+        ...(treasuryBoxId ? { treasuryBoxId } : {}),
       });
       const receiptPayment = result.payments.find((payment) => payment.idempotencyKey === idempotencyKey);
       idempotencyKeyRef.current = createClientIdempotencyKey('debt-payment');
@@ -116,6 +121,7 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
           {Object.entries(paymentMethodLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </TextField>
+      <DestinationField method={paymentMethod} value={treasuryBoxId} onChange={setTreasuryBoxId} />
       <TextField label={englishLabel(businessLabels.financial.reference)} error={errors.reference?.message}>
         <input {...register('reference')} dir="auto" className={inputClass(Boolean(errors.reference))} placeholder="Optional" />
       </TextField>

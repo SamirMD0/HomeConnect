@@ -20,7 +20,7 @@ const boxFields = { name: userTextSchema({ field: 'Box name', min: 1, max: 160 }
 const createBoxSchema = z.object(boxFields).strict().refine(value => !value.allowNegative || value.kind === 'BANK', { message: 'Only bank boxes may allow overdraft', path: ['allowNegative'] });
 const updateBoxSchema = z.object({ name: boxFields.name.optional(), isActive: z.boolean().optional(), allowNegative: z.boolean().optional() }).strict().refine(value => Object.keys(value).length > 0, 'Choose a field to update');
 const transferSchema = z.object({ fromBoxId: uuid, toBoxId: uuid, amount: money, businessDate, requestId: uuid, reason: reason.optional() }).strict();
-const countSchema = z.object({ countedBalance: money, businessDate, reason: reason.optional() }).strict();
+const countSchema = z.object({ countedBalance: money, businessDate, reason: reason.optional(), expectedVersion: z.number().int().nonnegative().optional() }).strict();
 const adjustmentSchema = z.object({ amount: money, businessDate, requestId: uuid, reason }).strict();
 const settlementSchema = z.object({ businessDate, method: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']), boxId: uuid.optional() }).strict();
 const statementSchema = z.object({ from: date.optional(), to: date.optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).strict();

@@ -69,6 +69,7 @@ export const NAVIGATION: readonly NavigationSection[] = [
       { key: 'ledger', label: { en: 'Transactions', ar: 'الحركات' }, path: '/ledger', icon: BookOpen },
       { key: 'receivables', label: { en: 'Receivables', ar: 'الذمم' }, path: '/receivables', icon: Wallet },
       { key: 'prepaid', label: { en: 'Deposits', ar: 'العربون' }, path: '/prepaid', icon: Coins },
+      { key: 'treasury', label: { en: 'Funds box', ar: 'الصندوق' }, path: '/treasury', icon: Wallet, requiresRole: ['ADMIN', 'ACCOUNTANT', 'EMPLOYEE'] },
     ],
   },
   {

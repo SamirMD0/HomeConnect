@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { DestinationField } from '../../treasury/DestinationField';
+import { fieldClass } from '../../treasury/TreasuryUI';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import { Modal } from '../../../components/ui/Modal';
@@ -54,6 +56,13 @@ export const SupplierTransactionFormDialog: React.FC<Props> = ({ open, supplier,
   const mutations = useSupplierTransactionMutations();
   const mutation = transaction ? mutations.update : mutations.create;
   const [form, setForm] = useState(() => supplierTransactionFormFromPrefill(prefill));
+  const [currency, setCurrency] = useState<'USD' | 'LBP'>(transaction?.currency ?? 'USD');
+  const [paymentMethod, setPaymentMethod] = useState<NonNullable<SupplierTransaction['paymentMethod']>>(transaction?.paymentMethod ?? 'CASH_USD');
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
+  const [reversalBoxId, setReversalBoxId] = useState<string>();
+  const idempotency = useRef(crypto.randomUUID());
+  useEffect(() => { setCurrency(transaction?.currency ?? 'USD'); setPaymentMethod(transaction?.paymentMethod ?? (transaction?.currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD')); setTreasuryBoxId(undefined); setReversalBoxId(undefined); idempotency.current = crypto.randomUUID(); }, [transaction, open]);
+  useEffect(() => setTreasuryBoxId(undefined), [currency, paymentMethod]);
   const canChooseReceiving = open && !transaction && form.type === 'SUPPLIER_DEBT';
   const receivings = useSupplierReceivings({ supplierId: supplier.id, page: 1, pageSize: 100 }, canChooseReceiving);
   const selectedReceiving = useSupplierReceiving(open ? form.supplierReceivingId : '');
@@ -68,8 +77,9 @@ export const SupplierTransactionFormDialog: React.FC<Props> = ({ open, supplier,
     event.preventDefault();
     try {
       const input = { type: form.type, direction: form.type === 'SUPPLIER_ADJUSTMENT' ? (form.direction || undefined) as SupplierTransactionDirection|undefined : undefined, amount: canonicalMoneyInput(form.amount), transactionDate: form.transactionDate, dueDate: form.type === 'SUPPLIER_DEBT' || (form.type === 'SUPPLIER_ADJUSTMENT' && form.direction === 'INCREASE_OWED') ? form.dueDate || null : null, description: form.description, reference: form.reference || null, notes: form.notes || null };
-      if (transaction) await mutations.update.mutateAsync({ id: transaction.id, input: { ...input, reason: form.reason.trim() || undefined } });
-      else await mutations.create.mutateAsync({ supplierId: supplier.id, input: { ...input, supplierReceivingId: form.supplierReceivingId || null } });
+      const money = form.type === 'SUPPLIER_PAYMENT' ? { currency, paymentMethod, ...(treasuryBoxId ? { treasuryBoxId } : {}), amount: currency === 'LBP' ? form.amount : input.amount } : {};
+      if (transaction) await mutations.update.mutateAsync({ id: transaction.id, input: { ...input, ...money, reason: form.reason.trim() || undefined, ...(reversalBoxId ? { reversalBoxId } : {}), ...(transaction.treasuryRevision === undefined ? {} : { expectedRevision: transaction.treasuryRevision }) } });
+      else await mutations.create.mutateAsync({ supplierId: supplier.id, input: { ...input, ...money, ...(form.type === 'SUPPLIER_PAYMENT' ? { idempotencyKey: idempotency.current } : {}), supplierReceivingId: form.supplierReceivingId || null } });
       onClose();
     } catch (error) { toast.error(normalizeFinancialError(error).message); }
   };
@@ -96,6 +106,7 @@ export const SupplierTransactionFormDialog: React.FC<Props> = ({ open, supplier,
           <div><p className="text-sm font-semibold">Products / المنتجات</p>{selectedReceiving.isLoading ? <p className="mt-1 text-sm text-slate-500">Loading products… / جارٍ تحميل المنتجات…</p> : selectedReceiving.data?.items?.length ? <ul className="mt-1 divide-y divide-blue-100 rounded-md bg-white px-3">{selectedReceiving.data.items.map((item) => <li key={item.id} className="flex justify-between gap-3 py-2 text-sm"><span className="user-text" dir="auto">{item.product.name} · {item.product.sku}</span><strong className="tabular-nums">× {item.quantity}</strong></li>)}</ul> : <p className="mt-1 text-sm text-slate-500">Unable to load receiving products / تعذر تحميل منتجات المستند</p>}</div>
         </> : <p className="text-sm text-slate-500">Select a receiving document to show its products / اختر مستند إدخال لعرض منتجاته</p>}
       </section>}
+      {form.type === 'SUPPLIER_PAYMENT' && <section className="space-y-3"><label className="block text-sm font-semibold">Currency / العملة<select className={fieldClass} value={currency} onChange={e => { const value = e.target.value as typeof currency; setCurrency(value); if (paymentMethod.startsWith('CASH_')) setPaymentMethod(value === 'USD' ? 'CASH_USD' : 'CASH_LBP'); }}><option>USD</option><option>LBP</option></select></label><label className="block text-sm font-semibold">Payment method / طريقة الدفع<select className={fieldClass} value={paymentMethod} onChange={e => { const value = e.target.value as typeof paymentMethod; setPaymentMethod(value); if (value.startsWith('CASH_')) setCurrency(value === 'CASH_USD' ? 'USD' : 'LBP'); }}><option value={currency === 'USD' ? 'CASH_USD' : 'CASH_LBP'}>Cash / نقدي ({currency})</option><option value="BANK_TRANSFER">Bank transfer / تحويل مصرفي</option><option value="CHEQUE">Cheque / شيك</option></select></label><DestinationField direction="supplier" currency={currency} method={paymentMethod} value={treasuryBoxId} onChange={setTreasuryBoxId} />{transaction && <><h3 className="text-sm font-semibold">Reverse original payment / عكس الدفعة الأصلية</h3><DestinationField direction="reversal" currency={transaction.currency ?? 'USD'} method="CASH" value={reversalBoxId} onChange={setReversalBoxId} /></>}</section>}
       <Field label={businessLabels.supplier.description} required value={form.description} onChange={set('description')} />
       <div className="grid gap-4 sm:grid-cols-2"><Field label={businessLabels.supplier.reference} value={form.reference} onChange={set('reference')} /><Field label={businessLabels.supplier.notes} value={form.notes} onChange={set('notes')} /></div>
       {transaction && <div className="border-t border-slate-200 pt-4"><Field label="Reason for the change (optional)" value={form.reason} onChange={set('reason')} /></div>}

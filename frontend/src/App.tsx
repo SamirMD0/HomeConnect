@@ -172,6 +172,8 @@ const SalesReturnPage = lazy(() =>
 const PaymentReceiptPage = lazy(() =>
   import('./pages/PaymentReceiptPage').then((m) => ({ default: m.PaymentReceiptPage }))
 );
+const TreasuryPage = lazy(() => import('./pages/TreasuryPage').then(m => ({ default: m.TreasuryPage })));
+const TreasuryVoucherPage = lazy(() => import('./pages/TreasuryVoucherPage').then(m => ({ default: m.TreasuryVoucherPage })));
 
 const queryClient = new QueryClient();
 
@@ -230,6 +232,8 @@ const App: React.FC = () => {
                   <Route path="sales-returns" element={<ReturnApprovalsPage />} />
                   <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
                   <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
+                  <Route path="treasury" element={<TreasuryPage />} />
+                  <Route path="treasury/vouchers/:voucherId/print" element={<TreasuryVoucherPage />} />
                   <Route path="products" element={<ProductsPage />} />
                   <Route path="products/brands" element={<BrandsPage />} />
                   <Route path="products/categories" element={<CategoriesPage />} />

@@ -74,6 +74,7 @@ export interface SalesOrderSummary {
   pendingDelivery: number; unpaidOrders: number; partialPayments: number;
 }
 export interface ReturnSalesOrderInput {
+  treasuryBoxId?: string;
   idempotencyKey: string;
   items: Array<{ salesOrderItemId: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote?: string | null }>;
   returnDeliveryFee: boolean;

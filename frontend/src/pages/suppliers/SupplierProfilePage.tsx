@@ -99,7 +99,7 @@ export const SupplierProfilePage: React.FC = () => {
     <SupplierFormDialog open={editSupplier} supplier={item} onClose={() => setEditSupplier(false)} />
     <SupplierTransactionFormDialog open={transactionForm.open} supplier={item} transaction={transactionForm.transaction} prefill={transactionForm.transaction ? null : transactionPrefill} onClose={() => { setTransactionForm({ open: false, transaction: null }); setTransactionPrefill(null); }} />
     <SupplierPurchaseFormDialog open={purchaseForm} supplier={item} onClose={() => setPurchaseForm(false)} />
-    <SupplierActionDialog open={Boolean(action)} title={actionTitle(action)} confirmLabel="Confirm" onClose={() => setAction(null)} onConfirm={runAction} />
+    <SupplierActionDialog transaction={action && 'transaction' in action ? action.transaction : undefined} open={Boolean(action)} title={actionTitle(action)} confirmLabel="Confirm" onClose={() => setAction(null)} onConfirm={runAction} />
   </div>;
 };
 
