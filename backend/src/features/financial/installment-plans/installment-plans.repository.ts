@@ -3,6 +3,7 @@ import { Currency, InstallmentPlanFrequency, InstallmentPlanStatus, InstallmentS
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
+import { TreasuryService } from '../../treasury/treasury.service';
 
 const installmentPlanInclude = {
   customer: {
@@ -99,6 +100,8 @@ export interface ListInstallmentPlansParams {
 }
 
 export interface CreateInstallmentPlanPaymentData {
+  treasuryBoxId?: string;
+  idempotencyFingerprint?: string | null;
   customerId: string;
   totalAmount: Decimal;
   currency?: Currency;
@@ -184,9 +187,10 @@ export class InstallmentPlansRepository {
   }
 
   static async createPayment(tx: FinancialTransactionClient, data: CreateInstallmentPlanPaymentData) {
-    return tx.payment.create({
+    const { treasuryBoxId, ...paymentData } = data;
+    const payment = await tx.payment.create({
       data: {
-        ...data,
+        ...paymentData,
         branchId: await customerBranch(data.customerId, tx),
         baseAmount: data.baseAmount ?? data.totalAmount,
       },
@@ -208,6 +212,8 @@ export class InstallmentPlansRepository {
         },
       },
     });
+    await TreasuryService.receivePayment(tx, payment, { boxId: treasuryBoxId });
+    return payment;
   }
 
   static async createPaymentAllocations(

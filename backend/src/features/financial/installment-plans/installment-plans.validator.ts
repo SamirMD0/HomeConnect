@@ -76,6 +76,7 @@ export const listCustomerInstallmentPlansQuerySchema = z.object({
 
 export const createInstallmentPlanPaymentSchema = z
   .object({
+    treasuryBoxId: z.string().uuid().optional(),
     amount: moneyStringSchema,
     currency: z.nativeEnum(Currency).default(Currency.USD),
     paymentDate: businessDateSchema,

@@ -66,6 +66,7 @@ enum PaymentMethod {
   CARD
   BANK_TRANSFER
   OTHER
+  CHECK
 }
 
 enum FinancialCorrectionRecordType {

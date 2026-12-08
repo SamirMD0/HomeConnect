@@ -1,7 +1,8 @@
-import { Currency, PaymentMethod, Prisma, type SupplierPaymentMethod } from '@prisma/client';
+import { Currency, PaymentMethod, Prisma, type Payment, type SupplierPaymentMethod } from '@prisma/client';
 import { AuthorizationError, ValidationError } from '../../lib/errors';
 import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, type TreasuryMovement } from './treasury-posting';
 import { staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
+import { prismaDateToBusinessDate } from '../financial/domain/business-date';
 
 export interface TreasuryReceipt extends TreasuryMovement {
   method: PaymentMethod;
@@ -16,6 +17,14 @@ export interface TreasuryPayment extends TreasuryMovement {
 }
 
 export class TreasuryService {
+  static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean } = {}) {
+    if (payment.treasuryExcludedReason) return null;
+    return this.receive(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision,
+      branchId: payment.branchId, userId: payment.createdById, amount: payment.totalAmount, currency: payment.currency,
+      exchangeRate: payment.exchangeRate, baseUsd: payment.baseAmount, businessDate: prismaDateToBusinessDate(payment.paymentDate),
+      method: payment.paymentMethod, boxId: options.boxId, enforceStaffDate: options.enforceStaffDate ?? true });
+  }
+
   static async custody(tx: TreasuryTx, actor: TreasuryActor, branchId: string, currency: Currency) {
     const box = await tx.cashBox.upsert({ where: { ownerUserId_branchId_currency: { ownerUserId: actor.id, branchId, currency } },
       create: { ownerUserId: actor.id, branchId, currency, kind: 'CUSTODY', name: `${actor.fullName.slice(0, 140)} · ${currency}` }, update: {},
@@ -41,10 +50,10 @@ export class TreasuryService {
     if (input.method === PaymentMethod.CASH) {
       box = await this.custody(tx, actor, input.branchId, input.currency);
       if (input.boxId && input.boxId !== box.id) throw new ValidationError('Cash receipts belong in the receiving user custody until handover');
-    } else if (input.method === PaymentMethod.CARD || input.method === PaymentMethod.BANK_TRANSFER) {
+    } else if (input.method === PaymentMethod.CARD || input.method === PaymentMethod.BANK_TRANSFER || input.method === PaymentMethod.CHECK) {
       if (input.boxId) { await treasuryAdmin(tx, actor.id, 'TREASURY_CHOOSE_BANK', input.boxId); box = await activeBox(tx, input.boxId, input.branchId, input.currency); }
       else box = await this.bank(tx, input.branchId, input.currency);
-      if (box.kind !== 'BANK') throw new ValidationError('Card and bank-transfer receipts require a bank box');
+      if (box.kind !== 'BANK') throw new ValidationError('Card, cheque and bank-transfer receipts require a bank box');
     } else if (actor.role === 'ADMIN') {
       await treasuryAdmin(tx, actor.id, 'TREASURY_CHOOSE_RECEIPT_BOX', input.boxId);
       if (!input.boxId) throw new ValidationError('Choose a box for an OTHER payment / اختر صندوقًا لطريقة الدفع الأخرى');

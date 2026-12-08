@@ -4,6 +4,7 @@ import { Currency, DebtKind, DebtStatus, PaymentMethod, Prisma } from '@prisma/c
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
+import { TreasuryService } from '../../treasury/treasury.service';
 
 const debtInclude = {
   customer: {
@@ -92,6 +93,9 @@ export interface CreateDebtData {
 }
 
 export interface CreateDebtPaymentData {
+  treasuryBoxId?: string;
+  treasuryExcludedReason?: string | null;
+  idempotencyFingerprint?: string | null;
   customerId: string;
   totalAmount: Decimal;
   currency?: Currency;
@@ -177,9 +181,10 @@ export class DebtsRepository {
   }
 
   static async createPayment(tx: FinancialTransactionClient, data: CreateDebtPaymentData) {
-    return tx.payment.create({
+    const { treasuryBoxId, ...paymentData } = data;
+    const payment = await tx.payment.create({
       data: {
-        ...data,
+        ...paymentData,
         branchId: await customerBranch(data.customerId, tx),
         baseAmount: data.baseAmount ?? data.totalAmount,
       },
@@ -201,6 +206,8 @@ export class DebtsRepository {
         },
       },
     });
+    await TreasuryService.receivePayment(tx, payment, { boxId: treasuryBoxId });
+    return payment;
   }
 
   static async createDebtPaymentAllocation(

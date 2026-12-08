@@ -291,7 +291,7 @@ function currentRemaining(original: Decimal, row: {
 
 // ---------------------------------------------------------------- cash flow
 
-const CUSTOMER_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Cash', CARD: 'Card', BANK_TRANSFER: 'Bank transfer', OTHER: 'Other' };
+const CUSTOMER_METHOD_LABELS: Record<PaymentMethod, string> = { CASH: 'Cash', CARD: 'Card', BANK_TRANSFER: 'Bank transfer', OTHER: 'Other', CHECK: 'Cheque' };
 const SUPPLIER_METHOD_LABELS: Record<string, string> = { CASH_USD: 'Cash (USD)', CASH_LBP: 'Cash (LBP)', CHEQUE: 'Cheque', BANK_TRANSFER: 'Bank transfer', UNSPECIFIED: 'Not specified' };
 
 /**

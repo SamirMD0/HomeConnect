@@ -7,6 +7,9 @@ import { branchScopeMiddleware } from './middleware/branch-scope.middleware';
 import { globalRoutes, globalRouteGroups, scannerGlobalReasons } from './test/branch-global-routes';
 import { buildLanApp } from './features/scanner/lan-listener';
 import { customerParentGuard, supplierParentGuard } from './middleware/branch-parent.middleware';
+import { debtsRoutes } from './features/financial/debts/debts.routes';
+import { installmentPlansRoutes } from './features/financial/installment-plans/installment-plans.routes';
+import { requireFinancialAdmin, requireFinancialPaymentRecorder } from './features/financial/authorization/financial-policy';
 
 interface Layer {
   handle: unknown;
@@ -23,6 +26,24 @@ interface CoveredRoute {
   scoped: boolean;
   guarded: boolean;
 }
+
+it('grants staff recording on exactly the two payment POSTs while preserving other financial gates', () => {
+  for (const router of [debtsRoutes, installmentPlansRoutes]) {
+    for (const layer of router.stack as Layer[]) {
+      if (!layer.route) continue;
+      const { path, methods, stack = [] } = layer.route;
+      const handlers = stack.map(item => item.handle);
+      if (methods.get) continue;
+      if (methods.post && String(path).endsWith('/payments')) {
+        expect(handlers).toContain(requireFinancialPaymentRecorder);
+        expect(handlers).not.toContain(requireFinancialAdmin);
+      } else {
+        expect(handlers).toContain(requireFinancialAdmin);
+        expect(handlers).not.toContain(requireFinancialPaymentRecorder);
+      }
+    }
+  }
+});
 
 // Phase 3 final boundary: every registered /api/v1 route must be classified.
 const scopedPrefixes: { prefix: string; parentGuard?: unknown }[] = [

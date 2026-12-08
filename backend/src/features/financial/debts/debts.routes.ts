@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../../middleware/validate.middleware';
-import { requireFinancialAdmin } from '../authorization/financial-policy';
+import { requireFinancialAdmin, requireFinancialPaymentRecorder } from '../authorization/financial-policy';
 import { DebtsController } from './debts.controller';
 import {
   cancelDebtSchema,
@@ -70,7 +70,7 @@ debtsRoutes.post(
 debtsRoutes.post(
   '/:debtId/payments',
   validate(debtParamsSchema, 'params'),
-  requireFinancialAdmin,
+  requireFinancialPaymentRecorder,
   validate(createDebtPaymentSchema),
   DebtsController.recordDebtPayment
 );

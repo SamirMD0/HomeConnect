@@ -1660,6 +1660,7 @@ export class CustomerImportService {
             await PrepaidRepository.createForDebt(tx, { debtId: deposit.id });
             // Real money the customer handed over: a cash payment, held as a deposit.
             const payment = await DebtsRepository.createPayment(tx, {
+              treasuryExcludedReason: 'CUSTOMER_IMPORT',
               customerId,
               totalAmount: amount,
               currency: row.currency,

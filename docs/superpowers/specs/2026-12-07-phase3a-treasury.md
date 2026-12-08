@@ -182,3 +182,7 @@ Allow a zero-amount OPENING voucher only; keep all other voucher amounts positiv
 ## Owner clarification — historical corrections
 
 Keep pre-treasury historical payments/supplier payments and their replacement records excluded through void, correction, reissue and restore. Record any actual cash correction separately through an explicit admin adjustment.
+
+## Owner clarification — customer cheques
+
+Customer CHECK payments go to the branch BANK box in that currency, like supplier cheques. The desktop already offers CHECK; the backend enum needs an additive value to accept it. Cheque clearing remains out of scope.

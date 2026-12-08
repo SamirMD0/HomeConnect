@@ -85,6 +85,7 @@ export const listCustomerDebtsQuerySchema = z.object({
 
 export const createDebtPaymentSchema = z
   .object({
+    treasuryBoxId: z.string().uuid().optional(),
     amount: moneyStringSchema,
     currency: z.nativeEnum(Currency).default(Currency.USD),
     paymentDate: businessDateSchema,

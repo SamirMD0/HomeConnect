@@ -29,7 +29,7 @@ export function treasuryWriteBranch(scope: BranchScope) {
   return writeBranch(scope);
 }
 
-export function staffPaymentDate(actor: TreasuryActor, date: string) {
+export function staffPaymentDate(actor: {role: string}, date: string) {
   if (actor.role !== 'ADMIN' && date !== todayInBusinessTimezone()) {
     throw new ValidationError('Staff payments must be dated today in the business timezone / يجب تسجيل دفعات الموظفين بتاريخ اليوم حسب توقيت المحل');
   }

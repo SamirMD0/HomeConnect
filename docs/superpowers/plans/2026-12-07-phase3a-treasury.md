@@ -57,10 +57,10 @@ Files: `financial/debts/debts.repository.ts`, `debts.routes.ts`, `financial/inst
 
 Interfaces: repository payment creation calls `TreasuryService.receivePayment(tx, payment, options)` before returning. The import writer explicitly excludes historical imports. Only staff recording permissions change; existing allocation/status/FX/idempotency paths remain authoritative.
 
-- [ ] Red/green DB tests for each staff role recording debt and installment payments, cash custody, card/bank routing, OTHER routing, concurrent counter receipts and prepaid deposit receipts.
-- [ ] Retain recordScopeGuard. Test guessed cross-branch IDs, All scope writes, cancelled/overpaid obligations, conflicting replays, today-only staff dates and admin backdates.
-- [ ] Add actual worker replay coverage proving the real employee identity receives one custody voucher. Cover fresh demotion, staff-owned receipts and forbidden correction routes.
-- [ ] Show only record-payment controls to staff on desktop and phone; correction/void/reallocate stay hidden. Test visibility and receipt printing. Commit after affected verification.
+- [x] Red/green DB tests for each staff role recording debt and installment payments, cash custody, card/bank routing, OTHER routing, concurrent counter receipts and prepaid deposit receipts. Owner also selected currency-bank routing for CHECK; added the missing enum through a new additive migration.
+- [x] Retain recordScopeGuard. Test guessed cross-branch IDs, All scope writes, cancelled/overpaid obligations, conflicting replays, today-only staff dates and admin backdates.
+- [x] Add actual worker replay coverage proving the real employee identity receives one custody voucher. Cover fresh demotion, staff-owned receipts and forbidden correction routes.
+- [x] Show only record-payment controls to staff on desktop and phone; correction/void/reallocate stay hidden. Test visibility and receipt printing. Commit after affected verification.
 
 ## Commit 4 — Money out, corrections and shortages
 

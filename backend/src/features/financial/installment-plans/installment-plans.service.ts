@@ -1,3 +1,4 @@
+import { staffPaymentDate, treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { CollectionsService } from '../collections/collections.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
@@ -497,10 +498,12 @@ export class InstallmentPlansService {
     input: CreateInstallmentPlanPaymentInput,
     user: AuthenticatedUser, scope: BranchScope
   ): Promise<InstallmentPlanView> {
+    treasuryWriteBranch(scope);
     const paymentCurrency = input.currency ?? Currency.USD;
     const paymentAmount = assertPositiveMoney(input.amount, paymentCurrency);
     const paymentMethod = input.paymentMethod ?? PaymentMethod.CASH;
     const paymentDate = parseBusinessDate(input.paymentDate);
+    staffPaymentDate(user, paymentDate);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
 
     const plan = await InstallmentPlansRepository.findPlanById(planId, tx);
@@ -532,7 +535,7 @@ export class InstallmentPlansService {
             allocation.installmentId !== null &&
             planInstallmentIds.has(allocation.installmentId)
         );
-        const existingFingerprint = createIdempotencyFingerprint({
+        const existingFingerprint = existingPayment.idempotencyFingerprint ?? createIdempotencyFingerprint({
           planId: belongsToPlan ? planId : null,
           amount: moneyToApiString(existingPayment.totalAmount, existingPayment.currency ?? Currency.USD),
           currency: existingPayment.currency ?? Currency.USD,
@@ -549,6 +552,7 @@ export class InstallmentPlansService {
           paymentMethod,
           idempotencyKey,
           createdById: user.userId,
+          ...(existingPayment.idempotencyFingerprint || input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId ?? null } : {}),
         });
 
         assertIdempotentReplay({ existingFingerprint, incomingFingerprint });
@@ -607,6 +611,8 @@ export class InstallmentPlansService {
       reference: input.reference ?? null,
       notes: input.notes ?? null,
       idempotencyKey,
+      treasuryBoxId: input.treasuryBoxId,
+      idempotencyFingerprint: createIdempotencyFingerprint({ planId, amount: moneyToApiString(paymentAmount, paymentCurrency), currency: paymentCurrency, paymentDate, paymentMethod, idempotencyKey, createdById: user.userId, treasuryBoxId: input.treasuryBoxId ?? null }),
       createdById: user.userId,
     });
 

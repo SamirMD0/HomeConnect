@@ -2,6 +2,10 @@ import { DebtKind } from '../types/customer-financial.types';
 
 type FinancialUserRole = 'ADMIN' | 'EMPLOYEE' | string | null | undefined;
 
+export function canRecordCustomerPayment(role: FinancialUserRole): boolean {
+  return role === 'ADMIN' || role === 'EMPLOYEE' || role === 'ACCOUNTANT';
+}
+
 export function isFinancialAdmin(role: FinancialUserRole): boolean {
   return role === 'ADMIN';
 }

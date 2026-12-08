@@ -1,5 +1,6 @@
 import { customerBranch, paymentBranch } from '../../branches/parent-branch';
 import { Currency, PaymentMethod, Prisma } from '@prisma/client';
+import { TreasuryService } from '../../treasury/treasury.service';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
@@ -119,7 +120,9 @@ export class PaymentsRepository {
     return tx.payment.findUnique({ where: { idempotencyKey } });
   }
   static async createCounterReceipt(tx: FinancialTransactionClient, data: Omit<Prisma.PaymentUncheckedCreateInput, 'branchId'>) {
-    return tx.payment.create({ data: { ...data, branchId: await paymentBranch(data, tx) } });
+    const payment = await tx.payment.create({ data: { ...data, branchId: await paymentBranch(data, tx) } });
+    await TreasuryService.receivePayment(tx, payment, { enforceStaffDate: false });
+    return payment;
   }
   static async findPaymentReceipt(paymentId: string): Promise<PaymentReceiptRecord | null> {
     return prisma.payment.findUnique({ where: { id: paymentId }, include: paymentReceiptInclude });

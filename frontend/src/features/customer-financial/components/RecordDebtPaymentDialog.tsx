@@ -1,3 +1,5 @@
+import { useAuth } from '../../../hooks/useAuth';
+import { isFinancialAdmin } from '../utils/financial-auth';
 import React, { useRef, useState } from 'react';
 import { useBusyLock } from '../../updates/UpdateBusyContext';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -40,6 +42,8 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
   onSuccess,
   contextVariant = 'debt',
 }) => {
+  const { user } = useAuth();
+  const staffDate = !isFinancialAdmin(user?.role);
   const idempotencyKeyRef = useRef(createClientIdempotencyKey('debt-payment'));
   const recordPayment = useRecordDebtPayment(customerId, debt.id);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -69,7 +73,7 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
       const idempotencyKey = idempotencyKeyRef.current;
       const result = await recordPayment.mutateAsync({
         amount: canonicalMoneyInput(values.amount),
-        paymentDate: values.paymentDate,
+        paymentDate: staffDate ? todayAsBusinessDate() : values.paymentDate,
         paymentMethod: values.paymentMethod,
         reference: values.reference?.trim() || null,
         notes: values.notes?.trim() || null,
@@ -104,8 +108,9 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
         />
       </TextField>
       <TextField label={englishLabel(businessLabels.financial.paymentDate)} error={errors.paymentDate?.message}>
-        <input {...register('paymentDate')} type="date" className={inputClass(Boolean(errors.paymentDate))} />
+        <input {...register('paymentDate')} type="date" readOnly={staffDate} aria-describedby={staffDate ? 'staff-payment-date-help' : undefined} className={inputClass(Boolean(errors.paymentDate))} />
       </TextField>
+      {staffDate && <p id="staff-payment-date-help" className="text-sm text-slate-600">Staff payments use today in the business timezone / دفعات الموظفين بتاريخ اليوم حسب توقيت المحل</p>}
       <TextField label={englishLabel(businessLabels.financial.paymentMethod)} error={errors.paymentMethod?.message}>
         <select {...register('paymentMethod')} className={inputClass(Boolean(errors.paymentMethod))}>
           {Object.entries(paymentMethodLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

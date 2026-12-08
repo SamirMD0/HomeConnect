@@ -2,8 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { scanSqlForUnsafeStatements } from '../src/features/maintenance/sql-safety-scanner';
+import { PaymentMethod } from '@prisma/client';
 
 describe('treasury migration safety', () => {
+  it('adds customer CHECK as an additive enum migration for bank routing', () => {
+    expect(Object.values(PaymentMethod)).toContain('CHECK');
+    expect(readFileSync(join(process.cwd(), 'backend/prisma/migrations/20261207100100_customer_check_treasury/migration.sql'), 'utf8')).toContain('ADD VALUE');
+  });
   it('scans every additive migration after Phase 2 without weakening the SQL scanner', () => {
     const directory = join(process.cwd(), 'backend/prisma/migrations');
     const names = readdirSync(directory).filter(name => /^\d{14}_/.test(name) && name > '20261207090200_average_cost_sync_capability');

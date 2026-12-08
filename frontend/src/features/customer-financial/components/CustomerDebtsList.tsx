@@ -9,6 +9,7 @@ interface CustomerDebtsListProps {
   debts: DebtSummaryItem[];
   onOpenDebt: (debtId: string) => void;
   canMutate?: boolean;
+  canRecord?: boolean;
   onRecordPayment?: (debt: DebtSummaryItem) => void;
   onCancelDebt?: (debt: DebtSummaryItem) => void;
   onEditDebt?: (debt: DebtSummaryItem) => void;
@@ -18,6 +19,7 @@ export const CustomerDebtsList: React.FC<CustomerDebtsListProps> = ({
   debts,
   onOpenDebt,
   canMutate = false,
+  canRecord = canMutate,
   onRecordPayment,
   onCancelDebt,
   onEditDebt,
@@ -83,7 +85,7 @@ export const CustomerDebtsList: React.FC<CustomerDebtsListProps> = ({
                         Edit
                       </button>
                     )}
-                    {canMutate && canRecordDebtPayment(debt.calculatedStatus) && onRecordPayment && (
+                    {canRecord && canRecordDebtPayment(debt.calculatedStatus) && onRecordPayment && (
                       <button
                         type="button"
                         onClick={() => onRecordPayment(debt)}

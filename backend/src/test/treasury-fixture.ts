@@ -43,6 +43,14 @@ export async function treasuryFixture() {
           await tx.cashBoxKeeper.deleteMany({ where: { box: { branchId: { in: branchIds } } } });
           await tx.cashBox.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.treasurySequence.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.paymentAllocation.deleteMany({ where: { payment: { branchId: { in: branchIds } } } });
+          await tx.payment.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.salesOrder.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.prepaidPurchase.deleteMany({ where: { debt: { branchId: { in: branchIds } } } });
+          await tx.installment.deleteMany({ where: { installmentPlan: { branchId: { in: branchIds } } } });
+          await tx.installmentPlan.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.debt.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.customer.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.adminVerificationLog.deleteMany({ where: { userId: { in: userIds } } });
           await tx.userBranchAccess.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.branch.deleteMany({ where: { id: { in: branchIds } } });
