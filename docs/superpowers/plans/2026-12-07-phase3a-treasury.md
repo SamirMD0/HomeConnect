@@ -85,9 +85,9 @@ Files: treasury opening/transfer services and tests; keeper assignment policy an
 
 Files: new treasury close service, types and targeted DB tests.
 
-- [ ] Red/green exact/shortage/overage closes; compute day opening plus entries with Decimal; a difference needs a reason.
-- [ ] Post shortage/overage adjustment in the same transaction. Assign shortage to custody owner or branch-box closer. Preserve later-day entries when closing an earlier date.
-- [ ] Test one close per box/date, owner/keeper/admin access, closed-date refusal on every posting direction and current-day correction behavior. Verify and commit.
+- [x] Red/green exact/shortage/overage closes; compute day opening plus entries with Decimal; a difference needs a reason.
+- [x] Post shortage/overage adjustment in the same transaction. Assign shortage to custody owner or branch-box closer. Preserve later-day entries when closing an earlier date.
+- [x] Test one close per box/date, owner/keeper/admin access, closed-date refusal on every posting direction and current-day correction behavior. Verify and commit.
 
 ## Commit 7 — Scoped reads and API
 

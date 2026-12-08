@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type CashBox } from '@prisma/client';
 import { requireCurrentAdmin } from '../../lib/admin-verification';
 import { AppError, AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import { writeBranch, type BranchScope } from '../branches/branch-scope';
@@ -19,6 +19,12 @@ export async function treasuryActor(tx: TreasuryTx, userId: string, branchId: st
 }
 
 export type TreasuryActor = Awaited<ReturnType<typeof treasuryActor>>;
+
+export async function treasuryBoxVisible(tx: TreasuryTx, actor: Pick<TreasuryActor, 'id' | 'role'>, box: Pick<CashBox, 'id' | 'kind' | 'ownerUserId'>) {
+  if (actor.role === 'ADMIN') return true;
+  if (box.kind === 'CUSTODY') return box.ownerUserId === actor.id;
+  return Boolean(await tx.cashBoxKeeper.findUnique({ where: { boxId_userId: { boxId: box.id, userId: actor.id } } }));
+}
 
 export async function treasuryAdmin(tx: TreasuryTx, userId: string, action: string, recordId?: string) {
   await requireCurrentAdmin(userId, { action, recordType: 'TREASURY', recordId, domainLabel: 'funds box changes' }, tx);

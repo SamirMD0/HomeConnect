@@ -4,6 +4,7 @@ import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, typ
 import { staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
 import { prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { adjustBox, decideTransfer, openBox, transfer } from './treasury-operations';
+import { closeDay, closePreview } from './treasury-close';
 
 export interface TreasuryReceipt extends TreasuryMovement {
   method: PaymentMethod;
@@ -24,6 +25,8 @@ export class TreasuryService {
   static adjustBox = adjustBox;
   static transfer = transfer;
   static decideTransfer = decideTransfer;
+  static closeDay = closeDay;
+  static closePreview = closePreview;
   static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string } = {}) {
     if (payment.treasuryExcludedReason) return null;
     if (options.correctingUserId) await treasuryAdmin(tx, options.correctingUserId, 'TREASURY_CORRECT_CUSTOMER_PAYMENT', payment.id);
