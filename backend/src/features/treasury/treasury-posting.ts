@@ -109,6 +109,9 @@ export async function postTreasuryVoucher(tx: TreasuryTx, input: TreasuryPosting
   if (input.fromBoxId && input.fromBoxId === input.toBoxId) throw new ValidationError('Choose two different boxes');
   const from = input.fromBoxId ? await activeBox(tx, input.fromBoxId, input.branchId, input.currency) : null;
   const to = input.toBoxId ? await activeBox(tx, input.toBoxId, input.branchId, input.currency) : null;
+  if ([from, to].some(box => box?.kind === 'CHEQUE_WALLET') && !['CUSTOMER_PAYMENT', 'CHEQUE_DEPOSIT'].includes(input.sourceType)) {
+    throw new ValidationError('Use cheque register actions to move money in a cheque wallet');
+  }
   for (const box of [from, to]) if (box) assertBoxDate(box, date);
   const prefix = ({ RECEIPT: 'RV', PAYMENT: 'PV', TRANSFER: 'TV', OPENING: 'AV', ADJUSTMENT: 'AV', REVERSAL: 'XV' } as const)[input.type];
   const year = Number(date.slice(0, 4));

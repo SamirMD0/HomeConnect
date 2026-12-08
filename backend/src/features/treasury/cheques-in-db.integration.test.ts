@@ -123,4 +123,18 @@ describe.runIf(treasuryDbEnabled)('incoming cheque lifecycle', () => {
     expect([fee.amount.toFixed(2), fee.category.seedKey, fee.categoryKind]).toEqual(['5.00', 'bank_fees', 'EXPENSE']);
     expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: f.bankUsd.id } })).balance.toFixed(2)).toBe('95.00');
   });
+
+  it('reserves wallet money for cheque actions and refuses ordinary transfers, receipts, expenses and adjustments', async () => {
+    const cheque = await receive();
+    const common = { branchId: f.branch.id, userId: f.admin.id, businessDate: today() };
+    await expect(runFinancialTransaction(tx => TreasuryService.transfer(tx, { ...common, fromBoxId: cheque.walletBoxId!, toBoxId: f.bankUsd.id,
+      amount: '1', requestId: randomUUID() }))).rejects.toThrow(/cheque.*(action|register)/i);
+    await expect(runFinancialTransaction(tx => TreasuryService.adjustBox(tx, { ...common, boxId: cheque.walletBoxId!, amount: '1',
+      reason: 'Not a cheque action', requestId: randomUUID() }))).rejects.toThrow(/cheque.*(action|register)/i);
+    await expect(runFinancialTransaction(tx => TreasuryService.receive(tx, { ...common, boxId: cheque.walletBoxId!, amount: '1', currency: 'USD',
+      exchangeRate: '1', method: 'OTHER', sourceType: 'CUSTOMER_PAYMENT', sourceId: randomUUID() }))).rejects.toThrow(/cheque.*(action|register)/i);
+    await expect(runFinancialTransaction(tx => TreasuryService.expenseMovement(tx, { ...common, boxId: cheque.walletBoxId!, amount: '1', currency: 'USD',
+      exchangeRate: '1', capital: false, sourceType: 'EXPENSE', sourceId: randomUUID() }))).rejects.toThrow(/cheque.*(action|register)/i);
+    expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: cheque.walletBoxId! } })).balance.toFixed(2)).toBe('500.00');
+  });
 });

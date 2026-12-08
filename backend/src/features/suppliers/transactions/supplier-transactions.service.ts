@@ -38,7 +38,7 @@ export class SupplierTransactionsService {
       if (!supplier.isActive) throw new AppError('Archived suppliers cannot receive new transactions', 409, 'SUPPLIER_ARCHIVED');
       await validateReceivingLink(supplierId, input, tx);
       const exchangeRate = await ExchangeRatesService.snapshotFor(currency, transactionDate, tx);
-      const transaction = await SupplierTransactionsRepository.create({ ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}), supplierId, supplierReceivingId: input.supplierReceivingId ?? null, type: input.type, direction, paymentMethod: input.paymentMethod ?? null, treasuryBoxId: input.treasuryBoxId, amount, currency, exchangeRate, baseAmount: toBaseAmount(amount, currency, exchangeRate, Prisma.Decimal.ROUND_HALF_UP), transactionDate, dueDate: input.dueDate ? businessDateToPrisma(input.dueDate) : null, description: input.description, reference: input.reference ?? null, notes: input.notes ?? null, createdById: user.userId }, tx);
+      const transaction = await SupplierTransactionsRepository.create({ ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}), supplierId, supplierReceivingId: input.supplierReceivingId ?? null, type: input.type, direction, paymentMethod: input.paymentMethod ?? null, treasuryBoxId: input.treasuryBoxId, cheque: input.cheque, amount, currency, exchangeRate, baseAmount: toBaseAmount(amount, currency, exchangeRate, Prisma.Decimal.ROUND_HALF_UP), transactionDate, dueDate: input.dueDate ? businessDateToPrisma(input.dueDate) : null, description: input.description, reference: input.reference ?? null, notes: input.notes ?? null, createdById: user.userId }, tx);
       const actor = await loadActor(user.userId, tx);
       await writeSupplierAudit({ recordType: SupplierAuditRecordType.SUPPLIER_TRANSACTION, recordId: transaction.id, supplierId, supplierTransactionId: transaction.id, action: SupplierAuditAction.CREATE, changedById: user.userId, changedByName: actor.fullName, changedByUsername: actor.username, reason: 'Supplier transaction created', beforeValues: {}, afterValues: supplierTransactionSnapshot(transaction), requestId: context.requestId, ipAddress: context.ipAddress }, tx);
       return serializeTransaction(transaction);
@@ -83,6 +83,9 @@ export class SupplierTransactionsService {
         if (existing.type === 'SUPPLIER_PAYMENT' || input.type === 'SUPPLIER_PAYMENT') treasuryWriteBranch(scope);
       }
       if (existing.status === SupplierTransactionStatus.REMOVED) throw new AppError('Restore the transaction before editing it', 409, 'SUPPLIER_TRANSACTION_REMOVED');
+      if (input.paymentMethod === 'CHEQUE' || (existing.paymentMethod === 'CHEQUE' && await tx.cheque.findUnique({ where: { supplierTransactionId: id } }))) {
+        throw new ValidationError('Use the cheque register to cancel or bounce a written cheque, then record a new supplier payment');
+      }
       await treasuryActor(tx, user.userId, existing.branchId);
       await treasuryAdmin(tx, user.userId, 'EDIT_SUPPLIER_TRANSACTION', id);
       const changed = await tx.supplierTransaction.updateMany({ where: { id, treasuryRevision: expectedRevision ?? -1 }, data: { treasuryRevision: { increment: 1 } } });
@@ -122,6 +125,9 @@ export class SupplierTransactionsService {
     return runFinancialTransaction(async (tx) => {
       const existing = await requiredTransaction(id, tx);
       if (existing.status === status) throw new AppError(`Transaction is already ${status.toLowerCase()}`, 409, 'SUPPLIER_TRANSACTION_STATE_CONFLICT');
+      if (existing.paymentMethod === 'CHEQUE' && await tx.cheque.findUnique({ where: { supplierTransactionId: id } })) {
+        throw new ValidationError('Use the cheque register to cancel or bounce this supplier payment');
+      }
       if (scope) {
         await assertRecordInScope('supplierTransaction', id, scope, tx);
         if (existing.type === 'SUPPLIER_PAYMENT') treasuryWriteBranch(scope);
@@ -189,7 +195,7 @@ async function replaySupplierPayment(previous: NonNullable<Awaited<ReturnType<ty
     (previous.dueDate ? prismaDateToBusinessDate(previous.dueDate) : null) !== (input.dueDate ?? null)) {
     throw new AppError('This payment identifier was already used for another transaction.', 409, 'IDEMPOTENCY_CONFLICT');
   }
-  const replay = (client: Prisma.TransactionClient) => TreasuryService.supplierPayment(client, previous, { boxId: input.treasuryBoxId });
+  const replay = (client: Prisma.TransactionClient) => TreasuryService.supplierPayment(client, previous, { boxId: input.treasuryBoxId, cheque: input.cheque });
   if (tx) await replay(tx); else await runFinancialTransaction(replay);
   return serializeTransaction(previous);
 }

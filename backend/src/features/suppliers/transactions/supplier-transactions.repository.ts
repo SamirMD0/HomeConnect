@@ -2,6 +2,7 @@ import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { supplierBranch } from '../../branches/parent-branch';
 import { Prisma, SupplierTransactionStatus } from '@prisma/client';
 import { TreasuryService } from '../../treasury/treasury.service';
+import type { ChequeDetails } from '../../treasury/cheque-validation';
 import { prisma } from '../../../lib/prisma';
 import { findSearchMatchIds } from '../../../lib/search-query';
 import { SupplierLedgerQueryInput } from './supplier-transactions.validator';
@@ -61,18 +62,19 @@ export function supplierTransactionWhere(
 export class SupplierTransactionsRepository {
   static findById(id: string, tx?: Prisma.TransactionClient) { return (tx ?? prisma).supplierTransaction.findUnique({ where: { id }, include: supplierTransactionInclude }); }
   static async create(
-    data: Omit<Prisma.SupplierTransactionUncheckedCreateInput, 'baseAmount' | 'branchId'> & {
+    data: Omit<Prisma.SupplierTransactionUncheckedCreateInput, 'baseAmount' | 'branchId' | 'cheque'> & {
+      cheque?: ChequeDetails;
       baseAmount?: Prisma.SupplierTransactionUncheckedCreateInput['baseAmount'];
       treasuryBoxId?: string;
     },
     tx: Prisma.TransactionClient
   ) {
-    const { treasuryBoxId, ...record } = data;
+    const { treasuryBoxId, cheque, ...record } = data;
     const transaction = await tx.supplierTransaction.create({
       data: { ...record, branchId: await supplierBranch(data.supplierId, tx), baseAmount: data.baseAmount ?? data.amount },
       include: supplierTransactionInclude,
     });
-    await TreasuryService.supplierPayment(tx, transaction, { boxId: treasuryBoxId });
+    await TreasuryService.supplierPayment(tx, transaction, { boxId: treasuryBoxId, cheque });
     return transaction;
   }
   static findReceiving(id: string, tx: Prisma.TransactionClient) {

@@ -14,7 +14,7 @@ import { expenseReadWhere, listExpenseCategories, listExpenses, recordExpense, r
 import { getExpensePhoto, storeExpensePhoto } from './expense-photo';
 import { NotFoundError } from '../../lib/errors';
 import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
-import { decideIncomingCheque, listCheques } from './cheques';
+import { decideCheque, listCheques } from './cheques';
 import { CollectionsService } from '../financial/collections/collections.service';
 
 const uuid = databaseUuidSchema();
@@ -56,15 +56,17 @@ treasuryRoutes.get('/cheques/:chequeId', endpoint(async (req, tx, c) => {
   if (!cheque) throw new NotFoundError('Cheque not found');
   return cheque;
 }));
-treasuryRoutes.post('/cheques/:chequeId/deposit', endpoint((req, tx, c) => decideIncomingCheque(tx, {
+treasuryRoutes.post('/cheques/:chequeId/deposit', endpoint((req, tx, c) => decideCheque(tx, {
   ...z.object({ bankBoxId: uuid, businessDate }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'DEPOSIT' }), true));
-treasuryRoutes.post('/cheques/:chequeId/clear', endpoint((req, tx, c) => decideIncomingCheque(tx, {
-  ...z.object({ businessDate }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CLEAR' }), true));
-treasuryRoutes.post('/cheques/:chequeId/bounce', endpoint((req, tx, c) => decideIncomingCheque(tx, {
+treasuryRoutes.post('/cheques/:chequeId/clear', endpoint((req, tx, c) => decideCheque(tx, {
+  ...z.object({ businessDate, bankBoxId: uuid.optional() }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CLEAR' }), true));
+treasuryRoutes.post('/cheques/:chequeId/bounce', endpoint((req, tx, c) => decideCheque(tx, {
   ...z.object({ businessDate, reason, bankFee: z.object({ amount: money, boxId: uuid, note: reason.optional() }).strict().optional() }).strict().parse(req.body),
   branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'BOUNCE' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
-treasuryRoutes.post('/cheques/:chequeId/return', endpoint((req, tx, c) => decideIncomingCheque(tx, {
+treasuryRoutes.post('/cheques/:chequeId/return', endpoint((req, tx, c) => decideCheque(tx, {
   ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'RETURN' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
+treasuryRoutes.post('/cheques/:chequeId/cancel', endpoint((req, tx, c) => decideCheque(tx, {
+  ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CANCEL' }), true));
 const categoryNames = { nameEn: userTextSchema({ field: 'English category name', min: 1, max: 160 }), nameAr: userTextSchema({ field: 'Arabic category name', min: 1, max: 160 }) };
 const categoryCreate = z.object({ ...categoryNames, kind: z.enum(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']).default('EXPENSE'), isActive: z.boolean().optional() }).strict();
 const categoryUpdate = z.object({ nameEn: categoryNames.nameEn.optional(), nameAr: categoryNames.nameAr.optional(), isActive: z.boolean().optional() }).strict();

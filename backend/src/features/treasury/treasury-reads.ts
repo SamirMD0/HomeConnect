@@ -25,7 +25,16 @@ export async function listBoxes(tx: TreasuryTx, userId: string, scope: BranchSco
   const rows = await tx.cashBox.findMany({ where: context.where, include: boxInclude, orderBy: [{ branchId: 'asc' }, { kind: 'asc' }, { currency: 'asc' }, { name: 'asc' }] });
   const pending = await tx.treasuryVoucher.groupBy({ by: ['fromBoxId'], where: { branchId: { in: context.branchIds }, status: 'PENDING', fromBoxId: { in: rows.map(box => box.id) } }, _sum: { amount: true } });
   const amounts = new Map(pending.map(row => [row.fromBoxId, row._sum.amount ?? new Prisma.Decimal(0)]));
-  return rows.map(box => { const reservedAmount = amounts.get(box.id) ?? new Prisma.Decimal(0); return { ...box, balance: box.balance.toFixed(2),
+  const written = context.actor.role === 'ADMIN' ? await tx.cheque.groupBy({ by: ['branchId', 'currency', 'bankBoxId'],
+    where: { branchId: { in: context.branchIds }, direction: 'OUT', status: 'ISSUED' }, _sum: { amount: true } }) : [];
+  const writtenKey = (branchId: string, currency: string, bankId: string | null) => `${branchId}:${currency}:${bankId ?? 'unassigned'}`;
+  const writtenAmounts = new Map(written.map(row => [writtenKey(row.branchId, row.currency, row.bankBoxId), row._sum.amount ?? new Prisma.Decimal(0)]));
+  return rows.map(box => { const reservedAmount = amounts.get(box.id) ?? new Prisma.Decimal(0);
+    const assigned = writtenAmounts.get(writtenKey(box.branchId, box.currency, box.id)) ?? new Prisma.Decimal(0);
+    const unassigned = writtenAmounts.get(writtenKey(box.branchId, box.currency, null)) ?? new Prisma.Decimal(0);
+    return { ...box, balance: box.balance.toFixed(2),
+    ...(context.actor.role === 'ADMIN' && box.kind === 'BANK' ? { chequesWrittenNotCleared: assigned.toFixed(2),
+      unassignedChequesWrittenNotCleared: unassigned.toFixed(2), expectedBankBalanceAfterAssignedCheques: box.balance.minus(assigned).toFixed(2) } : {}),
     reservedAmount: reservedAmount.toFixed(2), spendableBalance: box.balance.minus(reservedAmount).toFixed(2), notCountedYet: !box.openedAt,
     closedThrough: box.closedThrough ? prismaDateToBusinessDate(box.closedThrough) : null }; });
 }
@@ -70,7 +79,7 @@ export async function voucherDetail(tx: TreasuryTx, userId: string, scope: Branc
   const voucher = await tx.treasuryVoucher.findFirst({ where: { id, branchId: { in: branchIds } }, include: { branch: { select: { name: true, code: true } },
     fromBox: true, toBox: true, createdBy: { select: { fullName: true, username: true } }, confirmedBy: { select: { fullName: true } }, rejectedBy: { select: { fullName: true } }, entries: true } });
   if (!voucher) throw new NotFoundError('Treasury voucher not found');
-  if (voucher.sourceType === 'CHEQUE_DEPOSIT' && actor.role !== 'ADMIN') throw new NotFoundError('Treasury voucher not found');
+  if (['CHEQUE_DEPOSIT', 'CHEQUE_OUT'].includes(voucher.sourceType) && actor.role !== 'ADMIN') throw new NotFoundError('Treasury voucher not found');
   if (voucher.sourceType === 'EXPENSE' && actor.role !== 'ADMIN' && !(actor.role === 'ACCOUNTANT' && voucher.createdById === actor.id)) {
     throw new NotFoundError('Treasury voucher not found');
   }

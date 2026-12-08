@@ -102,8 +102,13 @@ export class TreasuryService {
     return reverse;
   }
 
-  static async supplierPayment(tx: TreasuryTx, payment: SupplierTransaction, options: { userId?: string; boxId?: string; currentDate?: boolean } = {}) {
+  static async supplierPayment(tx: TreasuryTx, payment: SupplierTransaction, options: { userId?: string; boxId?: string; currentDate?: boolean; cheque?: ChequeDetails } = {}) {
     if (payment.type !== 'SUPPLIER_PAYMENT' || payment.treasuryExcludedReason) return null;
+    if (payment.paymentMethod === 'CHEQUE') {
+      const { recordWrittenCheque } = await import('./cheques.js');
+      await recordWrittenCheque(tx, payment, options.cheque, options.boxId, options.userId);
+      return null;
+    }
     return this.pay(tx, { sourceType: 'SUPPLIER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision,
       branchId: payment.branchId, userId: options.userId ?? payment.createdById, amount: payment.amount, currency: payment.currency,
       exchangeRate: payment.exchangeRate, baseUsd: payment.baseAmount, businessDate: options.currentDate ? todayInBusinessTimezone() : prismaDateToBusinessDate(payment.transactionDate),
@@ -214,6 +219,7 @@ export class TreasuryService {
       if (!input.boxId) throw new ValidationError('Choose a box for an OTHER payment / اختر صندوقًا لطريقة الدفع الأخرى');
       box = await activeBox(tx, input.boxId, input.branchId, input.currency);
     } else box = await this.custody(tx, actor, input.branchId, input.currency);
+    if (box.kind === 'CHEQUE_WALLET') throw new ValidationError('Use cheque register actions for a cheque wallet');
     const businessDate = input.currentDateIfClosed && box.closedThrough && input.businessDate <= prismaDateToBusinessDate(box.closedThrough) ? todayInBusinessTimezone() : input.businessDate;
     return postTreasuryVoucher(tx, { ...input, businessDate, type: 'RECEIPT', sourceDirection: 'IN', toBoxId: box.id, fingerprint });
   }
@@ -233,6 +239,7 @@ export class TreasuryService {
     if ((input.method === 'BANK_TRANSFER' || input.method === 'CHEQUE') && box.kind !== 'BANK') throw new ValidationError('Bank payments and cheques require a bank box');
     if (input.sourceType === 'CUSTOMER_REFUND' && box.kind !== 'CUSTODY' && box.kind !== 'BRANCH_CASH') throw new ValidationError('Cash refunds require custody or a branch cash box');
     if (input.sourceType === 'CUSTOMER_REFUND' && box.kind === 'CUSTODY' && box.ownerUserId !== actor.id) throw new ValidationError('Pay a cash refund from your own custody or an admin-selected branch cash box');
+    if (box.kind === 'CHEQUE_WALLET') throw new ValidationError('Use cheque register actions for a cheque wallet');
     const businessDate = input.currentDateIfClosed && box.closedThrough && input.businessDate <= prismaDateToBusinessDate(box.closedThrough) ? todayInBusinessTimezone() : input.businessDate;
     return postTreasuryVoucher(tx, { ...input, businessDate, type: 'PAYMENT', sourceDirection: 'OUT', fromBoxId: box.id, fingerprint,
       requireCashOnHand: Boolean(input.requireCashOnHand) || box.kind === 'CUSTODY',

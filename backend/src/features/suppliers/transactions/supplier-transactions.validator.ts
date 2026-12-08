@@ -6,6 +6,7 @@ import { optionalAdminReasonSchema } from '../../financial/corrections/correctio
 import { resolveSupplierDirection } from '../domain/supplier-domain';
 import { isPositiveMoney } from '../../financial/domain/money';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
+import { chequeDetailsSchema } from '../../treasury/cheque-validation';
 
 const emptyToNull = (value: unknown) => typeof value === 'string' && value.trim() === '' ? null : value;
 const optionalText = (field: string, max: number) => z.preprocess(emptyToNull, userTextSchema({ field, max }).optional().nullable());
@@ -28,6 +29,7 @@ const filterDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-M
 });
 export const supplierDueDateSchema = z.preprocess(emptyToNull, filterDate.nullable().optional());
 const values = {
+  cheque: chequeDetailsSchema.optional(),
   treasuryBoxId: z.string().uuid().optional(),
   idempotencyKey: z.string().uuid().optional(),
   type: z.nativeEnum(SupplierTransactionType), direction: z.nativeEnum(SupplierTransactionDirection).optional(),

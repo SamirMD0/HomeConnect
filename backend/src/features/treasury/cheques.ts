@@ -1,4 +1,4 @@
-import { FinancialCorrectionSourceScreen, type ChequeStatus, type Payment, type Prisma } from '@prisma/client';
+import { FinancialCorrectionSourceScreen, SupplierAuditAction, SupplierAuditRecordType, type ChequeStatus, type Payment, type Prisma, type SupplierTransaction } from '@prisma/client';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
 import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
@@ -8,6 +8,73 @@ import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } fro
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
 import { recordExpense } from './expenses';
+import { activeBox } from './treasury-posting';
+import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
+import { writeSupplierAudit } from '../suppliers/audit/supplier-audit';
+
+export async function recordWrittenCheque(tx: TreasuryTx, payment: SupplierTransaction, value: ChequeDetails | undefined, bankBoxId?: string, userId = payment.createdById) {
+  const actor = await treasuryActor(tx, userId, payment.branchId);
+  await treasuryAdmin(tx, actor.id, 'ISSUE_SUPPLIER_CHEQUE', payment.id);
+  const details = parseChequeDetails(value);
+  const previous = await tx.cheque.findUnique({ where: { supplierTransactionId: payment.id } });
+  if (previous) {
+    if (previous.number !== details.number || previous.bankName !== details.bankName || previous.partyName !== details.partyName
+      || prismaDateToBusinessDate(previous.issueDate) !== details.issueDate || prismaDateToBusinessDate(previous.dueDate) !== details.dueDate
+      || previous.duplicateReason !== (details.duplicateReason?.trim() || null) || !previous.amount.eq(payment.amount) || previous.currency !== payment.currency
+      || (previous.status === 'ISSUED' && previous.bankBoxId !== (bankBoxId ?? null))) throw new AppError('This supplier payment has different cheque details', 409, 'IDEMPOTENCY_CONFLICT');
+    return previous;
+  }
+  if (payment.status !== 'ACTIVE') throw new ValidationError('Only an active supplier payment can issue a cheque');
+  if (bankBoxId) {
+    const bank = await activeBox(tx, bankBoxId, payment.branchId, payment.currency);
+    if (bank.kind !== 'BANK') throw new ValidationError('Choose a bank box for the written cheque');
+  }
+  const duplicateKey = await duplicateReason(tx, payment.branchId, 'OUT', details);
+  return tx.cheque.create({ data: { ...details, branchId: payment.branchId, direction: 'OUT', status: 'ISSUED',
+    issueDate: businessDateToPrisma(details.issueDate), dueDate: businessDateToPrisma(details.dueDate), duplicateReason: details.duplicateReason?.trim() || null,
+    duplicateKey, amount: payment.amount, currency: payment.currency, supplierId: payment.supplierId, supplierTransactionId: payment.id,
+    bankBoxId: bankBoxId ?? null, createdById: actor.id,
+    history: { create: { toStatus: 'ISSUED', businessDate: payment.transactionDate, changedById: actor.id } } } });
+}
+
+export interface OutgoingChequeDecision { branchId: string; userId: string; chequeId: string; businessDate: string; action: 'CLEAR' | 'BOUNCE' | 'CANCEL'; bankBoxId?: string; reason?: string }
+export async function decideOutgoingCheque(tx: TreasuryTx, input: OutgoingChequeDecision) {
+  const actor = await treasuryActor(tx, input.userId, input.branchId);
+  await treasuryAdmin(tx, actor.id, 'DECIDE_OUTGOING_CHEQUE', input.chequeId);
+  const cheque = await tx.cheque.findFirst({ where: { id: input.chequeId, branchId: input.branchId, direction: 'OUT' }, include: { supplierTransaction: true } });
+  if (!cheque?.supplierTransaction) throw new NotFoundError('Written cheque not found');
+  const source = cheque.supplierTransaction;
+  if (cheque.status !== 'ISSUED' || source.status !== 'ACTIVE') throw new AppError('Only an issued cheque can be cleared, bounced or cancelled', 409, 'CHEQUE_STATE_CONFLICT');
+  if (source.type !== 'SUPPLIER_PAYMENT' || source.paymentMethod !== 'CHEQUE' || source.branchId !== cheque.branchId || source.supplierId !== cheque.supplierId
+    || source.currency !== cheque.currency || !source.amount.eq(cheque.amount)) throw new ValidationError('The cheque does not match its supplier payment; review treasury checks');
+  const reason = input.reason?.trim(), date = parseBusinessDate(input.businessDate);
+  if (input.action !== 'CLEAR' && !reason) throw new ValidationError('A cheque cancellation or bounce reason is required');
+  const status = input.action === 'CLEAR' ? 'CLEARED' : input.action === 'BOUNCE' ? 'BOUNCED' : 'CANCELLED';
+  const changed = await tx.cheque.updateMany({ where: { id: cheque.id, status: 'ISSUED', version: cheque.version }, data: { status, version: { increment: 1 } } });
+  if (changed.count !== 1) throw treasuryConcurrent();
+  const data: Prisma.ChequeUncheckedUpdateInput = {};
+  if (input.action === 'CLEAR') {
+    if (!input.bankBoxId) throw new ValidationError('Choose the bank box from which the cheque cleared');
+    const bank = await activeBox(tx, input.bankBoxId, input.branchId, cheque.currency);
+    if (bank.kind !== 'BANK') throw new ValidationError('A written cheque clears from a bank box');
+    const exchangeRate = await ExchangeRatesService.snapshotFor(cheque.currency, businessDateToPrisma(date), tx);
+    const voucher = await TreasuryService.pay(tx, { branchId: input.branchId, userId: actor.id, sourceType: 'CHEQUE_OUT', sourceId: cheque.id,
+      amount: cheque.amount, currency: cheque.currency, exchangeRate, businessDate: date, method: 'BANK_TRANSFER', boxId: bank.id,
+      reason: reason || `Cheque ${cheque.number} cleared` });
+    data.bankBoxId = bank.id; data.clearingVoucherId = voucher.id;
+  } else {
+    const removed = await tx.supplierTransaction.updateMany({ where: { id: source.id, status: 'ACTIVE', treasuryRevision: source.treasuryRevision }, data: {
+      status: 'REMOVED', removedAt: new Date(), removedById: actor.id, removedReason: reason!, updatedById: actor.id, treasuryRevision: { increment: 1 },
+    } });
+    if (removed.count !== 1) throw treasuryConcurrent();
+    await writeSupplierAudit({ recordType: SupplierAuditRecordType.SUPPLIER_TRANSACTION, recordId: source.id, supplierId: source.supplierId,
+      supplierTransactionId: source.id, action: SupplierAuditAction.REMOVE, changedById: actor.id, changedByName: actor.fullName, changedByUsername: actor.username,
+      reason: reason!, beforeValues: { status: 'ACTIVE', chequeStatus: 'ISSUED' }, afterValues: { status: 'REMOVED', chequeStatus: status } }, tx);
+  }
+  await tx.chequeStatusChange.create({ data: { chequeId: cheque.id, fromStatus: 'ISSUED', toStatus: status,
+    businessDate: businessDateToPrisma(date), reason: reason || null, changedById: actor.id } });
+  return tx.cheque.update({ where: { id: cheque.id }, data });
+}
 
 async function duplicateReason(tx: TreasuryTx, branchId: string, direction: 'IN' | 'OUT', details: ChequeDetails) {
   const duplicateKey = chequeIdentity(details);
@@ -40,6 +107,20 @@ export async function recordReceivedCheque(tx: TreasuryTx, payment: Payment, val
 export interface IncomingChequeDecision {
   branchId: string; userId: string; chequeId: string; businessDate: string; action: 'DEPOSIT' | 'CLEAR' | 'BOUNCE' | 'RETURN';
   bankBoxId?: string; reason?: string; bankFee?: { amount: string; boxId: string; note?: string };
+}
+
+export async function decideCheque(tx: TreasuryTx, input: Omit<IncomingChequeDecision, 'action'> & { action: IncomingChequeDecision['action'] | 'CANCEL' }) {
+  const actor = await treasuryActor(tx, input.userId, input.branchId);
+  if (actor.role !== 'ADMIN') throw new AuthorizationError('Only administrators may decide cheques');
+  const cheque = await tx.cheque.findFirst({ where: { id: input.chequeId, branchId: input.branchId }, select: { direction: true } });
+  if (!cheque) throw new NotFoundError('Cheque not found');
+  if (cheque.direction === 'IN') {
+    if (input.action === 'CANCEL') throw new ValidationError('Return a received cheque to its customer');
+    return decideIncomingCheque(tx, { ...input, action: input.action });
+  }
+  if (input.action === 'DEPOSIT' || input.action === 'RETURN') throw new ValidationError('This action is only available for received cheques');
+  if (input.bankFee) throw new ValidationError('Record a written-cheque bank fee as a separate expense');
+  return decideOutgoingCheque(tx, { ...input, action: input.action });
 }
 
 export async function decideIncomingCheque(tx: TreasuryTx, input: IncomingChequeDecision) {
