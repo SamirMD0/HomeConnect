@@ -102,10 +102,10 @@ Files: treasury routes/controller/validators/read service; `backend/src/app.ts`,
 
 Files: treasury report/invariant services; `maintenance/invariants/ledger-invariants.ts` and screen types; existing reports cash-flow service/types/tests; targeted integration tests.
 
-- [ ] Report box balances with clearly labelled today's-rate USD total, period movements, shortages and close history. Reconcile cash-flow customer payments/refunds/supplier payments to source vouchers.
-- [ ] Add all eight requested checks: ledger sums, voucher entry shapes, payment lifecycle, cash refunds, supplier payment lifecycle, opened-box negatives, aged pending handovers and open shortages.
-- [ ] Good-data tests and deliberately planted missing/mismatched/duplicated source/entry data must prove diagnostics; database constraints must reject impossible negative/precision violations. Historical/import exclusions stay visible in reconciliation counts.
-- [ ] Verify read-only behavior, currency/rate labelling, scope/access and commit.
+- [x] Report box balances with clearly labelled today's-rate USD total, period movements, shortages and close history. Reconcile cash-flow customer payments/refunds/supplier payments to source vouchers.
+- [x] Add all eight requested checks: ledger sums, voucher entry shapes, payment lifecycle, cash refunds, supplier payment lifecycle, opened-box negatives, aged pending handovers and open shortages.
+- [x] Good-data tests and deliberately planted missing/mismatched/duplicated source/entry data must prove diagnostics; database constraints must reject impossible negative/precision violations. Historical/import exclusions stay visible in reconciliation counts.
+- [x] Verify read-only behavior, currency/rate labelling, scope/access and commit.
 
 ## Commit 9 — Desktop screens and payment destinations
 

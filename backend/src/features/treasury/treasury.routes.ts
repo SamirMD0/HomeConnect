@@ -9,6 +9,7 @@ import { runFinancialTransaction } from '../financial/infrastructure/transaction
 import { treasuryActor, treasuryAdmin, treasuryWriteBranch, type TreasuryTx } from './treasury-policy';
 import { badges, boxStatement, dailyCloses, destinations, handovers, listBoxes, shortages, treasuryReadContext, visibleBox, voucherDetail } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
+import { treasuryBalances, treasuryHistory, treasuryMovements, treasuryReconciliation } from './treasury-reports';
 
 const uuid = databaseUuidSchema();
 const money = z.string().trim().regex(/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact decimal amount');
@@ -39,6 +40,12 @@ function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) =>
 }
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
 export const treasuryRoutes = Router();
+const period = (req: Request) => z.object({ from: date, to: date }).strict().parse(req.query);
+treasuryRoutes.get('/reports/balances', endpoint((_req, tx, c) => treasuryBalances(tx, c.userId, c.scope)));
+treasuryRoutes.get('/reports/movements', endpoint((req, tx, c) => treasuryMovements(tx, c.userId, c.scope, period(req))));
+treasuryRoutes.get('/reports/reconciliation', endpoint((req, tx, c) => treasuryReconciliation(tx, c.userId, c.scope, period(req))));
+treasuryRoutes.get('/reports/shortages', endpoint((req, tx, c) => treasuryHistory(tx, c.userId, c.scope, period(req), 'shortages')));
+treasuryRoutes.get('/reports/closes', endpoint((req, tx, c) => treasuryHistory(tx, c.userId, c.scope, period(req), 'closes')));
 
 treasuryRoutes.get('/boxes', endpoint((_req, tx, c) => listBoxes(tx, c.userId, c.scope)));
 treasuryRoutes.get('/boxes/:boxId/statement', endpoint((req, tx, c) => {

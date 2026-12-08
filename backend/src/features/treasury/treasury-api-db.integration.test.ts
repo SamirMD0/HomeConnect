@@ -140,6 +140,17 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     expect(filtered.body.data.openingBalance).toBe('10.00'); expect(filtered.body.data.closingBalance).toBe('130.00');
   });
 
+  it('scopes report reads and keeps reconciliation and staff shortages admin-only', async () => {
+    const dates = `?from=${today()}&to=${today()}`;
+    const own = await get('/reports/balances', f.employee);
+    expect(own.status).toBe(200); expect(own.body.data.boxes.map((box: {id: string}) => box.id)).toEqual([employeeBox]);
+    expect((await get(`/reports/movements${dates}`, f.employee)).status).toBe(200);
+    expect((await get(`/reports/closes${dates}`, f.employee)).status).toBe(200);
+    expect((await get(`/reports/shortages${dates}`, f.employee)).status).toBe(403);
+    expect((await get(`/reports/reconciliation${dates}`, f.accountant)).status).toBe(403);
+    expect((await get(`/reports/reconciliation${dates}`)).status).toBe(200);
+  });
+
   it('seeds exactly three unopened boxes atomically when a branch is created', async () => {
     const branch = await BranchesService.create({ code: randomUUID().slice(0, 10), name: `Synthetic ${randomUUID()}`, isActive: false }, { userId: f.admin.id, role: 'ADMIN' });
     f.ownedBranchIds.push(branch.id);
