@@ -230,6 +230,7 @@ export class SupplierPurchasesService {
           amount: paid,
           paymentMethod: input.paymentMethod ?? (currency === 'LBP' ? 'CASH_LBP' : 'CASH_USD'),
           treasuryBoxId: input.treasuryBoxId,
+          cheque: input.cheque,
           currency,
           exchangeRate,
           baseAmount: toBaseAmount(paid, currency, exchangeRate, Decimal.ROUND_HALF_UP),

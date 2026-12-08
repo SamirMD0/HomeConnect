@@ -93,6 +93,7 @@ describe('supplier transaction summary', () => {
     ]);
 
     await expect(summaryForWhere({ status: 'ACTIVE' })).resolves.toEqual({
+      balanceByCurrency: { USD: '359.75', LBP: '0' }, valuationMethod: 'WEIGHTED_OPENING_BOOK_RATE_PER_CURRENCY',
       totalOwed: '510.00',
       totalPaid: '125.25',
       totalCredit: '25.00',

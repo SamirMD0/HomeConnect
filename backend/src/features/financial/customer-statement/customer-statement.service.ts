@@ -176,7 +176,7 @@ function buildAgingItems(records: CustomerStatementRecordSet, cutoff: string) {
       if (allocation.voidedAt) continue;
       const targetId = allocation.debtId ?? allocation.installmentId;
       if (!targetId) continue;
-      paidByTarget.set(targetId, sumMoney([paidByTarget.get(targetId) ?? ZERO_MONEY, allocationBaseAmount(payment, allocation.paymentAmount)]));
+      paidByTarget.set(targetId, sumMoney([paidByTarget.get(targetId) ?? ZERO_MONEY, allocationBaseAmount(payment, allocation.paymentAmount).minus(allocation.fxDifferenceUsd ?? 0)]));
     }
   }
   for (const salesReturn of records.returns ?? []) {
@@ -184,7 +184,7 @@ function buildAgingItems(records: CustomerStatementRecordSet, cutoff: string) {
     for (const allocation of salesReturn.receivableAllocations) {
       const targetId = allocation.debtId ?? allocation.installmentId;
       if (!targetId) continue;
-      paidByTarget.set(targetId, sumMoney([paidByTarget.get(targetId) ?? ZERO_MONEY, allocation.baseAmount]));
+      paidByTarget.set(targetId, sumMoney([paidByTarget.get(targetId) ?? ZERO_MONEY, allocation.baseAmount.minus(allocation.fxDifferenceUsd ?? 0)]));
     }
   }
   for (const advance of records.advances ?? []) for (const application of advance.applications) {
@@ -206,7 +206,7 @@ function paymentEffect(payment: StatementPaymentRecord, debtIds: Set<string>, in
   if (payment.voidedAt) return ZERO_MONEY;
   return sumMoney(payment.allocations.filter((allocation) =>
     !allocation.voidedAt && ((allocation.debtId && debtIds.has(allocation.debtId)) || (allocation.installmentId && installmentIds.has(allocation.installmentId))))
-    .map((allocation) => allocationBaseAmount(payment, allocation.paymentAmount)));
+    .map((allocation) => allocationBaseAmount(payment, allocation.paymentAmount).minus(allocation.fxDifferenceUsd ?? 0)));
 }
 
 function allocationBaseAmount(payment: StatementPaymentRecord, paymentAmount: Decimal): Decimal {

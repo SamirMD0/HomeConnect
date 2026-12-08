@@ -1,3 +1,4 @@
+import { supplierLedger } from '../domain/supplier-ledger';
 import { Currency, SupplierTransactionDirection, SupplierTransactionStatus, SupplierTransactionType } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { NotFoundError } from '../../../lib/errors';
@@ -65,8 +66,9 @@ export function buildSupplierStatement(
   records: SupplierStatementRecord[],
   query: SupplierStatementQuery
 ) {
+  const ledger = supplierLedger(records);
   const dated = records
-    .map((record) => ({ record, date: prismaDateToBusinessDate(record.transactionDate), effect: effectOf(record) }))
+    .map((record) => ({ record, date: prismaDateToBusinessDate(record.transactionDate), effect: ledger.entries.get(record.id)!.bookEffect }))
     .sort((left, right) =>
       left.date.localeCompare(right.date)
       || left.record.createdAt.getTime() - right.record.createdAt.getTime()
@@ -90,6 +92,7 @@ export function buildSupplierStatement(
         baseAmount: moneyToApiString(record.baseAmount),
         balanceEffect: moneyToApiString(effect),
         runningBalance: moneyToApiString(running),
+        runningBalanceByCurrency: ledger.entries.get(record.id)!.balances,
         status: record.status === SupplierTransactionStatus.REMOVED ? 'REMOVED' as const : 'POSTED' as const,
         dueDate: record.dueDate ? prismaDateToBusinessDate(record.dueDate) : null,
         reason: record.removedReason,
@@ -104,6 +107,9 @@ export function buildSupplierStatement(
     openingBalance: moneyToApiString(opening),
     entries,
     closingBalance: moneyToApiString(running),
+    openingBalanceByCurrency: supplierLedger(records.filter(row => prismaDateToBusinessDate(row.transactionDate) < query.from)).balances,
+    closingBalanceByCurrency: supplierLedger(records.filter(row => prismaDateToBusinessDate(row.transactionDate) <= query.to)).balances,
+    valuationMethod: ledger.method,
   };
 }
 

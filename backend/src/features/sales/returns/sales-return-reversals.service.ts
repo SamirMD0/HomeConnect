@@ -153,6 +153,7 @@ export class SalesReturnReversalsService {
 
         const allocations = original.receivableAllocations.map((allocation) => ({
           debtId: allocation.debtId, installmentId: allocation.installmentId,
+          fxDifferenceUsd: allocation.fxDifferenceUsd?.negated() ?? null,
           amount: allocation.amount.negated(), baseAmount: allocation.baseAmount.negated(),
         }));
         for (const allocation of allocations) {

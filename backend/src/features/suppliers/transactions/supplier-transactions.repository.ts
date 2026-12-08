@@ -1,3 +1,4 @@
+import { supplierLedger, supplierSummaryRows } from '../domain/supplier-ledger';
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { supplierBranch } from '../../branches/parent-branch';
 import { Prisma, SupplierTransactionStatus } from '@prisma/client';
@@ -70,6 +71,14 @@ export class SupplierTransactionsRepository {
     tx: Prisma.TransactionClient
   ) {
     const { treasuryBoxId, cheque, ...record } = data;
+    const currency = data.currency ?? 'USD';
+    if (data.type === 'SUPPLIER_PAYMENT' && currency === 'LBP') {
+      const opening = await tx.supplierTransaction.findMany({ where: { supplierId: data.supplierId, status: 'ACTIVE', transactionDate: { lte: new Date(data.transactionDate) } } });
+      const probe = { id: '~new', supplierId: data.supplierId, amount: new Prisma.Decimal(data.amount.toString()), currency, baseAmount: new Prisma.Decimal((data.baseAmount ?? data.amount).toString()), direction: 'DECREASE_OWED', transactionDate: new Date(data.transactionDate), createdAt: new Date() };
+      const effect = supplierLedger([...opening, probe]).entries.get(probe.id)!;
+      record.fxOpeningRate = effect.openingRate;
+      record.fxDifferenceUsd = probe.baseAmount.minus(effect.bookEffect.abs());
+    }
     const transaction = await tx.supplierTransaction.create({
       data: { ...record, branchId: await supplierBranch(data.supplierId, tx), baseAmount: data.baseAmount ?? data.amount },
       include: supplierTransactionInclude,
@@ -83,7 +92,14 @@ export class SupplierTransactionsRepository {
   static findByReceivingId(supplierReceivingId: string, tx: Prisma.TransactionClient) {
     return tx.supplierTransaction.findUnique({ where: { supplierReceivingId }, select: { id: true } });
   }
-  static update(id: string, data: Prisma.SupplierTransactionUncheckedUpdateInput, tx: Prisma.TransactionClient) { return tx.supplierTransaction.update({ where: { id }, data, include: supplierTransactionInclude }); }
+  static async update(id: string, data: Prisma.SupplierTransactionUncheckedUpdateInput, tx: Prisma.TransactionClient) {
+    const updated = await tx.supplierTransaction.update({ where: { id }, data, include: supplierTransactionInclude });
+    if (updated.type !== 'SUPPLIER_PAYMENT' || updated.currency === 'USD' || updated.status !== 'ACTIVE') return updated;
+    const opening = await tx.supplierTransaction.findMany({ where: { supplierId: updated.supplierId, status: 'ACTIVE', id: { not: id }, transactionDate: { lte: updated.transactionDate } } });
+    const effect = supplierLedger([...opening, updated]).entries.get(id)!;
+    return tx.supplierTransaction.update({ where: { id }, data: { fxOpeningRate: effect.openingRate,
+      fxDifferenceUsd: updated.baseAmount.minus(effect.bookEffect.abs()) }, include: supplierTransactionInclude });
+  }
   static async list(query: SupplierLedgerQueryInput, scope: BranchScope, supplierId?: string) {
     const searchMatch = await resolveSupplierSearch(query.search, scope);
     const where = supplierTransactionWhere({ ...query, supplierId, searchMatch }, scope);
@@ -96,6 +112,6 @@ export class SupplierTransactionsRepository {
     ]);
     return { items, total, where };
   }
-  static summaryRows(where: Prisma.SupplierTransactionWhereInput, tx?: Prisma.TransactionClient) { return (tx ?? prisma).supplierTransaction.groupBy({ by: ['type','direction'], where, _sum: { baseAmount: true }, _count: { _all: true } }); }
+  static async summaryRows(where: Prisma.SupplierTransactionWhereInput, tx?: Prisma.TransactionClient) { return supplierSummaryRows(await (tx ?? prisma).supplierTransaction.findMany({ where })); }
   static supplierCount(where: Prisma.SupplierTransactionWhereInput) { return prisma.supplierTransaction.findMany({ where, distinct: ['supplierId'], select: { supplierId: true } }).then((r) => r.length); }
 }

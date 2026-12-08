@@ -59,6 +59,7 @@ const paymentSelect = {
       debtId: true,
       installmentId: true,
       paymentAmount: true,
+      fxDifferenceUsd: true,
       voidedAt: true,
     },
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
@@ -81,7 +82,7 @@ const returnSelect = {
   refundMethod: true,
   reversesReturnId: true,
   receivableAllocations: {
-    select: { id: true, debtId: true, installmentId: true, baseAmount: true, createdAt: true },
+    select: { id: true, debtId: true, installmentId: true, baseAmount: true, fxDifferenceUsd: true, createdAt: true },
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
   },
 } satisfies Prisma.SalesReturnSelect;

@@ -1,3 +1,4 @@
+import { paymentBookRelief } from '../../financial/domain/fx-settlement';
 import { branchFields } from '../../branches/branch-breakdown';
 import { settlementCredits, summarizeAdvances } from '../../financial/domain/settlement-credits';
 import { withBranchBreakdown, } from '../../branches/branch-breakdown';
@@ -456,12 +457,7 @@ export class MonthlyDebtsService {
             this.paymentValidAtCutoff(allocation.payment, nextDayAfterCutoff)
           );
         })
-        .map((allocation) => toBaseAmount(
-          allocation.paymentAmount ?? allocation.amount,
-          allocation.payment.currency ?? Currency.USD,
-          allocation.payment.exchangeRate ?? new Decimal(1),
-          Decimal.ROUND_HALF_UP
-        ))
+        .map((allocation) => paymentBookRelief(allocation))
     );
   }
 

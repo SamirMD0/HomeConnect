@@ -368,9 +368,13 @@ export async function postReturn(
   }
 
   for (const allocation of allocations) {
+    const target = allocation.debtId ? await tx.debt.findUniqueOrThrow({ where: { id: allocation.debtId } })
+      : (await tx.installment.findUniqueOrThrow({ where: { id: allocation.installmentId! }, include: { installmentPlan: true } })).installmentPlan;
+    const fxDifferenceUsd = target.currency === 'USD' ? null : allocation.baseAmount.minus(toBaseAmount(allocation.amount, target.currency, target.exchangeRate, Decimal.ROUND_HALF_UP));
     await tx.salesReturnReceivableAllocation.create({
       data: {
         salesReturnId: header.id,
+        fxDifferenceUsd,
         debtId: allocation.debtId,
         installmentId: allocation.installmentId,
         amount: allocation.amount,

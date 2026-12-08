@@ -6,6 +6,7 @@ import { baseTierForOverdueDays } from '../../financial/receivables/receivables.
 import { differenceInDays } from '../../dashboard/shared/dashboard-range';
 import { DASHBOARD_ALERT_THRESHOLDS } from '../../dashboard/dashboard.config';
 import { ValidationError } from '../../../lib/errors';
+import { supplierLedger } from '../domain/supplier-ledger';
 
 export const PAYABLE_BUCKETS = [
   { key: 'CURRENT', label: 'Current / Not Due / غير مستحق' },
@@ -50,9 +51,10 @@ export function buildSupplierPayables(records: PayableSource[], businessDate: st
   if (!Number.isInteger(dueSoonDays) || dueSoonDays < 0 || dueSoonDays > 365) throw new ValidationError('Invalid payable alert window');
   const groups = new Map<string, PayableSource[]>();
   for (const record of records) {
-    const group = groups.get(record.supplier.id) ?? [];
+    const key = `${record.supplier.id}:${record.currency}`;
+    const group = groups.get(key) ?? [];
     group.push(record);
-    groups.set(record.supplier.id, group);
+    groups.set(key, group);
   }
   const rows: Array<{
     id: string; supplier: PayableSource['supplier']; description: string; receiptNumber: string | null;
@@ -61,14 +63,19 @@ export function buildSupplierPayables(records: PayableSource[], businessDate: st
     status: 'OVERDUE' | 'DUE_SOON' | 'FUTURE' | 'UNSCHEDULED'; bucket: string;
   }> = [];
   const suppliers: Array<{ supplier: PayableSource['supplier']; totalPayables: string; unappliedCredit: string;
-    ledgerBalance: string; independentlyComputedLedgerBalance: string; difference: string }> = [];
+    ledgerBalance: string; independentlyComputedLedgerBalance: string; difference: string; currency: string; nativeBalance: string }> = [];
   for (const [, sources] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const increases = sources.filter((r) => r.direction === 'INCREASE_OWED').sort(fifoOrder);
-    const decreaseTotal = sumMoney(sources.filter((r) => r.direction === 'DECREASE_OWED').map((r) => r.baseAmount));
+    const ledger = supplierLedger(sources.map(row => ({ ...row, currency: row.currency as Currency, transactionDate: new Date(row.transactionDate), createdAt: new Date(row.createdAt) })));
+    const currency = sources[0].currency as Currency;
+    const nativeBalance = new Decimal(ledger.balances[currency]);
+    const positiveRate = nativeBalance.gt(0) ? new Decimal(ledger.balanceUsd).div(nativeBalance) : null;
+    const asUsd = (value: Decimal) => (positiveRate ? value.mul(positiveRate) : value).toDecimalPlaces(2);
+    const decreaseTotal = sumMoney(sources.filter((r) => r.direction === 'DECREASE_OWED').map((r) => r.amount), currency);
     let settlement = decreaseTotal;
     let unpaid = ZERO_MONEY;
     for (const debt of increases) {
-      const original = parseMoney(debt.baseAmount);
+      const original = parseMoney(debt.amount, currency);
       const settled = Decimal.min(original, settlement);
       settlement = settlement.minus(settled);
       const remaining = original.minus(settled);
@@ -81,13 +88,13 @@ export function buildSupplierPayables(records: PayableSource[], businessDate: st
         id: debt.id, supplier: debt.supplier, description: debt.description, receiptNumber: debt.receiptNumber,
         transactionDate: debt.transactionDate, dueDate: debt.dueDate, currency: debt.currency,
         transactionAmount: moneyToApiString(debt.amount, debt.currency === 'LBP' ? Currency.LBP : Currency.USD),
-        originalAmount: moneyToApiString(original), fifoSettledAmount: moneyToApiString(settled), remainingAmount: moneyToApiString(remaining),
+        originalAmount: moneyToApiString(debt.baseAmount), fifoSettledAmount: moneyToApiString(asUsd(settled)), remainingAmount: moneyToApiString(asUsd(remaining)),
         daysOverdue, status, bucket: debt.dueDate === null ? 'NO_DUE_DATE' : payableBucket(daysOverdue),
       });
     }
-    const ledgerBalance = unpaid.minus(settlement);
-    const independent = sumMoney(increases.map((r) => r.baseAmount)).minus(decreaseTotal);
-    suppliers.push({ supplier: sources[0].supplier, totalPayables: moneyToApiString(unpaid), unappliedCredit: moneyToApiString(settlement),
+    const ledgerBalance = new Decimal(ledger.balanceUsd);
+    const independent = ledgerBalance;
+    suppliers.push({ supplier: sources[0].supplier, currency, nativeBalance: moneyToApiString(nativeBalance, currency), totalPayables: moneyToApiString(asUsd(unpaid)), unappliedCredit: moneyToApiString(nativeBalance.lt(0) ? ledgerBalance.abs() : new Decimal(0)),
       ledgerBalance: moneyToApiString(ledgerBalance), independentlyComputedLedgerBalance: moneyToApiString(independent),
       difference: moneyToApiString(ledgerBalance.minus(independent)) });
   }

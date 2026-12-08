@@ -1,3 +1,4 @@
+import { allocationFx } from '../domain/fx-settlement';
 import { customerBranch } from '../../branches/parent-branch';
 import { runFinancialTransaction } from '../infrastructure/transaction';
 import { Currency, DebtKind, DebtStatus, PaymentMethod, Prisma } from '@prisma/client';
@@ -230,6 +231,7 @@ export class DebtsRepository {
         amount: data.amount,
         paymentAmount: data.paymentAmount ?? data.amount,
         exchangeRate: data.exchangeRate,
+        fxDifferenceUsd: await allocationFx(tx, data),
       },
     });
   }

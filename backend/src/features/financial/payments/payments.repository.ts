@@ -1,3 +1,4 @@
+import { allocationFx } from '../domain/fx-settlement';
 import { customerBranch, paymentBranch } from '../../branches/parent-branch';
 import { Currency, PaymentMethod, Prisma } from '@prisma/client';
 import { TreasuryService } from '../../treasury/treasury.service';
@@ -251,6 +252,7 @@ export class PaymentsRepository {
         amount: data.amount,
         paymentAmount: data.paymentAmount ?? data.amount,
         exchangeRate: data.exchangeRate,
+        fxDifferenceUsd: await allocationFx(tx, data),
       },
     });
   }
@@ -266,14 +268,15 @@ export class PaymentsRepository {
     }>
   ) {
     return tx.paymentAllocation.createMany({
-      data: allocations.map((allocation) => ({
+      data: await Promise.all(allocations.map(async (allocation) => ({
         paymentId: allocation.paymentId,
         debtId: null,
         installmentId: allocation.installmentId,
         amount: allocation.amount,
         paymentAmount: allocation.paymentAmount ?? allocation.amount,
         exchangeRate: allocation.exchangeRate,
-      })),
+        fxDifferenceUsd: await allocationFx(tx, allocation),
+      }))),
     });
   }
 

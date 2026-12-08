@@ -1,3 +1,4 @@
+import { paymentBookRelief } from '../../financial/domain/fx-settlement';
 import { settlementCredits } from '../../financial/domain/settlement-credits';
 import { branchFields, branchLabel } from '../../branches/branch-breakdown';
 import { CollectionsService } from '../../financial/collections/collections.service';
@@ -431,7 +432,7 @@ export class ReportRowsService {
       const rows = records.map((record) => {
         const balanceInput = (obligation: NonNullable<typeof record.debt> | NonNullable<typeof record.installmentPlan>['installments'][number]) => ({
           allocations: obligation.paymentAllocations.map((allocation) => ({
-            amount: toBaseAmount(allocation.paymentAmount ?? allocation.amount, allocation.payment.currency, allocation.payment.exchangeRate, Decimal.ROUND_HALF_UP),
+            amount: paymentBookRelief(allocation),
             isVoided: isPaymentAllocationVoided(allocation),
           })),
           credits: settlementCredits(obligation).map((allocation) => ({ amount: allocation.baseAmount })),

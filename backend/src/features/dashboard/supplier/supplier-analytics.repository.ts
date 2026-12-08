@@ -1,3 +1,4 @@
+import { supplierLedger } from '../../suppliers/domain/supplier-ledger';
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { SupplierTransactionStatus, type Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
@@ -7,7 +8,7 @@ const include = {
   supplier: { select: { id: true, name: true, companyName: true, isActive: true } },
 } satisfies Prisma.SupplierTransactionInclude;
 
-export type SupplierAnalyticsTransaction = Prisma.SupplierTransactionGetPayload<{ include: typeof include }>;
+export type SupplierAnalyticsTransaction = Prisma.SupplierTransactionGetPayload<{ include: typeof include }> & { balanceByCurrency?: { USD: string; LBP: string } };
 
 export class SupplierAnalyticsRepository {
   static load(includeArchived: boolean, scope: BranchScope): Promise<SupplierAnalyticsTransaction[]> {
@@ -25,7 +26,8 @@ export class SupplierAnalyticsRepository {
       include: {...include, branch:{select:{name:true}}},
       orderBy: [{ transactionDate: 'asc' }, { id: 'asc' }],
     });
-    return rows.map(row => ({ ...row, amount: row.baseAmount }));
+    const ledgers = new Map([...new Set(rows.map(row => row.supplierId))].map(id => [id, supplierLedger(rows.filter(row => row.supplierId === id))]));
+    return rows.map(row => ({ ...row, amount: ledgers.get(row.supplierId)!.entries.get(row.id)!.bookEffect.abs(), balanceByCurrency: ledgers.get(row.supplierId)!.balances }));
   }
 }
 

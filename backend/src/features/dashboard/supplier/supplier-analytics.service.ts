@@ -65,6 +65,7 @@ export class SupplierAnalyticsService {
       supplierId,
       ...branchFields(records.find(record => record.supplierId === supplierId) ?? {}),
       supplierName: value.supplier.name,
+      balanceByCurrency: records.find(record => record.supplierId === supplierId)?.balanceByCurrency,
       companyName: value.supplier.companyName,
       amount: subtractMoney(sumMoney(value.increases), sumMoney(value.decreases)),
     }));
@@ -73,7 +74,7 @@ export class SupplierAnalyticsService {
     return {
       totals: {
         owed: moneyToApiString(sumMoney(positiveRows.map((row) => row.amount))),
-        paid: moneyToApiString(sumMoney(rangePayments.map((record) => record.amount))),
+        paid: moneyToApiString(sumMoney(rangePayments.map((record) => record.baseAmount ?? record.amount))),
         paidToday: moneyToApiString(
           sumMoney(
             active
@@ -82,7 +83,7 @@ export class SupplierAnalyticsService {
                   record.type === SupplierTransactionType.SUPPLIER_PAYMENT &&
                   prismaDateToBusinessDate(record.transactionDate) === businessDate
               )
-              .map((record) => record.amount)
+              .map((record) => record.baseAmount ?? record.amount)
           )
         ),
         suppliersWithBalance: positiveRows.length,
@@ -96,7 +97,7 @@ export class SupplierAnalyticsService {
                 (record) =>
                   bucketFor(prismaDateToBusinessDate(record.transactionDate), range.granularity) === bucket
               )
-              .map((record) => record.amount)
+              .map((record) => record.baseAmount ?? record.amount)
           )
         ),
       })),

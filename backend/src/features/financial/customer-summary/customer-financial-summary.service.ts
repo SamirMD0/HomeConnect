@@ -1,3 +1,4 @@
+import { paymentBookRelief } from '../domain/fx-settlement';
 import { settlementCredits, summarizeAdvances, summarizeStoreCredit } from '../domain/settlement-credits';
 import {
   Currency,
@@ -754,15 +755,6 @@ export class CustomerFinancialSummaryService {
   }
 }
 
-function allocationBaseAmount(allocation: {
-  amount: Decimal;
-  paymentAmount: Decimal;
-  payment: { currency: Currency; exchangeRate: Decimal };
-}): Decimal {
-  return toBaseAmount(
-    allocation.paymentAmount ?? allocation.amount,
-    allocation.payment?.currency ?? Currency.USD,
-    allocation.payment?.exchangeRate ?? new Decimal(1),
-    Decimal.ROUND_HALF_UP
-  );
+function allocationBaseAmount(allocation: Parameters<typeof paymentBookRelief>[0]): Decimal {
+  return paymentBookRelief(allocation);
 }

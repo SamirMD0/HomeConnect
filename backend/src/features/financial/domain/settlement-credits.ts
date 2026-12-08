@@ -2,7 +2,7 @@ import { Currency } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { toBaseAmount } from './money';
 
-interface ReturnCredit { amount: Decimal; baseAmount?: Decimal; createdAt?: Date; salesReturn?: { returnDate: Date } }
+interface ReturnCredit { amount: Decimal; baseAmount?: Decimal; fxDifferenceUsd?: Decimal | null; createdAt?: Date; salesReturn?: { returnDate: Date } }
 interface AdvanceApplication { amount: Decimal; baseUsd: Decimal; fxDifferenceUsd?: Decimal | null; businessDate: Date; appliedAt: Date; voidedAt?: Date | null }
 export interface SettlementCredit { amount: Decimal; baseAmount: Decimal; createdAt: Date; businessDate: Date }
 
@@ -10,7 +10,7 @@ export interface SettlementCredit { amount: Decimal; baseAmount: Decimal; create
 export function settlementCredits(obligation: { returnAllocations?: ReturnCredit[]; advanceApplications?: AdvanceApplication[] }, cutoff?: Date): SettlementCredit[] {
   return [
     ...(obligation.returnAllocations ?? []).filter(row => !cutoff || (row.salesReturn?.returnDate ?? row.createdAt ?? new Date(0)) < cutoff)
-      .map(row => ({ amount: row.amount, baseAmount: row.baseAmount ?? row.amount, createdAt: row.createdAt ?? new Date(0),
+      .map(row => ({ amount: row.amount, baseAmount: (row.baseAmount ?? row.amount).minus(row.fxDifferenceUsd ?? 0), createdAt: row.createdAt ?? new Date(0),
         businessDate: row.salesReturn?.returnDate ?? row.createdAt ?? new Date(0) })),
     ...(obligation.advanceApplications ?? []).filter(row => (!cutoff || row.businessDate < cutoff) && (!row.voidedAt || Boolean(cutoff && row.voidedAt >= cutoff)))
       .map(row => ({ amount: row.amount, baseAmount: row.baseUsd.minus(row.fxDifferenceUsd ?? 0), createdAt: row.appliedAt, businessDate: row.businessDate })),

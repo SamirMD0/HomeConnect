@@ -1,3 +1,4 @@
+import { paymentBookRelief } from '../../financial/domain/fx-settlement';
 import { branchFields } from '../../branches/branch-breakdown';
 import { Currency } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -52,7 +53,7 @@ export interface AgingDebtRecord {
   cancelledAt: Date | null;
   customer: { id: string; name: string; phone: string };
   salesOrder: { id: string; orderNumber: string } | null;
-  paymentAllocations: Array<{ amount: Decimal; paymentAmount?: Decimal; voidedAt?: Date | null; payment: { paymentDate: Date; voidedAt: Date | null; currency?: Currency; exchangeRate?: Decimal } }>;
+  paymentAllocations: Array<{ amount: Decimal; paymentAmount?: Decimal; fxDifferenceUsd?: Decimal | null; voidedAt?: Date | null; payment: { paymentDate: Date; voidedAt: Date | null; currency?: Currency; exchangeRate?: Decimal } }>;
 }
 
 export interface AgingRow {
@@ -91,7 +92,7 @@ export function buildAgingRows(debts: AgingDebtRecord[], cutoff: string, nextDay
       && (!allocation.voidedAt || allocation.voidedAt >= nextDayAfterCutoff)
       && (!allocation.payment.voidedAt || allocation.payment.voidedAt >= nextDayAfterCutoff));
 
-    const paid = sumMoney(validAllocations.map((allocation) => toBaseAmount(allocation.paymentAmount ?? allocation.amount, allocation.payment.currency ?? Currency.USD, allocation.payment.exchangeRate ?? new Decimal(1), Decimal.ROUND_HALF_UP)));
+    const paid = sumMoney(validAllocations.map((allocation) => paymentBookRelief(allocation)));
     const credited = sumMoney(settlementCredits(debt, nextDayAfterCutoff).map((allocation) => allocation.baseAmount));
     const remaining = nonNegative(subtractMoney(debt.baseOriginalAmount ?? debt.originalAmount, sumMoney([paid, credited])));
     if (!remaining.greaterThan(ZERO_MONEY)) continue;
