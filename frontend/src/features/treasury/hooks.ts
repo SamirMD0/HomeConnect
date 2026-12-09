@@ -44,9 +44,21 @@ export function useTreasuryMutation() {
       treasuryWrite(input.path, input.body, input.method),
     onSuccess: async () => {
       await Promise.all(
-        ['treasury', 'dashboard', 'reports', 'maintenance'].map((root) =>
-          client.invalidateQueries({ queryKey: [root] })
-        )
+        [
+          'treasury',
+          'dashboard',
+          'reports',
+          'maintenance',
+          'customers',
+          'customer',
+          'receivables',
+          'financial-ledger',
+          'debts',
+          'installment-plans',
+          'sales-orders',
+          'customer-statement',
+          'customer-activity',
+        ].map((root) => client.invalidateQueries({ queryKey: [root] }))
       );
     },
   });

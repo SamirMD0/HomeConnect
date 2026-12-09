@@ -14,7 +14,7 @@ import { useBusyLock } from '../updates/UpdateBusyContext';
 export type MoneyDialog =
   | { action: Exclude<BoxAction, 'settings'>; box: CashBox; businessDate?: string }
   | { action: 'confirm' | 'reject'; voucher: Voucher }
-  | { action: 'settle'; shortage: Shortage };
+  | { action: 'settle' | 'write-off'; shortage: Shortage };
 const titles = {
   open: 'Open box / افتتاح الصندوق',
   adjust: 'Adjustment / تسوية',
@@ -24,6 +24,7 @@ const titles = {
   confirm: 'Confirm received / تأكيد الاستلام',
   reject: 'Reject handover / رفض التسليم',
   settle: 'Receive shortage settlement / قبض تسديد العجز',
+  'write-off': 'Write off staff shortage / شطب عجز الموظف',
 };
 export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose: () => void }) {
   const [date, setDate] = useState(() =>
@@ -78,6 +79,7 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
   const needsReason =
     target.action === 'adjust' ||
     target.action === 'reject' ||
+    target.action === 'write-off' ||
     (count && difference !== null && !/^0\.00$/.test(difference));
   useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -124,6 +126,9 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
       if ('voucher' in target) {
         path = `handovers/${target.voucher.id}/${target.action}`;
         body = target.action === 'reject' ? { reason: reason.trim() } : {};
+      } else if (target.action === 'write-off') {
+        path = `shortages/${target.shortage.id}/write-off`;
+        body = { businessDate: date, reason: reason.trim() };
       } else if (target.action === 'settle') {
         path = `shortages/${target.shortage.id}/settle`;
         body = { businessDate: date, method, ...(paymentBox ? { boxId: paymentBox } : {}) };

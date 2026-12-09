@@ -1,7 +1,12 @@
-import { collectionMonthQuery, currentBusinessMonth, isCollectionReport, monthLabel } from '../../../shared/report-month';
+import {
+  collectionMonthQuery,
+  currentBusinessMonth,
+  isCollectionReport,
+  monthLabel,
+} from '../../../shared/report-month';
 import React, { useState } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../hooks/useAuth';
 import { MonthlyReview } from '../features/reports/components/MonthlyReview';
@@ -9,10 +14,14 @@ import { MonthlyActivityReportTable } from '../features/reports/components/Month
 import { MonthlyDebtReportFilters } from '../features/reports/components/MonthlyDebtReportFilters';
 import { MonthlyDebtReportTable } from '../features/reports/components/MonthlyDebtReportTable';
 import {
-  MonthlyActivitySummaryCards, MonthlyDebtSummaryCards,
+  MonthlyActivitySummaryCards,
+  MonthlyDebtSummaryCards,
 } from '../features/reports/components/ReportSummaryCards';
 import {
-  ReportEmptyState, ReportErrorState, ReportLoadingState, ReportsAdminOnlyNotice,
+  ReportEmptyState,
+  ReportErrorState,
+  ReportLoadingState,
+  ReportsAdminOnlyNotice,
 } from '../features/reports/components/ReportStates';
 import { ReportPeriodSelector } from '../features/reports/components/ReportPeriodSelector';
 import { ReportExportActions } from '../features/reports/components/ReportExportActions';
@@ -27,15 +36,21 @@ import { monthlyReportsApi } from '../features/reports/api/monthly-reports.api';
 import { useReportRows } from '../features/reports/hooks/useReportRows';
 import { useAnalysis } from '../features/reports/hooks/useAnalysis';
 import {
-  monthlyReportsQueryKeyPrefix, useMonthlyDebtReport, useMonthlyFinancialActivity,
+  monthlyReportsQueryKeyPrefix,
+  useMonthlyDebtReport,
+  useMonthlyFinancialActivity,
 } from '../features/reports/hooks/useMonthlyReports';
 import { findReport, type ReportDefinition } from '../features/reports/reports.registry';
 import type { ReportRowsQuery, ReportSlice } from '../features/reports/types/report-rows.types';
 import type {
-  MonthlyDebtReportData, MonthlyDebtReportFilters as MonthlyDebtReportFiltersType,
+  MonthlyDebtReportData,
+  MonthlyDebtReportFilters as MonthlyDebtReportFiltersType,
   MonthlyFinancialActivityData,
 } from '../features/reports/types/monthly-reports.types';
 import { currentMonthValue } from '../features/reports/utils/report-query';
+import { formatBusinessDate } from '../features/customer-financial/utils/financial-format';
+import { isStrictBusinessDate } from '../features/customer-financial/utils/business-date';
+import { ManagementProfitReport } from '../features/reports/components/ManagementProfitReport';
 import { formatMoney } from '../features/customer-financial/utils/financial-format';
 import { EnglishOnlyLabels } from '../features/dashboard/components/layout/BilingualLabel';
 import '../features/reports/print.css';
@@ -56,27 +71,62 @@ export const ReportDetailPage: React.FC = () => {
   const { user } = useAuth();
   const definition = findReport(reportId);
 
-  if (user?.role !== 'ADMIN') return <ReportsAdminOnlyNotice bilingual={Boolean(definition && ['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis', 'cash-flow'].includes(definition.id))} />;
+  if (user?.role !== 'ADMIN')
+    return (
+      <ReportsAdminOnlyNotice
+        bilingual={Boolean(
+          definition &&
+          [
+            'management-profit-loss',
+            'profit',
+            'inventory-valuation',
+            'sales-by-customer',
+            'monthly-review',
+            'analysis',
+            'cash-flow',
+          ].includes(definition.id)
+        )}
+      />
+    );
   if (!definition) return <Navigate to="/reports" replace />;
 
   return (
-    <EnglishOnlyLabels englishOnly={!['profit', 'inventory-valuation', 'sales-by-customer', 'monthly-review', 'analysis', 'cash-flow'].includes(definition.id)}>
-    <div className="mx-auto max-w-[1600px] space-y-5 report-print-root">
-      <style media="print">{'@page { size: A4 landscape; margin: 10mm; }'}</style>
-      <Link to="/reports" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 print:hidden">
-        <ArrowLeft className="h-4 w-4" />
-        All reports
-      </Link>
-      {definition.kind === 'rows' && definition.slice
-        ? <RowsReport key={definition.id} definition={definition} slice={definition.slice} />
-        : definition.kind === 'review'
-        ? <ReportFrame definition={definition}><MonthlyReview /></ReportFrame>
-        : definition.kind === 'analysis'
-        ? <AnalysisReport definition={definition} />
-        : definition.kind === 'legacy-debts'
-        ? <LegacyMonthReport definition={definition} kind="debts" />
-        : <LegacyMonthReport definition={definition} kind="activity" />}
-    </div>
+    <EnglishOnlyLabels
+      englishOnly={
+        ![
+          'management-profit-loss',
+          'profit',
+          'inventory-valuation',
+          'sales-by-customer',
+          'monthly-review',
+          'analysis',
+          'cash-flow',
+        ].includes(definition.id)
+      }
+    >
+      <div className="mx-auto max-w-[1600px] space-y-5 report-print-root">
+        <style media="print">{'@page { size: A4 landscape; margin: 10mm; }'}</style>
+        <Link
+          to="/reports"
+          className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 print:hidden"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          All reports
+        </Link>
+        {definition.kind === 'rows' && definition.slice ? (
+          <RowsReport key={definition.id} definition={definition} slice={definition.slice} />
+        ) : definition.kind === 'review' ? (
+          <ReportFrame definition={definition}>
+            <MonthlyReview />
+          </ReportFrame>
+        ) : definition.kind === 'analysis' ? (
+          <AnalysisReport definition={definition} />
+        ) : definition.kind === 'legacy-debts' ? (
+          <LegacyMonthReport definition={definition} kind="debts" />
+        ) : (
+          <LegacyMonthReport definition={definition} kind="activity" />
+        )}
+      </div>
     </EnglishOnlyLabels>
   );
 };
@@ -92,7 +142,10 @@ const ReportFrame: React.FC<{
   <>
     <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-2xl font-bold text-slate-900">{definition.title}{month ? ` — ${month}` : ''}</h1>
+        <h1 className="text-2xl font-bold text-slate-900">
+          {definition.title}
+          {month ? ` — ${month}` : ''}
+        </h1>
         <p className="mt-1 text-sm text-slate-500">{definition.description}</p>
         <div className="mt-2 hidden text-sm text-slate-600 print:block">
           <p className="font-semibold">Home Connects</p>
@@ -119,7 +172,9 @@ function AnalysisReport({ definition }: { definition: ReportDefinition }) {
   return (
     <ReportFrame
       definition={definition}
-      period={meta ? `${meta.from} → ${meta.to}` : undefined}
+      period={
+        meta ? `${formatBusinessDate(meta.from)} → ${formatBusinessDate(meta.to)}` : undefined
+      }
       actions={<ReportExportActions onExportCsv={analysis.data ? exportCsv : undefined} />}
     >
       <ReportPeriodSelector
@@ -145,12 +200,16 @@ function CashByMethod({ summary }: { summary: Record<string, unknown> }) {
       {groups.map(([title, items]) => (
         <section key={title} className="rounded-lg border border-slate-200 bg-white p-4">
           <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-          {items.length === 0 ? <p className="mt-2 text-sm text-slate-500">Nothing in this period.</p> : (
+          {items.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-500">Nothing in this period.</p>
+          ) : (
             <dl className="mt-2 divide-y divide-slate-100 text-sm">
               {items.map((item) => (
                 <div key={item.label} className="flex justify-between gap-3 py-1.5">
                   <dt className="text-slate-600">{item.label}</dt>
-                  <dd className="font-semibold tabular-nums text-slate-900">{formatMoney(item.amount)}</dd>
+                  <dd className="font-semibold tabular-nums text-slate-900">
+                    {formatMoney(item.amount)}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -164,7 +223,20 @@ function CashByMethod({ summary }: { summary: Record<string, unknown> }) {
 function RowsReport({ definition, slice }: { definition: ReportDefinition; slice: ReportSlice }) {
   const bilingual = isCostOrCurrentDebtView(slice);
   const monthlyCollection = isCollectionReport(slice);
-  const [period, setPeriod] = useState<ReportRowsQuery>(() => monthlyCollection ? collectionMonthQuery(currentBusinessMonth()) : { period: 'thisMonth' });
+  const [searchParams] = useSearchParams();
+  const [period, setPeriod] = useState<ReportRowsQuery>(() => {
+    const from = searchParams.get('from'),
+      to = searchParams.get('to');
+    return searchParams.get('period') === 'custom' &&
+      from &&
+      to &&
+      isStrictBusinessDate(from) &&
+      isStrictBusinessDate(to)
+      ? { period: 'custom', from, to }
+      : monthlyCollection
+        ? collectionMonthQuery(currentBusinessMonth())
+        : { period: 'thisMonth' };
+  });
   const report = useReportRows(slice, period);
   const incompleteCustom = period.period === 'custom' && (!period.from || !period.to);
   const meta = report.data?.meta;
@@ -178,7 +250,9 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
     <ReportFrame
       definition={definition}
       month={monthlyCollection ? monthLabel(period.from!.slice(0, 7)) : undefined}
-      period={meta ? `${meta.from} → ${meta.to}` : undefined}
+      period={
+        meta ? `${formatBusinessDate(meta.from)} → ${formatBusinessDate(meta.to)}` : undefined
+      }
       actions={<ReportExportActions onExportCsv={report.data ? exportCsv : undefined} />}
     >
       <ReportPeriodSelector
@@ -192,14 +266,32 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
 
       {definition.operational && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
-          {slice === 'inventory-valuation' ? <>Current stock snapshot; this does not reconstruct stock for an earlier period. / <span lang="ar" dir="rtl">لقطة للمخزون الحالي؛ لا تعيد حساب مخزون فترة سابقة.</span></> : 'This is a current operational backlog; the selected period is retained only for consistent report navigation.'}
+          {slice === 'inventory-valuation' ? (
+            <>
+              Current stock snapshot; this does not reconstruct stock for an earlier period. /{' '}
+              <span lang="ar" dir="rtl">
+                لقطة للمخزون الحالي؛ لا تعيد حساب مخزون فترة سابقة.
+              </span>
+            </>
+          ) : (
+            'This is a current operational backlog; the selected period is retained only for consistent report navigation.'
+          )}
         </div>
       )}
 
-      {meta && report.data?.data.currency ? <CostReportMetadata from={meta.from} to={meta.to} scope={report.data.data.branchScope} basis={report.data.data.costBasis} /> : meta && (
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-          <strong>Reporting period:</strong> {meta.from} → {meta.to}
-        </div>
+      {meta && report.data?.data.currency ? (
+        <CostReportMetadata
+          from={meta.from}
+          to={meta.to}
+          scope={report.data.data.branchScope}
+          basis={report.data.data.costBasis}
+        />
+      ) : (
+        meta && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+            <strong>Reporting period:</strong> {meta.from} → {meta.to}
+          </div>
+        )
       )}
 
       {incompleteCustom ? (
@@ -212,17 +304,35 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
         <ReportErrorState bilingual={bilingual} onRetry={() => void report.refetch()} />
       ) : (
         <>
-          <ReportTotals bilingual={bilingual} items={summariesFor(slice, report.data.data.summary)} />
+          <ReportTotals
+            bilingual={bilingual}
+            items={summariesFor(slice, report.data.data.summary)}
+          />
           {slice === 'inventory-valuation' && <InventoryValuationNotes data={report.data.data} />}
-          {slice === 'profit' && <CostReportNotes summary={report.data.data.summary} losses={report.data.data.losses} />}
-          {slice === 'suppliers-aging'  && <SupplierAgingSummary summary={report.data.data.summary} />}
-          {slice === 'cash-flow' && <><CashByMethod summary={report.data.data.summary} />{meta && <TreasuryReconciliationView from={meta.from} to={meta.to} />}</>}
-          {slice === 'inventory-movements' && (
-            <StockMovementsByTypeChart data={movementSummaryRows(report.data.data.summary.movementsByType)} />
+          {slice === 'profit' && (
+            <CostReportNotes summary={report.data.data.summary} losses={report.data.data.losses} />
           )}
-          {report.data.data.rows.length === 0
-            ? <ReportEmptyState bilingual={bilingual} />
-            : <ReportDataTable slice={slice} rows={report.data.data.rows} />}
+          {slice === 'suppliers-aging' && (
+            <SupplierAgingSummary summary={report.data.data.summary} />
+          )}
+          {slice === 'cash-flow' && (
+            <>
+              <CashByMethod summary={report.data.data.summary} />
+              {meta && <TreasuryReconciliationView from={meta.from} to={meta.to} />}
+            </>
+          )}
+          {slice === 'inventory-movements' && (
+            <StockMovementsByTypeChart
+              data={movementSummaryRows(report.data.data.summary.movementsByType)}
+            />
+          )}
+          {slice === 'management-profit-loss' && meta ? (
+            <ManagementProfitReport data={report.data.data} from={meta.from} to={meta.to} />
+          ) : report.data.data.rows.length === 0 ? (
+            <ReportEmptyState bilingual={bilingual} />
+          ) : (
+            <ReportDataTable slice={slice} rows={report.data.data.rows} />
+          )}
         </>
       )}
     </ReportFrame>
@@ -233,13 +343,24 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
  * The two month-based reports that predate the period-aware row endpoints. They
  * keep their own month filter and their own CSV, unchanged.
  */
-function LegacyMonthReport({ definition, kind }: { definition: ReportDefinition; kind: 'debts' | 'activity' }) {
+function LegacyMonthReport({
+  definition,
+  kind,
+}: {
+  definition: ReportDefinition;
+  kind: 'debts' | 'activity';
+}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<MonthlyDebtReportFiltersType>({
-    month: currentMonthValue(), page: 1, limit: 50,
-    sortBy: 'OUTSTANDING', sortOrder: 'DESC',
-    includeZero: false, includeCancelled: false, overdueOnly: false,
+    month: currentMonthValue(),
+    page: 1,
+    limit: 50,
+    sortBy: 'OUTSTANDING',
+    sortOrder: 'DESC',
+    includeZero: false,
+    includeCancelled: false,
+    overdueOnly: false,
   });
   const activityFilters = { month: filters.month, page: filters.page, limit: filters.limit };
   const debtReport = useMonthlyDebtReport(filters, kind === 'debts');
@@ -247,9 +368,10 @@ function LegacyMonthReport({ definition, kind }: { definition: ReportDefinition;
   const query = kind === 'debts' ? debtReport : activityReport;
 
   const exportCsv = async () => {
-    const blob = kind === 'debts'
-      ? await monthlyReportsApi.exportMonthlyDebtCsv(filters)
-      : await monthlyReportsApi.exportMonthlyActivityCsv(activityFilters);
+    const blob =
+      kind === 'debts'
+        ? await monthlyReportsApi.exportMonthlyDebtCsv(filters)
+        : await monthlyReportsApi.exportMonthlyActivityCsv(activityFilters);
     downloadBlob(blob, `${definition.id}-${filters.month}.csv`);
   };
 
@@ -262,7 +384,9 @@ function LegacyMonthReport({ definition, kind }: { definition: ReportDefinition;
       <MonthlyDebtReportFilters
         filters={filters}
         onChange={setFilters}
-        onRefresh={() => void queryClient.invalidateQueries({ queryKey: monthlyReportsQueryKeyPrefix })}
+        onRefresh={() =>
+          void queryClient.invalidateQueries({ queryKey: monthlyReportsQueryKeyPrefix })
+        }
       />
       {query.isLoading && !query.data ? (
         <ReportLoadingState />
@@ -271,18 +395,35 @@ function LegacyMonthReport({ definition, kind }: { definition: ReportDefinition;
       ) : kind === 'debts' ? (
         <>
           <MonthlyDebtSummaryCards summary={(debtReport.data as MonthlyDebtReportData).summary} />
-          {(debtReport.data as MonthlyDebtReportData).rows.length === 0
-            ? <ReportEmptyState />
-            : <MonthlyDebtReportTable report={debtReport.data as MonthlyDebtReportData} onOpenCustomer={(customerId) => navigate(`/customers/${customerId}`)} />}
-          <Pagination pagination={(debtReport.data as MonthlyDebtReportData).pagination} onPage={(page) => setFilters((current) => ({ ...current, page }))} />
+          {(debtReport.data as MonthlyDebtReportData).rows.length === 0 ? (
+            <ReportEmptyState />
+          ) : (
+            <MonthlyDebtReportTable
+              report={debtReport.data as MonthlyDebtReportData}
+              onOpenCustomer={(customerId) => navigate(`/customers/${customerId}`)}
+            />
+          )}
+          <Pagination
+            pagination={(debtReport.data as MonthlyDebtReportData).pagination}
+            onPage={(page) => setFilters((current) => ({ ...current, page }))}
+          />
         </>
       ) : (
         <>
-          <MonthlyActivitySummaryCards summary={(activityReport.data as MonthlyFinancialActivityData).summary} />
-          {(activityReport.data as MonthlyFinancialActivityData).items.length === 0
-            ? <ReportEmptyState />
-            : <MonthlyActivityReportTable report={activityReport.data as MonthlyFinancialActivityData} />}
-          <Pagination pagination={(activityReport.data as MonthlyFinancialActivityData).pagination} onPage={(page) => setFilters((current) => ({ ...current, page }))} />
+          <MonthlyActivitySummaryCards
+            summary={(activityReport.data as MonthlyFinancialActivityData).summary}
+          />
+          {(activityReport.data as MonthlyFinancialActivityData).items.length === 0 ? (
+            <ReportEmptyState />
+          ) : (
+            <MonthlyActivityReportTable
+              report={activityReport.data as MonthlyFinancialActivityData}
+            />
+          )}
+          <Pagination
+            pagination={(activityReport.data as MonthlyFinancialActivityData).pagination}
+            onPage={(page) => setFilters((current) => ({ ...current, page }))}
+          />
         </>
       )}
     </ReportFrame>
@@ -294,19 +435,35 @@ const Pagination: React.FC<{
   onPage: (page: number) => void;
 }> = ({ pagination, onPage }) => (
   <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between print:hidden">
-    <p>Page {pagination.page} of {pagination.totalPages} · {pagination.total} row{pagination.total === 1 ? '' : 's'}</p>
+    <p>
+      Page {pagination.page} of {pagination.totalPages} · {pagination.total} row
+      {pagination.total === 1 ? '' : 's'}
+    </p>
     <div className="flex gap-2">
-      <button type="button" onClick={() => onPage(Math.max(1, pagination.page - 1))} disabled={pagination.page <= 1} className={pageButton}>
-        <ChevronLeft className="mr-1 h-4 w-4" />Previous
+      <button
+        type="button"
+        onClick={() => onPage(Math.max(1, pagination.page - 1))}
+        disabled={pagination.page <= 1}
+        className={pageButton}
+      >
+        <ChevronLeft className="mr-1 h-4 w-4" />
+        Previous
       </button>
-      <button type="button" onClick={() => onPage(Math.min(pagination.totalPages, pagination.page + 1))} disabled={pagination.page >= pagination.totalPages} className={pageButton}>
-        Next<ChevronRight className="ml-1 h-4 w-4" />
+      <button
+        type="button"
+        onClick={() => onPage(Math.min(pagination.totalPages, pagination.page + 1))}
+        disabled={pagination.page >= pagination.totalPages}
+        className={pageButton}
+      >
+        Next
+        <ChevronRight className="ml-1 h-4 w-4" />
       </button>
     </div>
   </div>
 );
 
-const pageButton = 'inline-flex items-center rounded-md border border-slate-200 px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
+const pageButton =
+  'inline-flex items-center rounded-md border border-slate-200 px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50';
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = window.URL.createObjectURL(blob);

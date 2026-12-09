@@ -1,3 +1,4 @@
+import { ChequeAlerts } from '../../treasury/ChequeAlerts';
 import { useEffect, useMemo, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
@@ -60,15 +61,26 @@ export function DashboardPage() {
   // Hides money and counts behind a blur, e.g. when a customer is at the counter.
   // A per-device preference only; nothing is protected by it.
   const [numbersHidden, setNumbersHidden] = useState<boolean>(() => {
-    try { return window.localStorage.getItem(HIDE_NUMBERS_KEY) === '1'; } catch { return false; }
+    try {
+      return window.localStorage.getItem(HIDE_NUMBERS_KEY) === '1';
+    } catch {
+      return false;
+    }
   });
   useEffect(() => {
-    try { window.localStorage.setItem(HIDE_NUMBERS_KEY, numbersHidden ? '1' : '0'); } catch { /* storage unavailable */ }
+    try {
+      window.localStorage.setItem(HIDE_NUMBERS_KEY, numbersHidden ? '1' : '0');
+    } catch {
+      /* storage unavailable */
+    }
   }, [numbersHidden]);
 
   const { user } = useAuth();
   const showBranches = useShowBranchColumn();
-  const [query, setQuery] = useState<DashboardQueryParams>({ range: 'month', includeArchived: false });
+  const [query, setQuery] = useState<DashboardQueryParams>({
+    range: 'month',
+    includeArchived: false,
+  });
   const [selectedMonth, setSelectedMonth] = useState('');
   const effectiveQuery = useMemo(
     () =>
@@ -89,9 +101,17 @@ export function DashboardPage() {
   const month = selectedMonth || businessDate.slice(0, 7);
   const monthEnd = useMonthEnd(month, user?.role === 'ADMIN');
   const refresh = useRefreshDashboard();
-  const refreshing = [overview, customer, supplier, sales, service, product, alerts, activity, monthEnd].some(
-    (result) => result.isFetching
-  );
+  const refreshing = [
+    overview,
+    customer,
+    supplier,
+    sales,
+    service,
+    product,
+    alerts,
+    activity,
+    monthEnd,
+  ].some((result) => result.isFetching);
 
   const anchors: DashboardAnchor[] = useMemo(() => {
     const list: DashboardAnchor[] = [
@@ -121,6 +141,7 @@ export function DashboardPage() {
         onToggleNumbers={() => setNumbersHidden((value) => !value)}
       />
 
+      {user?.role === 'ADMIN' && <ChequeAlerts />}
       <div className="grid gap-4 xl:grid-cols-[22rem_minmax(0,1fr)]">
         <TodayRail
           businessDate={businessDate}
@@ -179,7 +200,10 @@ export function DashboardPage() {
                 supplier={supplier.data?.data}
                 isLoading={customer.isLoading}
                 isError={customer.isError}
-                onRetry={() => { void customer.refetch(); void supplier.refetch(); }}
+                onRetry={() => {
+                  void customer.refetch();
+                  void supplier.refetch();
+                }}
               />
             </DashboardSectionBoundary>
           </div>

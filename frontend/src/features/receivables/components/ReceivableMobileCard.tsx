@@ -1,10 +1,21 @@
-import { FollowUpButton, FollowUpChip, FollowUpSection, scoreLabel } from '../../collections/FollowUp';
+import { HeldFunds } from '../../treasury/NativeBalances';
+import {
+  FollowUpButton,
+  FollowUpChip,
+  FollowUpSection,
+  scoreLabel,
+} from '../../collections/FollowUp';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { ReceivableItem } from '../types/receivables.types';
-import { formatDaysAgo, getReceivableTierStyle, isFullyPaid, receivablePaidStyle } from '../utils/receivables-tier';
+import {
+  formatDaysAgo,
+  getReceivableTierStyle,
+  isFullyPaid,
+  receivablePaidStyle,
+} from '../utils/receivables-tier';
 import { BillsPaidMeter } from './BillsPaidMeter';
 import { ReceivableExpandedPanel } from './ReceivableExpandedPanel';
 import { StandingChip } from './StandingChip';
@@ -30,7 +41,9 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
   const hasOverdue = item.overdueItemCount > 0;
 
   return (
-    <div className={`rounded-lg border border-slate-200 shadow-sm ${style.rowClass} ${style.rowAccentClass}`}>
+    <div
+      className={`rounded-lg border border-slate-200 shadow-sm ${style.rowClass} ${style.rowAccentClass}`}
+    >
       <div className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0">
           <Link
@@ -91,12 +104,17 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
           </dd>
         </div>
       </dl>
+      <div className="px-4 pb-3">
+        <HeldFunds advance={item.advanceHeld} credit={item.storeCreditHeld} />
+      </div>
 
-      {!fullyPaid && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3 text-xs text-slate-500">
-        <FollowUpChip label={item.followUpLabel} />
-        {item.followUpReason && <span>{item.followUpReason}</span>}
-        <span>· {scoreLabel(item.promiseScore)}</span>
-      </div>}
+      {!fullyPaid && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3 text-xs text-slate-500">
+          <FollowUpChip label={item.followUpLabel} />
+          {item.followUpReason && <span>{item.followUpReason}</span>}
+          <span>· {scoreLabel(item.promiseScore)}</span>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-white/60 px-4 py-2">
         <button
@@ -123,7 +141,15 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
           </button>
         )}
         <span className="ml-auto">
-          {!fullyPaid && <FollowUpButton compact customer={{ ...item.customer, branchId: item.branchId }} overdueAmount={item.overdueAmount} nextDueAmount={item.nextDueAmount} outstanding={item.outstanding} />}
+          {!fullyPaid && (
+            <FollowUpButton
+              compact
+              customer={{ ...item.customer, branchId: item.branchId }}
+              overdueAmount={item.overdueAmount}
+              nextDueAmount={item.nextDueAmount}
+              outstanding={item.outstanding}
+            />
+          )}
         </span>
       </div>
 

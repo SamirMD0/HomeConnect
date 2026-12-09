@@ -33,6 +33,7 @@ export function treasuryDate(value: string): string {
   return year && month && day ? `${day}/${month}/${year}` : '—';
 }
 export const kindLabels = {
+  CHEQUE_WALLET: 'Cheque wallet / محفظة شيكات',
   CUSTODY: 'Custody / عهدة',
   BRANCH_CASH: 'Branch cash / نقد الفرع',
   BANK: 'Bank / مصرف',

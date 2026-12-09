@@ -40,16 +40,19 @@ export const createPrepaidPurchaseSchema = z
   });
 
 export const debtPaymentSchema = (remainingBalance: string) =>
-  z.object({
-    amount: moneySchema.refine(
-      (value) => isMoneyLessThanOrEqual(value, remainingBalance),
-      'Payment cannot exceed the remaining balance'
-    ),
-    paymentDate: businessDateSchema,
-    paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
-    reference: optionalTextSchema,
-    notes: optionalTextSchema,
-  });
+  z
+    .object({
+      amount: moneySchema,
+      keepExtraAsAdvance: z.boolean().optional(),
+      paymentDate: businessDateSchema,
+      paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
+      reference: optionalTextSchema,
+      notes: optionalTextSchema,
+    })
+    .refine(
+      (value) => value.keepExtraAsAdvance || isMoneyLessThanOrEqual(value.amount, remainingBalance),
+      { path: ['amount'], message: 'Payment cannot exceed the remaining balance' }
+    );
 
 /** These actions are admin-only, and admins may leave the reason blank. */
 const optionalReasonSchema = z.string().trim().max(1000, 'Reason is too long');
@@ -105,16 +108,19 @@ export const updateInstallmentPlanSchema = z.object({
 });
 
 export const installmentPlanPaymentSchema = (remainingBalance: string) =>
-  z.object({
-    amount: moneySchema.refine(
-      (value) => isMoneyLessThanOrEqual(value, remainingBalance),
-      'Payment cannot exceed the remaining balance'
-    ),
-    paymentDate: businessDateSchema,
-    paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
-    reference: optionalTextSchema,
-    notes: optionalTextSchema,
-  });
+  z
+    .object({
+      amount: moneySchema,
+      keepExtraAsAdvance: z.boolean().optional(),
+      paymentDate: businessDateSchema,
+      paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
+      reference: optionalTextSchema,
+      notes: optionalTextSchema,
+    })
+    .refine(
+      (value) => value.keepExtraAsAdvance || isMoneyLessThanOrEqual(value.amount, remainingBalance),
+      { path: ['amount'], message: 'Payment cannot exceed the remaining balance' }
+    );
 
 export type CreateDebtFormValues = z.infer<typeof createDebtSchema>;
 export type CreatePrepaidPurchaseFormValues = z.infer<typeof createPrepaidPurchaseSchema>;

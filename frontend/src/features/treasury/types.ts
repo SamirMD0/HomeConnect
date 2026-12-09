@@ -6,12 +6,15 @@ export interface Person {
 export interface Destination {
   id: string;
   name: string;
-  kind: 'CUSTODY' | 'BRANCH_CASH' | 'BANK';
+  kind: 'CUSTODY' | 'BRANCH_CASH' | 'BANK' | 'CHEQUE_WALLET';
   currency: Currency;
   branchId: string;
   ownerUserId: string | null;
 }
 export interface CashBox extends Destination {
+  chequesWrittenNotCleared?: string;
+  unassignedChequesWrittenNotCleared?: string;
+  expectedBankBalanceAfterAssignedCheques?: string;
   isActive: boolean;
   allowNegative: boolean;
   openedAt: string | null;
@@ -64,6 +67,7 @@ export interface Statement {
     amount: string;
     runningBalance: string;
     voucher: {
+      canView?: boolean;
       id: string;
       number: string;
       type: string;
@@ -104,11 +108,14 @@ export interface Shortage {
   amount: string;
   source: string;
   reason: string;
+  writeOff?: { businessDate: string; reason: string; baseUsd: string } | null;
   settledAt: string | null;
   settledVoucherId: string | null;
   createdAt: string;
 }
 export interface Badges {
+  chequesDueSoon?: number;
+  chequesOverdue?: number;
   total: number;
   pendingHandovers: number;
   unclosedDays: number;

@@ -1,6 +1,7 @@
 import { useAuth } from '../../../hooks/useAuth';
 import { isFinancialAdmin } from '../utils/financial-auth';
 import React, { useEffect, useRef, useState } from 'react';
+import { ChequeFields, emptyChequeDetails } from '../../treasury/ChequesPage';
 import { DestinationField } from '../../treasury/DestinationField';
 import { useBusyLock } from '../../updates/UpdateBusyContext';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -67,6 +68,7 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
   });
   const amount = watch('amount');
   const paymentMethod = watch('paymentMethod');
+  const [cheque, setCheque] = useState(emptyChequeDetails);
   const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
   useEffect(() => setTreasuryBoxId(undefined), [paymentMethod]);
   useBusyLock('payment-in-progress', true, 'Payment in progress');
@@ -82,12 +84,17 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
         reference: values.reference?.trim() || null,
         notes: values.notes?.trim() || null,
         idempotencyKey,
+        ...(values.keepExtraAsAdvance ? { keepExtraAsAdvance: true } : {}),
+        ...(values.paymentMethod === 'CHECK' ? { cheque } : {}),
         ...(treasuryBoxId ? { treasuryBoxId } : {}),
       });
-      const receiptPayment = result.payments.find((payment) => payment.idempotencyKey === idempotencyKey);
+      const receiptPayment = result.payments.find(
+        (payment) => payment.idempotencyKey === idempotencyKey
+      );
       idempotencyKeyRef.current = createClientIdempotencyKey('debt-payment');
       onSuccess();
-      if (receiptPayment) window.open(`#/payments/${receiptPayment.id}/receipt`, '_blank', 'noopener,noreferrer');
+      if (receiptPayment)
+        window.open(`#/payments/${receiptPayment.id}/receipt`, '_blank', 'noopener,noreferrer');
     } catch (error) {
       const normalized = normalizeFinancialError(error);
       setServerError(normalized.message);
@@ -99,11 +106,17 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
       <DebtPaymentContext debt={debt} variant={contextVariant} />
       {serverError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
+        <div
+          className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          role="alert"
+        >
           {serverError}
         </div>
       )}
-      <TextField label={englishLabel(businessLabels.financial.amount)} error={errors.amount?.message}>
+      <TextField
+        label={englishLabel(businessLabels.financial.amount)}
+        error={errors.amount?.message}
+      >
         <input
           {...register('amount')}
           inputMode="decimal"
@@ -112,21 +125,71 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
           placeholder="200.00"
         />
       </TextField>
-      <TextField label={englishLabel(businessLabels.financial.paymentDate)} error={errors.paymentDate?.message}>
-        <input {...register('paymentDate')} type="date" readOnly={staffDate} aria-describedby={staffDate ? 'staff-payment-date-help' : undefined} className={inputClass(Boolean(errors.paymentDate))} />
+      <TextField
+        label={englishLabel(businessLabels.financial.paymentDate)}
+        error={errors.paymentDate?.message}
+      >
+        <input
+          {...register('paymentDate')}
+          type="date"
+          readOnly={staffDate}
+          aria-describedby={staffDate ? 'staff-payment-date-help' : undefined}
+          className={inputClass(Boolean(errors.paymentDate))}
+        />
       </TextField>
-      {staffDate && <p id="staff-payment-date-help" className="text-sm text-slate-600">Staff payments use today in the business timezone / دفعات الموظفين بتاريخ اليوم حسب توقيت المحل</p>}
-      <TextField label={englishLabel(businessLabels.financial.paymentMethod)} error={errors.paymentMethod?.message}>
-        <select {...register('paymentMethod')} className={inputClass(Boolean(errors.paymentMethod))}>
-          {Object.entries(paymentMethodLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      {staffDate && (
+        <p id="staff-payment-date-help" className="text-sm text-slate-600">
+          Staff payments use today in the business timezone / دفعات الموظفين بتاريخ اليوم حسب توقيت
+          المحل
+        </p>
+      )}
+      <TextField
+        label={englishLabel(businessLabels.financial.paymentMethod)}
+        error={errors.paymentMethod?.message}
+      >
+        <select
+          {...register('paymentMethod')}
+          className={inputClass(Boolean(errors.paymentMethod))}
+        >
+          {Object.entries(paymentMethodLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
       </TextField>
-      <DestinationField method={paymentMethod} value={treasuryBoxId} onChange={setTreasuryBoxId} />
-      <TextField label={englishLabel(businessLabels.financial.reference)} error={errors.reference?.message}>
-        <input {...register('reference')} dir="auto" className={inputClass(Boolean(errors.reference))} placeholder="Optional" />
+      {paymentMethod === 'CHECK' ? (
+        <ChequeFields value={cheque} onChange={setCheque} />
+      ) : (
+        <DestinationField
+          method={paymentMethod}
+          value={treasuryBoxId}
+          onChange={setTreasuryBoxId}
+        />
+      )}
+      <label className="flex min-h-11 items-center gap-3 text-sm">
+        <input type="checkbox" {...register('keepExtraAsAdvance')} className="h-4 w-4" />
+        Keep extra as advance / الاحتفاظ بالزيادة كدفعة مسبقة
+      </label>
+      <TextField
+        label={englishLabel(businessLabels.financial.reference)}
+        error={errors.reference?.message}
+      >
+        <input
+          {...register('reference')}
+          dir="auto"
+          className={inputClass(Boolean(errors.reference))}
+          placeholder="Optional"
+        />
       </TextField>
       <TextField label={englishLabel(businessLabels.common.notes)} error={errors.notes?.message}>
-        <textarea {...register('notes')} dir="auto" rows={3} className={inputClass(Boolean(errors.notes))} placeholder="Optional" />
+        <textarea
+          {...register('notes')}
+          dir="auto"
+          rows={3}
+          className={inputClass(Boolean(errors.notes))}
+          placeholder="Optional"
+        />
       </TextField>
       <SubmitButton
         isPending={recordPayment.isPending}
@@ -143,18 +206,31 @@ const DebtPaymentContext: React.FC<{
 }> = ({ debt, variant }) => (
   <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
     <div className="flex flex-wrap items-center gap-2">
-      <p className="user-text font-semibold text-slate-900" dir="auto">{debt.description}</p>
+      <p className="user-text font-semibold text-slate-900" dir="auto">
+        {debt.description}
+      </p>
       <FinancialStatusBadge type="debt" status={debt.calculatedStatus ?? debt.status ?? 'UNPAID'} />
     </div>
-    <dl className={`grid grid-cols-2 gap-3 text-slate-600 ${variant === 'debt' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+    <dl
+      className={`grid grid-cols-2 gap-3 text-slate-600 ${variant === 'debt' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}
+    >
       <ContextTerm
         label={variant === 'prepaid' ? englishLabel(businessLabels.prepaid.fullPrice) : 'Original'}
         value={formatMoney(debt.originalAmount)}
       />
-      <ContextTerm label={englishLabel(businessLabels.financial.paid)} value={formatMoney(debt.totalPaid)} />
-      <ContextTerm label={englishLabel(businessLabels.financial.remaining)} value={formatMoney(debt.remainingBalance)} />
+      <ContextTerm
+        label={englishLabel(businessLabels.financial.paid)}
+        value={formatMoney(debt.totalPaid)}
+      />
+      <ContextTerm
+        label={englishLabel(businessLabels.financial.remaining)}
+        value={formatMoney(debt.remainingBalance)}
+      />
       {variant === 'debt' && (
-        <ContextTerm label={englishLabel(businessLabels.financial.dueDate)} value={formatBusinessDate(debt.dueDate)} />
+        <ContextTerm
+          label={englishLabel(businessLabels.financial.dueDate)}
+          value={formatBusinessDate(debt.dueDate)}
+        />
       )}
     </dl>
   </div>
