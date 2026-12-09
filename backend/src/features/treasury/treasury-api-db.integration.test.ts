@@ -52,6 +52,26 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     expect((await post(`/expenses/${created.body.data.id}/reverse`, { reason: 'Correct the bill' })).status).toBe(200);
   });
 
+  it('keeps owner withdrawals and capital admin-only over HTTP, in both the category list and recording', async () => {
+    const kinds = (rows: Array<{ kind: string }>) => new Set(rows.map(row => row.kind));
+    const adminList = await get('/expense-categories'), accountantList = await get('/expense-categories', f.accountant);
+    expect([adminList.status, accountantList.status]).toEqual([200, 200]);
+    expect(kinds(adminList.body.data)).toEqual(new Set(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']));
+    expect(kinds(accountantList.body.data)).toEqual(new Set(['EXPENSE']));
+    for (const seedKey of ['owner_withdrawal', 'capital_in']) {
+      const category = await f.db.expenseCategory.findUniqueOrThrow({ where: { seedKey } });
+      const refused = await post('/expenses', { categoryId: category.id, boxId: accountantBox, currency: 'USD', amount: '10',
+        businessDate: today(), note: 'Synthetic owner money', requestId: randomUUID() }, f.accountant);
+      expect(refused.status).toBe(403);
+      expect(refused.body.error.message).toMatch(/Only an admin may record owner withdrawals or capital/);
+    }
+    expect(await f.db.expense.count({ where: { createdById: f.accountant.id } })).toBe(0);
+    const power = await f.db.expenseCategory.findUniqueOrThrow({ where: { seedKey: 'power' } });
+    const ordinary = await post('/expenses', { categoryId: power.id, boxId: accountantBox, currency: 'USD', amount: '10',
+      businessDate: today(), note: 'Synthetic generator fuel', requestId: randomUUID() }, f.accountant);
+    expect(ordinary.status, JSON.stringify(ordinary.body)).toBe(201);
+  });
+
   it.each(['employee', 'accountant'] as const)('limits %s reads to own custody and refuses guessed boxes, vouchers and shortages', async role => {
     const user = f[role], own = role === 'employee' ? employeeBox : accountantBox, other = role === 'employee' ? accountantBox : employeeBox;
     const list = await get('/boxes', user);

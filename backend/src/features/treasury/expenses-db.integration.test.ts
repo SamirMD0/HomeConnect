@@ -4,7 +4,7 @@ import { treasuryDbEnabled, treasuryFixture, type TreasuryFixture } from '../../
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { todayInBusinessTimezone } from '../financial/domain/business-date';
 import { TreasuryService } from './treasury.service';
-import { recordExpense, reverseExpense, saveExpenseCategory, listExpenses } from './expenses';
+import { recordExpense, reverseExpense, saveExpenseCategory, listExpenseCategories, listExpenses } from './expenses';
 
 describe.runIf(treasuryDbEnabled)('expenses and owner cash movements', () => {
   let f: TreasuryFixture;
@@ -55,6 +55,44 @@ describe.runIf(treasuryDbEnabled)('expenses and owner cash movements', () => {
     expect((await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceId: capital.id, sourceType: 'EXPENSE' } })).type).toBe('RECEIPT');
     expect((await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceId: withdrawal.id, sourceType: 'EXPENSE' } })).type).toBe('PAYMENT');
     expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: f.cashUsd.id } })).balance.toFixed(2)).toBe('1000.00');
+  });
+
+  it('refuses owner withdrawals and capital from an accountant without writing anything, and keeps ordinary expenses', async () => {
+    const receipt = await runFinancialTransaction(tx => TreasuryService.receive(tx, { branchId: f.branch.id, userId: f.accountant.id,
+      amount: '150', currency: 'USD', exchangeRate: '1', businessDate: todayInBusinessTimezone(), method: 'CASH', sourceType: 'TEST_FUNDS', sourceId: randomUUID() }));
+    const custody = receipt.toBoxId!;
+    const vouchersBefore = await f.db.treasuryVoucher.count({ where: { sourceType: 'EXPENSE' } });
+    for (const seedKey of ['owner_withdrawal', 'capital_in']) {
+      const input = { ...await command(seedKey), userId: f.accountant.id, boxId: custody };
+      await expect(runFinancialTransaction(tx => recordExpense(tx, input))).rejects.toMatchObject({
+        code: 'FORBIDDEN', message: expect.stringMatching(/Only an admin may record owner withdrawals or capital.*المدير/) });
+    }
+    expect(await f.db.expense.count({ where: { createdById: f.accountant.id } })).toBe(0);
+    expect(await f.db.treasuryVoucher.count({ where: { sourceType: 'EXPENSE' } })).toBe(vouchersBefore);
+    expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: custody } })).balance.toFixed(2)).toBe('150.00');
+    // The service layer refuses too, even if a caller bypasses recordExpense.
+    await expect(runFinancialTransaction(tx => TreasuryService.expenseMovement(tx, { branchId: f.branch.id, userId: f.accountant.id, boxId: custody,
+      sourceType: 'EXPENSE', sourceId: randomUUID(), amount: '10', currency: 'USD', exchangeRate: '1', businessDate: todayInBusinessTimezone(),
+      reason: 'Bypass attempt', capital: false, categoryKind: 'OWNER_WITHDRAWAL' }))).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(runFinancialTransaction(tx => TreasuryService.expenseMovement(tx, { branchId: f.branch.id, userId: f.accountant.id, boxId: custody,
+      sourceType: 'EXPENSE', sourceId: randomUUID(), amount: '10', currency: 'USD', exchangeRate: '1', businessDate: todayInBusinessTimezone(),
+      reason: 'Bypass attempt', capital: true }))).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(await f.db.treasuryVoucher.count({ where: { sourceType: 'EXPENSE' } })).toBe(vouchersBefore);
+    const ordinary = await runFinancialTransaction(async tx => recordExpense(tx, { ...await command('power'), userId: f.accountant.id, boxId: custody }));
+    expect(ordinary.categoryKind).toBe('EXPENSE');
+    expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: custody } })).balance.toFixed(2)).toBe('50.00');
+  });
+
+  it('lists only active ordinary expense categories to accountants and every category to admins', async () => {
+    await runFinancialTransaction(tx => saveExpenseCategory(tx, { userId: f.admin.id, nameEn: 'Synthetic retired', nameAr: 'فئة متوقفة', kind: 'EXPENSE', isActive: false }));
+    const admin = await runFinancialTransaction(tx => listExpenseCategories(tx, f.admin.id, f.scope));
+    const accountant = await runFinancialTransaction(tx => listExpenseCategories(tx, f.accountant.id, f.scope));
+    expect(new Set(admin.map(row => row.kind))).toEqual(new Set(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']));
+    expect(admin.some(row => !row.isActive)).toBe(true);
+    expect(accountant.length).toBeGreaterThan(0);
+    expect(accountant.every(row => row.kind === 'EXPENSE' && row.isActive)).toBe(true);
+    expect(accountant.length).toBe(admin.filter(row => row.kind === 'EXPENSE' && row.isActive).length);
+    await expect(runFinancialTransaction(tx => listExpenseCategories(tx, f.employee.id, f.scope))).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('restricts category edits and expense reads to current roles and branch scope', async () => {

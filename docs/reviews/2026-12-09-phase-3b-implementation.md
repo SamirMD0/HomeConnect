@@ -79,6 +79,7 @@ Reconciliation and security evidence also includes `treasury-extras-db.integrati
 - Cheque-funded advances can be applied before clearing. Bounce voids applications and restores the debts. Cash refund requires clearing.
 - Supplier valuation uses a weighted opening book rate **per currency**. A reduction consumes only that currency's book value; zero native balance has zero USD value. Excess supplier credit uses its own saved rate.
 - Management sales and COGS reuse the existing **ex-VAT saved-cost profit** definition. Owner capital/withdrawals are shown below profit; shortage write-offs create no second cash movement.
+- Owner withdrawals and capital are admin-only (owner review fix, 09/12/2026). The server refuses any non-admin in `recordExpense` and again in `TreasuryService.expenseMovement`, accountants' category lists show only active EXPENSE categories, and the desktop form hides owner-money categories from them. Accountants still record ordinary expenses from their own custody, dated today.
 - The new management report remains PC-only, consistent with the instruction that the phone adds only advance held. Relays receive new held fields only after explicitly declaring support.
 
 ## Verification

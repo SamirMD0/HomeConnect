@@ -4,12 +4,22 @@ import { describe, expect, it } from 'vitest';
 import { BoxSelect } from './ExtrasUI';
 import { ChequeList } from './ChequesPage';
 import { ExchangeDetail } from './CurrencyExchangesPage';
-import { ExpenseList } from './ExpensesPage';
+import { ExpenseList, recordableCategories } from './ExpensesPage';
 import { HeldFunds } from './NativeBalances';
 import type { CashBox } from './types';
-import type { ChequeRecord, CurrencyExchangeRecord, ExpenseRecord } from './extras-types';
+import type { ChequeRecord, CurrencyExchangeRecord, ExpenseCategory, ExpenseRecord } from './extras-types';
 const render = (node: React.ReactNode) => renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
 describe('treasury extra screens', () => {
+  it('never offers owner withdrawals or capital to accountants in the expense form', () => {
+    const categories = [
+      { id: 'rent', nameEn: 'Rent', nameAr: 'إيجار', kind: 'EXPENSE', isActive: true },
+      { id: 'old', nameEn: 'Old', nameAr: 'قديم', kind: 'EXPENSE', isActive: false },
+      { id: 'draw', nameEn: 'Owner withdrawal', nameAr: 'سحب المالك', kind: 'OWNER_WITHDRAWAL', isActive: true },
+      { id: 'capital', nameEn: 'Capital added', nameAr: 'رأس مال', kind: 'CAPITAL_IN', isActive: true },
+    ] as ExpenseCategory[];
+    expect(recordableCategories(categories, false).map((row) => row.id)).toEqual(['rent']);
+    expect(recordableCategories(categories, true).map((row) => row.id)).toEqual(['rent', 'draw', 'capital']);
+  });
   it('excludes wallets and other currencies from ordinary money choices', () => {
     const boxes = [
       {

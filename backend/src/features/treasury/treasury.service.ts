@@ -1,7 +1,7 @@
 import { Currency, PaymentMethod, Prisma, type CashRefund, type Payment, type SupplierTransaction, type SupplierPaymentMethod } from '@prisma/client';
 import { AppError, AuthorizationError, ValidationError } from '../../lib/errors';
 import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, type TreasurySource, type TreasuryMovement } from './treasury-posting';
-import { ADMIN_CUSTODY_CASH_MESSAGE, staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
+import { ADMIN_CUSTODY_CASH_MESSAGE, assertExpenseKindAllowed, staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
 import { prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { adjustBox, decideTransfer, finalizePendingTransfer, openBox, transfer } from './treasury-operations';
 import { treasuryFingerprint } from './treasury-posting';
@@ -44,11 +44,14 @@ export class TreasuryService {
     const baseUsd = shortage.currency === 'USD' ? shortage.amount : shortage.amount.div(rate).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
     return tx.staffShortageWriteOff.create({ data: { shortageId: shortage.id, branchId: shortage.branchId, businessDate: date, exchangeRate: rate, baseUsd, reason, createdById: input.userId } });
   }
-  static async expenseMovement(tx: TreasuryTx, input: TreasuryMovement & { boxId: string; capital: boolean }) {
+  static async expenseMovement(tx: TreasuryTx, input: TreasuryMovement & { boxId: string; capital: boolean;
+    categoryKind?: 'EXPENSE' | 'OWNER_WITHDRAWAL' | 'CAPITAL_IN' }) {
     const actor = await treasuryActor(tx, input.userId, input.branchId);
     const box = await activeBox(tx, input.boxId, input.branchId, input.currency);
     if (actor.role === 'ADMIN') await treasuryAdmin(tx, actor.id, 'RECORD_EXPENSE', input.sourceId);
     else {
+      // Second layer: recordExpense already refuses owner-money categories for staff.
+      assertExpenseKindAllowed(actor.role, input.capital ? 'CAPITAL_IN' : input.categoryKind ?? 'EXPENSE');
       if (actor.role !== 'ACCOUNTANT' || box.kind !== 'CUSTODY' || box.ownerUserId !== actor.id) throw new AuthorizationError('Accountants record expenses only from their own custody');
       staffPaymentDate(actor, input.businessDate);
     }

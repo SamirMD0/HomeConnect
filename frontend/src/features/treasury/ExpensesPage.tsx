@@ -331,6 +331,10 @@ export function ExpenseList({
     </div>
   );
 }
+/** Owner withdrawals and capital are admin-only; accountants record shop expenses only. */
+export function recordableCategories(categories: ExpenseCategory[], admin: boolean) {
+  return categories.filter((row) => row.isActive && (admin || row.kind === 'EXPENSE'));
+}
 function ExpenseDialog({
   categories,
   boxes,
@@ -374,7 +378,11 @@ function ExpenseDialog({
       onClose={() => {
         if (!mutation.isPending) onClose();
       }}
-      title="Record expense or owner movement / تسجيل مصروف أو حركة للمالك"
+      title={
+        context.admin
+          ? 'Record expense or owner movement / تسجيل مصروف أو حركة للمالك'
+          : 'Record expense / تسجيل مصروف'
+      }
       size="lg"
     >
       <form onSubmit={submit} className="space-y-4">
@@ -382,13 +390,11 @@ function ExpenseDialog({
           <Field label="Category / الفئة">
             <select name="categoryId" required className={fieldClass} defaultValue="">
               <option value="">Choose / اختر</option>
-              {categories
-                .filter((row) => row.isActive)
-                .map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.nameEn} / {row.nameAr}
-                  </option>
-                ))}
+              {recordableCategories(categories, context.admin).map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.nameEn} / {row.nameAr}
+                </option>
+              ))}
             </select>
           </Field>
           <Field label="Business date / التاريخ">

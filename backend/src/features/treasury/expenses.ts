@@ -4,7 +4,7 @@ import type { BranchScope } from '../branches/branch-scope';
 import { businessDateToPrisma, parseBusinessDate } from '../financial/domain/business-date';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
 import { treasuryAmount, treasuryBaseUsd } from './treasury-money';
-import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
+import { assertExpenseKindAllowed, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 import { treasuryFingerprint } from './treasury-posting';
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
@@ -17,6 +17,9 @@ export interface ExpenseCommand {
 export async function recordExpense(tx: TreasuryTx, input: ExpenseCommand) {
   const actor = await treasuryActor(tx, input.userId, input.branchId);
   if (!['ADMIN', 'ACCOUNTANT'].includes(actor.role)) throw new AuthorizationError('Only an admin or accountant may record an expense');
+  const category = await tx.expenseCategory.findUnique({ where: { id: input.categoryId } });
+  if (!category?.isActive) throw new ValidationError('Choose an active expense category');
+  assertExpenseKindAllowed(actor.role, category.kind);
   const date = parseBusinessDate(input.businessDate);
   const amount = treasuryAmount(input.amount, input.currency);
   if (amount.lte(0)) throw new ValidationError('Expense amount must be positive');
@@ -29,8 +32,6 @@ export async function recordExpense(tx: TreasuryTx, input: ExpenseCommand) {
     if (previous.requestFingerprint !== fingerprint) throw new AppError('This expense request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
     return previous;
   }
-  const category = await tx.expenseCategory.findUnique({ where: { id: input.categoryId } });
-  if (!category?.isActive) throw new ValidationError('Choose an active expense category');
   const exchangeRate = await ExchangeRatesService.snapshotFor(input.currency, businessDateToPrisma(date), tx);
   const expense = await tx.expense.create({ data: { branchId: input.branchId, categoryId: category.id, categoryKind: category.kind,
     businessDate: businessDateToPrisma(date), amount, currency: input.currency, exchangeRate, baseUsd: treasuryBaseUsd(amount, input.currency, exchangeRate),
@@ -38,7 +39,7 @@ export async function recordExpense(tx: TreasuryTx, input: ExpenseCommand) {
     requestFingerprint: fingerprint, createdById: actor.id } });
   await TreasuryService.expenseMovement(tx, { branchId: input.branchId, userId: actor.id, boxId: input.boxId,
     sourceType: 'EXPENSE', sourceId: expense.id, amount, currency: expense.currency, exchangeRate, baseUsd: expense.baseUsd,
-    businessDate: date, reason: note, capital: category.kind === 'CAPITAL_IN' });
+    businessDate: date, reason: note, capital: category.kind === 'CAPITAL_IN', categoryKind: category.kind });
   return expense;
 }
 
@@ -62,7 +63,8 @@ export async function reverseExpense(tx: TreasuryTx, input: { branchId: string; 
 export async function listExpenseCategories(tx: TreasuryTx, userId: string, scope: BranchScope) {
   const { actor } = await treasuryReadContext(tx, userId, scope);
   if (!['ADMIN', 'ACCOUNTANT'].includes(actor.role)) throw new AuthorizationError();
-  return tx.expenseCategory.findMany({ where: actor.role === 'ADMIN' ? {} : { isActive: true }, orderBy: [{ kind: 'asc' }, { nameEn: 'asc' }] });
+  // Accountants see only active ordinary expense categories; owner-money kinds are admin-only.
+  return tx.expenseCategory.findMany({ where: actor.role === 'ADMIN' ? {} : { isActive: true, kind: 'EXPENSE' }, orderBy: [{ kind: 'asc' }, { nameEn: 'asc' }] });
 }
 
 export async function saveExpenseCategory(tx: TreasuryTx, input: { userId: string; id?: string; nameEn?: string; nameAr?: string; kind?: ExpenseCategoryKind; isActive?: boolean }) {
