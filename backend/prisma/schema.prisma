@@ -3232,6 +3232,7 @@ model JournalEntry {
 }
 
 model JournalLine {
+  position Int @default(0)
   id String @id @default(uuid()) @db.Uuid
   entryId String @db.Uuid
   entry JournalEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)

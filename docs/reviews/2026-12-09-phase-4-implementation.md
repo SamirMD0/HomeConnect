@@ -20,4 +20,16 @@ Status: implementation in progress. The owner approved continuing Steps 2–11 i
 - Green targeted check: **4 files, 173 passed, 0 failed, 0 skipped**, comprising chart seed, accounting SQL migration, accounting database invariants and SQL safety scanner tests. The migration was applied using the in-app `planApply` statement plan inside one SERIALIZABLE transaction in disposable postgres:16.
 - Prisma validation passed. Backend type check and final staged diff check are recorded at the checkpoint commit after completion.
 
-Steps 3–11 remain pending. Final full-suite totals, final gate evidence and the complete commit list will be recorded here as work proceeds.
+Step 2 commit: `915cb961`. Backend type check passed with no errors.
+
+## Step 3 — posting engine
+
+- Immutable saved events and source revision cursors; capture also while OFF. Capture-key replays preserve the original event and refuse different monetary effects.
+- Exact Decimal checks, USD balance enforcement and approved FX rounding up to USD 0.05; manual journals receive no automatic rounding. Positive native/zero-USD amounts remain represented.
+- Shop-wide annual JV sequence; replay allocates no extra number. Corrections append the old entry's exact reversal and the replacement; previously absorbed opening sources receive a forward-dated baseline reversal/replacement delta.
+- Posting date checks/locks the source period, then selects the earliest later OPEN month when closed; periods are created on demand. Pre-start originals are opening-absorbed.
+- Per-product cumulative cent arithmetic is covered over 200 fractional effects; source/inventory integration remains Step 6.
+- Targeted engine/schema/money check: **3 files, 23 passed, 0 failed, 0 skipped**. This includes real transaction rollback of a business source on accounting failure, closed-month reversal, frozen capture mappings and a one-LBP zero-cent receipt. SQL scanner is rerun for the additional line-order migration before the checkpoint commit.
+- Backend type check passed before the final capture-conflict guard, whose types and behavior are exercised by the following checkpoint verification.
+
+Steps 4–11 remain pending. Final full-suite totals, final gate evidence and the complete commit list will be recorded here as work proceeds.
