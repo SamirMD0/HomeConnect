@@ -1,0 +1,3439 @@
+{
+  "accounts": [
+    {
+      "nameAr": "رأس المال المكتتب به (غير مستحق)",
+      "accountType": "equity",
+      "code": "101101",
+      "nameEn": "Subscribed capital (uncalled)"
+    },
+    {
+      "nameAr": "رأس المال المكتتب به (المستحق والمدفوع)",
+      "accountType": "equity",
+      "code": "101201",
+      "nameEn": "Subscribed capital (called and paid)"
+    },
+    {
+      "nameAr": "رأس المال المكتتب به (المستحق والمدفوع)",
+      "accountType": "equity",
+      "code": "101301",
+      "nameEn": "Subscribed capital (called and paid up)"
+    },
+    {
+      "nameAr": "الأرباح المحتجزة",
+      "accountType": "equity",
+      "code": "101401",
+      "nameEn": "Retained Earnings"
+    },
+    {
+      "nameAr": "الآرباح / الخسائر غير الموزعة",
+      "accountType": "equity_unaffected",
+      "code": "101402",
+      "nameEn": "Undistributed Profits/Losses"
+    },
+    {
+      "nameAr": "أقساط الأسهم",
+      "accountType": "equity",
+      "code": "102101",
+      "nameEn": "Issue premiums"
+    },
+    {
+      "nameAr": "أقساط الاندماج",
+      "accountType": "equity",
+      "code": "102201",
+      "nameEn": "Merger premiums"
+    },
+    {
+      "nameAr": "أقساط المساهمة",
+      "accountType": "equity",
+      "code": "102301",
+      "nameEn": "Contribution premiums"
+    },
+    {
+      "nameAr": "قسط تحويل السندات",
+      "accountType": "equity",
+      "code": "102401",
+      "nameEn": "Premium for conversion of debenture"
+    },
+    {
+      "nameAr": "فروق إعادة تقييم الأصول الثابتة",
+      "accountType": "equity",
+      "code": "103101",
+      "nameEn": "Revaluation variances of fixed assets"
+    },
+    {
+      "nameAr": "فروق إعادة التقييم",
+      "accountType": "equity",
+      "code": "103501",
+      "nameEn": "Revaluation variances"
+    },
+    {
+      "nameAr": "الاحتياطي القانوني",
+      "accountType": "equity",
+      "code": "111001",
+      "nameEn": "Legal reserve"
+    },
+    {
+      "nameAr": "قانوني",
+      "accountType": "equity",
+      "code": "112001",
+      "nameEn": "Statutory"
+    },
+    {
+      "nameAr": "الاحتياطي الاختياري",
+      "accountType": "equity",
+      "code": "119001",
+      "nameEn": "Optional reserve"
+    },
+    {
+      "nameAr": "الاحتياطي القانوني",
+      "accountType": "equity",
+      "code": "119002",
+      "nameEn": "Statutory reserve"
+    },
+    {
+      "nameAr": "الأرباح المرحّلة",
+      "accountType": "equity",
+      "code": "121001",
+      "nameEn": "Profit brought forward"
+    },
+    {
+      "nameAr": "الخسائر المرحلة",
+      "accountType": "equity",
+      "code": "125001",
+      "nameEn": "Losses brought forward"
+    },
+    {
+      "nameAr": "نتيجة أرباح الفترة",
+      "accountType": "equity",
+      "code": "138001",
+      "nameEn": "Result of period Profit"
+    },
+    {
+      "nameAr": "نتيجة أرباح الفترة",
+      "accountType": "equity",
+      "code": "138101",
+      "nameEn": "Result of period Profit"
+    },
+    {
+      "nameAr": "نتيجة خسائر الفترة",
+      "accountType": "equity",
+      "code": "139001",
+      "nameEn": "Result of period Loss"
+    },
+    {
+      "nameAr": "القروض والديون المتنوعة",
+      "accountType": "liability_non_current",
+      "code": "168001",
+      "nameEn": "Sundry loans & debts"
+    },
+    {
+      "nameAr": "الودائع والضمانات",
+      "accountType": "liability_non_current",
+      "code": "168002",
+      "nameEn": "Deposits & Guarantees"
+    },
+    {
+      "nameAr": "الشهرة",
+      "accountType": "asset_fixed",
+      "code": "211001",
+      "nameEn": "Goodwill"
+    },
+    {
+      "nameAr": "نفقات التأسيس",
+      "accountType": "asset_fixed",
+      "code": "212001",
+      "nameEn": "Establishment expenses"
+    },
+    {
+      "nameAr": "العلامات التجارية لتراخيص براءات الاختراع",
+      "accountType": "asset_fixed",
+      "code": "214001",
+      "nameEn": "Patents licenses trademarks"
+    },
+    {
+      "nameAr": "معدات النقل",
+      "accountType": "asset_fixed",
+      "code": "225101",
+      "nameEn": "Transportation equipment"
+    },
+    {
+      "nameAr": "معدات النقل",
+      "accountType": "asset_fixed",
+      "code": "225201",
+      "nameEn": "Transportation equipment"
+    },
+    {
+      "nameAr": "التركيب العام",
+      "accountType": "asset_fixed",
+      "code": "226101",
+      "nameEn": "General installation"
+    },
+    {
+      "nameAr": "المعدات المكتبية ومعدات الحواسيب",
+      "accountType": "asset_fixed",
+      "code": "226211",
+      "nameEn": "Office & computer equipment"
+    },
+    {
+      "nameAr": "معدات وبرامج الحاسوب",
+      "accountType": "asset_fixed",
+      "code": "226221",
+      "nameEn": "Computer equipment & programs"
+    },
+    {
+      "nameAr": "الأثاث",
+      "accountType": "asset_fixed",
+      "code": "226311",
+      "nameEn": "Furniture"
+    },
+    {
+      "nameAr": "السُلف والمدفوعات للاستثمارات الثابتة الملموسة",
+      "accountType": "asset_fixed",
+      "code": "228001",
+      "nameEn": "Advances & payments for tangible fixed investments"
+    },
+    {
+      "nameAr": "الأصول المالية الثابتة",
+      "accountType": "asset_non_current",
+      "code": "251001",
+      "nameEn": "Financial fixed assets"
+    },
+    {
+      "nameAr": "الأصول المالية الثابتة",
+      "accountType": "asset_non_current",
+      "code": "255001",
+      "nameEn": "Financial fixed assets"
+    },
+    {
+      "nameAr": "المستحقات الأخرى طويلة الأجل المحجوزة",
+      "accountType": "asset_non_current",
+      "code": "259001",
+      "nameEn": "Other blocked long term receivables"
+    },
+    {
+      "nameAr": "أعمال البناء",
+      "accountType": "asset_fixed",
+      "code": "282301",
+      "nameEn": "Constructions"
+    },
+    {
+      "nameAr": "التركيبات التقنية",
+      "accountType": "asset_fixed",
+      "code": "282401",
+      "nameEn": "Technical installations"
+    },
+    {
+      "nameAr": "معدات النقل السياحية",
+      "accountType": "asset_fixed",
+      "code": "282511",
+      "nameEn": "Transportation equipment touristic"
+    },
+    {
+      "nameAr": "معدات النقل",
+      "accountType": "asset_fixed",
+      "code": "282521",
+      "nameEn": "Transportation equipment"
+    },
+    {
+      "nameAr": "التركيبات العامة للأصول الثابتة الملموسة الأخرى",
+      "accountType": "asset_fixed",
+      "code": "282611",
+      "nameEn": "Other tangible fixed assets general installation"
+    },
+    {
+      "nameAr": "الأصول الثابتة الملموسة الأخرى معدات مكتبية",
+      "accountType": "asset_fixed",
+      "code": "282621",
+      "nameEn": "Other tangible fixed assets office equipment"
+    },
+    {
+      "nameAr": "الأصول الثابتة الملموسة الأخرى حاسوب",
+      "accountType": "asset_fixed",
+      "code": "282622",
+      "nameEn": "Other tangible fixed assets computer"
+    },
+    {
+      "nameAr": "الأصول الثابتة الملموسة الأخرى من الأضواء والأثاث",
+      "accountType": "asset_fixed",
+      "code": "282631",
+      "nameEn": "Other tangible fixed assets furniture & fixtures"
+    },
+    {
+      "nameAr": "حكم خسارة التقييم",
+      "accountType": "liability_current",
+      "code": "292101",
+      "nameEn": "Provision for valuation loss of"
+    },
+    {
+      "nameAr": "المخزون الافتتاحي للمخزون",
+      "accountType": "asset_current",
+      "code": "370001",
+      "nameEn": "Inventory opening stock"
+    },
+    {
+      "nameAr": "البضائع المستلمة التي لم تتم فوترتها",
+      "accountType": "liability_current",
+      "code": "370002",
+      "nameEn": "Goods Received not Billed"
+    },
+    {
+      "nameAr": "قيد التنفيذ",
+      "accountType": "asset_current",
+      "code": "370004",
+      "nameEn": "Work-in-Progress"
+    },
+    {
+      "nameAr": "فواتير الحسابات الدائنة",
+      "accountType": "liability_payable",
+      "code": "401101",
+      "nameEn": "Accounts payable invoices"
+    },
+    {
+      "nameAr": "مورّدو الأصول الثابتة",
+      "accountType": "liability_payable",
+      "code": "403101",
+      "nameEn": "Fixed assets suppliers"
+    },
+    {
+      "nameAr": "الإشعارات مستحقة الدفع",
+      "accountType": "liability_payable",
+      "code": "403501",
+      "nameEn": "Notes payables"
+    },
+    {
+      "nameAr": "الفواتير العادية التي يتم إصدارها للعملاء داخل الدولة",
+      "accountType": "asset_receivable",
+      "code": "411111",
+      "nameEn": "Invoices ordinary local clients"
+    },
+    {
+      "nameAr": "الفواتير العادية التي يتم إصدارها للعملاء خارج الدولة",
+      "accountType": "asset_receivable",
+      "code": "411112",
+      "nameEn": "Invoices ordinary export clients"
+    },
+    {
+      "nameAr": "العملاء المترددون",
+      "accountType": "asset_receivable",
+      "code": "411501",
+      "nameEn": "Doubtful clients"
+    },
+    {
+      "nameAr": "الإشعارات مستحقة القبض من العملاء داخل الدولة",
+      "accountType": "asset_receivable",
+      "code": "413001",
+      "nameEn": "Notes receivable local clients"
+    },
+    {
+      "nameAr": "الإشعارات مستحقة القبض من العملاء خارج الدولة",
+      "accountType": "asset_receivable",
+      "code": "413002",
+      "nameEn": "Notes receivable export clients"
+    },
+    {
+      "nameAr": "الحسابات المستحقة القبض (نقاط البيع)",
+      "accountType": "asset_receivable",
+      "code": "413003",
+      "nameEn": "Accounts Receivable (PoS)"
+    },
+    {
+      "nameAr": "الإشعارات مستحقة القبض",
+      "accountType": "asset_receivable",
+      "code": "413004",
+      "nameEn": "Notes receivable"
+    },
+    {
+      "nameAr": "المبالغ المدفوعة مقدماً للعمل الذي لم تتم فوترته للعملاء داخل الدولة",
+      "accountType": "asset_receivable",
+      "code": "415001",
+      "nameEn": "Advances for works unbilled local clients"
+    },
+    {
+      "nameAr": "المبالغ المدفوعة مقدماً للعمل الذي لم تتم فوترته للعملاء خارج الدولة",
+      "accountType": "asset_receivable",
+      "code": "415002",
+      "nameEn": "Advances for works unbilled export clients"
+    },
+    {
+      "nameAr": "المبالخ المدفوعة مقدماً والمدفوعات لطلبات العملاء المحليين",
+      "accountType": "asset_receivable",
+      "code": "419101",
+      "nameEn": "Advances & payments for orders local clients"
+    },
+    {
+      "nameAr": "المدفوعات المقدمة ومدفوعات عملاء طلبات التصدير",
+      "accountType": "asset_receivable",
+      "code": "419102",
+      "nameEn": "Advances & payments for orders export clients"
+    },
+    {
+      "nameAr": "بسبب العاملين",
+      "accountType": "liability_payable",
+      "code": "421101",
+      "nameEn": "Due to personnel"
+    },
+    {
+      "nameAr": "الحسابات الشخصية المستحقة القبض",
+      "accountType": "asset_receivable",
+      "code": "428001",
+      "nameEn": "Personals accounts receivable"
+    },
+    {
+      "nameAr": "الصندوق الوطني للضمان الاجتماعي (NSSF) المستحق الدفع - المخصصات العائلية",
+      "accountType": "liability_payable",
+      "code": "431101",
+      "nameEn": "NSSF payable - family allowances"
+    },
+    {
+      "nameAr": "الصندوق الوطني للضمان الاجتماعي (NSSF) المستحق الدفع - إعانة المرض والأمومة",
+      "accountType": "liability_payable",
+      "code": "431102",
+      "nameEn": "NSSF payable - sickness & motherhood allowance"
+    },
+    {
+      "nameAr": "الصندوق الوطني للضمان الاجتماعي (NSSF) المستحق الدفع - تعويض نهاية الخدمة",
+      "accountType": "liability_payable",
+      "code": "431103",
+      "nameEn": "NSSF Payable - end of service indemnity"
+    },
+    {
+      "nameAr": "الصندوق الوطني للضمان الاجتماعي (NSSF) - الحسابات المستحقة القبض من صندوق الضمان الاجتماعي",
+      "accountType": "asset_receivable",
+      "code": "438001",
+      "nameEn": "NSSF - accounts receivable from social security fund"
+    },
+    {
+      "nameAr": "الضريبة المستحقة على المرتبات",
+      "accountType": "liability_current",
+      "code": "441101",
+      "nameEn": "Taxes due on salaries"
+    },
+    {
+      "nameAr": "الضريبة المستحقة على مرتبات الموظفين المؤقتين",
+      "accountType": "liability_current",
+      "code": "441102",
+      "nameEn": "Taxes due on salaries temporary employees"
+    },
+    {
+      "nameAr": "الضرائب المستحقة (التشغيلية) باستثناء الضرائب على الأرباح",
+      "accountType": "liability_current",
+      "code": "441111",
+      "nameEn": "Taxes due (operational) excluding on profit"
+    },
+    {
+      "nameAr": "الضرائب المستحقة على مشتريات غير المقيمين 2.25%",
+      "accountType": "liability_current",
+      "code": "441121",
+      "nameEn": "Taxes due non-resident purchases 2.25%"
+    },
+    {
+      "nameAr": "الضرائب المستحقة على خدمات غير المقيمين 7.50%",
+      "accountType": "liability_current",
+      "code": "441122",
+      "nameEn": "Taxes due non-resident services 7.50%"
+    },
+    {
+      "nameAr": "ضرائب الإيرادات",
+      "accountType": "liability_current",
+      "code": "443101",
+      "nameEn": "Taxes on profit"
+    },
+    {
+      "nameAr": "تحسين ضرائب الأرباح أو التخلص من الأصول الثابتة",
+      "accountType": "liability_current",
+      "code": "443201",
+      "nameEn": "Taxes on profit improvement or disposal of fixed assets"
+    },
+    {
+      "nameAr": "المؤسسات الحكومية والمؤسسات العامة - حسابات أخرى مستحقة الدفع",
+      "accountType": "liability_payable",
+      "code": "445001",
+      "nameEn": "Government & public institutions - other account payable"
+    },
+    {
+      "nameAr": "الضريبة على الاستهلاك ( الفنادق والاستراحات)",
+      "accountType": "liability_current",
+      "code": "445011",
+      "nameEn": "Tax on consummation (hotel & rest)"
+    },
+    {
+      "nameAr": "المؤسسات الحكومية والعامة - المدينون",
+      "accountType": "asset_receivable",
+      "code": "449011",
+      "nameEn": "Government & public institutions - debtors"
+    },
+    {
+      "nameAr": "الشركاء - الشركات الرئيسية Dr.",
+      "accountType": "asset_current",
+      "code": "451111",
+      "nameEn": "Partners - mother companies Dr."
+    },
+    {
+      "nameAr": "الشركاء - الشركة الفرعية Dr.",
+      "accountType": "asset_current",
+      "code": "451121",
+      "nameEn": "Partners - subsidiary Company Dr."
+    },
+    {
+      "nameAr": "الشركاء - الشركات التابعة Dr.",
+      "accountType": "asset_current",
+      "code": "451131",
+      "nameEn": "Partners - affiliated companies Dr."
+    },
+    {
+      "nameAr": "الشركاء - الشركات المتعددة المجموعات Dr.",
+      "accountType": "asset_current",
+      "code": "451141",
+      "nameEn": "Partners - multi-group companies Dr."
+    },
+    {
+      "nameAr": "الشركاء - الشركات الرئيسية Cr.",
+      "accountType": "liability_current",
+      "code": "451211",
+      "nameEn": "Partners - mother companies Cr."
+    },
+    {
+      "nameAr": "الشركاء - الشركات الفرعية Cr.",
+      "accountType": "liability_current",
+      "code": "451221",
+      "nameEn": "Partners - subsidiary company Cr."
+    },
+    {
+      "nameAr": "الشركاء - الشركات التابعة Cr.",
+      "accountType": "liability_current",
+      "code": "451231",
+      "nameEn": "Partners - affiliated companies Cr."
+    },
+    {
+      "nameAr": "الشركاء - الشركات متعددة المجموعات Cr.",
+      "accountType": "liability_current",
+      "code": "451241",
+      "nameEn": "Partners - multi-group companies Cr."
+    },
+    {
+      "nameAr": "رصيد الشركاء Dr.",
+      "accountType": "asset_current",
+      "code": "451511",
+      "nameEn": "Partners balance Dr."
+    },
+    {
+      "nameAr": "رصيد الشركاء Cr.",
+      "accountType": "liability_current",
+      "code": "451521",
+      "nameEn": "Partners balance Cr."
+    },
+    {
+      "nameAr": "شركات الشركاء التابعة، د.",
+      "accountType": "asset_current",
+      "code": "451531",
+      "nameEn": "Partners affiliated companies Dr."
+    },
+    {
+      "nameAr": "الشركاء - الشركات متعددة المجموعات Dr.",
+      "accountType": "asset_current",
+      "code": "451541",
+      "nameEn": "Partners - multi-group companies Dr."
+    },
+    {
+      "nameAr": "الشركاء - العمليات المشتركة Dr.",
+      "accountType": "asset_current",
+      "code": "451581",
+      "nameEn": "Partners - joined operations Dr."
+    },
+    {
+      "nameAr": "توزيعات الأرباح مستحقة الدفع على الأرباح",
+      "accountType": "liability_current",
+      "code": "453001",
+      "nameEn": "Dividends payable on profit"
+    },
+    {
+      "nameAr": "مستحقات ومساهمات الشركاء الآخرين",
+      "accountType": "liability_payable",
+      "code": "455111",
+      "nameEn": "Other partners payables & contributions"
+    },
+    {
+      "nameAr": "الحسابات التشغيلية المتنوعة مستحقة الدفع",
+      "accountType": "liability_payable",
+      "code": "461901",
+      "nameEn": "Miscellaneous operating accounts payable"
+    },
+    {
+      "nameAr": "مدفوعات متنوعة أخرى غير التشغيلية",
+      "accountType": "liability_payable",
+      "code": "465091",
+      "nameEn": "other misc payables non operating"
+    },
+    {
+      "nameAr": "رسوم مؤجلة على مدى سنوات عديدة قبل التشغيل",
+      "accountType": "asset_non_current",
+      "code": "471101",
+      "nameEn": "Deferred charges over many years pre-operation expenses"
+    },
+    {
+      "nameAr": "الرسوم المؤجلة على مدى سنوات عديدة والعديد من الإصلاحات للاستهلاك",
+      "accountType": "asset_non_current",
+      "code": "471201",
+      "nameEn": "Deferred charges over many years major repairs for amortization"
+    },
+    {
+      "nameAr": "النفقات المدفوعة مسبقاً",
+      "accountType": "asset_current",
+      "code": "472001",
+      "nameEn": "Prepaid expenses"
+    },
+    {
+      "nameAr": "النفقات المستحقة",
+      "accountType": "asset_current",
+      "code": "474001",
+      "nameEn": "Accrued expenses"
+    },
+    {
+      "nameAr": "فرق سعر الصرف - الالتزامات مستحقة القبض",
+      "accountType": "asset_current",
+      "code": "475011",
+      "nameEn": "Exchange difference - liabilities receivables"
+    },
+    {
+      "nameAr": "انخفاض في الحسابات الدائنة مستحقة الدفع",
+      "accountType": "asset_current",
+      "code": "475021",
+      "nameEn": "Decrease on accounts payables"
+    },
+    {
+      "nameAr": "التخصيص الدوري للنفقات",
+      "accountType": "liability_current",
+      "code": "481001",
+      "nameEn": "Periodical allocation of expenses"
+    },
+    {
+      "nameAr": "المصروفات النثرية",
+      "accountType": "asset_cash",
+      "code": "530002",
+      "nameEn": "Petty Cash"
+    },
+    {
+      "nameAr": "الحساب البنكي المعلق",
+      "accountType": "asset_current",
+      "code": "540002",
+      "nameEn": "Bank Suspense Account"
+    },
+    {
+      "nameAr": "الإيصالات المستحقة",
+      "accountType": "asset_current",
+      "code": "540003",
+      "nameEn": "Outstanding Receipts"
+    },
+    {
+      "nameAr": "المدفوعات المستحقة",
+      "accountType": "asset_current",
+      "code": "540004",
+      "nameEn": "Outstanding Payments"
+    },
+    {
+      "nameAr": "البطاقات الائتمانية",
+      "accountType": "liability_credit_card",
+      "code": "540005",
+      "nameEn": "Credit cards"
+    },
+    {
+      "nameAr": "السلع والخدمات من النوع A",
+      "accountType": "expense",
+      "code": "601101",
+      "nameEn": "Goods & Services Type A"
+    },
+    {
+      "nameAr": "مبيعات البضائع",
+      "accountType": "income",
+      "code": "701000",
+      "nameEn": "Sales of Merchandises"
+    },
+    {
+      "nameAr": "السلع والخدمات النوع A - ضريبة القيمة المضافة يتم دفعها من المصدر",
+      "accountType": "expense",
+      "code": "601102",
+      "nameEn": "Goods & Services Type A - VAT paid in source"
+    },
+    {
+      "nameAr": "السلع والخدمات من النوع B",
+      "accountType": "expense",
+      "code": "601121",
+      "nameEn": "Goods & Services Type B"
+    },
+    {
+      "nameAr": "السلع والخدمات من النوع B - ضريبة القيمة المضافة التي يتم دفعها في المصدر",
+      "accountType": "expense",
+      "code": "601122",
+      "nameEn": "Goods & Services Type B - VAT paid in source"
+    },
+    {
+      "nameAr": "حاويات المشتريات ومواد التعبئة والتغليف",
+      "accountType": "expense",
+      "code": "601201",
+      "nameEn": "Purchases containers & packing materials"
+    },
+    {
+      "nameAr": "المشتريات - الشحن والنقل",
+      "accountType": "expense",
+      "code": "601811",
+      "nameEn": "Purchases - freight & transportations"
+    },
+    {
+      "nameAr": "المشتريات - العمولات",
+      "accountType": "expense",
+      "code": "601821",
+      "nameEn": "Purchases - commissions"
+    },
+    {
+      "nameAr": "المشتريات - التأمين على الشحن",
+      "accountType": "expense",
+      "code": "601831",
+      "nameEn": "Purchases - insurance on freight"
+    },
+    {
+      "nameAr": "المشتريات - رسوم التخليص - المقاصة",
+      "accountType": "expense",
+      "code": "601841",
+      "nameEn": "Purchases - clearing charges"
+    },
+    {
+      "nameAr": "المشتريات - الرسوم الجمركية",
+      "accountType": "expense",
+      "code": "601851",
+      "nameEn": "Purchases - customs charges"
+    },
+    {
+      "nameAr": "الخصومات والبدلات المكتسبة من المشتريات",
+      "accountType": "expense",
+      "code": "601901",
+      "nameEn": "Discount & allowances earned purchases"
+    },
+    {
+      "nameAr": "بدلات الخصم على المشتريات المكتسبة - ضريبة القيمة المضافة التي يتم دفعها في المصدر",
+      "accountType": "expense",
+      "code": "601902",
+      "nameEn": "Discount allowances earned purchases - VAT paid in source"
+    },
+    {
+      "nameAr": "المخزون الافتتاحي",
+      "accountType": "expense",
+      "code": "605101",
+      "nameEn": "Opening stock"
+    },
+    {
+      "nameAr": "المخزون الختامي",
+      "accountType": "expense",
+      "code": "605201",
+      "nameEn": "Closing stock"
+    },
+    {
+      "nameAr": "مشتريات المواد الخام A",
+      "accountType": "expense",
+      "code": "611111",
+      "nameEn": "Purchases raw materials A"
+    },
+    {
+      "nameAr": "مشتريات المواد الخام B",
+      "accountType": "expense",
+      "code": "611121",
+      "nameEn": "Purchases raw materials B"
+    },
+    {
+      "nameAr": "مشتريات الوقود والغاز والمواد الاستهلاكية",
+      "accountType": "expense",
+      "code": "611211",
+      "nameEn": "Purchases consumables fuel & gas"
+    },
+    {
+      "nameAr": "مشتريات الوقود والغاز والمواد الاستهلاكية",
+      "accountType": "expense",
+      "code": "611221",
+      "nameEn": "Purchases consumables maintenance products"
+    },
+    {
+      "nameAr": "مشتريات الورشة ولوازم المصنع",
+      "accountType": "expense",
+      "code": "611231",
+      "nameEn": "Purchases workshop & factory supplies"
+    },
+    {
+      "nameAr": "شراء لوازم المخازن",
+      "accountType": "expense",
+      "code": "611241",
+      "nameEn": "Purchases stores supplies"
+    },
+    {
+      "nameAr": "شراء حاويات لا يمكن إرجاعها",
+      "accountType": "expense",
+      "code": "611311",
+      "nameEn": "Purchase unreturnable containers"
+    },
+    {
+      "nameAr": "شراء حاويات يمكن إرجاعها",
+      "accountType": "expense",
+      "code": "611321",
+      "nameEn": "Purchase returnable containers"
+    },
+    {
+      "nameAr": "شراء حاويات أخرى",
+      "accountType": "expense",
+      "code": "611331",
+      "nameEn": "Purchase other containers"
+    },
+    {
+      "nameAr": "الحساب المؤقت لتكلفة البضائع المباعة",
+      "accountType": "expense",
+      "code": "611701",
+      "nameEn": "Transitory account of cost of goods sold"
+    },
+    {
+      "nameAr": "المشتريات - الشحن والنقل",
+      "accountType": "expense",
+      "code": "611811",
+      "nameEn": "Purchases - freight & transportations"
+    },
+    {
+      "nameAr": "المشتريات - العمولات والسمسرة",
+      "accountType": "expense",
+      "code": "611821",
+      "nameEn": "Purchases - commissions & brokerage"
+    },
+    {
+      "nameAr": "المشتريات - التأمين على الشحن",
+      "accountType": "expense",
+      "code": "611831",
+      "nameEn": "Purchases - insurance on freight"
+    },
+    {
+      "nameAr": "المشتريات - رسوم التخليص - المقاصة",
+      "accountType": "expense",
+      "code": "611841",
+      "nameEn": "Purchases - clearing charges"
+    },
+    {
+      "nameAr": "المشتريات - الرسوم الجمركية",
+      "accountType": "expense",
+      "code": "611851",
+      "nameEn": "Purchases - customs charges"
+    },
+    {
+      "nameAr": "الخصم والبدلات المكتسبة على المشتريات",
+      "accountType": "expense",
+      "code": "611901",
+      "nameEn": "Discount & allowances earned on purchases"
+    },
+    {
+      "nameAr": "المواد الخام في المخزون الافتتاحي",
+      "accountType": "expense",
+      "code": "615101",
+      "nameEn": "Opening stock raw materials"
+    },
+    {
+      "nameAr": "المواد الخام في المخزون الختامي",
+      "accountType": "expense",
+      "code": "615201",
+      "nameEn": "Closing stock raw materials"
+    },
+    {
+      "nameAr": "المشتريات - التكاليف المتعلقة بالمتعاقد من الباطن A",
+      "accountType": "expense",
+      "code": "621101",
+      "nameEn": "Purchases - costs related to subcontractor A"
+    },
+    {
+      "nameAr": "المشتريات - التكاليف المتعلقة بالمتعاقد من الباطن B",
+      "accountType": "expense",
+      "code": "621201",
+      "nameEn": "Purchases - costs related to subcontractor B"
+    },
+    {
+      "nameAr": "خصومات وبدلات مشتريات المتعاقدين من الباطن A",
+      "accountType": "expense",
+      "code": "621911",
+      "nameEn": "Discounts & allowances purchases subcontractors A"
+    },
+    {
+      "nameAr": "خصومات وبدلات مشتريات المتعاقدين من الباطن B",
+      "accountType": "expense",
+      "code": "621921",
+      "nameEn": "Discounts & allowances purchases subcontractors B"
+    },
+    {
+      "nameAr": "تأجير المواد",
+      "accountType": "expense",
+      "code": "625011",
+      "nameEn": "Leasing on materials"
+    },
+    {
+      "nameAr": "تأجير العقارات",
+      "accountType": "expense",
+      "code": "625021",
+      "nameEn": "Leasing on property"
+    },
+    {
+      "nameAr": "العائدات",
+      "accountType": "expense",
+      "code": "625031",
+      "nameEn": "Royalties"
+    },
+    {
+      "nameAr": "التراخيص",
+      "accountType": "expense",
+      "code": "625041",
+      "nameEn": "Licenses"
+    },
+    {
+      "nameAr": "العلامات التجارية",
+      "accountType": "expense",
+      "code": "625061",
+      "nameEn": "Trademarks"
+    },
+    {
+      "nameAr": "المعرفة والأساليب",
+      "accountType": "expense",
+      "code": "625071",
+      "nameEn": "Knowhow & methods"
+    },
+    {
+      "nameAr": "القيم والحقوق المماثلة",
+      "accountType": "expense",
+      "code": "625081",
+      "nameEn": "Similar values & rights"
+    },
+    {
+      "nameAr": "النقل ونفقات المبيعات",
+      "accountType": "expense",
+      "code": "626111",
+      "nameEn": "Transportation & expenses on sales"
+    },
+    {
+      "nameAr": "نفقات المواصلات والتنقل",
+      "accountType": "expense",
+      "code": "626112",
+      "nameEn": "Transportation & commuting expenses"
+    },
+    {
+      "nameAr": "التنقل عن طريق وسائل النقل الجماعي",
+      "accountType": "expense",
+      "code": "626121",
+      "nameEn": "Collective transportation commuting"
+    },
+    {
+      "nameAr": "رسوم البريد والهاتف والاتصالات السلكية واللاسلكية",
+      "accountType": "expense",
+      "code": "626151",
+      "nameEn": "Postage, telephone & telecommunication"
+    },
+    {
+      "nameAr": "الصيانة والإصلاحات",
+      "accountType": "expense",
+      "code": "626200",
+      "nameEn": "Maintenance & repairs"
+    },
+    {
+      "nameAr": "صيانة وإصلاح معدات النقل",
+      "accountType": "expense",
+      "code": "626201",
+      "nameEn": "Maintenance & repairs of transportation equipment"
+    },
+    {
+      "nameAr": "الإيجار",
+      "accountType": "expense",
+      "code": "626310",
+      "nameEn": "Rent"
+    },
+    {
+      "nameAr": "رسوم المياه",
+      "accountType": "expense",
+      "code": "626330",
+      "nameEn": "Water fees"
+    },
+    {
+      "nameAr": "كهرباء الإضاءة - مواد المولدات والمواد القابلة للاحتراق",
+      "accountType": "expense",
+      "code": "626340",
+      "nameEn": "Lighting electricity - generator substances & combustibles"
+    },
+    {
+      "nameAr": "الرسوم العامة وتعويضات المباني",
+      "accountType": "expense",
+      "code": "626350",
+      "nameEn": "Common charges & building reparations"
+    },
+    {
+      "nameAr": "نفقات المباني الأخرى",
+      "accountType": "expense",
+      "code": "626390",
+      "nameEn": "Other building expenses"
+    },
+    {
+      "nameAr": "وسائل الترفيه والاستقبال",
+      "accountType": "expense",
+      "code": "626410",
+      "nameEn": "Entertainment & receptions"
+    },
+    {
+      "nameAr": "نفقات السفر (الفندق - الطعام والمشروبات - النقل)",
+      "accountType": "expense",
+      "code": "626420",
+      "nameEn": "Travel expenses (hotel - food & beverages - transport)"
+    },
+    {
+      "nameAr": "وجبات الموظفين (مطعم)",
+      "accountType": "expense",
+      "code": "626430",
+      "nameEn": "Personnel meals (restaurant)"
+    },
+    {
+      "nameAr": "نفقات ورسوم التمثيل",
+      "accountType": "expense",
+      "code": "626440",
+      "nameEn": "Representation expenses & charges"
+    },
+    {
+      "nameAr": "الموظفون المؤقتون",
+      "accountType": "expense",
+      "code": "626510",
+      "nameEn": "Temporary personnel"
+    },
+    {
+      "nameAr": "عمولة الوكيل",
+      "accountType": "expense",
+      "code": "626520",
+      "nameEn": "Agent's commission"
+    },
+    {
+      "nameAr": "الرسوم (محام - تدقيق حسابات - استشارات)",
+      "accountType": "expense",
+      "code": "626530",
+      "nameEn": "Fees (lawyer - audit - consulting)"
+    },
+    {
+      "nameAr": "رسوم التوظيف",
+      "accountType": "expense",
+      "code": "626540",
+      "nameEn": "Recruitment fees"
+    },
+    {
+      "nameAr": "التدريب والتطوير",
+      "accountType": "expense",
+      "code": "626610",
+      "nameEn": "Training & development"
+    },
+    {
+      "nameAr": "التوثيق",
+      "accountType": "expense",
+      "code": "626620",
+      "nameEn": "Documentation"
+    },
+    {
+      "nameAr": "الدراسات والأبحاث",
+      "accountType": "expense",
+      "code": "626700",
+      "nameEn": "Studies & research"
+    },
+    {
+      "nameAr": "التأمين",
+      "accountType": "expense",
+      "code": "626800",
+      "nameEn": "Insurance"
+    },
+    {
+      "nameAr": "نفقات الرعاية الطبية",
+      "accountType": "expense",
+      "code": "626910",
+      "nameEn": "Medical care expenses"
+    },
+    {
+      "nameAr": "الرسوم والمصروفات المالية (على الأوراق المالية والأوراق المالية)",
+      "accountType": "expense",
+      "code": "626920",
+      "nameEn": "Financial fees & expenses (on securities & notes)"
+    },
+    {
+      "nameAr": "الرسوم والنفقات المالية (على الأوراق المالية والأوراق النقدية)",
+      "accountType": "expense",
+      "code": "626930",
+      "nameEn": "Advertising & public relation fees"
+    },
+    {
+      "nameAr": "لوازم ونفقات المكتب",
+      "accountType": "expense",
+      "code": "626940",
+      "nameEn": "Office supplies & expenses"
+    },
+    {
+      "nameAr": "الاشتراكات والرسوم الأخرى",
+      "accountType": "expense",
+      "code": "626990",
+      "nameEn": "Subscriptions & other charges"
+    },
+    {
+      "nameAr": "متفرقات",
+      "accountType": "expense",
+      "code": "626991",
+      "nameEn": "Miscellaneous"
+    },
+    {
+      "nameAr": "الرواتب - بأثر رجعي",
+      "accountType": "expense",
+      "code": "631100",
+      "nameEn": "Salaries - retroactive"
+    },
+    {
+      "nameAr": "الأرباح الخاضعة للضريبة وغيرها من المزايا والإكراميات الأخرى",
+      "accountType": "expense",
+      "code": "631101",
+      "nameEn": "Earning taxable & other primes & gratifications"
+    },
+    {
+      "nameAr": "الأجور",
+      "accountType": "expense",
+      "code": "631200",
+      "nameEn": "Wages"
+    },
+    {
+      "nameAr": "مكافآت المدراء (صلاحيات التصويت) (1)",
+      "accountType": "expense",
+      "code": "631600",
+      "nameEn": "Manager remuneration (voting rights) (1)"
+    },
+    {
+      "nameAr": "مكافآت المدراء العموميين (2)",
+      "accountType": "expense",
+      "code": "631700",
+      "nameEn": "Directors remuneration (2)"
+    },
+    {
+      "nameAr": "نقل الموظفين",
+      "accountType": "expense",
+      "code": "631910",
+      "nameEn": "Personnel transportation"
+    },
+    {
+      "nameAr": "وجبات الموظفين",
+      "accountType": "expense",
+      "code": "631920",
+      "nameEn": "Staff meal"
+    },
+    {
+      "nameAr": "التعليم - الموظفين",
+      "accountType": "expense",
+      "code": "631950",
+      "nameEn": "Schooling - employees"
+    },
+    {
+      "nameAr": "المميزات والإكراميات والمخصصات",
+      "accountType": "expense",
+      "code": "631990",
+      "nameEn": "Primes, gratifications & allocatives"
+    },
+    {
+      "nameAr": "نفقات ومساهمات صندوق التضامن الاجتماعي الوطني",
+      "accountType": "expense",
+      "code": "635100",
+      "nameEn": "NSSF expenses & contributions"
+    },
+    {
+      "nameAr": "الفرق في IEOS - تعويض نهاية الخدمة",
+      "accountType": "expense",
+      "code": "635500",
+      "nameEn": "Difference IEOS - Indemnity End of Service"
+    },
+    {
+      "nameAr": "ضريبة الدخل على المرتبات والأجور",
+      "accountType": "expense",
+      "code": "641000",
+      "nameEn": "Income tax on salaries & remuneration"
+    },
+    {
+      "nameAr": "ضرائب البلدية",
+      "accountType": "expense",
+      "code": "642000",
+      "nameEn": "Municipality taxes"
+    },
+    {
+      "nameAr": "ضريبة القيمة المضافة غير قابلة للاسترداد",
+      "accountType": "expense",
+      "code": "643000",
+      "nameEn": "VAT non-recoverable"
+    },
+    {
+      "nameAr": "رسوم التسجيل",
+      "accountType": "expense",
+      "code": "644000",
+      "nameEn": "Registration fees"
+    },
+    {
+      "nameAr": "رسوم التسجيل المتعلقة بالموظفين",
+      "accountType": "expense",
+      "code": "644001",
+      "nameEn": "Registration fees related to employees"
+    },
+    {
+      "nameAr": "ضرائب رقم 51 Reg.#497.2003",
+      "accountType": "expense",
+      "code": "645100",
+      "nameEn": "Taxes # 51 Reg.#497.2003"
+    },
+    {
+      "nameAr": "ضرائب التصرف في الأصول الثابتة أو إعادة تقييمها 10%",
+      "accountType": "expense",
+      "code": "645200",
+      "nameEn": "Taxes on disposal of fixed assets or reevaluation 10%"
+    },
+    {
+      "nameAr": "الضرائب المحتجزة - في الخارج - على الخدمات المتعلقة بالدخل",
+      "accountType": "expense",
+      "code": "645500",
+      "nameEn": "Taxes holding - offshore - on income Services"
+    },
+    {
+      "nameAr": "الفوائد التي يتم دفعها في ضرائب غرامات التأخير والغرامات العامة",
+      "accountType": "expense",
+      "code": "645801",
+      "nameEn": "Penalties taxes interest on delay & fines"
+    },
+    {
+      "nameAr": "الضرائب الأخرى",
+      "accountType": "expense",
+      "code": "645900",
+      "nameEn": "Other taxes"
+    },
+    {
+      "nameAr": "استهلاك المشروع التجاري (المفتاح المالي)",
+      "accountType": "expense",
+      "code": "651101",
+      "nameEn": "Amortization of business concern (key money)"
+    },
+    {
+      "nameAr": "استهلاك نفقات التأسيس",
+      "accountType": "expense",
+      "code": "651110",
+      "nameEn": "Amortization of establishment expenses"
+    },
+    {
+      "nameAr": "استهلاك نفقات البحث والتطوير",
+      "accountType": "expense",
+      "code": "651120",
+      "nameEn": "Amortization of research & development expenses"
+    },
+    {
+      "nameAr": "استهلاك براءات الاختراع والتراخيص والعلامات التجارية",
+      "accountType": "expense",
+      "code": "651130",
+      "nameEn": "Amortization of patents, licenses, trademarks"
+    },
+    {
+      "nameAr": "استهلاك الأصول الأخرى غير الملموسة",
+      "accountType": "expense",
+      "code": "651190",
+      "nameEn": "Amortization of other intangible assets"
+    },
+    {
+      "nameAr": "إهلاك الإنشاءات",
+      "accountType": "expense",
+      "code": "651231",
+      "nameEn": "Depreciation of construction"
+    },
+    {
+      "nameAr": "الاستهلاك، والتركيبات العامة، وتحسينات الحيازة الإيجارية",
+      "accountType": "expense",
+      "code": "651232",
+      "nameEn": "Depreciation, general installation, & leasehold improvements"
+    },
+    {
+      "nameAr": "إهلاك أعمال البنية التحتية",
+      "accountType": "expense",
+      "code": "651233",
+      "nameEn": "Depreciation infrastructure works"
+    },
+    {
+      "nameAr": "إهلاك بناء على أرض مستأجرة",
+      "accountType": "expense",
+      "code": "651234",
+      "nameEn": "Depreciation construction on leased land"
+    },
+    {
+      "nameAr": "المنشآت المتخصصة في الاستهلاك",
+      "accountType": "expense",
+      "code": "651241",
+      "nameEn": "Depreciation specialized installations"
+    },
+    {
+      "nameAr": "منشآت محددة للاستهلاك",
+      "accountType": "expense",
+      "code": "651242",
+      "nameEn": "Depreciation specific installations"
+    },
+    {
+      "nameAr": "إهلاك المعدات الصناعية",
+      "accountType": "expense",
+      "code": "651243",
+      "nameEn": "Depreciation industrial equipment"
+    },
+    {
+      "nameAr": "إهلاك الأدوات الصناعية",
+      "accountType": "expense",
+      "code": "651244",
+      "nameEn": "Depreciation industrial tools"
+    },
+    {
+      "nameAr": "إهلاك أدوات المطبخ وأدوات المطبخ والفنادق والمطاعم الفضية",
+      "accountType": "expense",
+      "code": "651245",
+      "nameEn": "Depreciation kitchenware & silvery hotels & restaurants"
+    },
+    {
+      "nameAr": "إهلاك المركبات السياحية (السيارات)",
+      "accountType": "expense",
+      "code": "651251",
+      "nameEn": "Depreciation of touristic vehicles (cars)"
+    },
+    {
+      "nameAr": "إهلاك وسائل النقل الثقيل - الشاحنات الصغيرة والشاحنات",
+      "accountType": "expense",
+      "code": "615252",
+      "nameEn": "Depreciation of heavy transportation - pickups, trucks"
+    },
+    {
+      "nameAr": "إهلاك وسائل النقل البحري - القوارب",
+      "accountType": "expense",
+      "code": "651253",
+      "nameEn": "Depreciation of marine transportation - boats"
+    },
+    {
+      "nameAr": "إهلاك النقل الجوي - الطائرات",
+      "accountType": "expense",
+      "code": "651254",
+      "nameEn": "Depreciation of airline transportation - airplanes"
+    },
+    {
+      "nameAr": "إهلاك التركيبات والديكور والتجديدات",
+      "accountType": "expense",
+      "code": "651261",
+      "nameEn": "Depreciation of installations, decoration, renovation"
+    },
+    {
+      "nameAr": "إهلاك المعدات المكتبية والحاسوبية",
+      "accountType": "expense",
+      "code": "651262",
+      "nameEn": "Depreciation of office & computer equipment"
+    },
+    {
+      "nameAr": "إهلاك الأثاث والمفروشات المنزلية",
+      "accountType": "expense",
+      "code": "651263",
+      "nameEn": "Depreciation of furniture & housewhite"
+    },
+    {
+      "nameAr": "إهلاك مواد التعبئة القابلة لإعادة الاستخدام",
+      "accountType": "expense",
+      "code": "651265",
+      "nameEn": "Depreciation of reusable packing material"
+    },
+    {
+      "nameAr": "استهلاك الرسوم المؤجلة",
+      "accountType": "expense",
+      "code": "651500",
+      "nameEn": "Amortization of deferred charges"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة الأصول الثابتة غير الملموسة",
+      "accountType": "expense",
+      "code": "655100",
+      "nameEn": "Provision for diminution in value intangible fixed assets"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة الأصول الثابتة الملموسة",
+      "accountType": "expense",
+      "code": "655200",
+      "nameEn": "Provision for diminution in value tangible fixed assets"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة المخزون والسلع قيد التصنيع",
+      "accountType": "expense",
+      "code": "655300",
+      "nameEn": "Provision for diminution in value inventory & goods in process"
+    },
+    {
+      "nameAr": "أحكام الديون المُعدَمة والمشكوك في تحصيلها",
+      "accountType": "expense",
+      "code": "655410",
+      "nameEn": "Provisions for bad & doubtful debts"
+    },
+    {
+      "nameAr": "أحكام خسائر إفلاس الذمم المدينة",
+      "accountType": "expense",
+      "code": "655420",
+      "nameEn": "Provisions for losses of receivables bankruptcy"
+    },
+    {
+      "nameAr": "أحكام المخاطر والرسوم (التشغيلية)",
+      "accountType": "expense",
+      "code": "655510",
+      "nameEn": "Provisions for risks & charges (operational)"
+    },
+    {
+      "nameAr": "رسوم الأحكام على مدى سنوات عديدة",
+      "accountType": "expense",
+      "code": "655551",
+      "nameEn": "Provision charges over many years"
+    },
+    {
+      "nameAr": "تنظيم الأحكام المتعلقة بنهاية الخدمة وحوادث العمل",
+      "accountType": "expense",
+      "code": "655552",
+      "nameEn": "Provision regulation end of service & work accidents"
+    },
+    {
+      "nameAr": "أحكام الضرائب (الاستغلال الآخر)",
+      "accountType": "expense",
+      "code": "655553",
+      "nameEn": "Provision for taxes (other exploitation)"
+    },
+    {
+      "nameAr": "بدل حضور أعضاء مجلس الإدارة",
+      "accountType": "expense",
+      "code": "661100",
+      "nameEn": "Attendance allowance of board directors"
+    },
+    {
+      "nameAr": "خسائر الذمم المدينة التشغيلية مستحقة القبض غير القابلة للاسترداد",
+      "accountType": "expense",
+      "code": "661200",
+      "nameEn": "Losses on irrecoverable operating receivables"
+    },
+    {
+      "nameAr": "الخسارة في مشروع مشترك",
+      "accountType": "expense",
+      "code": "665000",
+      "nameEn": "Loss on joint venture"
+    },
+    {
+      "nameAr": "الفوائد - الحسابات مستحقة الدفع والقروض",
+      "accountType": "expense",
+      "code": "673100",
+      "nameEn": "Interest - account payable & loans"
+    },
+    {
+      "nameAr": "الفوائد - البنوك والعمليات المالية",
+      "accountType": "expense",
+      "code": "673601",
+      "nameEn": "Interest - banks & financial operation"
+    },
+    {
+      "nameAr": "الفوائد - قرض طويل الأجل من البنوك",
+      "accountType": "expense",
+      "code": "673602",
+      "nameEn": "Interest - banks long terms loan"
+    },
+    {
+      "nameAr": "رسوم وعمولات البنوك",
+      "accountType": "expense",
+      "code": "673900",
+      "nameEn": "Bank charges & commissions"
+    },
+    {
+      "nameAr": "الفرق في الصرف - سالب",
+      "accountType": "expense",
+      "code": "675100",
+      "nameEn": "Difference on exchange - negative"
+    },
+    {
+      "nameAr": "الفرق في الصرف - رأس المال السالب",
+      "accountType": "expense",
+      "code": "675200",
+      "nameEn": "Difference on exchange - negative capital"
+    },
+    {
+      "nameAr": "صافي رسوم التصرف في إيداعات الأوراق المالية",
+      "accountType": "expense",
+      "code": "676000",
+      "nameEn": "Net charges on disposal of securities placements"
+    },
+    {
+      "nameAr": "استهلاك أقساط التعويض",
+      "accountType": "expense",
+      "code": "679100",
+      "nameEn": "Amortization of reimbursement premiums"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة الأصول المالية الثابتة",
+      "accountType": "expense",
+      "code": "679200",
+      "nameEn": "Provision for diminution in value financial fixed assets"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة إيداعات الأوراق المالية",
+      "accountType": "expense",
+      "code": "679400",
+      "nameEn": "Provision for diminution in value securities placements"
+    },
+    {
+      "nameAr": "أحكام المخاطر والرسوم المالية",
+      "accountType": "expense",
+      "code": "679500",
+      "nameEn": "Provision for risks & financial charges"
+    },
+    {
+      "nameAr": "صافي القيمة الدفترية للأصول الثابتة غير الملموسة المتصرف فيها",
+      "accountType": "expense",
+      "code": "681100",
+      "nameEn": "Net book value of disposed intangible fixed assets"
+    },
+    {
+      "nameAr": "صافي القيمة الدفترية للأصول الثابتة الملموسة المتصرف فيها",
+      "accountType": "expense",
+      "code": "681200",
+      "nameEn": "Net Book value of disposed tangible fixed assets"
+    },
+    {
+      "nameAr": "صافي القيمة الدفترية للأصول المالية الثابتة المتصرف فيها",
+      "accountType": "expense",
+      "code": "681500",
+      "nameEn": "Net Book value of disposed financial fixed assets"
+    },
+    {
+      "nameAr": "التبرعات",
+      "accountType": "expense",
+      "code": "685110",
+      "nameEn": "Donations"
+    },
+    {
+      "nameAr": "الغرامات والعقوبات",
+      "accountType": "expense",
+      "code": "685130",
+      "nameEn": "Fines & penalties"
+    },
+    {
+      "nameAr": "غرامات الصندوق الوطني للضمان الاجتماعي والفوائد عند التأخير",
+      "accountType": "expense",
+      "code": "685132",
+      "nameEn": "Penalties NSSF & interest on delay"
+    },
+    {
+      "nameAr": "العقوبات - غرامات ومخالفات السيارات",
+      "accountType": "expense",
+      "code": "685133",
+      "nameEn": "Penalties - fines & tickets cars"
+    },
+    {
+      "nameAr": "المستحقات غير القابلة للتحصيل",
+      "accountType": "expense",
+      "code": "685150",
+      "nameEn": "Irrecoverable receivables"
+    },
+    {
+      "nameAr": "العمليات الإدارية الأخرى",
+      "accountType": "expense",
+      "code": "685160",
+      "nameEn": "Other administrative operations"
+    },
+    {
+      "nameAr": "رسوم العمليات الرأسمالية",
+      "accountType": "expense",
+      "code": "685500",
+      "nameEn": "Charges on capital operations"
+    },
+    {
+      "nameAr": "خسائر الأحداث الاستثنائية",
+      "accountType": "expense",
+      "code": "688000",
+      "nameEn": "Losses exceptional events"
+    },
+    {
+      "nameAr": "الإهلاك الاستثنائي للأصول الثابتة",
+      "accountType": "expense",
+      "code": "689100",
+      "nameEn": "Exceptional depreciation of fixed assets"
+    },
+    {
+      "nameAr": "حكم الانخفاض الاستثنائي في الأسعار",
+      "accountType": "expense",
+      "code": "689200",
+      "nameEn": "Provision for exceptional diminution in prices"
+    },
+    {
+      "nameAr": "أحكام المخاطر والرسوم غير التشغيلية",
+      "accountType": "expense",
+      "code": "689500",
+      "nameEn": "Provisions for risks & charges non-operational"
+    },
+    {
+      "nameAr": "ضريبة الدخل على الأرباح",
+      "accountType": "expense",
+      "code": "690100",
+      "nameEn": "Income tax on profit"
+    },
+    {
+      "nameAr": "الضريبة المستحقة الدفع في لبنان",
+      "accountType": "expense",
+      "code": "690510",
+      "nameEn": "Tax due in Lebanon"
+    },
+    {
+      "nameAr": "الخصم والبدلات المسموح بها",
+      "accountType": "income",
+      "code": "709000",
+      "nameEn": "Discount & allowances allowed"
+    },
+    {
+      "nameAr": "خسائر الخصم النقدي",
+      "accountType": "expense",
+      "code": "709001",
+      "nameEn": "Cash Discount Loss"
+    },
+    {
+      "nameAr": "مبيعات البضائع المصنّعة",
+      "accountType": "income",
+      "code": "711100",
+      "nameEn": "Sales of manufactured goods"
+    },
+    {
+      "nameAr": "مبيعات المنتجات الثانوية",
+      "accountType": "income",
+      "code": "711200",
+      "nameEn": "Sales of by-products items"
+    },
+    {
+      "nameAr": "مبيعات مخلفات التصنيع",
+      "accountType": "income",
+      "code": "711300",
+      "nameEn": "Sales of scrap"
+    },
+    {
+      "nameAr": "مبيعات الأشغال",
+      "accountType": "income",
+      "code": "712000",
+      "nameEn": "Sales of works"
+    },
+    {
+      "nameAr": "إيرادات الخدمات",
+      "accountType": "income",
+      "code": "713000",
+      "nameEn": "Revenue of services"
+    },
+    {
+      "nameAr": "عائدات الأنشطة الإضافية - المنتجات",
+      "accountType": "income",
+      "code": "717100",
+      "nameEn": "Proceeds from ancillary activities - products"
+    },
+    {
+      "nameAr": "عائدات الأنشطة الإضافية - ورشة عمل",
+      "accountType": "income",
+      "code": "717200",
+      "nameEn": "Proceeds from ancillary activities - workshop"
+    },
+    {
+      "nameAr": "عائدات الأنشطة الإضافية - الخدمات",
+      "accountType": "income",
+      "code": "717300",
+      "nameEn": "Proceeds from ancillary activities - services"
+    },
+    {
+      "nameAr": "الخصومات والبدلات المسموح بها - الإنتاج",
+      "accountType": "income",
+      "code": "719100",
+      "nameEn": "Discount & allowances allowed - production"
+    },
+    {
+      "nameAr": "الخصومات والبدلات المسموح بها - الأشغال",
+      "accountType": "income",
+      "code": "719200",
+      "nameEn": "Discount & allowances allowed - works"
+    },
+    {
+      "nameAr": "الخصومات والبدلات المسموح بها - الخدمات",
+      "accountType": "income",
+      "code": "719300",
+      "nameEn": "Discount & allowances allowed - services"
+    },
+    {
+      "nameAr": "الإنتاج قيد التنفيذ",
+      "accountType": "income",
+      "code": "721100",
+      "nameEn": "Production in process"
+    },
+    {
+      "nameAr": "العمل قيد التنفيذ",
+      "accountType": "income",
+      "code": "721200",
+      "nameEn": "Works in progress"
+    },
+    {
+      "nameAr": "الدراسات قيد التنفيذ",
+      "accountType": "income",
+      "code": "722500",
+      "nameEn": "Studies in progress"
+    },
+    {
+      "nameAr": "الخدمات قيد التنفيذ",
+      "accountType": "income",
+      "code": "722600",
+      "nameEn": "Services in progress"
+    },
+    {
+      "nameAr": "عناصر المنتجات الثانوية",
+      "accountType": "income",
+      "code": "725100",
+      "nameEn": "By-products items"
+    },
+    {
+      "nameAr": "البضائع المصنّعة",
+      "accountType": "income",
+      "code": "725500",
+      "nameEn": "Manufactured goods"
+    },
+    {
+      "nameAr": "مخلفات التصنيع",
+      "accountType": "income",
+      "code": "725800",
+      "nameEn": "Scrap"
+    },
+    {
+      "nameAr": "إنتاج الأصول الثابتة غير الملموسة",
+      "accountType": "income",
+      "code": "731000",
+      "nameEn": "Production of intangible fixed assets"
+    },
+    {
+      "nameAr": "إنتاج الأصول الثابتة الملموسة",
+      "accountType": "income",
+      "code": "732000",
+      "nameEn": "Production of tangible fixed assets"
+    },
+    {
+      "nameAr": "الدعم التشغيلي المتعلق بالمنتجات",
+      "accountType": "income",
+      "code": "741000",
+      "nameEn": "Operating subsidies related to products"
+    },
+    {
+      "nameAr": "الدعم التشغيلي المتعلق بالإنتاج",
+      "accountType": "income",
+      "code": "742000",
+      "nameEn": "Operating subsidies related to production"
+    },
+    {
+      "nameAr": "إرجاع قيمة التناقص في الأصول الثابتة غير الملموسة",
+      "accountType": "income",
+      "code": "752100",
+      "nameEn": "Write-back diminution value of intangible fixed assets"
+    },
+    {
+      "nameAr": "إرجاع قيمة التناقص في الأصول الثابتة الملموسة",
+      "accountType": "income",
+      "code": "752200",
+      "nameEn": "Write-back diminution value of tangible fixed assets"
+    },
+    {
+      "nameAr": "إرجاع النقصان في قيمة المخزون بعد استرجاعه",
+      "accountType": "income",
+      "code": "753300",
+      "nameEn": "Write-back diminution in value of stock"
+    },
+    {
+      "nameAr": "إرجاع النقصان في قيمة الديون المشكوك في تحصيلها",
+      "accountType": "income",
+      "code": "753410",
+      "nameEn": "Write-back diminution in value of doubtful debts"
+    },
+    {
+      "nameAr": "إرجاع النقصان في الديون المشكوك في تحصيلها",
+      "accountType": "income",
+      "code": "753420",
+      "nameEn": "Write-back diminution in loosed doubtful debts"
+    },
+    {
+      "nameAr": "الأحكام المستردة في المخاطر - استغلال الرسوم",
+      "accountType": "income",
+      "code": "755100",
+      "nameEn": "Returned provision in risks - charges exploitation"
+    },
+    {
+      "nameAr": "الأحكام المستردة في الرسوم لسنوات عديدة",
+      "accountType": "income",
+      "code": "755210",
+      "nameEn": "Returned provision in charges many years"
+    },
+    {
+      "nameAr": "الحكم المسترد في EOS - التعويض",
+      "accountType": "income",
+      "code": "755220",
+      "nameEn": "Returned provision in EOS - compensation"
+    },
+    {
+      "nameAr": "الحكم المسترد في الضرائب غير المردودة على الأرباح",
+      "accountType": "income",
+      "code": "755230",
+      "nameEn": "Returned provision in taxes not on profit"
+    },
+    {
+      "nameAr": "الإتاوات براءات الاختراع التراخيص العلامات التجارية المعرفة",
+      "accountType": "income",
+      "code": "761100",
+      "nameEn": "Royalties patents licenses trademarks know-how"
+    },
+    {
+      "nameAr": "إيرادات الإيجار",
+      "accountType": "income",
+      "code": "761200",
+      "nameEn": "Rent income"
+    },
+    {
+      "nameAr": "رسوم وبدلات حضور المدير العام",
+      "accountType": "income",
+      "code": "761300",
+      "nameEn": "Director's attendance fees & allowances"
+    },
+    {
+      "nameAr": "الدخل المؤجل الناتج عن الاستغلال",
+      "accountType": "income",
+      "code": "761500",
+      "nameEn": "Income deferred resulting from exploitation"
+    },
+    {
+      "nameAr": "تخصيص نفقات التشغيل",
+      "accountType": "income",
+      "code": "761900",
+      "nameEn": "Allocation of operating expenses"
+    },
+    {
+      "nameAr": "صافي إيرادات المشاريع المشتركة والرسوم المخصّصة",
+      "accountType": "income",
+      "code": "765100",
+      "nameEn": "Joint venture income net transfers allocated charges"
+    },
+    {
+      "nameAr": "صافي إيرادات المشاريع المشتركة",
+      "accountType": "income",
+      "code": "765500",
+      "nameEn": "Joint venture income net attributions"
+    },
+    {
+      "nameAr": "الإيرادات من المشاركات في حقوق الملكية",
+      "accountType": "income",
+      "code": "771000",
+      "nameEn": "Revenues from equity participations"
+    },
+    {
+      "nameAr": "الإيرادات من حقوق الملكية الأخرى المحجوبة",
+      "accountType": "income",
+      "code": "772000",
+      "nameEn": "Revenues from other blocked equity"
+    },
+    {
+      "nameAr": "الفوائد والإيرادات المماثلة",
+      "accountType": "income",
+      "code": "773000",
+      "nameEn": "Interest & similar revenues"
+    },
+    {
+      "nameAr": "الفرق في عمليات الصرف الجارية",
+      "accountType": "income",
+      "code": "775100",
+      "nameEn": "Difference on exchange current operations"
+    },
+    {
+      "nameAr": "فرق رأس المال المتداول",
+      "accountType": "income",
+      "code": "775500",
+      "nameEn": "Difference on exchange capital"
+    },
+    {
+      "nameAr": "مكاسب الخصم النقدي",
+      "accountType": "income_other",
+      "code": "778001",
+      "nameEn": "Cash Discount Gain"
+    },
+    {
+      "nameAr": "صافي الإيرادات من بيع الأوراق المالية المودعة",
+      "accountType": "income",
+      "code": "778100",
+      "nameEn": "Net income on sale of security placement"
+    },
+    {
+      "nameAr": "تخصيص الرسوم المالية",
+      "accountType": "income",
+      "code": "778900",
+      "nameEn": "Allocation of financial charges"
+    },
+    {
+      "nameAr": "إرجاع أحكام تناقص القيم",
+      "accountType": "income",
+      "code": "779300",
+      "nameEn": "Write-back of provisions for diminution of values"
+    },
+    {
+      "nameAr": "إرجاع أحكام تناقص الفواتير",
+      "accountType": "income",
+      "code": "779400",
+      "nameEn": "Write-back of provisions for diminution of bills"
+    },
+    {
+      "nameAr": "إرجاع أحكام المخاطر والرسوم",
+      "accountType": "income",
+      "code": "779500",
+      "nameEn": "Write-back of provisions for risks & charges"
+    },
+    {
+      "nameAr": "إيرادات التصرف في الأصول الثابتة غير الملموسة",
+      "accountType": "income",
+      "code": "781100",
+      "nameEn": "Revenues from intangible fixed assets disposals"
+    },
+    {
+      "nameAr": "إيرادات التصرف في الأصول الثابتة الملموسة",
+      "accountType": "income",
+      "code": "781200",
+      "nameEn": "Revenues from tangible fixed assets disposals"
+    },
+    {
+      "nameAr": "إيرادات التصرف في الأصول المالية الثابتة",
+      "accountType": "income",
+      "code": "781500",
+      "nameEn": "Revenues from financial fixed assets disposals"
+    },
+    {
+      "nameAr": "رسوم التصرف في الأصول الثابتة",
+      "accountType": "income",
+      "code": "781900",
+      "nameEn": "Charges from fixed assets disposals"
+    },
+    {
+      "nameAr": "تحويل إعانات الاستثمار إلى الأرباح والخسائر",
+      "accountType": "income",
+      "code": "782000",
+      "nameEn": "Investment subsidies transferred to profit & loss"
+    },
+    {
+      "nameAr": "إيرادات استثنائية من العمليات التجارية",
+      "accountType": "income",
+      "code": "788100",
+      "nameEn": "Exceptional revenues on business operation"
+    },
+    {
+      "nameAr": "الإيرادات الأخرى من العمليات الرأسمالية الاستثنائية",
+      "accountType": "income",
+      "code": "788800",
+      "nameEn": "Other revenue on exceptional capital operations"
+    },
+    {
+      "nameAr": "تخصيص الرسوم الاستثنائية",
+      "accountType": "income",
+      "code": "788900",
+      "nameEn": "Allocation of exceptional charges"
+    },
+    {
+      "nameAr": "إرجاع حكم تناقص القيمة",
+      "accountType": "income",
+      "code": "789100",
+      "nameEn": "Write-back of provision for diminution in values"
+    },
+    {
+      "nameAr": "إرجاع أحكام المخاطر والرسوم",
+      "accountType": "income",
+      "code": "789500",
+      "nameEn": "Write-back of provision of risks & charges"
+    }
+  ],
+  "groups": [
+    {
+      "nameAr": "رأس المال المكتتب به (غير مستحق)",
+      "code": "1011",
+      "nameEn": "Subscribed capital (Uncalled)"
+    },
+    {
+      "nameAr": "رأس المال المكتتب به (المستحق والمدفوع)",
+      "code": "1012",
+      "nameEn": "Subscribed capital (Called and Paid)"
+    },
+    {
+      "nameAr": "رأس المال المكتتب به (المستحق والمدفوع)",
+      "code": "1013",
+      "nameEn": "Subscribed capital (Called and Paid Up)"
+    },
+    {
+      "nameAr": "أقساط الأسهم",
+      "code": "1021",
+      "nameEn": "Issue premiums"
+    },
+    {
+      "nameAr": "أقساط الاندماج",
+      "code": "1022",
+      "nameEn": "Merger premiums"
+    },
+    {
+      "nameAr": "أقساط المساهمة",
+      "code": "1023",
+      "nameEn": "Contribution premiums"
+    },
+    {
+      "nameAr": "قسط تحويل السندات",
+      "code": "1024",
+      "nameEn": "Premium for conversion of debenture"
+    },
+    {
+      "nameAr": "فروق إعادة تقييم الأصول الثابتة",
+      "code": "1031",
+      "nameEn": "Revaluation variances of fixed assets"
+    },
+    {
+      "nameAr": "فروق إعادة التقييم",
+      "code": "1035",
+      "nameEn": "Revaluation variances"
+    },
+    {
+      "nameAr": "الاحتياطي القانوني",
+      "code": "1110",
+      "nameEn": "Legal reserve"
+    },
+    {
+      "nameAr": "قانوني",
+      "code": "1120",
+      "nameEn": "Statutory"
+    },
+    {
+      "nameAr": "الاحتياطات الخاصة",
+      "code": "1190",
+      "nameEn": "Special reserves"
+    },
+    {
+      "nameAr": "الأرباح المرحّلة",
+      "code": "1210",
+      "nameEn": "Profit brought forward"
+    },
+    {
+      "nameAr": "الخسائر المرحلة",
+      "code": "1250",
+      "nameEn": "Losses brought forward"
+    },
+    {
+      "nameAr": "نتيجة أرباح الفترة",
+      "code": "1380",
+      "nameEn": "Result of period Profit"
+    },
+    {
+      "nameAr": "نتيجة أرباح الفترة",
+      "code": "1381",
+      "nameEn": "Result of period Profit"
+    },
+    {
+      "nameAr": "نتيجة خسائر الفترة",
+      "code": "1390",
+      "nameEn": "Result of period Loss"
+    },
+    {
+      "nameAr": "القروض والديون المتنوعة",
+      "code": "1680",
+      "nameEn": "Sundry loans & debts"
+    },
+    {
+      "nameAr": "الشهرة",
+      "code": "2110",
+      "nameEn": "Goodwill"
+    },
+    {
+      "nameAr": "نفقات الإنشاء",
+      "code": "2120",
+      "nameEn": "Establishments expenses"
+    },
+    {
+      "nameAr": "العلامات التجارية لتراخيص براءات الاختراع",
+      "code": "2140",
+      "nameEn": "Patents licenses trademarks"
+    },
+    {
+      "nameAr": "معدات النقل",
+      "code": "2251",
+      "nameEn": "Transportation equipment"
+    },
+    {
+      "nameAr": "معدات النقل",
+      "code": "2252",
+      "nameEn": "Transportation equipment"
+    },
+    {
+      "nameAr": "التركيب العام",
+      "code": "2261",
+      "nameEn": "General installation"
+    },
+    {
+      "nameAr": "المعدات المكتبية ومعدات الحواسيب",
+      "code": "2262",
+      "nameEn": "Office & computer equipment"
+    },
+    {
+      "nameAr": "الأثاث",
+      "code": "2263",
+      "nameEn": "Furniture"
+    },
+    {
+      "nameAr": "السُلف والمدفوعات للاستثمارات الثابتة الملموسة",
+      "code": "2280",
+      "nameEn": "Advances & payments for tangible fixed investments"
+    },
+    {
+      "nameAr": "الأصول المالية الثابتة",
+      "code": "2510",
+      "nameEn": "Financial fixed assets"
+    },
+    {
+      "nameAr": "الأصول المالية الثابتة",
+      "code": "2550",
+      "nameEn": "Financial fixed assets"
+    },
+    {
+      "nameAr": "المستحقات الأخرى طويلة الأجل المحجوزة",
+      "code": "2590",
+      "nameEn": "Other blocked long term receivables"
+    },
+    {
+      "nameAr": "أعمال البناء",
+      "code": "2823",
+      "nameEn": "Constructions"
+    },
+    {
+      "nameAr": "التركيبات التقنية",
+      "code": "2824",
+      "nameEn": "Technical installations"
+    },
+    {
+      "nameAr": "معدات النقل",
+      "code": "2825",
+      "nameEn": "Transportation equipment"
+    },
+    {
+      "nameAr": "الأصول الثابتة الملموسة الأخرى",
+      "code": "2826",
+      "nameEn": "Other Tangible fixed assets"
+    },
+    {
+      "nameAr": "حكم خسارة التقييم",
+      "code": "2921",
+      "nameEn": "Provision for valuation loss of"
+    },
+    {
+      "nameAr": "البضائع - المخزون",
+      "code": "3700",
+      "nameEn": "Goods - Inventory"
+    },
+    {
+      "nameAr": "فواتير العملاء",
+      "code": "4011",
+      "nameEn": "Invoices"
+    },
+    {
+      "nameAr": "مورّدو الأصول الثابتة",
+      "code": "4031",
+      "nameEn": "Fixed assets suppliers"
+    },
+    {
+      "nameAr": "الإشعارات مستحقة الدفع",
+      "code": "4035",
+      "nameEn": "Notes Payables"
+    },
+    {
+      "nameAr": "العملاء العاديون",
+      "code": "4111",
+      "nameEn": "Ordinary clients"
+    },
+    {
+      "nameAr": "العملاء المترددون",
+      "code": "4115",
+      "nameEn": "Doubtful clients"
+    },
+    {
+      "nameAr": "الإشعارات مستحقة القبض",
+      "code": "4130",
+      "nameEn": "Notes Receivable"
+    },
+    {
+      "nameAr": "الدفعات المقدمة للأشغال التي لم تتم فوترتها",
+      "code": "4150",
+      "nameEn": "Advances for works unbilled"
+    },
+    {
+      "nameAr": "الدفعات المقدمة ومدفوعات الطلبات",
+      "code": "4191",
+      "nameEn": "Advances & payments for orders"
+    },
+    {
+      "nameAr": "بسبب العاملين",
+      "code": "4211",
+      "nameEn": "Due to personnel"
+    },
+    {
+      "nameAr": "الحسابات الشخصية المستحقة القبض",
+      "code": "4280",
+      "nameEn": "Personals accounts receivable"
+    },
+    {
+      "nameAr": "احتياطي الصندوق الوطني للضمان الاجتماعي (CNSSF)",
+      "code": "4310",
+      "nameEn": "Reserve For NSSF (CNSS)"
+    },
+    {
+      "nameAr": "مستحقات الصندوق الوطني للضمان الاجتماعي",
+      "code": "4311",
+      "nameEn": "NSSF Payable"
+    },
+    {
+      "nameAr": "الصندوق الوطني للضمان الاجتماعي (NSSF) - الحسابات المستحقة القبض من صندوق الضمان الاجتماعي",
+      "code": "4380",
+      "nameEn": "NSSF - Accounts receivable from Social Security Fund"
+    },
+    {
+      "nameAr": "الضريبة المستحقة (التشغيلية)",
+      "code": "4411",
+      "nameEn": "Taxes due (Operational)"
+    },
+    {
+      "nameAr": "ضرائب الإيرادات",
+      "code": "4431",
+      "nameEn": "Taxes on profit"
+    },
+    {
+      "nameAr": "تحسين ضرائب الأرباح أو التخلص من الأصول الثابتة",
+      "code": "4432",
+      "nameEn": "Taxes on profit improvement or disposal of fixed assets"
+    },
+    {
+      "nameAr": "المؤسسات الحكومية والمؤسسات العامة - حسابات أخرى مستحقة الدفع",
+      "code": "4450",
+      "nameEn": "Government & public institutions - Other account payable"
+    },
+    {
+      "nameAr": "المؤسسات الحكومية والعامة - المدينون",
+      "code": "4490",
+      "nameEn": "Government & public institutions - Debtors"
+    },
+    {
+      "nameAr": "الحساب الجاري للشركاء Dr.",
+      "code": "4511",
+      "nameEn": "Partners current account Dr."
+    },
+    {
+      "nameAr": "الحساب الجاري للشركاء Cr.",
+      "code": "4512",
+      "nameEn": "Partners current account Cr."
+    },
+    {
+      "nameAr": "الشركاء الآخرون",
+      "code": "4515",
+      "nameEn": "Other Partners"
+    },
+    {
+      "nameAr": "توزيعات الأرباح مستحقة الدفع على الأرباح",
+      "code": "4530",
+      "nameEn": "Dividends payable on profit"
+    },
+    {
+      "nameAr": "مستحقات ومساهمات الشركاء الآخرين",
+      "code": "4551",
+      "nameEn": "Other Partners payables & contributions"
+    },
+    {
+      "nameAr": "الحسابات التشغيلية المتنوعة مستحقة الدفع",
+      "code": "4619",
+      "nameEn": "Miscellaneous operating accounts payable"
+    },
+    {
+      "nameAr": "الحسابات المتنوعة مستحقة الدفع غير التشغيلية",
+      "code": "4650",
+      "nameEn": "Miscellaneous accounts payable non-operating"
+    },
+    {
+      "nameAr": "رسوم مؤجلة على مدى سنوات عديدة قبل التشغيل",
+      "code": "4711",
+      "nameEn": "Deferred charges over many years pre-operation Expenses"
+    },
+    {
+      "nameAr": "الرسوم المؤجلة على مدى سنوات عديدة والعديد من الإصلاحات للاستهلاك",
+      "code": "4712",
+      "nameEn": "Deferred charges over many years major repairs for Amortization"
+    },
+    {
+      "nameAr": "النفقات المدفوعة مسبقاً",
+      "code": "4720",
+      "nameEn": "Prepaid expenses"
+    },
+    {
+      "nameAr": "الدخل غير المكتسب",
+      "code": "4730",
+      "nameEn": "Unearned income"
+    },
+    {
+      "nameAr": "النفقات المستحقة",
+      "code": "4740",
+      "nameEn": "Accrued expenses"
+    },
+    {
+      "nameAr": "فرق سعر الصرف - الالتزامات مستحقة القبض",
+      "code": "4750",
+      "nameEn": "Exchange difference - liabilities receivables"
+    },
+    {
+      "nameAr": "التخصيص الدوري للنفقات",
+      "code": "4810",
+      "nameEn": "Periodical allocation of expenses"
+    },
+    {
+      "nameAr": "البنوك",
+      "code": "5121",
+      "nameEn": "Banks"
+    },
+    {
+      "nameAr": "النقد",
+      "code": "5300",
+      "nameEn": "Cash"
+    },
+    {
+      "nameAr": "السُيولة",
+      "code": "5400",
+      "nameEn": "Liquidity"
+    },
+    {
+      "nameAr": "البضائع والخدمات",
+      "code": "6011",
+      "nameEn": "Goods & Services"
+    },
+    {
+      "nameAr": "حاويات المشتريات ومواد التعبئة والتغليف",
+      "code": "6012",
+      "nameEn": "Purchases containers & packing materials"
+    },
+    {
+      "nameAr": "تكاليف الملحقات في مشتريات البضائع",
+      "code": "6018",
+      "nameEn": "Accessories costs on Purchases of merchandises"
+    },
+    {
+      "nameAr": "الخصم والبدلات المكتسبة على المشتريات",
+      "code": "6019",
+      "nameEn": "Discount & Allowances earned on purchases"
+    },
+    {
+      "nameAr": "المخزون الافتتاحي",
+      "code": "6051",
+      "nameEn": "Opening Stock"
+    },
+    {
+      "nameAr": "المخزون الختامي",
+      "code": "6052",
+      "nameEn": "Closing Stock"
+    },
+    {
+      "nameAr": "مشتريات المواد الخام",
+      "code": "6111",
+      "nameEn": "Purchases raw materials"
+    },
+    {
+      "nameAr": "مشتريات السلع الاستهلاكية",
+      "code": "6112",
+      "nameEn": "Purchases consumables"
+    },
+    {
+      "nameAr": "مشتريات الحاويات ومواد التعبئة والتغليف",
+      "code": "6113",
+      "nameEn": "Containers & Packing materials Purchases"
+    },
+    {
+      "nameAr": "الحساب المؤقت لتكلفة البضائع المباعة",
+      "code": "6117",
+      "nameEn": "Transitory account of Cost of Goods Sold"
+    },
+    {
+      "nameAr": "النفقات المرتبطة بالمواد الخام ومشتريات السلع الاستهلاكية",
+      "code": "6118",
+      "nameEn": "Expenses connected to raw materials & consumable purchases"
+    },
+    {
+      "nameAr": "الخصم والبدلات المكتسبة على المشتريات",
+      "code": "6119",
+      "nameEn": "Discount & allowances earned on purchases"
+    },
+    {
+      "nameAr": "المخزون الافتتاحي - المواد الخام",
+      "code": "6151",
+      "nameEn": "Opening Stock - raw materials"
+    },
+    {
+      "nameAr": "المخزون الختامي - المواد الخام",
+      "code": "6152",
+      "nameEn": "Closing Stock - raw materials"
+    },
+    {
+      "nameAr": "المشتريات - التكاليف المتعلقة بالمتعاقد من الباطن A",
+      "code": "6211",
+      "nameEn": "Purchases - Costs related to Subcontractor A"
+    },
+    {
+      "nameAr": "المشتريات - التكاليف المتعلقة بالمتعاقد من الباطن B",
+      "code": "6212",
+      "nameEn": "Purchases - Costs related to Subcontractor B"
+    },
+    {
+      "nameAr": "الخصومات والبدلات لمشتريات المتعاقدين من الباطن",
+      "code": "6219",
+      "nameEn": "Discount & allowances purchases subcontractors"
+    },
+    {
+      "nameAr": "تكلفة التأجير وبراءات الاختراع",
+      "code": "6250",
+      "nameEn": "Leasing & patents cost"
+    },
+    {
+      "nameAr": "الخدمات الخارجية",
+      "code": "6260",
+      "nameEn": "External services"
+    },
+    {
+      "nameAr": "النقل والمواصلات",
+      "code": "6261",
+      "nameEn": "Transportation & Communication"
+    },
+    {
+      "nameAr": "الصيانة والإصلاحات",
+      "code": "6262",
+      "nameEn": "Maintenance & Repairs"
+    },
+    {
+      "nameAr": "الإيجار (خدمات المباني والرسوم الأخرى ذات الصلة)",
+      "code": "6263",
+      "nameEn": "Rent (Building Services & Other related charges)"
+    },
+    {
+      "nameAr": "نفقات الفنادق والمطاعم والسفر",
+      "code": "6264",
+      "nameEn": "Hotel & Restaurant & Travel expenses"
+    },
+    {
+      "nameAr": "خدمات الموظفين - عمولات الوكلاء - الأتعاب",
+      "code": "6265",
+      "nameEn": "Staff services - agent commissions - fees"
+    },
+    {
+      "nameAr": "الخدمات التعليمية والدورات التدريبية",
+      "code": "6266",
+      "nameEn": "Teaching services & Trainings"
+    },
+    {
+      "nameAr": "الدراسات والأبحاث",
+      "code": "6267",
+      "nameEn": "Studies & Research"
+    },
+    {
+      "nameAr": "التأمين",
+      "code": "6268",
+      "nameEn": "Insurance"
+    },
+    {
+      "nameAr": "الخدمات الخارجية االأخرى",
+      "code": "6269",
+      "nameEn": "Other external services"
+    },
+    {
+      "nameAr": "المرتبات والأجور",
+      "code": "6310",
+      "nameEn": "Salaries & Wages"
+    },
+    {
+      "nameAr": "الرواتب والمكاسب بأثر رجعي خاضعة للضريبة",
+      "code": "6311",
+      "nameEn": "Salaries & Retroactive & Earning Taxable"
+    },
+    {
+      "nameAr": "الأجور",
+      "code": "6312",
+      "nameEn": "Wages"
+    },
+    {
+      "nameAr": "مكافآت المدراء (صلاحيات التصويت) (1)",
+      "code": "6316",
+      "nameEn": "Manager Remuneration (Voting Rights) (1)"
+    },
+    {
+      "nameAr": "مكافآت المدراء العموميين (2)",
+      "code": "6317",
+      "nameEn": "Directors Remuneration (2)"
+    },
+    {
+      "nameAr": "رسوم الموظفين غير الخاضعة للضريبة",
+      "code": "6319",
+      "nameEn": "Personnel Charges not taxable"
+    },
+    {
+      "nameAr": "نفقات ومساهمات صندوق التضامن الاجتماعي الوطني",
+      "code": "6351",
+      "nameEn": "NSSF Expenses & Contributions"
+    },
+    {
+      "nameAr": "الفرق في IEOS - تعويض نهاية الخدمة",
+      "code": "6355",
+      "nameEn": "Difference IEOS - Indemnity End of Service"
+    },
+    {
+      "nameAr": "ضريبة الدخل على المرتبات والأجور",
+      "code": "6410",
+      "nameEn": "Income tax on salaries & remuneration"
+    },
+    {
+      "nameAr": "ضرائب البلدية",
+      "code": "6420",
+      "nameEn": "Municipality taxes"
+    },
+    {
+      "nameAr": "ضريبة القيمة المضافة غير قابلة للاسترداد",
+      "code": "6430",
+      "nameEn": "VAT non-recoverable"
+    },
+    {
+      "nameAr": "رسوم التسجيل",
+      "code": "6440",
+      "nameEn": "Registration fees"
+    },
+    {
+      "nameAr": "ضرائب رقم 51 Reg.#497.2003",
+      "code": "6451",
+      "nameEn": "Taxes # 51 Reg.#497.2003"
+    },
+    {
+      "nameAr": "ضرائب التصرف في الأصول الثابتة أو إعادة تقييمها 10%",
+      "code": "6452",
+      "nameEn": "Taxes on Disposal of fixed assets or reevaluation 10%"
+    },
+    {
+      "nameAr": "الضرائب المحتجزة وعلى خدمات الدخل",
+      "code": "6455",
+      "nameEn": "Taxes holding & on income services"
+    },
+    {
+      "nameAr": "الفوائد التي يتم دفعها في ضرائب غرامات التأخير والغرامات العامة",
+      "code": "6458",
+      "nameEn": "Penalties taxes interest on delay & fines"
+    },
+    {
+      "nameAr": "الضرائب الأخرى",
+      "code": "6459",
+      "nameEn": "Other Taxes"
+    },
+    {
+      "nameAr": "استهلاك الأصول غير الملموسة",
+      "code": "6511",
+      "nameEn": "Amortization of intangible assets"
+    },
+    {
+      "nameAr": "إهلاك الأصول الثابتة الملموسة",
+      "code": "6512",
+      "nameEn": "Depreciation of tangible fixed assets"
+    },
+    {
+      "nameAr": "استهلاك الرسوم المؤجلة",
+      "code": "6515",
+      "nameEn": "Amortization of deferred charges"
+    },
+    {
+      "nameAr": "استهلاك الرسوم المؤجلة",
+      "code": "6550",
+      "nameEn": "Provisions"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة الأصول الثابتة غير الملموسة",
+      "code": "6551",
+      "nameEn": "Provision for diminution in value intangible fixed assets"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة الأصول الثابتة الملموسة",
+      "code": "6552",
+      "nameEn": "Provision for diminution in value tangible fixed assets"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة المخزون والسلع قيد التصنيع",
+      "code": "6553",
+      "nameEn": "Provision for diminution in value inventory & goods in process"
+    },
+    {
+      "nameAr": "أحكام الديون المُعدَمة والمشكوك في تحصيلها",
+      "code": "6554",
+      "nameEn": "Provisions for bad & doubtful debts"
+    },
+    {
+      "nameAr": "أحكام المخاطر والرسوم (التشغيلية)",
+      "code": "6555",
+      "nameEn": "Provisions for risks & charges (operational)"
+    },
+    {
+      "nameAr": "الرسوم الإدارية الأخرى",
+      "code": "6610",
+      "nameEn": "Other administrative charges"
+    },
+    {
+      "nameAr": "بدل حضور أعضاء مجلس الإدارة",
+      "code": "6611",
+      "nameEn": "Attendance allowance of board directors"
+    },
+    {
+      "nameAr": "خسائر الذمم المدينة التشغيلية مستحقة القبض غير القابلة للاسترداد",
+      "code": "6612",
+      "nameEn": "Losses on irrecoverable operating receivables"
+    },
+    {
+      "nameAr": "الخسارة في مشروع مشترك",
+      "code": "6650",
+      "nameEn": "Loss on joint venture"
+    },
+    {
+      "nameAr": "الفوائد - الحسابات مستحقة الدفع والقروض",
+      "code": "6731",
+      "nameEn": "Interest - account payable & loans"
+    },
+    {
+      "nameAr": "الفوائد - البنوك والقروض التشغيلية المالية طويلة الأجل",
+      "code": "6736",
+      "nameEn": "Interest - banks & financial operating long-term loans"
+    },
+    {
+      "nameAr": "رسوم وعمولات البنوك",
+      "code": "6739",
+      "nameEn": "Bank charges & commissions"
+    },
+    {
+      "nameAr": "الفرق في الصرف - سالب",
+      "code": "6751",
+      "nameEn": "Difference on exchange - negative"
+    },
+    {
+      "nameAr": "الفرق في الصرف - رأس المال السالب",
+      "code": "6752",
+      "nameEn": "Difference on exchange - negative capital"
+    },
+    {
+      "nameAr": "صافي رسوم التصرف في إيداعات الأوراق المالية",
+      "code": "6760",
+      "nameEn": "Net charges on disposal of securities placements"
+    },
+    {
+      "nameAr": "استهلاك أقساط التعويض",
+      "code": "6791",
+      "nameEn": "Amortization of reimbursement premiums"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة الأصول المالية الثابتة",
+      "code": "6792",
+      "nameEn": "Provision for diminution in value financial Fixed Assets"
+    },
+    {
+      "nameAr": "حكم لتناقص قيمة إيداعات الأوراق المالية",
+      "code": "6794",
+      "nameEn": "Provision for diminution in value securities placements"
+    },
+    {
+      "nameAr": "أحكام المخاطر والرسوم المالية",
+      "code": "6795",
+      "nameEn": "Provision for risks & financial charges"
+    },
+    {
+      "nameAr": "صافي القيمة الدفترية للأصول الثابتة التي تم التصرف فيها",
+      "code": "6810",
+      "nameEn": "Net book value of Fixed Assets disposed"
+    },
+    {
+      "nameAr": "صافي القيمة الدفترية للأصول الثابتة غير الملموسة المتصرف فيها",
+      "code": "6811",
+      "nameEn": "Net book value of disposed intangible fixed assets"
+    },
+    {
+      "nameAr": "صافي القيمة الدفترية للأصول الثابتة الملموسة المتصرف فيها",
+      "code": "6812",
+      "nameEn": "Net Book value of disposed tangible fixed assets"
+    },
+    {
+      "nameAr": "صافي القيمة الدفترية للأصول المالية الثابتة المتصرف فيها",
+      "code": "6815",
+      "nameEn": "Net Book value of disposed financial fixed assets"
+    },
+    {
+      "nameAr": "رسوم العمليات الإدارية",
+      "code": "6851",
+      "nameEn": "Charges on administrative operations"
+    },
+    {
+      "nameAr": "رسوم العمليات الرأسمالية",
+      "code": "6855",
+      "nameEn": "Charges on capital operations"
+    },
+    {
+      "nameAr": "خسائر الأحداث الاستثنائية",
+      "code": "6880",
+      "nameEn": "Losses exceptional events"
+    },
+    {
+      "nameAr": "الإهلاك والمخصصات غير التشغيلية",
+      "code": "6890",
+      "nameEn": "Depreciation & provisions non-operating"
+    },
+    {
+      "nameAr": "الإهلاك الاستثنائي للأصول الثابتة",
+      "code": "6891",
+      "nameEn": "Exceptional depreciation of fixed assets"
+    },
+    {
+      "nameAr": "حكم الانخفاض الاستثنائي في الأسعار",
+      "code": "6892",
+      "nameEn": "Provision for exceptional diminution in prices"
+    },
+    {
+      "nameAr": "أحكام المخاطر والرسوم غير التشغيلية",
+      "code": "6895",
+      "nameEn": "Provisions for risks & charges non-operational"
+    },
+    {
+      "nameAr": "ضريبة الدخل على الأرباح",
+      "code": "6901",
+      "nameEn": "Income tax on profit"
+    },
+    {
+      "nameAr": "الضريبة المستحقة الدفع في لبنان",
+      "code": "6905",
+      "nameEn": "Tax due in Lebanon"
+    },
+    {
+      "nameAr": "مبيعات البضائع",
+      "code": "7010",
+      "nameEn": "Sales of merchandises"
+    },
+    {
+      "nameAr": "الخصم والبدلات المسموح بها",
+      "code": "7090",
+      "nameEn": "Discount & Allowances allowed"
+    },
+    {
+      "nameAr": "مبيعات الإنتاج",
+      "code": "7110",
+      "nameEn": "Sales of production"
+    },
+    {
+      "nameAr": "مبيعات البضائع المصنّعة",
+      "code": "7111",
+      "nameEn": "Sales of manufactured goods"
+    },
+    {
+      "nameAr": "مبيعات المنتجات الثانوية",
+      "code": "7112",
+      "nameEn": "Sales of by-products items"
+    },
+    {
+      "nameAr": "مبيعات مخلفات التصنيع",
+      "code": "7113",
+      "nameEn": "Sales of scrap"
+    },
+    {
+      "nameAr": "مبيعات الأشغال",
+      "code": "7120",
+      "nameEn": "Sales of works"
+    },
+    {
+      "nameAr": "إيرادات الخدمات",
+      "code": "7130",
+      "nameEn": "Revenue of services"
+    },
+    {
+      "nameAr": "عائدات الأنشطة الإضافية",
+      "code": "7170",
+      "nameEn": "Proceeds from ancillary activities"
+    },
+    {
+      "nameAr": "عائدات الأنشطة الإضافية",
+      "code": "7171",
+      "nameEn": "Proceeds from ancillary activities"
+    },
+    {
+      "nameAr": "عائدات الأنشطة الإضافية - ورشة عمل",
+      "code": "7172",
+      "nameEn": "Proceeds from ancillary activities - workshop"
+    },
+    {
+      "nameAr": "عائدات الأنشطة الإضافية - الخدمات",
+      "code": "7173",
+      "nameEn": "Proceeds from ancillary activities - services"
+    },
+    {
+      "nameAr": "الخصم والبدلات المسموح بها",
+      "code": "7190",
+      "nameEn": "Discount & allowances allowed"
+    },
+    {
+      "nameAr": "الخصومات والبدلات المسموح بها - الإنتاج",
+      "code": "7191",
+      "nameEn": "Discount & allowances allowed - Production"
+    },
+    {
+      "nameAr": "الخصومات والبدلات المسموح بها - الأشغال",
+      "code": "7192",
+      "nameEn": "Discount & allowances allowed - Works"
+    },
+    {
+      "nameAr": "الخصومات والبدلات المسموح بها - الخدمات",
+      "code": "7193",
+      "nameEn": "Discount & allowances allowed - Services"
+    },
+    {
+      "nameAr": "الأعمال قيد التنفيذ (متنوعة)",
+      "code": "7210",
+      "nameEn": "Works in process (variation)"
+    },
+    {
+      "nameAr": "الإنتاج قيد التنفيذ",
+      "code": "7211",
+      "nameEn": "Production in process"
+    },
+    {
+      "nameAr": "العمل قيد التنفيذ",
+      "code": "7212",
+      "nameEn": "Works in progress"
+    },
+    {
+      "nameAr": "الدراسات والخدمات قيد التنفيذ (متنوعة)",
+      "code": "7220",
+      "nameEn": "Studies & services in progress (variation)"
+    },
+    {
+      "nameAr": "الدراسات قيد التنفيذ",
+      "code": "7225",
+      "nameEn": "Studies in progress"
+    },
+    {
+      "nameAr": "الخدمات قيد التنفيذ",
+      "code": "7226",
+      "nameEn": "Services in progress"
+    },
+    {
+      "nameAr": "العناصر التي تم إنتاجها (متنوعة)",
+      "code": "7250",
+      "nameEn": "Produced items (variation)"
+    },
+    {
+      "nameAr": "عناصر المنتجات الثانوية",
+      "code": "7251",
+      "nameEn": "By products items"
+    },
+    {
+      "nameAr": "البضائع المصنّعة",
+      "code": "7255",
+      "nameEn": "Manufactured goods"
+    },
+    {
+      "nameAr": "مخلفات التصنيع",
+      "code": "7258",
+      "nameEn": "Scrap"
+    },
+    {
+      "nameAr": "إنتاج الأصول الثابتة غير الملموسة",
+      "code": "7310",
+      "nameEn": "Production of Intangible fixed assets"
+    },
+    {
+      "nameAr": "إنتاج الأصول الثابتة الملموسة",
+      "code": "7320",
+      "nameEn": "Production of Tangible fixed assets"
+    },
+    {
+      "nameAr": "الدعم التشغيلي المتعلق بالمنتجات",
+      "code": "7410",
+      "nameEn": "Operating subsidies related to products"
+    },
+    {
+      "nameAr": "الدعم التشغيلي المتعلق بالإنتاج",
+      "code": "7420",
+      "nameEn": "Operating subsidies related to production"
+    },
+    {
+      "nameAr": "إرجاع التناقص في قيمة الأصول الثابتة",
+      "code": "7520",
+      "nameEn": "Write-back diminution in value of fixed assets"
+    },
+    {
+      "nameAr": "إرجاع قيمة التناقص في الأصول الثابتة غير الملموسة",
+      "code": "7521",
+      "nameEn": "Write-back diminution value of intangible fixed assets"
+    },
+    {
+      "nameAr": "إرجاع قيمة التناقص في الأصول الثابتة الملموسة",
+      "code": "7522",
+      "nameEn": "Write-back diminution value of tangible fixed assets"
+    },
+    {
+      "nameAr": "إرجاع قيمة تناقص الأصول المتداولة",
+      "code": "7530",
+      "nameEn": "Write-back diminution value of current assets"
+    },
+    {
+      "nameAr": "إرجاع النقصان في قيمة المخزون بعد استرجاعه",
+      "code": "7533",
+      "nameEn": "Write-back diminution in value of stock"
+    },
+    {
+      "nameAr": "إرجاع النقصان في قيمة الديون المشكوك في تحصيلها",
+      "code": "7534",
+      "nameEn": "Write-back diminution in value of doubtful debts"
+    },
+    {
+      "nameAr": "الأحكام المستردة في المخاطر - استغلال الرسوم",
+      "code": "7550",
+      "nameEn": "Returned provision in risks - charges exploitation"
+    },
+    {
+      "nameAr": "الأحكام المستردة في المخاطر - استغلال الرسوم",
+      "code": "7551",
+      "nameEn": "Returned provision in risks - charges exploitation"
+    },
+    {
+      "nameAr": "الأحكام المستردة في الرسوم لسنوات عديدة",
+      "code": "7552",
+      "nameEn": "Returned provision in charges many years"
+    },
+    {
+      "nameAr": "الدخل العادي",
+      "code": "7610",
+      "nameEn": "Ordinary income"
+    },
+    {
+      "nameAr": "الإتاوات براءات الاختراع التراخيص العلامات التجارية المعرفة",
+      "code": "7611",
+      "nameEn": "Royalties patents licenses trademarks know-how"
+    },
+    {
+      "nameAr": "إيرادات الإيجار",
+      "code": "7612",
+      "nameEn": "Rent income"
+    },
+    {
+      "nameAr": "رسوم وبدلات حضور المدير العام",
+      "code": "7613",
+      "nameEn": "Director's attendance fees & allowances"
+    },
+    {
+      "nameAr": "الدخل المؤجل الناتج عن الاستغلال",
+      "code": "7615",
+      "nameEn": "Income deferred resulting from exploitation"
+    },
+    {
+      "nameAr": "تخصيص نفقات التشغيل",
+      "code": "7619",
+      "nameEn": "Allocation of operating expenses"
+    },
+    {
+      "nameAr": "إيرادات المشاريع المشتركة",
+      "code": "7650",
+      "nameEn": "Joint venture income"
+    },
+    {
+      "nameAr": "صافي إيرادات المشاريع المشتركة والرسوم المخصّصة",
+      "code": "7651",
+      "nameEn": "Joint venture income net transfers allocated charges"
+    },
+    {
+      "nameAr": "صافي إيرادات المشاريع المشتركة",
+      "code": "7655",
+      "nameEn": "Joint venture income net attributions"
+    },
+    {
+      "nameAr": "الإيرادات من المشاركات في حقوق الملكية",
+      "code": "7710",
+      "nameEn": "Revenues from equity participations"
+    },
+    {
+      "nameAr": "الإيرادات من حقوق الملكية الأخرى المحجوبة",
+      "code": "7720",
+      "nameEn": "Revenues from other blocked equity"
+    },
+    {
+      "nameAr": "الفوائد والإيرادات المماثلة",
+      "code": "7730",
+      "nameEn": "Interest & similar revenues"
+    },
+    {
+      "nameAr": "الفرق في عمليات الصرف الجارية",
+      "code": "7751",
+      "nameEn": "Difference on exchange current operations"
+    },
+    {
+      "nameAr": "فرق رأس المال المتداول",
+      "code": "7755",
+      "nameEn": "Difference on exchange capital"
+    },
+    {
+      "nameAr": "مصادر الدخل المالية الأخرى",
+      "code": "7780",
+      "nameEn": "Other financial income"
+    },
+    {
+      "nameAr": "صافي الإيرادات من بيع الأوراق المالية المودعة",
+      "code": "7781",
+      "nameEn": "Net Income on sale of security placement"
+    },
+    {
+      "nameAr": "تخصيص الرسوم المالية",
+      "code": "7789",
+      "nameEn": "Allocation of financial charges"
+    },
+    {
+      "nameAr": "استرداد الرسوم المالية",
+      "code": "7790",
+      "nameEn": "Write-back of financial charges"
+    },
+    {
+      "nameAr": "إرجاع أحكام تناقص القيم",
+      "code": "7793",
+      "nameEn": "Write-back of provisions for diminution of values"
+    },
+    {
+      "nameAr": "إرجاع أحكام تناقص الفواتير",
+      "code": "7794",
+      "nameEn": "Write-back of provisions for diminution of bills"
+    },
+    {
+      "nameAr": "إرجاع أحكام المخاطر والرسوم",
+      "code": "7795",
+      "nameEn": "Write-back of provisions for risks & charges"
+    },
+    {
+      "nameAr": "إيرادات التصرف في الأصول الثابتة غير الملموسة",
+      "code": "7811",
+      "nameEn": "Revenues from intangible Fixed Assets disposals"
+    },
+    {
+      "nameAr": "إيرادات التصرف في الأصول الثابتة الملموسة",
+      "code": "7812",
+      "nameEn": "Revenues from tangible Fixed Assets disposals"
+    },
+    {
+      "nameAr": "إيرادات التصرف في الأصول المالية الثابتة",
+      "code": "7815",
+      "nameEn": "Revenues from financial Fixed Assets disposals"
+    },
+    {
+      "nameAr": "رسوم التصرف في الأصول الثابتة",
+      "code": "7819",
+      "nameEn": "Charges from Fixed Assets disposals"
+    },
+    {
+      "nameAr": "تحويل إعانات الاستثمار إلى الأرباح والخسائر",
+      "code": "7820",
+      "nameEn": "Investment subsidies transferred to profit & loss"
+    },
+    {
+      "nameAr": "الإيرادات غير التشغيلية الأخرى",
+      "code": "7880",
+      "nameEn": "Other non-operating revenues"
+    },
+    {
+      "nameAr": "إيرادات استثنائية من العمليات التجارية",
+      "code": "7881",
+      "nameEn": "Exceptional revenues on business operation"
+    },
+    {
+      "nameAr": "الإيرادات الأخرى من العمليات الرأسمالية الاستثنائية",
+      "code": "7888",
+      "nameEn": "Other revenue on exceptional capital operations"
+    },
+    {
+      "nameAr": "تخصيص الرسوم الاستثنائية",
+      "code": "7889",
+      "nameEn": "Allocation of exceptional charges"
+    },
+    {
+      "nameAr": "استرداد المخصصات غير التشغيلية",
+      "code": "7890",
+      "nameEn": "Write-back of non-operating provisions"
+    },
+    {
+      "nameAr": "إرجاع حكم تناقص القيمة",
+      "code": "7891",
+      "nameEn": "Write-back of provision for diminution in values"
+    },
+    {
+      "nameAr": "إرجاع أحكام المخاطر والرسوم",
+      "code": "7895",
+      "nameEn": "Write-back of provision of risks & charges"
+    }
+  ],
+  "sourceCodes": [
+    "101101",
+    "101201",
+    "101301",
+    "101401",
+    "101402",
+    "102101",
+    "102201",
+    "102301",
+    "102401",
+    "103101",
+    "103501",
+    "111001",
+    "112001",
+    "119001",
+    "119002",
+    "121001",
+    "125001",
+    "138001",
+    "138101",
+    "139001",
+    "168001",
+    "168002",
+    "211001",
+    "212001",
+    "214001",
+    "225101",
+    "225201",
+    "226101",
+    "226211",
+    "226221",
+    "226311",
+    "228001",
+    "251001",
+    "255001",
+    "259001",
+    "282301",
+    "282401",
+    "282511",
+    "282521",
+    "282611",
+    "282621",
+    "282622",
+    "282631",
+    "292101",
+    "370001",
+    "370002",
+    "370003",
+    "370004",
+    "401101",
+    "403101",
+    "403501",
+    "411111",
+    "411112",
+    "411501",
+    "413001",
+    "413002",
+    "413003",
+    "413004",
+    "415001",
+    "415002",
+    "419101",
+    "419102",
+    "421101",
+    "428001",
+    "431101",
+    "431102",
+    "431103",
+    "438001",
+    "441101",
+    "441102",
+    "441111",
+    "441121",
+    "441122",
+    "442001",
+    "442101",
+    "442111",
+    "442121",
+    "442131",
+    "442141",
+    "442151",
+    "442161",
+    "442171",
+    "442181",
+    "442191",
+    "442201",
+    "442211",
+    "442221",
+    "442231",
+    "442241",
+    "442251",
+    "442261",
+    "442511",
+    "442521",
+    "442611",
+    "442621",
+    "442631",
+    "442641",
+    "442651",
+    "442661",
+    "442671",
+    "442681",
+    "442701",
+    "442711",
+    "442721",
+    "442731",
+    "442741",
+    "442751",
+    "442761",
+    "442771",
+    "442781",
+    "442791",
+    "442811",
+    "442812",
+    "442821",
+    "442822",
+    "442911",
+    "442921",
+    "442931",
+    "442941",
+    "443101",
+    "443201",
+    "445001",
+    "445011",
+    "449011",
+    "451111",
+    "451121",
+    "451131",
+    "451141",
+    "451211",
+    "451221",
+    "451231",
+    "451241",
+    "451511",
+    "451521",
+    "451531",
+    "451541",
+    "451581",
+    "453001",
+    "455111",
+    "461901",
+    "465091",
+    "471101",
+    "471201",
+    "472001",
+    "473001",
+    "474001",
+    "475011",
+    "475021",
+    "481001",
+    "530002",
+    "540002",
+    "540003",
+    "540004",
+    "540005",
+    "601101",
+    "701000",
+    "601102",
+    "601121",
+    "601122",
+    "601201",
+    "601811",
+    "601821",
+    "601831",
+    "601841",
+    "601851",
+    "601901",
+    "601902",
+    "605101",
+    "605201",
+    "611111",
+    "611121",
+    "611211",
+    "611221",
+    "611231",
+    "611241",
+    "611311",
+    "611321",
+    "611331",
+    "611701",
+    "611811",
+    "611821",
+    "611831",
+    "611841",
+    "611851",
+    "611901",
+    "615101",
+    "615201",
+    "621101",
+    "621201",
+    "621911",
+    "621921",
+    "625011",
+    "625021",
+    "625031",
+    "625041",
+    "625061",
+    "625071",
+    "625081",
+    "626111",
+    "626112",
+    "626121",
+    "626151",
+    "626200",
+    "626201",
+    "626310",
+    "626330",
+    "626340",
+    "626350",
+    "626390",
+    "626410",
+    "626420",
+    "626430",
+    "626440",
+    "626510",
+    "626520",
+    "626530",
+    "626540",
+    "626610",
+    "626620",
+    "626700",
+    "626800",
+    "626910",
+    "626920",
+    "626930",
+    "626940",
+    "626990",
+    "626991",
+    "631100",
+    "631101",
+    "631200",
+    "631600",
+    "631700",
+    "631910",
+    "631920",
+    "631950",
+    "631990",
+    "635100",
+    "635500",
+    "641000",
+    "642000",
+    "643000",
+    "644000",
+    "644001",
+    "645100",
+    "645200",
+    "645500",
+    "645801",
+    "645900",
+    "651101",
+    "651110",
+    "651120",
+    "651130",
+    "651190",
+    "651231",
+    "651232",
+    "651233",
+    "651234",
+    "651241",
+    "651242",
+    "651243",
+    "651244",
+    "651245",
+    "651251",
+    "615252",
+    "651253",
+    "651254",
+    "651261",
+    "651262",
+    "651263",
+    "651265",
+    "651500",
+    "655100",
+    "655200",
+    "655300",
+    "655410",
+    "655420",
+    "655510",
+    "655551",
+    "655552",
+    "655553",
+    "661100",
+    "661200",
+    "665000",
+    "673100",
+    "673601",
+    "673602",
+    "673900",
+    "675100",
+    "675200",
+    "676000",
+    "679100",
+    "679200",
+    "679400",
+    "679500",
+    "681100",
+    "681200",
+    "681500",
+    "685110",
+    "685130",
+    "685132",
+    "685133",
+    "685150",
+    "685160",
+    "685500",
+    "688000",
+    "689100",
+    "689200",
+    "689500",
+    "690100",
+    "690510",
+    "709000",
+    "709001",
+    "711100",
+    "711200",
+    "711300",
+    "712000",
+    "713000",
+    "717100",
+    "717200",
+    "717300",
+    "719100",
+    "719200",
+    "719300",
+    "721100",
+    "721200",
+    "722500",
+    "722600",
+    "725100",
+    "725500",
+    "725800",
+    "731000",
+    "732000",
+    "741000",
+    "742000",
+    "752100",
+    "752200",
+    "753300",
+    "753410",
+    "753420",
+    "755100",
+    "755210",
+    "755220",
+    "755230",
+    "761100",
+    "761200",
+    "761300",
+    "761500",
+    "761900",
+    "765100",
+    "765500",
+    "771000",
+    "772000",
+    "773000",
+    "775100",
+    "775500",
+    "778001",
+    "778100",
+    "778900",
+    "779300",
+    "779400",
+    "779500",
+    "781100",
+    "781200",
+    "781500",
+    "781900",
+    "782000",
+    "788100",
+    "788800",
+    "788900",
+    "789100",
+    "789500",
+    "810000",
+    "900000"
+  ]
+}

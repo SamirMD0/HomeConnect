@@ -746,6 +746,7 @@ model ActivityLog {
 
 /// Raw SQL branch closure: debts_customerId_branchId_fkey.
 model Debt {
+  recognitionDate DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Beirut')::date")) @db.Date
   advanceApplications CustomerAdvanceApplication[]
   sourceCustomerImportId String?         @db.Uuid
   sourceCustomerImport   CustomerImport? @relation(fields: [sourceCustomerImportId], references: [id], onDelete: Restrict)
@@ -843,6 +844,7 @@ model PrepaidPurchase {
 
 /// Raw SQL branch closure: installment_plans_customerId_branchId_fkey.
 model InstallmentPlan {
+  recognitionDate DateTime @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Beirut')::date")) @db.Date
   branchId String @db.Uuid
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
@@ -2642,6 +2644,7 @@ enum ChequeStatus {
 }
 
 model ExpenseCategory {
+  ledgerAccountId String? @default("42c5c074-6030-0802-d07a-d9110d485019") @db.Uuid
   id String @id @default(uuid()) @db.Uuid
   seedKey String? @unique @db.VarChar(64)
   nameEn String @db.VarChar(160)
@@ -3074,4 +3077,192 @@ model TreasuryDailyClose {
   @@unique([boxId, businessDate])
   @@index([branchId, businessDate])
   @@map("treasury_daily_closes")
+}
+
+/// Provenance is explicit: shop leaves are never presented as official codes.
+model LedgerAccount {
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique @db.VarChar(24)
+  nameEn String @db.Text
+  nameAr String @db.Text
+  nameFr String? @db.Text
+  accountClass Int
+  nature String @db.VarChar(12)
+  parentId String? @db.Uuid
+  parent LedgerAccount? @relation("LedgerHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children LedgerAccount[] @relation("LedgerHierarchy")
+  isPostable Boolean @default(true)
+  isControl Boolean @default(false)
+  systemKey String? @unique @db.VarChar(64)
+  isActive Boolean @default(true)
+  origin String @db.VarChar(24)
+  sourceGroupCode String? @db.VarChar(24)
+  sourceNameEn String @db.Text
+  sourceNameAr String @db.Text
+  rules PostingRule[]
+  lines JournalLine[]
+  @@map("ledger_accounts")
+}
+
+model PostingRule {
+  systemKey String @id @db.VarChar(64)
+  accountId String @db.Uuid
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  @@map("posting_rules")
+}
+
+model AccountingSettings {
+  id Int @id @default(1)
+  startDate DateTime @default(dbgenerated("'2027-01-01'::date")) @db.Date
+  reportCurrency String @default("USD") @db.VarChar(3)
+  openingEntryId String? @unique @db.Uuid
+  enabledAt DateTime?
+  captureLiveAt DateTime @default(now())
+  homeBranchId String? @db.Uuid
+  @@map("accounting_settings")
+}
+
+model AccountingPeriod {
+  id String @id @default(uuid()) @db.Uuid
+  year Int
+  month Int
+  status String @default("OPEN") @db.VarChar(8)
+  closedAt DateTime?
+  closedById String? @db.Uuid
+  events AccountingPeriodEvent[]
+  @@unique([year, month])
+  @@map("accounting_periods")
+}
+
+model AccountingPeriodEvent {
+  id String @id @default(uuid()) @db.Uuid
+  periodId String @db.Uuid
+  period AccountingPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  action String @db.VarChar(8)
+  reason String? @db.Text
+  userId String @db.Uuid
+  createdAt DateTime @default(now())
+  @@index([periodId, createdAt])
+  @@map("accounting_period_events")
+}
+
+/// Immutable stored accounting events, including events captured while OFF.
+model AccountingEvent {
+  id String @id @default(uuid()) @db.Uuid
+  sourceType String @db.VarChar(64)
+  sourceId String @db.VarChar(160)
+  sourceRevision Int
+  sourceEvent String @db.VarChar(64)
+  businessDate DateTime @db.Date
+  kind String @db.VarChar(24)
+  snapshot Json
+  createdById String? @db.Uuid
+  capturedAt DateTime @default(now())
+  changes AccountingEventChange[]
+  journals JournalEntry[]
+  @@unique([sourceType, sourceId, sourceRevision, sourceEvent])
+  @@index([businessDate, capturedAt])
+  @@map("accounting_events")
+}
+
+/// Raw, immutable row evidence; source adapters must cover every relevant change.
+model AccountingSourceChange {
+  ordinal BigInt @id @default(autoincrement())
+  id String @unique @default(uuid()) @db.Uuid
+  transactionId String @db.VarChar(32)
+  sourceType String @db.VarChar(64)
+  sourceId String @db.VarChar(160)
+  operation String @db.VarChar(8)
+  before Json?
+  after Json?
+  businessDate DateTime @db.Date
+  capturedAt DateTime @default(now())
+  coveredBy AccountingEventChange?
+  @@index([transactionId, ordinal])
+  @@index([businessDate])
+  @@map("accounting_source_changes")
+}
+
+model AccountingEventChange {
+  changeId String @id @db.Uuid
+  change AccountingSourceChange @relation(fields: [changeId], references: [id], onDelete: Restrict)
+  eventId String @db.Uuid
+  event AccountingEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  @@map("accounting_event_changes")
+}
+
+/// Mutable cursor only; event and journal history is immutable.
+model AccountingSourceState {
+  sourceType String @db.VarChar(64)
+  sourceId String @db.VarChar(160)
+  revision Int @default(0)
+  snapshot Json
+  @@id([sourceType, sourceId])
+  @@map("accounting_source_states")
+}
+
+model JournalSequence {
+  year Int @id
+  lastNumber Int @default(0)
+  @@map("journal_sequences")
+}
+
+model JournalEntry {
+  id String @id @default(uuid()) @db.Uuid
+  number String @unique @db.VarChar(32)
+  entryDate DateTime @db.Date
+  sourceType String @db.VarChar(64)
+  sourceId String @db.VarChar(160)
+  sourceRevision Int @default(0)
+  sourceEvent String @db.VarChar(64)
+  kind String @db.VarChar(24)
+  reversalOfId String? @unique @db.Uuid
+  reversalOf JournalEntry? @relation("JournalReversals", fields: [reversalOfId], references: [id], onDelete: Restrict)
+  reversal JournalEntry? @relation("JournalReversals")
+  eventId String? @db.Uuid
+  event AccountingEvent? @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  memo String @db.Text
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+  transactionId String @default(dbgenerated("(txid_current())::text")) @db.VarChar(32)
+  lines JournalLine[]
+  @@unique([sourceType, sourceId, sourceRevision, sourceEvent])
+  @@index([entryDate, createdAt])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id String @id @default(uuid()) @db.Uuid
+  entryId String @db.Uuid
+  entry JournalEntry @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  accountId String @db.Uuid
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  side String @db.VarChar(6)
+  amountUsd Decimal @db.Decimal(18,2)
+  currency Currency
+  nativeAmount Decimal @db.Decimal(18,2)
+  exchangeRate Decimal @db.Decimal(18,6)
+  customerId String? @db.Uuid
+  supplierId String? @db.Uuid
+  staffUserId String? @db.Uuid
+  cashBoxId String? @db.Uuid
+  chequeId String? @db.Uuid
+  productId String? @db.Uuid
+  location String? @db.VarChar(12)
+  transferId String? @db.Uuid
+  description String @db.Text
+  exactInventoryUsd Decimal? @db.Decimal(24,6)
+  @@index([accountId, branchId])
+  @@index([customerId])
+  @@index([supplierId])
+  @@index([cashBoxId])
+  @@map("journal_lines")
+}
+
+model AccountingInventoryPosition {
+  productId String @id @db.Uuid
+  exactUsd Decimal @db.Decimal(24,6)
+  postedUsd Decimal @db.Decimal(18,2)
+  @@map("accounting_inventory_positions")
 }
