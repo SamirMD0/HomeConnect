@@ -33,7 +33,7 @@ describe('isolated relay routes', () => {
     const app = makeApp();
     expect((await request(app).get('/relay/v1/worker/capabilities').set('Authorization', deviceAuth)).status).toBe(401);
     const response = await request(app).get('/relay/v1/worker/capabilities').set('Authorization', workerAuth);
-    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true });
+    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true });
     expect(store.touchWorker).not.toHaveBeenCalled();
     expect(store.upkeep).not.toHaveBeenCalled();
   });

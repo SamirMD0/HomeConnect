@@ -29,6 +29,7 @@ import {
 import {
   debtActivity,
   depositHeld,
+  advanceHeldText,
   monthsBack,
   profileChips,
   shortDate,
@@ -265,6 +266,7 @@ export function CustomerDetailScreen() {
               ['Paid so far', totals ? formatMoney(totals.totalPaid) : undefined],
               ['Total invoiced', totals?.totalObligated !== undefined ? formatMoney(totals.totalObligated) : undefined],
               ['Deposits held', deposit ? formatMoney(deposit) : undefined],
+              ['Advance held', totals ? advanceHeldText(totals) : undefined],
               ['Last payment', totals?.lastPaymentDate ? shortDate(totals.lastPaymentDate) : undefined],
             ]
               .filter((row): row is [string, string] => Boolean(row[1]))

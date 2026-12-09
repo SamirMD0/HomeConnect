@@ -43,6 +43,12 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.employee.id });
     const voucher = await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceType: 'EXPENSE', sourceId: created.body.data.id } });
     expect((await get(`/vouchers/${voucher.id}`, f.employee)).status).toBe(404);
+    const statement = await get(`/boxes/${f.cashUsd.id}/statement`, f.employee);
+    const privateEntry = statement.body.data.entries.find((row: { voucherId: string }) => row.voucherId === voucher.id);
+    expect(privateEntry.voucher.sourceType).toBe('RESTRICTED');
+    expect(privateEntry.voucher.sourceId).toBeNull();
+    const movements = await get(`/reports/movements?from=${today()}&to=${today()}`, f.employee);
+    expect(movements.body.data.entries.find((row: { voucherId: string }) => row.voucherId === voucher.id).sourceId).toBeNull();
     expect((await post(`/expenses/${created.body.data.id}/reverse`, { reason: 'Correct the bill' })).status).toBe(200);
   });
 

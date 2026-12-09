@@ -12,6 +12,7 @@ describe('Phase 3B additive migrations', () => {
     '20261208100100_treasury_extras',
     '20261208100200_advance_application_reversals',
     '20261209100000_staff_shortage_write_offs',
+    '20261209100100_customer_advance_sync',
   ])('accepts %s without replacing existing constraints or indexes', name => {
     const result = scanSqlForUnsafeStatements(fs.readFileSync(path.join(MIGRATIONS_DIR, name, 'migration.sql'), 'utf8'));
     expect(result.violations).toEqual([]);

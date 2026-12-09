@@ -48,6 +48,7 @@ export async function decideOutgoingCheque(tx: TreasuryTx, input: OutgoingCheque
   if (source.type !== 'SUPPLIER_PAYMENT' || source.paymentMethod !== 'CHEQUE' || source.branchId !== cheque.branchId || source.supplierId !== cheque.supplierId
     || source.currency !== cheque.currency || !source.amount.eq(cheque.amount)) throw new ValidationError('The cheque does not match its supplier payment; review treasury checks');
   const reason = input.reason?.trim(), date = parseBusinessDate(input.businessDate);
+  await chequeActionDate(tx, cheque.id, date);
   if (input.action !== 'CLEAR' && !reason) throw new ValidationError('A cheque cancellation or bounce reason is required');
   const status = input.action === 'CLEAR' ? 'CLEARED' : input.action === 'BOUNCE' ? 'BOUNCED' : 'CANCELLED';
   const changed = await tx.cheque.updateMany({ where: { id: cheque.id, status: 'ISSUED', version: cheque.version }, data: { status, version: { increment: 1 } } });
@@ -129,6 +130,7 @@ export async function decideIncomingCheque(tx: TreasuryTx, input: IncomingCheque
   const cheque = await tx.cheque.findFirst({ where: { id: input.chequeId, branchId: input.branchId, direction: 'IN' }, include: { payment: true } });
   if (!cheque?.payment || !cheque.walletBoxId) throw new NotFoundError('Received cheque not found');
   const date = parseBusinessDate(input.businessDate);
+  await chequeActionDate(tx, cheque.id, date);
   const allowed = input.action === 'DEPOSIT' || input.action === 'RETURN' ? cheque.status === 'ON_HAND'
     : input.action === 'CLEAR' ? cheque.status === 'DEPOSITED' : ['ON_HAND', 'DEPOSITED'].includes(cheque.status);
   if (!allowed) throw new AppError('This action is not available for the cheque status', 409, 'CHEQUE_STATE_CONFLICT');
@@ -179,4 +181,9 @@ export async function listCheques(tx: TreasuryTx, userId: string, scope: BranchS
   }, include: { branch: { select: { name: true } }, customer: { select: { name: true } }, supplier: { select: { name: true } },
     history: { include: { changedBy: { select: { fullName: true } } }, orderBy: { changedAt: 'asc' } } },
   orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }] });
+}
+
+async function chequeActionDate(tx: TreasuryTx, chequeId: string, date: string) {
+  const history = await tx.chequeStatusChange.aggregate({ where: { chequeId }, _max: { businessDate: true } });
+  if (history._max.businessDate && date < prismaDateToBusinessDate(history._max.businessDate)) throw new ValidationError('A cheque action cannot be dated before its previous action / لا يمكن تأريخ حركة الشيك قبل حركته السابقة');
 }

@@ -84,11 +84,18 @@ export class TreasuryService {
     if (changed.count !== 1) throw treasuryConcurrent();
     return voucher;
   }
-  static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string; cheque?: ChequeDetails } = {}) {
+  static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string; cheque?: ChequeDetails; legacyBankChequeSourceId?: string } = {}) {
     if (payment.treasuryExcludedReason) return null;
     if (payment.paymentMethod === 'CHECK') {
-      const { recordReceivedCheque } = await import('./cheques.js');
-      return recordReceivedCheque(tx, payment, options.cheque, options);
+      const sourceId = options.legacyBankChequeSourceId ?? payment.id;
+      const legacy = !await tx.cheque.findUnique({ where: { paymentId: sourceId } }) && await tx.treasuryVoucher.findFirst({ where: {
+        sourceType: 'CUSTOMER_PAYMENT', sourceId, branchId: payment.branchId, currency: payment.currency, type: 'RECEIPT', toBox: { kind: 'BANK' },
+      } });
+      if (!legacy) {
+        const { recordReceivedCheque } = await import('./cheques.js');
+        return recordReceivedCheque(tx, payment, options.cheque, options);
+      }
+      if (options.cheque) throw new ValidationError('Correct the existing bank receipt without adding a new cheque');
     }
     if (options.correctingUserId) await treasuryAdmin(tx, options.correctingUserId, 'TREASURY_CORRECT_CUSTOMER_PAYMENT', payment.id);
     return this.receive(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision,
@@ -127,9 +134,15 @@ export class TreasuryService {
   static async supplierPayment(tx: TreasuryTx, payment: SupplierTransaction, options: { userId?: string; boxId?: string; currentDate?: boolean; cheque?: ChequeDetails } = {}) {
     if (payment.type !== 'SUPPLIER_PAYMENT' || payment.treasuryExcludedReason) return null;
     if (payment.paymentMethod === 'CHEQUE') {
-      const { recordWrittenCheque } = await import('./cheques.js');
-      await recordWrittenCheque(tx, payment, options.cheque, options.boxId, options.userId);
-      return null;
+      const legacy = !await tx.cheque.findUnique({ where: { supplierTransactionId: payment.id } }) && await tx.treasuryVoucher.findFirst({ where: {
+        sourceType: 'SUPPLIER_PAYMENT', sourceId: payment.id, branchId: payment.branchId, currency: payment.currency, type: 'PAYMENT', fromBox: { kind: 'BANK' },
+      } });
+      if (!legacy) {
+        const { recordWrittenCheque } = await import('./cheques.js');
+        await recordWrittenCheque(tx, payment, options.cheque, options.boxId, options.userId);
+        return null;
+      }
+      if (options.cheque) throw new ValidationError('Correct the existing bank payment without adding a new cheque');
     }
     return this.pay(tx, { sourceType: 'SUPPLIER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision,
       branchId: payment.branchId, userId: options.userId ?? payment.createdById, amount: payment.amount, currency: payment.currency,

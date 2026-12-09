@@ -2517,6 +2517,7 @@ model SyncChange {
 }
 
 model SyncWorkerState {
+  customerAdvancesSupported Boolean @default(false) @map("customer_advances_supported")
   inventoryCostSupported Boolean @default(false) @map("inventory_cost_supported")
   branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")
   figureSnapshots       Json      @default("{}") @map("figure_snapshots")

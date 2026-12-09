@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
-import { businessDateToPrisma, prismaDateToBusinessDate } from '../../financial/domain/business-date';
+import { businessDateStartInstant, businessDateToPrisma, getBusinessTimezone, prismaDateToBusinessDate, timestampToBusinessDate } from '../../financial/domain/business-date';
 import { addDays } from '../../dashboard/shared/dashboard-range';
 import { getPeriodProfit } from '../shared/period-profit';
 import type { ResolvedReportsPeriod } from '../shared/reports-period';
@@ -22,7 +22,7 @@ export async function managementProfit(period: ResolvedReportsPeriod, scope: Bra
     prisma.paymentAllocation.findMany({ where: { fxDifferenceUsd: { not: null }, payment: { ...scoped, paymentDate: { lt: end } } }, include: { payment: true } }),
     prisma.customerAdvanceApplication.findMany({ where: { ...scoped, fxDifferenceUsd: { not: null }, businessDate: { lt: end } } }),
     prisma.salesReturnReceivableAllocation.findMany({ where: { fxDifferenceUsd: { not: null }, salesReturn: { ...scoped, returnDate: { gte: from, lt: end } } }, include: { salesReturn: true } }),
-    prisma.customerCreditApplication.findMany({ where: { customerCredit: scoped, fxDifferenceUsd: { not: null }, appliedAt: { gte: from, lt: end } } }),
+    prisma.customerCreditApplication.findMany({ where: { customerCredit: scoped, fxDifferenceUsd: { not: null }, appliedAt: { gte: businessDateStartInstant(period.from), lt: businessDateStartInstant(addDays(period.to, 1)) } } }),
     prisma.supplierTransaction.findMany({ where: { ...scoped, type: 'SUPPLIER_PAYMENT', status: 'ACTIVE', fxDifferenceUsd: { not: null }, transactionDate: { gte: from, lt: end } } }),
   ]);
   const reversals = await prisma.treasuryVoucher.findMany({ where: { ...scoped, type: 'REVERSAL', status: 'POSTED', businessDate: { gte: from, lt: end },
@@ -31,6 +31,7 @@ export async function managementProfit(period: ResolvedReportsPeriod, scope: Bra
   const totals = { expenses: new Decimal(0), ownerWithdrawals: new Decimal(0), capitalIn: new Decimal(0), exchangeDifferences: new Decimal(0) };
   const money = (value: Decimal) => value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
   const inPeriod = (date: Date) => date >= from && date < end;
+  const timestampDate = (date: Date) => businessDateToPrisma(timestampToBusinessDate(getBusinessTimezone(), date));
   const reversalDate = (sourceType: string, sourceId: string) => reversals.find(row => row.sourceType === sourceType && row.sourceId === sourceId)?.businessDate;
   const addFx = (id: string, date: Date, amount: Decimal, label: string, route: string) => {
     if (!inPeriod(date)) return;
@@ -60,22 +61,34 @@ export async function managementProfit(period: ResolvedReportsPeriod, scope: Bra
   for (const row of paymentFx) {
     addFx(row.id, row.payment.paymentDate, row.fxDifferenceUsd!, 'Customer payment FX', `/payments/${row.paymentId}/receipt`);
     const voided = row.voidedAt ?? row.payment.voidedAt;
-    if (voided) addFx(row.id, businessDateToPrisma(prismaDateToBusinessDate(voided)), row.fxDifferenceUsd!.negated(), 'Customer payment FX reversal', `/payments/${row.paymentId}/receipt`);
+    if (voided) addFx(row.id, timestampDate(voided), row.fxDifferenceUsd!.negated(), 'Customer payment FX reversal', `/payments/${row.paymentId}/receipt`);
   }
   for (const row of advanceFx) {
     addFx(row.id, row.businessDate, row.fxDifferenceUsd!, 'Advance application FX', `/customers/${row.customerId}`);
-    if (row.voidedAt) addFx(row.id, businessDateToPrisma(prismaDateToBusinessDate(row.voidedAt)), row.fxDifferenceUsd!.negated(), 'Advance application FX reversal', `/customers/${row.customerId}`);
+    if (row.voidedAt) addFx(row.id, timestampDate(row.voidedAt), row.fxDifferenceUsd!.negated(), 'Advance application FX reversal', `/customers/${row.customerId}`);
   }
-  for (const row of returnFx) addFx(row.id, row.salesReturn.returnDate, row.fxDifferenceUsd!, 'Return allocation FX', `/sales/${row.salesReturn.salesOrderId}`);
-  for (const row of creditFx) addFx(row.id, row.appliedAt, row.fxDifferenceUsd!, 'Return credit application FX', `/customers/${row.customerId}`);
+  for (const row of returnFx) addFx(row.id, row.salesReturn.returnDate, row.fxDifferenceUsd!, 'Return allocation FX', `/sales-orders/${row.salesReturn.salesOrderId}`);
+  for (const row of creditFx) addFx(row.id, timestampDate(row.appliedAt), row.fxDifferenceUsd!, 'Return credit application FX', `/customers/${row.customerId}`);
   // Paying less than the opening liability is a gain: supplier cash differences
   // have the opposite profit sign to customer receipts.
   for (const row of supplierFx) addFx(row.id, row.transactionDate, row.fxDifferenceUsd!.negated(), 'Supplier payment FX', `/suppliers/${row.supplierId}`);
-  for (const loss of profit.losses.rows) details.push({ id: loss.id, line: 'losses', date: period.to, label: loss.kind, amountUsd: loss.amountUsd,
-    route: '/reports/profit', estimated: loss.costBasis !== 'ACTUAL' });
+  const lossIds = profit.losses.rows.map(row => row.id);
+  const [lossMovements, lossReturns, lossAdjustments] = lossIds.length ? await Promise.all([
+    prisma.stockMovement.findMany({ where: { id: { in: lossIds } }, select: { id: true, createdAt: true } }),
+    prisma.salesReturnItem.findMany({ where: { id: { in: lossIds } }, select: { id: true, recoveredAt: true, salesReturn: { select: { returnDate: true } } } }),
+    prisma.inventoryCostAdjustment.findMany({ where: { id: { in: lossIds } }, select: { id: true, createdAt: true } }),
+  ]) : [[], [], []];
+  for (const loss of profit.losses.rows) {
+    const returned = lossReturns.find(row => row.id === loss.id);
+    const timestamp = loss.kind === 'DAMAGED_RETURN_RECOVERY' ? returned?.recoveredAt
+      : [...lossMovements, ...lossAdjustments].find(row => row.id === loss.id)?.createdAt;
+    const date = timestamp ? prismaDateToBusinessDate(timestampDate(timestamp)) : returned ? prismaDateToBusinessDate(returned.salesReturn.returnDate) : '';
+    details.push({ id: loss.id, line: 'losses', date, label: loss.kind, amountUsd: loss.amountUsd,
+      route: `/reports/profit?period=custom&from=${period.from}&to=${period.to}`, estimated: loss.costBasis !== 'ACTUAL' });
+  }
   const writeOffs = await prisma.staffShortageWriteOff.findMany({ where: { ...scoped, businessDate: { gte: from, lt: end } } });
   for (const row of writeOffs) details.push({ id: row.id, line: 'losses', date: prismaDateToBusinessDate(row.businessDate), label: 'Staff shortage written off',
-    amountUsd: row.baseUsd.toFixed(2), route: '/treasury?tab=shortages' });
+    amountUsd: row.baseUsd.toFixed(2), route: '/treasury?tab=shortages&includeSettled=true' });
   const staffShortagesWrittenOff = writeOffs.reduce((sum, row) => sum.plus(row.baseUsd), new Decimal(0));
   const losses = new Decimal(profit.losses.totalLossUsd).plus(staffShortagesWrittenOff);
   const netProfit = new Decimal(profit.grossProfit).minus(losses).minus(totals.expenses).plus(totals.exchangeDifferences);
@@ -95,7 +108,7 @@ export async function managementProfit(period: ResolvedReportsPeriod, scope: Bra
     line('netProfit', 'Net profit', 'صافي الربح', money(netProfit)),
     line('ownerWithdrawals', 'Owner withdrawals', 'سحوبات المالك', money(totals.ownerWithdrawals), '?line=ownerWithdrawals', true),
     line('capitalIn', 'Owner capital added', 'رأس مال مضاف', money(totals.capitalIn), '?line=capitalIn', true)];
-  return { label: MANAGEMENT_PROFIT_LABEL, labelAr: 'تقرير إداري — ليس الحسابات الرسمية', currency: 'USD' as const,
+  return { label: MANAGEMENT_PROFIT_LABEL, labelAr: 'تقرير إداري — ليس الحسابات الرسمية', currency: 'USD' as const, branchScope: { ...scope },
     salesBasis: 'EX_VAT_EXISTING_PROFIT_REPORT', costBasis: profit.costBasis, summary, rows, details,
     categories: [...categories].map(([id, value]) => ({ id, nameEn: value.nameEn, nameAr: value.nameAr, amountUsd: money(value.amount) })),
     parity: { netSales: profit.netSales, costOfGoods: profit.costOfGoods },

@@ -84,7 +84,7 @@ export class SupplierTransactionsService {
         if (existing.type === 'SUPPLIER_PAYMENT' || input.type === 'SUPPLIER_PAYMENT') treasuryWriteBranch(scope);
       }
       if (existing.status === SupplierTransactionStatus.REMOVED) throw new AppError('Restore the transaction before editing it', 409, 'SUPPLIER_TRANSACTION_REMOVED');
-      if (input.paymentMethod === 'CHEQUE' || (existing.paymentMethod === 'CHEQUE' && await tx.cheque.findUnique({ where: { supplierTransactionId: id } }))) {
+      if ((input.paymentMethod === 'CHEQUE' && existing.paymentMethod !== 'CHEQUE') || (existing.paymentMethod === 'CHEQUE' && await tx.cheque.findUnique({ where: { supplierTransactionId: id } }))) {
         throw new ValidationError('Use the cheque register to cancel or bounce a written cheque, then record a new supplier payment');
       }
       await treasuryActor(tx, user.userId, existing.branchId);

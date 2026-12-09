@@ -10,7 +10,7 @@ import { ReceivablesService } from '../financial/receivables/receivables.service
 import { MonthEndService } from '../dashboard/month-end/month-end.service';
 import { MonthlyDebtsService } from '../reports/monthly-debts/monthly-debts.service';
 import { ReportRowsService } from '../reports/rows/report-rows.service';
-import { applyCustomerAdvance } from './customer-advances';
+import { applyCustomerAdvance, customerAdvanceTargets } from './customer-advances';
 
 describe.runIf(treasuryDbEnabled)('advance balances across customer readers', () => {
   let f: TreasuryFixture, customerId: string;
@@ -30,6 +30,11 @@ describe.runIf(treasuryDbEnabled)('advance balances across customer readers', ()
   afterEach(async () => { await f?.close(); }, 60000);
 
   it('shows $20 owed and $20 advance held separately in summary, projection and statement', async () => {
+    const targets=await runFinancialTransaction(tx=>customerAdvanceTargets(tx,customerId,f.employee.id,f.scope));
+    expect(targets.map(row=>row.remainingAmount)).toEqual(['20.00']);
+    const { loadCustomerBalances }=await import('../customers/customer-import-balance.js');
+    const imported=await runFinancialTransaction(tx=>loadCustomerBalances([customerId],tx));
+    expect(imported.get(customerId)?.obligations.map(row=>row.remaining.toFixed(2))).toEqual(['20.00']);
     const summary = await CustomerFinancialSummaryService.getCustomerFinancialSummary(customerId,
       { includeCancelled: false, includePayments: true, paymentLimit: 10, debtLimit: 10, planLimit: 10 });
     expect([summary.summary.totalOutstanding, summary.summary.advanceHeld.USD]).toEqual(['20.00', '20.00']);
@@ -55,4 +60,14 @@ describe.runIf(treasuryDbEnabled)('advance balances across customer readers', ()
     expect([activity.summary.netFinancialChange, activity.summary.advanceReceived, activity.summary.advancesApplied, activity.summary.advanceHeld?.USD])
       .toEqual(['20.00', '30.00', '10.00', '20.00']);
   });
+  it('keeps branch treasury history in place and moves advances with a same-branch customer merge', async () => {
+    const { CustomerBranchTransferService }=await import('../customers/customer-branch-transfer.service.js');
+    expect((await CustomerBranchTransferService.preview(customerId,f.foreignBranch.id)).blocker?.code).toBe('CUSTOMER_TREASURY_HISTORY');
+    const source=await f.db.customer.findUniqueOrThrow({where:{id:customerId}});
+    const keep=await f.db.customer.create({data:{branchId:f.branch.id,name:source.name,phone:randomUUID(),createdBy:f.admin.id}});
+    const { CustomerMergeService }=await import('../customers/customer-merge.service.js');
+    await CustomerMergeService.merge(keep.id,{mergeCustomerId:customerId,balance:'ADD_BOTH'},{userId:f.admin.id,role:'ADMIN'});
+    const summary=await CustomerFinancialSummaryService.getCustomerFinancialSummary(keep.id,{includeCancelled:false,includePayments:false,paymentLimit:10,debtLimit:10,planLimit:10});
+    expect([summary.summary.totalOutstanding,summary.summary.advanceHeld.USD]).toEqual(['20.00','20.00']);
+  },60000);
 });

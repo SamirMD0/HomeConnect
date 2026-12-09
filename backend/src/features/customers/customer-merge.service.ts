@@ -23,6 +23,7 @@ async function unpaidDebts(customerIds: string[], tx: Client) {
       cancelledAt: null,
       returnAllocations: { none: {} },
       creditApplications: { none: {} },
+      advanceApplications: { none: { voidedAt: null } },
     },
     select: {
       id: true,
@@ -161,6 +162,9 @@ export class CustomerMergeService {
           installment_plans: (await tx.installmentPlan.updateMany({ where, data })).count,
           sales_orders: (await tx.salesOrder.updateMany({ where, data })).count,
           payments: (await tx.payment.updateMany({ where, data })).count,
+          advances: (await tx.customerAdvance.updateMany({ where, data })).count,
+          advance_applications: (await tx.customerAdvanceApplication.updateMany({ where, data })).count,
+          cheques: (await tx.cheque.updateMany({ where, data })).count,
           sales_returns: (await tx.salesReturn.updateMany({ where, data })).count,
           cash_refunds: (await tx.cashRefund.updateMany({ where, data })).count,
           customer_credits: (await tx.customerCredit.updateMany({ where, data })).count,

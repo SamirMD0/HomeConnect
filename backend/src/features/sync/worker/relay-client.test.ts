@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WorkerRelay } from './relay-client';
 describe('branch stock rollout', () => {
+  it.each([{}, { customerAdvances: false }, { customerAdvances: 'true' }, { customerAdvances: true }])('sends customer advance held only for boolean support: %j', async reply => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(reply)));
+    const relay = new WorkerRelay('https://relay.example', 'secret', Date.now() + 120000, fetcher);
+    await relay.request('/capabilities');
+    await relay.request('/records', { records: [{ entity: 'customer', data: { financialSummary: { summary: { totalOutstanding: '70.00', advanceHeldUsd: '30.00', advanceHeld: { USD: '30.00', LBP: '0' } } } } }] });
+    const summary = JSON.parse((fetcher.mock.calls[1] as any)[1].body).records[0].data.financialSummary.summary;
+    expect('advanceHeld' in summary).toBe(reply.customerAdvances === true);
+  });
   it.each([{}, {branchStock: true}, {branchStock: true, inventoryCostUsd: false}, {branchStock: true, inventoryCostUsd: 'true'}])('strips costs from every entity until a relay explicitly supports them: %j', async reply => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify(reply)));
     const relay = new WorkerRelay('https://relay.example', 'secret', Date.now() + 120000, fetcher);

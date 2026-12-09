@@ -28,6 +28,9 @@ export async function advanceFromPayment(tx: TreasuryTx, payment: Payment, amoun
     if (!previous.amountReceived.eq(amountInput)) throw new AppError('This payment has a different advance amount', 409, 'IDEMPOTENCY_CONFLICT');
     return previous;
   }
+  if (payment.voidedAt || payment.treasuryExcludedReason) throw new ValidationError('An advance needs an active treasury receipt');
+  const allocations = await tx.paymentAllocation.aggregate({ where: { paymentId: payment.id, voidedAt: null }, _sum: { paymentAmount: true } });
+  if (!amountInput.plus(allocations._sum.paymentAmount ?? 0).eq(payment.totalAmount)) throw new ValidationError('The advance must equal the unallocated part of its receipt');
   return tx.customerAdvance.create({ data: { customerId: payment.customerId, branchId: payment.branchId, currency: payment.currency,
     amountReceived: amountInput, exchangeRate: payment.exchangeRate, baseUsd: treasuryBaseUsd(amountInput, payment.currency, payment.exchangeRate),
     businessDate: payment.paymentDate, paymentId: payment.id, requestId: payment.id,
@@ -189,4 +192,39 @@ export async function customerAdvanceBalances(tx: TreasuryTx, customerId: string
     payment: payment ? { id: payment.id, paymentMethod: payment.paymentMethod, voidedAt: payment.voidedAt } : null,
     heldAmount: remaining({ ...row, payment }).toFixed(row.currency === 'USD' ? 2 : 0),
     canRefund: actor.role === 'ADMIN' && !payment?.voidedAt && (!payment?.cheque || payment.cheque.status === 'CLEARED') && remaining({ ...row, payment }).gt(0) })) };
+}
+
+/** Native open balances for the customer's advance picker; no money moves. */
+export async function customerAdvanceTargets(tx: TreasuryTx, customerId: string, userId: string, scope: BranchScope) {
+  const { branchIds } = await treasuryReadContext(tx, userId, scope);
+  const customer = await tx.customer.findFirst({ where: { id: customerId, branchId: { in: branchIds }, deletedAt: null } });
+  if (!customer) throw new NotFoundError('Customer in these branches not found');
+  const credits = { returnAllocations: true, advanceApplications: true, paymentAllocations: { include: { payment: { select: { voidedAt: true } } } } } as const;
+  const [debts, plans, sales] = await Promise.all([
+    tx.debt.findMany({ where: { customerId, branchId: customer.branchId, kind: 'STANDARD', status: { not: 'CANCELLED' }, cancelledAt: null }, include: credits, orderBy: [{ dueDate: 'asc' }, { id: 'asc' }] }),
+    tx.installmentPlan.findMany({ where: { customerId, branchId: customer.branchId, status: { not: 'CANCELLED' }, cancelledAt: null }, include: { installments: { where: { status: { not: 'CANCELLED' } }, include: credits, orderBy: { installmentNumber: 'asc' } } } }),
+    tx.salesOrder.findMany({ where: { customerId, branchId: customer.branchId, fulfillmentStatus: { notIn: ['DRAFT', 'CANCELLED'] } }, select: { id: true, orderNumber: true, debtId: true, installmentPlanId: true, currency: true } }),
+  ]);
+  const targets: Array<{ kind: 'debt' | 'installment' | 'sale'; id: string; label: string; currency: Currency; remainingAmount: string }> = [];
+  const debtRemaining = new Map<string, Prisma.Decimal>(), planRemaining = new Map<string, Prisma.Decimal>();
+  const allocations = (rows: typeof debts[number]['paymentAllocations']) => rows.map(row => ({ amount: row.amount, isVoided: isPaymentAllocationVoided(row) }));
+  for (const debt of debts) {
+    const balance = calculateDebtBalance({ originalAmount: debt.originalAmount, allocations: allocations(debt.paymentAllocations), credits: settlementCredits(debt).map(row => ({ amount: row.amount })) });
+    debtRemaining.set(debt.id, balance.remainingBalance);
+    if (balance.remainingBalance.gt(0)) targets.push({ kind: 'debt', id: debt.id, label: debt.description, currency: debt.currency, remainingAmount: balance.remainingBalance.toFixed(debt.currency === 'LBP' ? 0 : 2) });
+  }
+  for (const plan of plans) {
+    let remaining = new Prisma.Decimal(0);
+    for (const installment of plan.installments) {
+      const balance = calculateInstallmentBalance({ amountDue: installment.amountDue, allocations: allocations(installment.paymentAllocations), credits: settlementCredits(installment).map(row => ({ amount: row.amount })) });
+      remaining = remaining.plus(balance.remainingBalance);
+      if (balance.remainingBalance.gt(0)) targets.push({ kind: 'installment', id: installment.id, label: `${plan.description} · ${installment.installmentNumber}`, currency: plan.currency, remainingAmount: balance.remainingBalance.toFixed(plan.currency === 'LBP' ? 0 : 2) });
+    }
+    planRemaining.set(plan.id, remaining);
+  }
+  for (const sale of sales) {
+    const remaining = (sale.debtId ? debtRemaining.get(sale.debtId) : sale.installmentPlanId ? planRemaining.get(sale.installmentPlanId) : undefined) ?? new Prisma.Decimal(0);
+    if (remaining.gt(0)) targets.push({ kind: 'sale', id: sale.id, label: sale.orderNumber, currency: sale.currency, remainingAmount: remaining.toFixed(sale.currency === 'LBP' ? 0 : 2) });
+  }
+  return targets;
 }

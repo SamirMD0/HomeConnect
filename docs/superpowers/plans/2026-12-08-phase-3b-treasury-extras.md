@@ -33,6 +33,12 @@
 
 ## Tasks and commits
 
+Progress on 09/12/2026: tasks 1–8 have ordered implementation commits through `0647798d`. Task 9 access, relay negotiation and independent checks are implemented and undergoing their final scoped verification. Task 10 screens are being integrated; task 11 remains pending. Supplier native-balance API work is in task 7; its frontend consumers are included with task 10.
+
+Owner clarifications incorporated: wallet posted = ON_HAND + DEPOSITED and spendable = ON_HAND; wallet funds move only through cheque actions; cheque-funded advances may be applied before clearing, bounce voids their applications, and cash refunds wait for clearing.
+
+Implementation choices: supplier FX uses a weighted opening book rate per currency, keeping currencies separate. A shortage write-off is a new immutable record with no cash voucher because the original shortage already reduced cash. Management P&L reuses the existing ex-VAT saved-cost profit report and stays out of the phone report catalog.
+
 ### 1. Schema and additive migrations
 
 Files: `backend/prisma/schema.prisma`, new migrations, `backend/src/features/maintenance/sql-safety-scanner.test.ts`, focused schema integration tests.

@@ -22,6 +22,7 @@ export type TreasuryActor = Awaited<ReturnType<typeof treasuryActor>>;
 
 export async function treasuryBoxVisible(tx: TreasuryTx, actor: Pick<TreasuryActor, 'id' | 'role'>, box: Pick<CashBox, 'id' | 'kind' | 'ownerUserId'>) {
   if (actor.role === 'ADMIN') return true;
+  if (box.kind === 'CHEQUE_WALLET') return false;
   if (box.kind === 'CUSTODY') return box.ownerUserId === actor.id;
   return Boolean(await tx.cashBoxKeeper.findUnique({ where: { boxId_userId: { boxId: box.id, userId: actor.id } } }));
 }

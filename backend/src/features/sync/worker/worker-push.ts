@@ -28,9 +28,10 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
     const capabilities = await relay.request('/capabilities').catch(() => null);
     const supported = capabilities?.branchStock === true;
     const inventoryCostSupported = capabilities?.inventoryCostUsd === true;
-    if (supported !== Boolean(state.branchStockSupported) || inventoryCostSupported !== Boolean(state.inventoryCostSupported)) {
-      await deps.save({ branchStockSupported: supported, inventoryCostSupported, snapshotDone: false, snapshotProgress: Prisma.DbNull });
-      state = { ...state, branchStockSupported: supported, inventoryCostSupported, snapshotDone: false, snapshotProgress: null };
+    const customerAdvancesSupported = capabilities?.customerAdvances === true;
+    if (supported !== Boolean(state.branchStockSupported) || inventoryCostSupported !== Boolean(state.inventoryCostSupported) || customerAdvancesSupported !== Boolean(state.customerAdvancesSupported)) {
+      await deps.save({ branchStockSupported: supported, inventoryCostSupported, customerAdvancesSupported, snapshotDone: false, snapshotProgress: Prisma.DbNull });
+      state = { ...state, branchStockSupported: supported, inventoryCostSupported, customerAdvancesSupported, snapshotDone: false, snapshotProgress: null };
       firstChanges = undefined;
     }
     if (!state.snapshotDone) {

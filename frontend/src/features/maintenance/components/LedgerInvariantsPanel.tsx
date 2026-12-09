@@ -10,6 +10,13 @@ const STATUS = {
   HAS_EXCEPTIONS: { label: 'To check / للمراجعة', className: 'bg-amber-50 text-amber-900' },
 } as const;
 const CHECK_LABELS: Record<string, string> = {
+  TREASURY_EXPENSE_LIFECYCLE: 'Expense vouchers and reversals match / سندات المصاريف وعكسها متطابقة',
+  TREASURY_CHEQUE_LIFECYCLE: 'Cheque statuses match their vouchers / حالات الشيكات تطابق سنداتها',
+  TREASURY_CHEQUE_WALLETS: 'Posted and spendable wallet balances match cheques / رصيد محفظة الشيكات المرحّل والمتاح يطابق الشيكات',
+  TREASURY_EXCHANGE_PAIR_AND_GAIN: 'Exchange voucher pairs and saved gains match / سندا الصرف والربح المحفوظ متطابقة',
+  TREASURY_ADVANCE_BALANCES: 'Advances reconcile without overuse / السلف متطابقة دون استعمال زائد',
+  TREASURY_MANAGEMENT_PROFIT_PARITY: 'Management sales and COGS match the profit report / مبيعات وتكلفة التقرير الإداري تطابق تقرير الربح',
+  TREASURY_OVERDUE_UNDEPOSITED: 'Overdue cheques still on hand / شيكات متأخرة لم تودع',
   TREASURY_BOX_EQUALS_ENTRIES: 'Box balances match their entries / أرصدة الصناديق تطابق حركاتها',
   TREASURY_VOUCHER_ENTRIES: 'Vouchers match their entries and sources / السندات تطابق حركاتها ومصادرها',
   TREASURY_CUSTOMER_PAYMENT_LIFECYCLE: 'Customer receipts and reversals match payments / سندات القبض والعكس تطابق دفعات الزبائن',

@@ -12,6 +12,7 @@ import {
   isPaymentAllocationVoided,
 } from '../financial/domain/balances';
 import { prismaDateToBusinessDate } from '../financial/domain/business-date';
+import { settlementCredits } from '../financial/domain/settlement-credits';
 import {
   Decimal,
   minMoney,
@@ -169,6 +170,7 @@ export async function loadCustomerBalances(
         prepaidPurchase: { select: { status: true } },
         paymentAllocations: { select: allocationSelect },
         returnAllocations: { select: { amount: true } },
+        advanceApplications: true,
       },
     }),
     tx.installmentPlan.findMany({
@@ -186,6 +188,7 @@ export async function loadCustomerBalances(
             amountDue: true,
             paymentAllocations: { select: allocationSelect },
             returnAllocations: { select: { amount: true } },
+            advanceApplications: true,
           },
         },
       },
@@ -217,6 +220,7 @@ export async function loadCustomerBalances(
   });
 
   for (const debt of debts) {
+    for (const application of debt.advanceApplications ?? []) { later(lastOther, debt.customerId, application.appliedAt); later(lastOther, debt.customerId, application.voidedAt); }
     if (debt.sourceCustomerImportId)
       later(lastImport, debt.customerId, debt.sourceCustomerImport?.committedAt);
     else later(lastOther, debt.customerId, debt.createdAt);
@@ -241,7 +245,7 @@ export async function loadCustomerBalances(
     const { remainingBalance } = calculateDebtBalance({
       originalAmount: debt.originalAmount,
       allocations: debt.paymentAllocations.map(settled),
-      credits: debt.returnAllocations.map((credit) => ({ amount: credit.amount })),
+      credits: settlementCredits(debt).map((credit) => ({ amount: credit.amount })),
     });
     if (remainingBalance.greaterThan(ZERO_MONEY))
       add(debt.customerId, {
@@ -253,6 +257,7 @@ export async function loadCustomerBalances(
       });
   }
   for (const plan of plans) {
+    for (const installment of plan.installments) for (const application of installment.advanceApplications ?? []) { later(lastOther, plan.customerId, application.appliedAt); later(lastOther, plan.customerId, application.voidedAt); }
     later(lastOther, plan.customerId, plan.createdAt);
     const balances = plan.installments.map((installment) => ({
       dueDate: prismaDateToBusinessDate(installment.dueDate),
@@ -260,7 +265,7 @@ export async function loadCustomerBalances(
       ...calculateInstallmentBalance({
         amountDue: installment.amountDue,
         allocations: installment.paymentAllocations.map(settled),
-        credits: installment.returnAllocations.map((credit) => ({ amount: credit.amount })),
+        credits: settlementCredits(installment).map((credit) => ({ amount: credit.amount })),
       }),
     }));
     const remaining = subtractMoney(

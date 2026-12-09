@@ -17,7 +17,7 @@ import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
 import { decideCheque, listCheques } from './cheques';
 import { CollectionsService } from '../financial/collections/collections.service';
 import { listCurrencyExchanges, recordCurrencyExchange, reverseCurrencyExchange } from './currency-exchanges';
-import { applyCustomerAdvance, customerAdvanceBalances, recordCustomerAdvance, refundCustomerAdvance } from './customer-advances';
+import { applyCustomerAdvance, customerAdvanceBalances, customerAdvanceTargets, recordCustomerAdvance, refundCustomerAdvance } from './customer-advances';
 import { chequeDetailsSchema } from './cheque-validation';
 
 const uuid = databaseUuidSchema();
@@ -51,6 +51,7 @@ function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) =>
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
 export const treasuryRoutes = Router();
 treasuryRoutes.get('/customers/:customerId/advances', endpoint((req, tx, c) => customerAdvanceBalances(tx, id(req, 'customerId'), c.userId, c.scope)));
+treasuryRoutes.get('/customers/:customerId/advance-targets', endpoint((req, tx, c) => customerAdvanceTargets(tx, id(req, 'customerId'), c.userId, c.scope)));
 treasuryRoutes.post('/customers/:customerId/advances', endpoint((req, tx, c) => recordCustomerAdvance(tx, {
   ...z.object({ amount: money, currency: z.enum(['USD', 'LBP']), businessDate, paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
     requestId: uuid, boxId: uuid.optional(), note: reason.optional(), cheque: chequeDetailsSchema.optional() }).strict().parse(req.body),
@@ -114,7 +115,7 @@ treasuryRoutes.get('/expenses', endpoint((req, tx, c) => listExpenses(tx, c.user
 treasuryRoutes.get('/expenses/:expenseId', endpoint(async (req, tx, c) => {
   const where = await expenseReadWhere(tx, c.userId, c.scope);
   const expense = await tx.expense.findFirst({ where: { AND: [where, { id: id(req, 'expenseId') }] }, include: { category: true,
-    createdBy: { select: { fullName: true } }, photo: { select: { id: true, mime: true } } } });
+    createdBy: { select: { fullName: true } }, branch: { select: { name: true } }, photo: { select: { id: true, mime: true } } } });
   if (!expense) throw new NotFoundError('Expense not found');
   return expense;
 }));

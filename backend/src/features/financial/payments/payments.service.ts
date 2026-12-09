@@ -321,7 +321,7 @@ export class PaymentsService {
         throw new ValidationError('Voided payments cannot be corrected');
       }
       if (payment.advance) throw new ValidationError('Advance receipts are corrected by voiding and recording a new receipt, or by refunding unused money');
-      if (await tx.cheque.findUnique({ where: { paymentId: payment.id } }) || input.paymentMethod === 'CHECK') {
+      if (await tx.cheque.findUnique({ where: { paymentId: payment.id } }) || (input.paymentMethod === 'CHECK' && payment.paymentMethod !== 'CHECK')) {
         throw new ValidationError('Use the cheque register to return or bounce a cheque, then record a new payment');
       }
       this.assertPaymentNotUsedForReturn(payment);
@@ -556,7 +556,8 @@ export class PaymentsService {
       treasuryExcludedReason: payment.treasuryExcludedReason,
     });
 
-    await TreasuryService.receivePayment(tx, replacement, { boxId: input.treasuryBoxId, enforceStaffDate: false, correctingUserId: correctedById });
+    await TreasuryService.receivePayment(tx, replacement, { boxId: input.treasuryBoxId, enforceStaffDate: false, correctingUserId: correctedById,
+      legacyBankChequeSourceId: payment.paymentMethod === 'CHECK' && input.paymentMethod === 'CHECK' ? payment.id : undefined });
 
     if (affected.debtIds.length === 1 && affected.planIds.length === 0) {
       const debtId = affected.debtIds[0];

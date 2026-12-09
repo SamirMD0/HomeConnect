@@ -6,6 +6,7 @@ import { ReportRowsService } from '../../reports/rows/report-rows.service';
 import { branchStockChecks, type BranchStockCheckKey } from './branch-stock-invariants';
 import { inventoryCostChecks, type InventoryCostCheckKey } from './inventory-cost-invariants';
 import { treasuryChecks, type TreasuryCheckKey } from './treasury-invariants';
+import { treasuryExtrasChecks, type TreasuryExtrasCheckKey } from './treasury-extras-invariants';
 export { inventoryCostChecks } from './inventory-cost-invariants';
 
 /**
@@ -22,6 +23,7 @@ export type InvariantKey =
   | BranchStockCheckKey
   | InventoryCostCheckKey
   | TreasuryCheckKey
+  | TreasuryExtrasCheckKey
   | 'STOCK_EQUALS_MOVEMENTS'
   | 'CUSTOMER_BALANCE_EQUALS_DOCUMENTS'
   | 'CANCELLED_ORDER_HAS_CANCELLED_AT'
@@ -60,6 +62,7 @@ export class LedgerInvariantsService {
       ...await branchStockChecks(client),
       ...await inventoryCostChecks(client),
       ...await treasuryChecks(client),
+      ...await treasuryExtrasChecks(client),
       await customerBalanceEqualsDocuments(client),
       await cancelledOrdersHaveCancelledAt(client),
       await openRemaindersHaveSettlement(client),

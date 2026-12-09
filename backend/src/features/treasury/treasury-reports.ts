@@ -3,7 +3,7 @@ import { AuthorizationError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
 import { businessDateStartInstant, businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
-import { listBoxes, treasuryReadContext } from './treasury-reads';
+import { listBoxes, treasuryReadContext, treasurySourceVisible } from './treasury-reads';
 import type { TreasuryTx } from './treasury-policy';
 
 export interface TreasuryPeriod { from: string; to: string }
@@ -28,7 +28,7 @@ export async function treasuryBalances(tx: TreasuryTx, userId: string, scope: Br
 }
 
 export async function treasuryMovements(tx: TreasuryTx, userId: string, scope: BranchScope, period: TreasuryPeriod) {
-  const { where } = await treasuryReadContext(tx, userId, scope);
+  const { where, actor } = await treasuryReadContext(tx, userId, scope);
   const entries = await tx.treasuryEntry.findMany({ where: { box: where, businessDate: range(period) },
     include: { voucher: true, box: { select: { name: true, kind: true } } }, orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] });
   type Group = { type: string; currency: Currency; incoming: Prisma.Decimal; outgoing: Prisma.Decimal; usd: Prisma.Decimal; ids: Set<string> };
@@ -48,7 +48,7 @@ export async function treasuryMovements(tx: TreasuryTx, userId: string, scope: B
     nativeTotals: { USD: { moneyIn: totals.USD.incoming.toFixed(2), moneyOut: totals.USD.outgoing.toFixed(2), net: totals.USD.incoming.minus(totals.USD.outgoing).toFixed(2) },
       LBP: { moneyIn: totals.LBP.incoming.toFixed(0), moneyOut: totals.LBP.outgoing.toFixed(0), net: totals.LBP.incoming.minus(totals.LBP.outgoing).toFixed(0) } },
     entries: entries.map(entry => ({ id: entry.id, boxId: entry.boxId, boxName: entry.box.name, voucherId: entry.voucherId, number: entry.voucher.number,
-      type: entry.voucher.type, sourceType: entry.voucher.sourceType, sourceId: entry.voucher.sourceId, businessDate: prismaDateToBusinessDate(entry.businessDate),
+      type: entry.voucher.type, sourceType: treasurySourceVisible(actor, entry.voucher) ? entry.voucher.sourceType : 'RESTRICTED', sourceId: treasurySourceVisible(actor, entry.voucher) ? entry.voucher.sourceId : null, canViewVoucher: treasurySourceVisible(actor, entry.voucher), businessDate: prismaDateToBusinessDate(entry.businessDate),
       currency: entry.currency, amount: entry.amount.toFixed(2), snapshotNetUsd: (entry.amount.gte(0) ? entry.voucher.baseUsd : entry.voucher.baseUsd.negated()).toFixed(2) })) };
 }
 
