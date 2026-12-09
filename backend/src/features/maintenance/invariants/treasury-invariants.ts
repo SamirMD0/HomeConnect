@@ -61,24 +61,35 @@ export async function treasuryChecks(client: Client, scope?: { branchIds: string
       ) v ON true WHERE f."treasuryExcludedReason" IS NULL ${branch('f')} AND (v."voucherCount" <> 1 OR v."matchingCount" <> 1)`),
     client.$queryRaw<Row[]>(Prisma.sql`
       SELECT s.id AS "transactionId", s."supplierId", s."branchId", s.type, s.status, s.currency, s.amount, v."liveCount", v."originalCount", v."reversedCount", v."matchingCount"
-      FROM supplier_transactions s LEFT JOIN LATERAL (
+      FROM supplier_transactions s LEFT JOIN cheques c ON c."supplierTransactionId" = s.id LEFT JOIN LATERAL (
         SELECT COUNT(*)::int AS "originalCount", COUNT(*) FILTER (WHERE r.status = 'POSTED')::int AS "liveCount",
           COUNT(*) FILTER (WHERE r.status = 'POSTED' AND r."sourceRevision" = s."treasuryRevision" AND r.amount = s.amount
             AND r.currency = s.currency AND r."exchangeRate" = s."exchangeRate" AND r."baseUsd" = s."baseAmount" AND r."branchId" = s."branchId")::int AS "matchingCount",
           COUNT(*) FILTER (WHERE r.status = 'REVERSED' AND EXISTS (SELECT 1 FROM treasury_vouchers x WHERE x."reversesVoucherId" = r.id AND x.type = 'REVERSAL'
             AND x.status = 'POSTED' AND x.amount = r.amount AND x.currency = r.currency AND x."baseUsd" = r."baseUsd" AND x."exchangeRate" = r."exchangeRate" AND x."branchId" = r."branchId"))::int AS "reversedCount"
         FROM treasury_vouchers r WHERE r."sourceType" = 'SUPPLIER_PAYMENT' AND r."sourceId" = s.id::text AND r.type = 'PAYMENT'
-      ) v ON true WHERE s."treasuryExcludedReason" IS NULL ${branch('s')} AND (
-        (s.type = 'SUPPLIER_PAYMENT' AND s.status = 'ACTIVE' AND (v."liveCount" <> 1 OR v."matchingCount" <> 1 OR v."reversedCount" <> v."originalCount" - 1))
-        OR (s.type = 'SUPPLIER_PAYMENT' AND s.status = 'REMOVED' AND (v."originalCount" < 1 OR v."liveCount" <> 0 OR v."reversedCount" <> v."originalCount"))
-        OR (s.type <> 'SUPPLIER_PAYMENT' AND (v."liveCount" <> 0 OR v."reversedCount" <> v."originalCount")))`),
+      ) v ON true LEFT JOIN LATERAL (
+        SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE r.type = 'PAYMENT' AND r.status = 'POSTED' AND r."sourceDirection" = 'OUT'
+          AND r.id = c."clearingVoucherId" AND r."fromBoxId" = c."bankBoxId" AND r.currency = c.currency AND r.amount = c.amount
+          AND r."branchId" = c."branchId" AND r."sourceRevision" = 0)::int AS matching
+        FROM treasury_vouchers r WHERE r."sourceType" = 'CHEQUE_OUT' AND r."sourceId" = c.id::text
+      ) q ON true WHERE s."treasuryExcludedReason" IS NULL ${branch('s')} AND CASE WHEN c.id IS NULL THEN (
+          (s.type = 'SUPPLIER_PAYMENT' AND s.status = 'ACTIVE' AND (v."liveCount" <> 1 OR v."matchingCount" <> 1 OR v."reversedCount" <> v."originalCount" - 1))
+          OR (s.type = 'SUPPLIER_PAYMENT' AND s.status = 'REMOVED' AND (v."originalCount" < 1 OR v."liveCount" <> 0 OR v."reversedCount" <> v."originalCount"))
+          OR (s.type <> 'SUPPLIER_PAYMENT' AND (v."liveCount" <> 0 OR v."reversedCount" <> v."originalCount")))
+        ELSE (s.type <> 'SUPPLIER_PAYMENT' OR s."paymentMethod" IS DISTINCT FROM 'CHEQUE' OR c.direction <> 'OUT'
+          OR c."branchId" <> s."branchId" OR c."supplierId" <> s."supplierId" OR c.currency <> s.currency OR c.amount <> s.amount OR v."originalCount" <> 0
+          OR NOT ((c.status = 'ISSUED' AND s.status = 'ACTIVE' AND q.total = 0 AND c."clearingVoucherId" IS NULL)
+            OR (c.status = 'CLEARED' AND s.status = 'ACTIVE' AND q.total = 1 AND q.matching = 1)
+            OR (c.status IN ('BOUNCED','CANCELLED') AND s.status = 'REMOVED' AND s."removedReason" IS NOT NULL
+              AND length(trim(s."removedReason")) > 0 AND q.total = 0 AND c."clearingVoucherId" IS NULL))) END`),
     client.$queryRaw<Row[]>(Prisma.sql`SELECT b.id AS "boxId", b.name, b.currency, b.balance, b.kind FROM cash_boxes b
       WHERE b."openedAt" IS NOT NULL AND b.balance < 0 AND (b.kind <> 'BANK' OR NOT b."allowNegative") ${branch('b')}`),
     client.$queryRaw<Row[]>(Prisma.sql`SELECT v.id AS "voucherId", v.number, v."fromBoxId", v."toBoxId", v.amount, v.currency,
       v."createdById" AS "userId", v."createdAt", ROUND((EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - v."createdAt")) / 3600)::numeric, 2) AS "ageHours"
       FROM treasury_vouchers v WHERE v.status = 'PENDING' ${branch('v')} ORDER BY v."createdAt"`),
     client.$queryRaw<Row[]>(Prisma.sql`SELECT s.id AS "shortageId", s."userId", s."branchId", s.currency, s.amount, s.source, s.reason, s."createdAt"
-      FROM staff_shortages s WHERE s."settledAt" IS NULL ${branch('s')} ORDER BY s."createdAt"`),
+      FROM staff_shortages s WHERE s."settledAt" IS NULL AND NOT EXISTS (SELECT 1 FROM staff_shortage_write_offs w WHERE w."shortageId" = s.id) ${branch('s')} ORDER BY s."createdAt"`),
     // Custody boxes are counted from creation; one left unopened below zero predates that rule and needs a person.
     client.$queryRaw<Row[]>(Prisma.sql`SELECT b.id AS "boxId", b.name, b."branchId", b."ownerUserId" AS "userId", b.currency, b.balance
       FROM cash_boxes b WHERE b.kind = 'CUSTODY' AND b."openedAt" IS NULL AND b.balance < 0 ${branch('b')} ORDER BY b."createdAt"`),
@@ -88,7 +99,7 @@ export async function treasuryChecks(client: Client, scope?: { branchIds: string
     ['TREASURY_VOUCHER_ENTRIES', 'Posted voucher entries match their amounts, boxes and reversal snapshots', shapes],
     ['TREASURY_CUSTOMER_PAYMENT_LIFECYCLE', 'Customer payments have one current receipt or their complete reversal history; marked history/imports excluded', payments],
     ['TREASURY_CASH_REFUND_VOUCHERS', 'New cash refunds have one matching payment voucher', refunds],
-    ['TREASURY_SUPPLIER_PAYMENT_LIFECYCLE', 'Active supplier payments have one current payout; removed or changed sources are reversed', suppliers],
+    ['TREASURY_SUPPLIER_PAYMENT_LIFECYCLE', 'Supplier payments have a current payout or their cheque lifecycle: issued without voucher, cleared with one payout, cancelled/bounced removed without money movement', suppliers],
     ['TREASURY_OPENED_NEGATIVE_BOXES', 'Counted boxes are nonnegative unless bank overdraft is enabled', negatives],
     ['TREASURY_PENDING_HANDOVERS', 'Pending handovers awaiting a receiver, with their age', pending, true],
     ['TREASURY_OPEN_SHORTAGES', 'Staff shortages still awaiting settlement', shortages, true],

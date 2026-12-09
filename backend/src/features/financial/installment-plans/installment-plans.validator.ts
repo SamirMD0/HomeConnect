@@ -6,6 +6,7 @@ import {
   PaymentMethod,
 } from '@prisma/client';
 import { z } from 'zod';
+import { chequeDetailsSchema } from '../../treasury/cheque-validation';
 import { userTextSchema } from '../../../validators/user-text';
 import { optionalAdminReasonSchema } from '../corrections/corrections.validator';
 
@@ -76,6 +77,8 @@ export const listCustomerInstallmentPlansQuerySchema = z.object({
 
 export const createInstallmentPlanPaymentSchema = z
   .object({
+    keepExtraAsAdvance: z.boolean().optional(),
+    cheque: chequeDetailsSchema.optional(),
     treasuryBoxId: z.string().uuid().optional(),
     amount: moneyStringSchema,
     currency: z.nativeEnum(Currency).default(Currency.USD),

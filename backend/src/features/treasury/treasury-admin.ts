@@ -3,10 +3,13 @@ import { NotFoundError, ValidationError } from '../../lib/errors';
 import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 
 export async function seedBranchBoxes(tx: TreasuryTx, branchId: string) {
+  const branch = await tx.branch.findUniqueOrThrow({ where: { id: branchId }, select: { createdById: true } });
   return tx.cashBox.createMany({ data: [
     { branchId, name: 'Cash USD', kind: 'BRANCH_CASH', currency: 'USD' },
     { branchId, name: 'Cash LBP', kind: 'BRANCH_CASH', currency: 'LBP' },
     { branchId, name: 'Bank USD', kind: 'BANK', currency: 'USD' },
+    { branchId, name: 'Cheque wallet USD', kind: 'CHEQUE_WALLET', currency: 'USD', openedAt: new Date(), openedById: branch.createdById },
+    { branchId, name: 'Cheque wallet LBP', kind: 'CHEQUE_WALLET', currency: 'LBP', openedAt: new Date(), openedById: branch.createdById },
   ] });
 }
 

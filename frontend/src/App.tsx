@@ -111,7 +111,9 @@ const SupplierProfilePage = lazy(() =>
   import('./pages/suppliers/SupplierProfilePage').then((m) => ({ default: m.SupplierProfilePage }))
 );
 const SupplierStatementPage = lazy(() =>
-  import('./pages/suppliers/SupplierStatementPage').then((m) => ({ default: m.SupplierStatementPage }))
+  import('./pages/suppliers/SupplierStatementPage').then((m) => ({
+    default: m.SupplierStatementPage,
+  }))
 );
 const SupplierLedgerPage = lazy(() =>
   import('./pages/suppliers/SupplierLedgerPage').then((m) => ({ default: m.SupplierLedgerPage }))
@@ -127,10 +129,20 @@ const SalesOrderDetailsPage = lazy(() =>
     default: m.SalesOrderDetailsPage,
   }))
 );
-const PlaceStockPage = lazy(() => import('./pages/inventory/PlaceStockPage').then(m => ({ default: m.PlaceStockPage })));
-const StockTransfersPage = lazy(() => import('./pages/inventory/StockTransfersPage').then(m => ({ default: m.StockTransfersPage })));
-const NewStockTransferPage = lazy(() => import('./pages/inventory/StockTransfersPage').then(m => ({ default: m.NewStockTransferPage })));
-const StockTransferDetailPage = lazy(() => import('./pages/inventory/StockTransfersPage').then(m => ({ default: m.StockTransferDetailPage })));
+const PlaceStockPage = lazy(() =>
+  import('./pages/inventory/PlaceStockPage').then((m) => ({ default: m.PlaceStockPage }))
+);
+const StockTransfersPage = lazy(() =>
+  import('./pages/inventory/StockTransfersPage').then((m) => ({ default: m.StockTransfersPage }))
+);
+const NewStockTransferPage = lazy(() =>
+  import('./pages/inventory/StockTransfersPage').then((m) => ({ default: m.NewStockTransferPage }))
+);
+const StockTransferDetailPage = lazy(() =>
+  import('./pages/inventory/StockTransfersPage').then((m) => ({
+    default: m.StockTransferDetailPage,
+  }))
+);
 const InventoryPage = lazy(() =>
   import('./pages/inventory/InventoryPage').then((m) => ({ default: m.InventoryPage }))
 );
@@ -155,7 +167,9 @@ const SupplierReceivingDetailPage = lazy(() =>
   }))
 );
 const CustomerStatementPage = lazy(() =>
-  import('./pages/customers/CustomerStatementPage').then((m) => ({ default: m.CustomerStatementPage }))
+  import('./pages/customers/CustomerStatementPage').then((m) => ({
+    default: m.CustomerStatementPage,
+  }))
 );
 const CategoriesPage = lazy(() =>
   import('./pages/products/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
@@ -164,7 +178,9 @@ const SalesInvoicePage = lazy(() =>
   import('./pages/sales-orders/SalesInvoicePage').then((m) => ({ default: m.SalesInvoicePage }))
 );
 const ReturnApprovalsPage = lazy(() =>
-  import('./pages/sales-orders/ReturnApprovalsPage').then((m) => ({ default: m.ReturnApprovalsPage }))
+  import('./pages/sales-orders/ReturnApprovalsPage').then((m) => ({
+    default: m.ReturnApprovalsPage,
+  }))
 );
 const SalesReturnPage = lazy(() =>
   import('./pages/sales-orders/SalesReturnPage').then((m) => ({ default: m.SalesReturnPage }))
@@ -172,8 +188,23 @@ const SalesReturnPage = lazy(() =>
 const PaymentReceiptPage = lazy(() =>
   import('./pages/PaymentReceiptPage').then((m) => ({ default: m.PaymentReceiptPage }))
 );
-const TreasuryPage = lazy(() => import('./pages/TreasuryPage').then(m => ({ default: m.TreasuryPage })));
-const TreasuryVoucherPage = lazy(() => import('./pages/TreasuryVoucherPage').then(m => ({ default: m.TreasuryVoucherPage })));
+const TreasuryPage = lazy(() =>
+  import('./pages/TreasuryPage').then((m) => ({ default: m.TreasuryPage }))
+);
+const ExpensesPage = lazy(() =>
+  import('./features/treasury/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const ChequesPage = lazy(() =>
+  import('./features/treasury/ChequesPage').then((m) => ({ default: m.ChequesPage }))
+);
+const CurrencyExchangesPage = lazy(() =>
+  import('./features/treasury/CurrencyExchangesPage').then((m) => ({
+    default: m.CurrencyExchangesPage,
+  }))
+);
+const TreasuryVoucherPage = lazy(() =>
+  import('./pages/TreasuryVoucherPage').then((m) => ({ default: m.TreasuryVoucherPage }))
+);
 
 const queryClient = new QueryClient();
 
@@ -191,194 +222,218 @@ const App: React.FC = () => {
         <AuthProvider>
           <ErrorBoundary>
             <UpdateBusyProvider>
-            <Suspense
-              fallback={
-                <div
-                  role="status"
-                  className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600"
-                >
-                  Loading page…
-                </div>
-              }
-            >
-              <Routes>
-                {/* Public/Auth Routes */}
-                <Route path="/login" element={<Login />} />
-                <Route path="/setup" element={<Setup />} />
+              <Suspense
+                fallback={
+                  <div
+                    role="status"
+                    className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600"
+                  >
+                    Loading page…
+                  </div>
+                }
+              >
+                <Routes>
+                  {/* Public/Auth Routes */}
+                  <Route path="/login" element={<Login />} />
+                  <Route path="/setup" element={<Setup />} />
 
-                {/* Protected Dashboard Routes */}
-                <Route
-                  path="/"
-                  element={
-                    <ProtectedRoute>
-                      <ErrorBoundary>
-                        <DashboardLayout />
-                      </ErrorBoundary>
-                    </ProtectedRoute>
-                  }
-                >
-                  <Route index element={<DashboardPage />} />
-                  <Route path="customers" element={<CustomersListPage />} />
-                  <Route path="customers/:id" element={<CustomerProfilePage />} />
-                  <Route path="customers/:id/statement" element={<CustomerStatementPage />} />
-                  <Route path="ledger" element={<LedgerPage />} />
-                  <Route path="receivables" element={<AccountsReceivablePage />} />
-                  <Route path="prepaid" element={<PrepaidPurchasesPage />} />
-                  <Route path="service" element={<ServiceJobsPage />} />
-                  <Route path="service/:id" element={<ServiceJobDetailsPage />} />
-                  <Route path="sales-orders" element={<SalesOrdersPage />} />
-                  <Route path="sales-orders/:id" element={<SalesOrderDetailsPage />} />
-                  <Route path="sales-orders/:id/invoice" element={<SalesInvoicePage />} />
-                  <Route path="sales-returns" element={<ReturnApprovalsPage />} />
-                  <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
-                  <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
-                  <Route path="treasury" element={<TreasuryPage />} />
-                  <Route path="treasury/vouchers/:voucherId/print" element={<TreasuryVoucherPage />} />
-                  <Route path="products" element={<ProductsPage />} />
-                  <Route path="products/brands" element={<BrandsPage />} />
-                  <Route path="products/categories" element={<CategoriesPage />} />
-                  <Route path="inventory" element={<InventoryPage />} />
-                  <Route path="inventory/place-stock" element={<PlaceStockPage />} />
-                  <Route path="inventory/transfers" element={<StockTransfersPage />} />
-                  <Route path="inventory/transfers/new" element={<NewStockTransferPage />} />
-                  <Route path="inventory/transfers/:transferId" element={<StockTransferDetailPage />} />
+                  {/* Protected Dashboard Routes */}
                   <Route
-                    path="inventory/onboarding"
+                    path="/"
                     element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <InventoryOnboardingPage />
+                      <ProtectedRoute>
+                        <ErrorBoundary>
+                          <DashboardLayout />
+                        </ErrorBoundary>
                       </ProtectedRoute>
                     }
-                  />
-                  <Route path="inventory/receiving" element={<SupplierReceivingListPage />} />
-                  <Route path="inventory/receiving/new" element={<NewSupplierReceivingPage />} />
-                  <Route
-                    path="inventory/receiving/:receivingId"
-                    element={<SupplierReceivingDetailPage />}
-                  />
-                  <Route path="scanner" element={<ScannerHubPage />} />
-                  <Route path="pricing-presets" element={<PricingPresetsPage />} />
-                  <Route
-                    path="products/labels"
-                    element={
-                      <RolloutGuard
-                        surface="legacy"
-                        fallback={({ search }) => `/products/pricing-cards${search}`}
-                      >
-                        <ProductLabelsPage />
-                      </RolloutGuard>
-                    }
-                  />
-                  <Route
-                    path="products/pricing-cards"
-                    element={
-                      <RolloutGuard
-                        surface="pricing-card"
-                        fallback={({ search }) => `/products/labels${search}`}
-                      >
-                        <ProductPricingCardsPage />
-                      </RolloutGuard>
-                    }
-                  />
-                  <Route
-                    path="products/:id/label"
-                    element={
-                      <RolloutGuard
-                        surface="legacy"
-                        fallback={({ params }) => `/products/${params.id}/pricing-card`}
-                      >
-                        <ProductLabelPage />
-                      </RolloutGuard>
-                    }
-                  />
-                  <Route
-                    path="products/:id/pricing-card"
-                    element={
-                      <RolloutGuard
-                        surface="pricing-card"
-                        fallback={({ params }) => `/products/${params.id}/label`}
-                      >
-                        <ProductPricingCardPage />
-                      </RolloutGuard>
-                    }
-                  />
-                  <Route path="suppliers" element={<SuppliersPage />} />
-                  <Route path="suppliers/:id" element={<SupplierProfilePage />} />
-                  <Route path="suppliers/:id/statement" element={<SupplierStatementPage />} />
-                  <Route path="supplier-ledger" element={<SupplierLedgerPage />} />
-                  <Route path="reports" element={<ReportsPage />} />
-                  <Route path="reports/:reportId" element={<ReportDetailPage />} />
-                  <Route path="settings" element={<SettingsPage />} />
-                  {/* Pricing cards is its own admin-only section. */}
-                  <Route
-                    path="pricing-cards"
-                    element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <PricingCardsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="pricing-cards/shop-profile"
-                    element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <ShopProfileSettingsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="pricing-cards/feature-icons"
-                    element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <FeatureIconsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="pricing-cards/brand-logos"
-                    element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <BrandLogosPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="pricing-cards/templates"
-                    element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <PricingCardTemplatesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="pricing-cards/templates/assignments"
-                    element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <PricingCardTemplateAssignmentsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="pricing-cards/templates/:templateId"
-                    element={
-                      <ProtectedRoute allowedRoles={['ADMIN']}>
-                        <PricingCardTemplateEditorPage />
-                      </ProtectedRoute>
-                    }
-                  />
+                  >
+                    <Route index element={<DashboardPage />} />
+                    <Route path="customers" element={<CustomersListPage />} />
+                    <Route path="customers/:id" element={<CustomerProfilePage />} />
+                    <Route path="customers/:id/statement" element={<CustomerStatementPage />} />
+                    <Route path="ledger" element={<LedgerPage />} />
+                    <Route path="receivables" element={<AccountsReceivablePage />} />
+                    <Route path="prepaid" element={<PrepaidPurchasesPage />} />
+                    <Route path="service" element={<ServiceJobsPage />} />
+                    <Route path="service/:id" element={<ServiceJobDetailsPage />} />
+                    <Route path="sales-orders" element={<SalesOrdersPage />} />
+                    <Route path="sales-orders/:id" element={<SalesOrderDetailsPage />} />
+                    <Route path="sales-orders/:id/invoice" element={<SalesInvoicePage />} />
+                    <Route path="sales-returns" element={<ReturnApprovalsPage />} />
+                    <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
+                    <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
+                    <Route path="treasury" element={<TreasuryPage />} />
+                    <Route path="treasury/expenses" element={<ExpensesPage />} />
+                    <Route path="treasury/cheques" element={<ChequesPage />} />
+                    <Route path="treasury/exchanges" element={<CurrencyExchangesPage />} />
+                    <Route
+                      path="treasury/vouchers/:voucherId/print"
+                      element={<TreasuryVoucherPage />}
+                    />
+                    <Route path="products" element={<ProductsPage />} />
+                    <Route path="products/brands" element={<BrandsPage />} />
+                    <Route path="products/categories" element={<CategoriesPage />} />
+                    <Route path="inventory" element={<InventoryPage />} />
+                    <Route path="inventory/place-stock" element={<PlaceStockPage />} />
+                    <Route path="inventory/transfers" element={<StockTransfersPage />} />
+                    <Route path="inventory/transfers/new" element={<NewStockTransferPage />} />
+                    <Route
+                      path="inventory/transfers/:transferId"
+                      element={<StockTransferDetailPage />}
+                    />
+                    <Route
+                      path="inventory/onboarding"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <InventoryOnboardingPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route path="inventory/receiving" element={<SupplierReceivingListPage />} />
+                    <Route path="inventory/receiving/new" element={<NewSupplierReceivingPage />} />
+                    <Route
+                      path="inventory/receiving/:receivingId"
+                      element={<SupplierReceivingDetailPage />}
+                    />
+                    <Route path="scanner" element={<ScannerHubPage />} />
+                    <Route path="pricing-presets" element={<PricingPresetsPage />} />
+                    <Route
+                      path="products/labels"
+                      element={
+                        <RolloutGuard
+                          surface="legacy"
+                          fallback={({ search }) => `/products/pricing-cards${search}`}
+                        >
+                          <ProductLabelsPage />
+                        </RolloutGuard>
+                      }
+                    />
+                    <Route
+                      path="products/pricing-cards"
+                      element={
+                        <RolloutGuard
+                          surface="pricing-card"
+                          fallback={({ search }) => `/products/labels${search}`}
+                        >
+                          <ProductPricingCardsPage />
+                        </RolloutGuard>
+                      }
+                    />
+                    <Route
+                      path="products/:id/label"
+                      element={
+                        <RolloutGuard
+                          surface="legacy"
+                          fallback={({ params }) => `/products/${params.id}/pricing-card`}
+                        >
+                          <ProductLabelPage />
+                        </RolloutGuard>
+                      }
+                    />
+                    <Route
+                      path="products/:id/pricing-card"
+                      element={
+                        <RolloutGuard
+                          surface="pricing-card"
+                          fallback={({ params }) => `/products/${params.id}/label`}
+                        >
+                          <ProductPricingCardPage />
+                        </RolloutGuard>
+                      }
+                    />
+                    <Route path="suppliers" element={<SuppliersPage />} />
+                    <Route path="suppliers/:id" element={<SupplierProfilePage />} />
+                    <Route path="suppliers/:id/statement" element={<SupplierStatementPage />} />
+                    <Route path="supplier-ledger" element={<SupplierLedgerPage />} />
+                    <Route path="reports" element={<ReportsPage />} />
+                    <Route path="reports/:reportId" element={<ReportDetailPage />} />
+                    <Route path="settings" element={<SettingsPage />} />
+                    {/* Pricing cards is its own admin-only section. */}
+                    <Route
+                      path="pricing-cards"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <PricingCardsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="pricing-cards/shop-profile"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <ShopProfileSettingsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="pricing-cards/feature-icons"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <FeatureIconsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="pricing-cards/brand-logos"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <BrandLogosPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="pricing-cards/templates"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <PricingCardTemplatesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="pricing-cards/templates/assignments"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <PricingCardTemplateAssignmentsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="pricing-cards/templates/:templateId"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <PricingCardTemplateEditorPage />
+                        </ProtectedRoute>
+                      }
+                    />
 
-                  {/* These lived under Settings until v2.1.0; keep old links working. */}
-                  <Route path="settings/pricing-cards" element={<Navigate to="/pricing-cards/templates" replace />} />
-                  <Route path="settings/pricing-cards/shop-profile" element={<Navigate to="/pricing-cards/shop-profile" replace />} />
-                  <Route path="settings/pricing-cards/feature-icons" element={<Navigate to="/pricing-cards/feature-icons" replace />} />
-                  <Route path="settings/pricing-cards/brand-logos" element={<Navigate to="/pricing-cards/brand-logos" replace />} />
-                  <Route path="settings/pricing-cards/templates/:templateId" element={<LegacyTemplateEditorRedirect />} />
-                </Route>
+                    {/* These lived under Settings until v2.1.0; keep old links working. */}
+                    <Route
+                      path="settings/pricing-cards"
+                      element={<Navigate to="/pricing-cards/templates" replace />}
+                    />
+                    <Route
+                      path="settings/pricing-cards/shop-profile"
+                      element={<Navigate to="/pricing-cards/shop-profile" replace />}
+                    />
+                    <Route
+                      path="settings/pricing-cards/feature-icons"
+                      element={<Navigate to="/pricing-cards/feature-icons" replace />}
+                    />
+                    <Route
+                      path="settings/pricing-cards/brand-logos"
+                      element={<Navigate to="/pricing-cards/brand-logos" replace />}
+                    />
+                    <Route
+                      path="settings/pricing-cards/templates/:templateId"
+                      element={<LegacyTemplateEditorRedirect />}
+                    />
+                  </Route>
 
-                {/* Fallback */}
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </Suspense>
+                  {/* Fallback */}
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
             </UpdateBusyProvider>
           </ErrorBoundary>
         </AuthProvider>

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { CustomerAdvancesPanel } from '../../treasury/CustomerAdvancesPanel';
 import { Link } from 'react-router-dom';
 import { CustomerStatementPanel } from '../../documents/components/CustomerStatementPanel';
 import { Modal } from '../../../components/ui/Modal';
@@ -39,7 +40,8 @@ import { CustomerActivityTimeline } from '../../../pages/customers/components/Cu
 import { CustomerAttentionPanel } from '../../../pages/customers/components/CustomerAttentionPanel';
 import { CustomerMonthStatusCard } from '../../../pages/customers/components/CustomerMonthStatusCard';
 
-export type FinancialProfileTab = 'overview' | 'debts' | 'prepaid' | 'plans' | 'payments' | 'overdue' | 'statement' | 'activity';
+export type FinancialProfileTab =
+  'overview' | 'debts' | 'prepaid' | 'plans' | 'payments' | 'overdue' | 'statement' | 'activity';
 
 interface CustomerFinancialProfileProps {
   customerId: string;
@@ -68,7 +70,10 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
   const { user } = useAuth();
   const [internalTab, setInternalTab] = useState<FinancialProfileTab>('overview');
   const activeTab = controlledTab ?? internalTab;
-  const setActiveTab = (tab: FinancialProfileTab) => { setInternalTab(tab); onTabChange?.(tab); };
+  const setActiveTab = (tab: FinancialProfileTab) => {
+    setInternalTab(tab);
+    onTabChange?.(tab);
+  };
   const [includeCancelled, setIncludeCancelled] = useState(false);
   const [month, setMonth] = useState<string>();
   const [selectedDebtId, setSelectedDebtId] = useState<string | null>(null);
@@ -79,9 +84,9 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [debtForEdit, setDebtForEdit] = useState<DebtDetail | DebtSummaryItem | null>(null);
   const [debtForPayment, setDebtForPayment] = useState<DebtSummaryItem | DebtDetail | null>(null);
-  const [debtForCancellation, setDebtForCancellation] = useState<DebtSummaryItem | DebtDetail | null>(
-    null
-  );
+  const [debtForCancellation, setDebtForCancellation] = useState<
+    DebtSummaryItem | DebtDetail | null
+  >(null);
   const [planForPayment, setPlanForPayment] = useState<
     InstallmentPlanSummaryItem | InstallmentPlanDetail | null
   >(null);
@@ -133,7 +138,9 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Customer account</h2>
-          <p className="mt-1 text-sm text-slate-500">Balance due, open invoices, payment plans and payments.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            Balance due, open invoices, payment plans and payments.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {data.businessDate && (
@@ -141,7 +148,8 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
               to={`/customers/${customerId}/statement?from=${data.businessDate.slice(0, 4)}-01-01&to=${data.businessDate}`}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Print statement</Link>
+              Print statement
+            </Link>
           )}
           {canMutateFinancialRecords && (
             <button
@@ -165,6 +173,10 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
       </div>
 
       <FinancialSummaryCards summary={data.summary} />
+      <CustomerAdvancesPanel
+        customerId={customerId}
+        storeCreditHeld={data.summary.storeCreditHeld}
+      />
       <CustomerAttentionPanel data={data} />
       {data.summary.month && <CustomerMonthStatusCard month={data.summary.month} />}
 
@@ -177,7 +189,11 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
 
       <div className="rounded-lg border border-slate-200 bg-white">
         <div className="overflow-x-auto border-b border-slate-200 px-4">
-          <div className="flex min-w-max gap-6" role="tablist" aria-label="Customer financial sections">
+          <div
+            className="flex min-w-max gap-6"
+            role="tablist"
+            aria-label="Customer financial sections"
+          >
             {tabs.map((tab) => (
               <button
                 key={tab.id}
@@ -452,7 +468,14 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
   }
 
   if (activeTab === 'prepaid') {
-    return <CustomerPrepaidPanel customer={data.customer} canMutate={canMutate} onOpenInvoice={onOpenDebt} onOpenPlan={onOpenPlan} />;
+    return (
+      <CustomerPrepaidPanel
+        customer={data.customer}
+        canMutate={canMutate}
+        onOpenInvoice={onOpenDebt}
+        onOpenPlan={onOpenPlan}
+      />
+    );
   }
 
   if (activeTab === 'plans') {
@@ -481,11 +504,7 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
 
   if (activeTab === 'overdue') {
     return (
-      <OverdueItemsList
-        items={data.overdueItems}
-        onOpenDebt={onOpenDebt}
-        onOpenPlan={onOpenPlan}
-      />
+      <OverdueItemsList items={data.overdueItems} onOpenDebt={onOpenDebt} onOpenPlan={onOpenPlan} />
     );
   }
 
@@ -512,7 +531,8 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
 const CustomerActivityPanel: React.FC<{ customerId: string }> = ({ customerId }) => {
   const activity = useCustomerActivity(customerId);
   if (activity.isLoading) return <p className="text-sm text-slate-500">Loading activity...</p>;
-  if (activity.isError) return <p className="text-sm text-red-700">Activity could not be loaded.</p>;
+  if (activity.isError)
+    return <p className="text-sm text-red-700">Activity could not be loaded.</p>;
   return <CustomerActivityTimeline items={activity.data ?? []} />;
 };
 

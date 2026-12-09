@@ -3,6 +3,8 @@ import { DebtStatus, InstallmentPlanStatus, Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 
 const customerSelect = {
+  advances: { include: { applications: true, refunds: true, payment: { select: { voidedAt: true } } } },
+  customerCredits: { where: { cancelledAt: null }, include: { applications: { select: { amount: true } } } },
   branchId: true,
   id: true,
   name: true,
@@ -18,7 +20,7 @@ const paymentAllocationPaymentSelect = {
 } satisfies Prisma.PaymentSelect;
 
 const receivableDebtInclude = {
-  returnAllocations: { select: { amount: true, baseAmount: true } },
+  returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true,
   paymentAllocations: {
     include: {
       payment: { select: paymentAllocationPaymentSelect },
@@ -29,7 +31,7 @@ const receivableDebtInclude = {
 const receivablePlanInclude = {
   installments: {
     include: {
-      returnAllocations: { select: { amount: true, baseAmount: true } },
+      returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true,
       paymentAllocations: {
         include: {
           payment: { select: paymentAllocationPaymentSelect },

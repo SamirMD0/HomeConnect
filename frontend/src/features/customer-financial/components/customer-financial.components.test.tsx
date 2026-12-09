@@ -731,7 +731,7 @@ describe('customer financial profile components', () => {
     });
     expect(
       renderToStaticMarkup(
-        <CustomerFinancialProfile customerId="customer-1" />
+        <QueryClientProvider client={new QueryClient()}><CustomerFinancialProfile customerId="customer-1" /></QueryClientProvider>
       )
     ).toContain('Loading customer financial profile');
 
@@ -743,7 +743,7 @@ describe('customer financial profile components', () => {
       refetch: vi.fn(),
     });
     const successHtml = renderToStaticMarkup(
-      <CustomerFinancialProfile customerId="customer-1" />
+      <QueryClientProvider client={new QueryClient()}><CustomerFinancialProfile customerId="customer-1" /></QueryClientProvider>
     );
     expect(successHtml).toContain('Customer account');
     expect(successHtml).toContain('Show cancelled records');
@@ -753,7 +753,7 @@ describe('customer financial profile components', () => {
       user: { id: 'employee-1', username: 'employee', fullName: 'Employee User', role: 'EMPLOYEE' },
     });
     const employeeHtml = renderToStaticMarkup(
-      <CustomerFinancialProfile customerId="customer-1" />
+      <QueryClientProvider client={new QueryClient()}><CustomerFinancialProfile customerId="customer-1" /></QueryClientProvider>
     );
     expect(employeeHtml).not.toContain('New invoice or plan');
 
@@ -766,7 +766,7 @@ describe('customer financial profile components', () => {
     });
     expect(
       renderToStaticMarkup(
-        <CustomerFinancialProfile customerId="customer-1" />
+        <QueryClientProvider client={new QueryClient()}><CustomerFinancialProfile customerId="customer-1" /></QueryClientProvider>
       )
     ).toContain('Customer not found');
   });

@@ -1,9 +1,11 @@
+import { allocationFx } from '../domain/fx-settlement';
 import { customerBranch } from '../../branches/parent-branch';
 import { Currency, InstallmentPlanFrequency, InstallmentPlanStatus, InstallmentStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
 import { TreasuryService } from '../../treasury/treasury.service';
+import type { ChequeDetails } from '../../treasury/cheque-validation';
 
 const installmentPlanInclude = {
   customer: {
@@ -55,7 +57,7 @@ const installmentPlanInclude = {
           createdAt: 'asc',
         },
       },
-      returnAllocations: { orderBy: { createdAt: 'asc' } },
+      returnAllocations: { orderBy: { createdAt: 'asc' } }, advanceApplications: true,
     },
     orderBy: {
       installmentNumber: 'asc',
@@ -100,6 +102,7 @@ export interface ListInstallmentPlansParams {
 }
 
 export interface CreateInstallmentPlanPaymentData {
+  cheque?: ChequeDetails;
   treasuryBoxId?: string;
   treasuryExcludedReason?: string | null;
   idempotencyFingerprint?: string | null;
@@ -188,7 +191,7 @@ export class InstallmentPlansRepository {
   }
 
   static async createPayment(tx: FinancialTransactionClient, data: CreateInstallmentPlanPaymentData) {
-    const { treasuryBoxId, ...paymentData } = data;
+    const { treasuryBoxId, cheque, ...paymentData } = data;
     const payment = await tx.payment.create({
       data: {
         ...paymentData,
@@ -213,7 +216,7 @@ export class InstallmentPlansRepository {
         },
       },
     });
-    await TreasuryService.receivePayment(tx, payment, { boxId: treasuryBoxId });
+    await TreasuryService.receivePayment(tx, payment, { boxId: treasuryBoxId, cheque });
     return payment;
   }
 
@@ -228,14 +231,15 @@ export class InstallmentPlansRepository {
     }>
   ) {
     return tx.paymentAllocation.createMany({
-      data: allocations.map((allocation) => ({
+      data: await Promise.all(allocations.map(async (allocation) => ({
         paymentId: allocation.paymentId,
         debtId: null,
         installmentId: allocation.installmentId,
         amount: allocation.amount,
         paymentAmount: allocation.paymentAmount ?? allocation.amount,
         exchangeRate: allocation.exchangeRate,
-      })),
+        fxDifferenceUsd: await allocationFx(tx, allocation),
+      }))),
     });
   }
 

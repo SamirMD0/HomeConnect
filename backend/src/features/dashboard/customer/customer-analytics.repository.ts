@@ -12,14 +12,14 @@ const allocationInclude = {
 
 const debtInclude = {
   customer: { select: { id: true, name: true, phone: true } },
-  returnAllocations: { select: { amount: true, baseAmount: true } },
+  returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true,
   paymentAllocations: allocationInclude,
 } satisfies Prisma.DebtInclude;
 
 const planInclude = {
   customer: { select: { id: true, name: true, phone: true } },
   installments: {
-    include: { paymentAllocations: allocationInclude, returnAllocations: { select: { amount: true, baseAmount: true } } },
+    include: { paymentAllocations: allocationInclude, returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true },
     orderBy: { installmentNumber: 'asc' as const },
   },
 } satisfies Prisma.InstallmentPlanInclude;

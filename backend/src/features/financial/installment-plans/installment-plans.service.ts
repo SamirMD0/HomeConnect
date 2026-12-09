@@ -1,3 +1,6 @@
+import { settlementCredits } from '../domain/settlement-credits';
+import { splitAdvanceOverpayment } from '../domain/advance-overpayment';
+import { advanceFromPayment } from '../../treasury/customer-advances';
 import { staffPaymentDate, treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { CollectionsService } from '../collections/collections.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -334,6 +337,7 @@ export class InstallmentPlansService {
         throw new NotFoundError('Installment plan not found');
       }
       if (plan.installments.some((installment) => (installment.returnAllocations?.length ?? 0) > 0)) throw new ValidationError('An obligation credited by a sales return cannot be corrected or cancelled independently');
+      if (plan.installments.some(installment => (installment.advanceApplications ?? []).some(row => !row.voidedAt))) throw new ValidationError('An obligation settled by an advance cannot be corrected or cancelled independently');
 
       const correctingUser = await tx.user.findUnique({
         where: { id: user.userId },
@@ -396,7 +400,7 @@ export class InstallmentPlansService {
                 amount: allocation.amount,
                 isVoided: isPaymentAllocationVoided(allocation),
               })),
-              credits: (plan.installments[index].returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+              credits: settlementCredits(plan.installments[index]).map((allocation) => ({ amount: allocation.amount })),
             }),
           })
         ) ?? plan.installments.map((installment) => installment.status);
@@ -554,6 +558,8 @@ export class InstallmentPlansService {
           idempotencyKey,
           createdById: user.userId,
           ...(existingPayment.idempotencyFingerprint || input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId ?? null } : {}),
+          ...(input.cheque ? { cheque: input.cheque } : {}),
+          ...(input.keepExtraAsAdvance ? { keepExtraAsAdvance: true } : {}),
         });
 
         assertIdempotentReplay({ existingFingerprint, incomingFingerprint });
@@ -570,12 +576,14 @@ export class InstallmentPlansService {
     }
 
     const calculatedStatus = this.calculatePlanStatus(plan);
-    if (calculatedStatus === InstallmentPlanStatus.COMPLETED) {
+    if (calculatedStatus === InstallmentPlanStatus.COMPLETED && !input.keepExtraAsAdvance) {
       throw new FinancialRecordAlreadyPaidError('Installment plan is already completed');
     }
 
-    const allocationPlan = planInstallmentPaymentAllocations({
-      paymentAmount: convertedPayment.amount,
+    const split = splitAdvanceOverpayment({ paymentAmount, convertedAmount: convertedPayment.amount, remaining: this.calculatePlanSummary(plan).remainingBalance,
+      paymentCurrency, obligationCurrency: planCurrency, rate: allocationExchangeRate, keepExtra: input.keepExtraAsAdvance });
+    const allocationPlan = split.obligationAmount.gt(0) ? planInstallmentPaymentAllocations({
+      paymentAmount: split.obligationAmount,
       installments: plan.installments.map((installment) => {
         const balance = this.calculateInstallmentBalanceForPlan(installment);
         return {
@@ -583,14 +591,14 @@ export class InstallmentPlansService {
           dueDate: prismaDateToBusinessDate(installment.dueDate),
           installmentNumber: installment.installmentNumber,
           amountDue: installment.amountDue,
-          amountPaid: balance.totalPaid,
+          amountPaid: balance.totalSettled ?? balance.totalPaid,
           status: installment.status,
         };
       }),
-    });
+    }) : [];
     const paymentSideAmounts = splitPaymentAmounts({
       obligationAmounts: allocationPlan.map((allocation) => allocation.amount),
-      totalPaymentAmount: paymentAmount,
+      totalPaymentAmount: split.paymentAllocated,
       paymentCurrency,
       obligationCurrency: planCurrency,
       exchangeRate: allocationExchangeRate,
@@ -613,8 +621,9 @@ export class InstallmentPlansService {
       notes: input.notes ?? null,
       idempotencyKey,
       treasuryBoxId: input.treasuryBoxId,
+      cheque: input.cheque,
       treasuryExcludedReason: options.treasuryExcludedReason ?? null,
-      idempotencyFingerprint: createIdempotencyFingerprint({ planId, amount: moneyToApiString(paymentAmount, paymentCurrency), currency: paymentCurrency, paymentDate, paymentMethod, idempotencyKey, createdById: user.userId, treasuryBoxId: input.treasuryBoxId ?? null }),
+      idempotencyFingerprint: createIdempotencyFingerprint({ planId, amount: moneyToApiString(paymentAmount, paymentCurrency), currency: paymentCurrency, paymentDate, paymentMethod, idempotencyKey, createdById: user.userId, treasuryBoxId: input.treasuryBoxId ?? null, ...(input.cheque ? { cheque: input.cheque } : {}), ...(input.keepExtraAsAdvance ? { keepExtraAsAdvance: true } : {}) }),
       createdById: user.userId,
     });
 
@@ -628,6 +637,7 @@ export class InstallmentPlansService {
         exchangeRate: allocationExchangeRate,
       }))
     );
+    if (split.advanceAmount.gt(0)) await advanceFromPayment(tx, payment, split.advanceAmount);
 
     const refreshedPlan = await InstallmentPlansRepository.findPlanById(planId, tx);
     if (!refreshedPlan) {
@@ -677,6 +687,7 @@ export class InstallmentPlansService {
         throw new NotFoundError('Installment plan not found');
       }
       if (plan.installments.some((installment) => (installment.returnAllocations?.length ?? 0) > 0)) throw new ValidationError('An obligation credited by a sales return cannot be corrected or cancelled independently');
+      if (plan.installments.some(installment => (installment.advanceApplications ?? []).some(row => !row.voidedAt))) throw new ValidationError('An obligation settled by an advance cannot be corrected or cancelled independently');
 
       const summary = this.calculatePlanSummary(plan);
 
@@ -1106,7 +1117,7 @@ export class InstallmentPlansService {
             amount: allocation.amount,
             isVoided: isPaymentAllocationVoided(allocation),
           })),
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
         })),
       },
       todayInBusinessTimezone()
@@ -1122,7 +1133,7 @@ export class InstallmentPlansService {
         amount: allocation.amount,
         isVoided: isPaymentAllocationVoided(allocation),
       })),
-      credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+      credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
     });
   }
 

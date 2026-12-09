@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import { cloudE2eEnabled } from '../../test/cloud-e2e-databases';
+import { projectCustomerAdvances } from '../../../../shared/customer-advance-projection';
 vi.unmock('../../lib/user-session-status');
 
 const enabled = cloudE2eEnabled();
@@ -137,6 +138,9 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
           after = page.after;
         }
       }
+      // The worker sends phones only customer advance held figures (relay advertises customerAdvances).
+      const phoneView = (projectCustomerAdvances({ records: expected }, true) as { records: typeof expected }).records;
+      expected.splice(0, expected.length, ...phoneView);
       const compare = (a: { entity: string; id: string }, b: { entity: string; id: string }) =>
         (a.entity + ':' + a.id).localeCompare(b.entity + ':' + b.id);
       const actual = (await device.db.query('SELECT entity,id,branch_id,data FROM records')).map(
@@ -429,7 +433,9 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
         `/customers/${customerId}/financial-summary?includeCancelled=false&includePayments=false&debtLimit=100&planLimit=100`
       );
       const local = JSON.parse((await row(phone, 'customer', customerId)).data).financialSummary;
-      expect(local).toEqual(summary);
+      const phoneSummary = (projectCustomerAdvances({ records: [{ entity: 'customer', data: summary }] }, true) as {
+        records: Array<{ data: unknown }> }).records[0]!.data;
+      expect(local).toEqual(phoneSummary);
       expect(Buffer.from(local.summary.totalOutstanding)).toEqual(
         Buffer.from(summary.summary.totalOutstanding)
       );

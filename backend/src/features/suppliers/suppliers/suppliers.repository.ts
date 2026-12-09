@@ -1,3 +1,4 @@
+import { supplierLedger, supplierSummaryRows } from '../domain/supplier-ledger';
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { Prisma, SupplierTransactionDirection, SupplierTransactionStatus } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
@@ -42,27 +43,16 @@ export class SuppliersRepository {
   static deleteAudits(id: string, tx: Prisma.TransactionClient) { return tx.supplierAudit.deleteMany({ where: { supplierId: id } }); }
   static delete(id: string, tx: Prisma.TransactionClient) { return tx.supplier.delete({ where: { id } }); }
   static async balances(supplierIds: string[], tx?: Prisma.TransactionClient) {
-    if (supplierIds.length === 0) return new Map<string, { increase: string; decrease: string }>();
-    const rows = await (tx ?? prisma).supplierTransaction.groupBy({
-      by: ['supplierId', 'direction'],
-      where: { supplierId: { in: supplierIds }, status: SupplierTransactionStatus.ACTIVE },
-      _sum: { baseAmount: true },
-    });
-    const result = new Map<string, { increase: string; decrease: string }>();
-    for (const row of rows) {
-      const current = result.get(row.supplierId) ?? { increase: '0.00', decrease: '0.00' };
-      const amount = row._sum.baseAmount?.toString() ?? '0.00';
-      if (row.direction === SupplierTransactionDirection.INCREASE_OWED) current.increase = amount;
-      else current.decrease = amount;
-      result.set(row.supplierId, current);
+    const rows = await (tx ?? prisma).supplierTransaction.findMany({ where: { supplierId: { in: supplierIds }, status: 'ACTIVE' } });
+    const result = new Map<string, { increase: string; decrease: string; balances: { USD: string; LBP: string } }>();
+    for (const id of supplierIds) {
+      const group = rows.filter(row => row.supplierId === id), ledger = supplierLedger(group);
+      const increase = group.filter(row => row.direction === 'INCREASE_OWED').reduce((sum, row) => sum.plus(ledger.entries.get(row.id)!.bookEffect), new Prisma.Decimal(0));
+      result.set(id, { increase: increase.toFixed(2), decrease: increase.minus(ledger.balanceUsd).toFixed(2), balances: ledger.balances });
     }
     return result;
   }
-  static summaryRows(supplierId: string, tx?: Prisma.TransactionClient) {
-    return (tx ?? prisma).supplierTransaction.groupBy({
-      by: ['type', 'direction'],
-      where: { supplierId, status: SupplierTransactionStatus.ACTIVE },
-      _sum: { baseAmount: true }, _count: { _all: true },
-    });
+  static async summaryRows(supplierId: string, tx?: Prisma.TransactionClient) {
+    return supplierSummaryRows(await (tx ?? prisma).supplierTransaction.findMany({ where: { supplierId, status: 'ACTIVE' } }));
   }
 }

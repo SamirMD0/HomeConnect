@@ -50,6 +50,11 @@ describe('MonthEndService full-month characterization', () => {
         opening: '100.00', newAmount: '50.00', collected: '30.00', adjustments: '0.00',
         closing: '120.00', reconciled: true, withDebt: 1, fullyPaid: 0, overdue: 0,
       },
+      advances: {
+        opening: { USD: '0.00', LBP: '0' }, received: { USD: '0.00', LBP: '0' }, applied: { USD: '0.00', LBP: '0' },
+        refunded: { USD: '0.00', LBP: '0' }, reversed: { USD: '0.00', LBP: '0' }, closing: { USD: '0.00', LBP: '0' },
+        openingUsd: '0.00', closingUsd: '0.00', reconciled: true,
+      },
       suppliers: {
         opening: '0.00', newAmount: '0.00', collected: '0.00', adjustments: '0.00',
         closing: '0.00', reconciled: true, withBalance: 0,

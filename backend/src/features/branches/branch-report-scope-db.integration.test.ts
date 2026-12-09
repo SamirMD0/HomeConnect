@@ -321,6 +321,9 @@ describe.runIf(enabled)('Phase 3C reports and dashboards branch isolation', () =
             salesReturnId: r.creditReturn,
             customerId: r.customer,
             issuedById: admin,
+            // Real credits copy their USD order's rate, which sales_orders_usd_rate_check pins to 1.
+            currency: 'USD',
+            exchangeRate: '1',
           });
           await add('prepaidDebt', 'debts', {
             branchId,

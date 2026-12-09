@@ -1,3 +1,4 @@
+import { supplierLedger } from '../../suppliers/domain/supplier-ledger';
 /**
  * Standard ERP / accounting reports: sales summary, sales by product and by
  * customer, cash flow, gross profit, stock valuation, low stock, and which
@@ -275,17 +276,20 @@ async function salesByCustomer(period: ResolvedReportsPeriod, scope: BranchScope
 }
 
 const currentSettlements = {
-  paymentAllocations: {select: {amount: true, paymentAmount: true, voidedAt: true, payment: {select: {voidedAt: true, currency: true, exchangeRate: true}}}},
+  paymentAllocations: {select: {amount: true, paymentAmount: true, fxDifferenceUsd: true, voidedAt: true, payment: {select: {voidedAt: true, currency: true, exchangeRate: true}}}},
   returnAllocations: {select: {baseAmount: true}},
   creditApplications: {select: {baseAmount: true}},
+  advanceApplications: {where: {voidedAt: null}, select: {baseUsd: true, fxDifferenceUsd: true}},
 } as const;
 function currentRemaining(original: Decimal, row: {
-  paymentAllocations: Array<{amount: Decimal; paymentAmount: Decimal; voidedAt: Date | null; payment: {voidedAt: Date | null; currency: Currency; exchangeRate: Decimal}}>;
+  paymentAllocations: Array<{amount: Decimal; paymentAmount: Decimal; fxDifferenceUsd?: Decimal | null; voidedAt: Date | null; payment: {voidedAt: Date | null; currency: Currency; exchangeRate: Decimal}}>;
   returnAllocations: Array<{baseAmount: Decimal}>; creditApplications: Array<{baseAmount: Decimal}>;
+  advanceApplications?: Array<{baseUsd: Decimal; fxDifferenceUsd: Decimal | null}>;
 }) {
   return subtractMoney(original, total([
-    ...row.paymentAllocations.filter(item => !item.voidedAt && !item.payment.voidedAt).map(item => toBase(item.paymentAmount ?? item.amount, item.payment.currency, item.payment.exchangeRate)),
+    ...row.paymentAllocations.filter(item => !item.voidedAt && !item.payment.voidedAt).map(item => toBase(item.paymentAmount ?? item.amount, item.payment.currency, item.payment.exchangeRate).minus(item.fxDifferenceUsd ?? 0)),
     ...row.returnAllocations.map(item => item.baseAmount), ...row.creditApplications.map(item => item.baseAmount),
+    ...(row.advanceApplications ?? []).map(item => item.baseUsd.minus(item.fxDifferenceUsd ?? 0)),
   ]));
 }
 
@@ -454,12 +458,13 @@ async function supplierPayments(slice: 'suppliers-paid' | 'suppliers-not-paid', 
   const { from, toExclusive } = boundaries(period);
   const transactions = await prisma.supplierTransaction.findMany({
     where: { ...scopeWhere(scope), status: SupplierTransactionStatus.ACTIVE, transactionDate: { lt: toExclusive } },
-    select: { transactionDate: true, baseAmount: true, direction: true, type: true, supplier: { select: { id: true, name: true, phone: true } } },
+    select: { id: true, amount: true, currency: true, createdAt: true, transactionDate: true, baseAmount: true, direction: true, type: true, supplier: { select: { id: true, name: true, phone: true } } },
   });
+  const ledgers = new Map([...new Set(transactions.map(row => row.supplier.id))].map(id => [id, supplierLedger(transactions.filter(row => row.supplier.id === id))]));
   const groups = new Map<string, { supplier: { id: string; name: string; phone: string }; opening: Decimal; billed: Decimal[]; paid: Decimal[]; credits: Decimal[]; payments: number; lastPayment: string | null }>();
   for (const row of transactions) {
     const entry = groups.get(row.supplier.id) ?? { supplier: row.supplier, opening: ZERO_MONEY, billed: [], paid: [], credits: [], payments: 0, lastPayment: null };
-    const signed = row.direction === SupplierTransactionDirection.INCREASE_OWED ? row.baseAmount : row.baseAmount.neg();
+    const signed = ledgers.get(row.supplier.id)!.entries.get(row.id)!.bookEffect;
     const date = prismaDateToBusinessDate(row.transactionDate);
     if (row.type === SupplierTransactionType.SUPPLIER_PAYMENT && (!entry.lastPayment || date > entry.lastPayment)) entry.lastPayment = date;
     if (row.transactionDate < from) entry.opening = sumMoney([entry.opening, signed]);
@@ -469,9 +474,9 @@ async function supplierPayments(slice: 'suppliers-paid' | 'suppliers-not-paid', 
     groups.set(row.supplier.id, entry);
   }
   const rows = [...groups.values()].map((entry) => {
-    const closing = subtractMoney(sumMoney([entry.opening, total(entry.billed)]), sumMoney([total(entry.paid), total(entry.credits)]));
+    const closing = new Decimal(ledgers.get(entry.supplier.id)!.balanceUsd);
     return {
-      supplier: entry.supplier, openingBalance: money(entry.opening), billed: money(total(entry.billed)), paid: money(total(entry.paid)),
+      supplier: entry.supplier, balanceByCurrency: ledgers.get(entry.supplier.id)!.balances, valuationMethod: 'WEIGHTED_OPENING_BOOK_RATE_PER_CURRENCY', openingBalance: money(entry.opening), billed: money(total(entry.billed)), paid: money(total(entry.paid)),
       credits: money(total(entry.credits)), closingBalance: money(closing), paymentCount: entry.payments, lastPaymentDate: entry.lastPayment,
     };
   }).filter((row) => (slice === 'suppliers-paid' ? row.paymentCount > 0 : row.paymentCount === 0 && new Decimal(row.closingBalance).greaterThan(ZERO_MONEY)))

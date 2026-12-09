@@ -26,9 +26,11 @@ export interface ManualLineInput {
   description: string;
   amount: string;
 }
-export type SupplierPurchaseLineInput = ExistingProductLineInput | NewProductLineInput | ManualLineInput;
+export type SupplierPurchaseLineInput =
+  ExistingProductLineInput | NewProductLineInput | ManualLineInput;
 
 export interface CreateSupplierPurchaseInput {
+  cheque?: import('../../treasury/extras-types').ChequeDetails;
   paymentMethod?: 'CASH_USD' | 'CASH_LBP' | 'BANK_TRANSFER' | 'CHEQUE';
   treasuryBoxId?: string;
   idempotencyKey?: string | null;
@@ -60,12 +62,34 @@ export interface SupplierPurchaseLine {
   lineTotal: string;
   receivingItemId: string | null;
   position: number;
-  product?: { id: string; sku: string; name: string; model: string; trackStock: boolean; stockQuantity: number } | null;
-  receivingItem?: { id: string; receivingId: string; quantity: number; stockMovementId: string } | null;
+  product?: {
+    id: string;
+    sku: string;
+    name: string;
+    model: string;
+    trackStock: boolean;
+    stockQuantity: number;
+  } | null;
+  receivingItem?: {
+    id: string;
+    receivingId: string;
+    quantity: number;
+    stockMovementId: string;
+  } | null;
 }
 
-export interface SupplierPurchase extends Pick<SupplierTransaction,
-  'id' | 'supplierId' | 'type' | 'direction' | 'amount' | 'transactionDate' | 'description' | 'reference' | 'notes' | 'status'
+export interface SupplierPurchase extends Pick<
+  SupplierTransaction,
+  | 'id'
+  | 'supplierId'
+  | 'type'
+  | 'direction'
+  | 'amount'
+  | 'transactionDate'
+  | 'description'
+  | 'reference'
+  | 'notes'
+  | 'status'
 > {
   dueDate?: string | null;
   receiptNumber: string | null;
@@ -75,8 +99,14 @@ export interface SupplierPurchase extends Pick<SupplierTransaction,
   amountOverrideReason: string | null;
   supplierReceivingId: string | null;
   supplierReceiving: {
-    id: string; referenceNumber: string | null; receivedOn: string;
-    items: Array<{ id: string; quantity: number; product: { id: string; name: string; sku: string } }>;
+    id: string;
+    referenceNumber: string | null;
+    receivedOn: string;
+    items: Array<{
+      id: string;
+      quantity: number;
+      product: { id: string; name: string; sku: string };
+    }>;
   } | null;
   purchaseLines: SupplierPurchaseLine[];
   createdBy?: SupplierActor;
@@ -85,7 +115,16 @@ export interface SupplierPurchase extends Pick<SupplierTransaction,
 
 export interface ReceiptCheckResult {
   duplicate: boolean;
-  matches: Array<{ id: string; receiptNumber: string | null; amount: string; transactionDate: string; description: string }>;
+  matches: Array<{
+    id: string;
+    receiptNumber: string | null;
+    amount: string;
+    transactionDate: string;
+    description: string;
+  }>;
 }
 
-export interface SupplierPurchaseListResult { items: SupplierPurchase[]; pagination: PaginationMeta }
+export interface SupplierPurchaseListResult {
+  items: SupplierPurchase[];
+  pagination: PaginationMeta;
+}

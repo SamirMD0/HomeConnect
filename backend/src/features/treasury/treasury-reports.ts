@@ -3,7 +3,7 @@ import { AuthorizationError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
 import { businessDateStartInstant, businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
-import { listBoxes, treasuryReadContext } from './treasury-reads';
+import { listBoxes, treasuryReadContext, treasurySourceVisible } from './treasury-reads';
 import type { TreasuryTx } from './treasury-policy';
 
 export interface TreasuryPeriod { from: string; to: string }
@@ -28,7 +28,7 @@ export async function treasuryBalances(tx: TreasuryTx, userId: string, scope: Br
 }
 
 export async function treasuryMovements(tx: TreasuryTx, userId: string, scope: BranchScope, period: TreasuryPeriod) {
-  const { where } = await treasuryReadContext(tx, userId, scope);
+  const { where, actor } = await treasuryReadContext(tx, userId, scope);
   const entries = await tx.treasuryEntry.findMany({ where: { box: where, businessDate: range(period) },
     include: { voucher: true, box: { select: { name: true, kind: true } } }, orderBy: [{ businessDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] });
   type Group = { type: string; currency: Currency; incoming: Prisma.Decimal; outgoing: Prisma.Decimal; usd: Prisma.Decimal; ids: Set<string> };
@@ -48,11 +48,11 @@ export async function treasuryMovements(tx: TreasuryTx, userId: string, scope: B
     nativeTotals: { USD: { moneyIn: totals.USD.incoming.toFixed(2), moneyOut: totals.USD.outgoing.toFixed(2), net: totals.USD.incoming.minus(totals.USD.outgoing).toFixed(2) },
       LBP: { moneyIn: totals.LBP.incoming.toFixed(0), moneyOut: totals.LBP.outgoing.toFixed(0), net: totals.LBP.incoming.minus(totals.LBP.outgoing).toFixed(0) } },
     entries: entries.map(entry => ({ id: entry.id, boxId: entry.boxId, boxName: entry.box.name, voucherId: entry.voucherId, number: entry.voucher.number,
-      type: entry.voucher.type, sourceType: entry.voucher.sourceType, sourceId: entry.voucher.sourceId, businessDate: prismaDateToBusinessDate(entry.businessDate),
+      type: entry.voucher.type, sourceType: treasurySourceVisible(actor, entry.voucher) ? entry.voucher.sourceType : 'RESTRICTED', sourceId: treasurySourceVisible(actor, entry.voucher) ? entry.voucher.sourceId : null, canViewVoucher: treasurySourceVisible(actor, entry.voucher), businessDate: prismaDateToBusinessDate(entry.businessDate),
       currency: entry.currency, amount: entry.amount.toFixed(2), snapshotNetUsd: (entry.amount.gte(0) ? entry.voucher.baseUsd : entry.voucher.baseUsd.negated()).toFixed(2) })) };
 }
 
-type Source = { sourceType: string; id: string; date: Date; amount: Prisma.Decimal; currency: Currency; rate: Prisma.Decimal; usd: Prisma.Decimal; revision: number; active: boolean; excluded: string | null; sign: 1 | -1 };
+type Source = { sourceType: string; id: string; date: Date; amount: Prisma.Decimal; currency: Currency; rate: Prisma.Decimal; usd: Prisma.Decimal; revision: number; active: boolean; excluded: string | null; sign: 1 | -1; chequeStatus?: string; clearingVoucherId?: string | null };
 type Voucher = TreasuryVoucher & { entries: Array<{ boxId: string; amount: Prisma.Decimal }> };
 const sourceKey = (type: string, id: string) => `${type}:${id}`;
 function validEntries(voucher: Voucher) {
@@ -69,13 +69,16 @@ export async function treasuryReconciliation(tx: TreasuryTx, userId: string, sco
   const idsFor = (type: string) => inPeriodVouchers.filter(voucher => voucher.sourceType === type && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(voucher.sourceId)).map(voucher => voucher.sourceId);
   const [payments, supplierPayments, refunds, recovered] = await Promise.all([
     tx.payment.findMany({ where: { ...branch, OR: [{ paymentDate: dates }, { id: { in: idsFor('CUSTOMER_PAYMENT') } }] } }),
-    tx.supplierTransaction.findMany({ where: { ...branch, type: 'SUPPLIER_PAYMENT', OR: [{ transactionDate: dates }, { id: { in: idsFor('SUPPLIER_PAYMENT') } }] } }),
+    tx.supplierTransaction.findMany({ where: { ...branch, type: 'SUPPLIER_PAYMENT', OR: [{ transactionDate: dates }, { id: { in: idsFor('SUPPLIER_PAYMENT') } },
+      { cheque: { id: { in: idsFor('CHEQUE_OUT') } } }] }, include: { cheque: true } }),
     tx.cashRefund.findMany({ where: { ...branch, OR: [{ salesReturn: { returnDate: dates } }, { id: { in: idsFor('CUSTOMER_REFUND') } }] }, include: { salesReturn: { select: { returnDate: true } } } }),
     tx.salesReturn.findMany({ where: { ...branch, reversesReturnId: { not: null }, cashRefundRecovered: true, OR: [{ returnDate: dates }, { id: { in: idsFor('RETURN_REVERSAL') } }] } }),
   ]);
   const sources: Source[] = [
     ...payments.map(row => ({ sourceType: 'CUSTOMER_PAYMENT', id: row.id, date: row.paymentDate, amount: row.totalAmount, currency: row.currency, rate: row.exchangeRate, usd: row.baseAmount, revision: row.treasuryRevision, active: !row.voidedAt, excluded: row.treasuryExcludedReason, sign: 1 as const })),
-    ...supplierPayments.map(row => ({ sourceType: 'SUPPLIER_PAYMENT', id: row.id, date: row.transactionDate, amount: row.amount, currency: row.currency, rate: row.exchangeRate, usd: row.baseAmount, revision: row.treasuryRevision, active: row.status === 'ACTIVE', excluded: row.treasuryExcludedReason, sign: -1 as const })),
+    ...supplierPayments.map(row => ({ sourceType: row.cheque ? 'CHEQUE_OUT' : 'SUPPLIER_PAYMENT', id: row.cheque?.id ?? row.id, date: row.transactionDate, amount: row.amount,
+      currency: row.currency, rate: row.exchangeRate, usd: row.baseAmount, revision: row.treasuryRevision, active: row.status === 'ACTIVE', excluded: row.treasuryExcludedReason,
+      sign: -1 as const, ...(row.cheque ? { chequeStatus: row.cheque.status, clearingVoucherId: row.cheque.clearingVoucherId } : {}) })),
     ...refunds.map(row => ({ sourceType: 'CUSTOMER_REFUND', id: row.id, date: row.salesReturn.returnDate, amount: row.amount, currency: row.currency, rate: row.exchangeRate, usd: row.baseAmount, revision: 0, active: true, excluded: row.treasuryExcludedReason, sign: -1 as const })),
     ...recovered.map(row => ({ sourceType: 'RETURN_REVERSAL', id: row.id, date: row.returnDate, amount: row.refundableAmount.abs(), currency: row.currency, rate: row.exchangeRate, usd: row.baseRefundableAmount.abs(), revision: 0, active: true, excluded: null, sign: 1 as const })),
   ];
@@ -88,13 +91,18 @@ export async function treasuryReconciliation(tx: TreasuryTx, userId: string, sco
     const live = originals.filter(voucher => voucher.status === 'POSTED');
     const reversed = originals.filter(voucher => voucher.status === 'REVERSED' && validEntries(voucher) && related.some(reverse => reverse.reversesVoucherId === voucher.id && reverse.status === 'POSTED'
       && reverse.amount.eq(voucher.amount) && reverse.currency === voucher.currency && reverse.exchangeRate.eq(voucher.exchangeRate) && reverse.baseUsd.eq(voucher.baseUsd) && validEntries(reverse)));
-    const matched = source.excluded ? null : source.active
+    const chequeMatched = source.chequeStatus === 'ISSUED' ? source.active && related.length === 0
+      : ['CANCELLED', 'BOUNCED'].includes(source.chequeStatus ?? '') ? !source.active && related.length === 0
+      : source.chequeStatus === 'CLEARED' ? source.active && related.length === 1 && live.length === 1 && live[0].id === source.clearingVoucherId
+        && live[0].amount.eq(source.amount) && live[0].currency === source.currency && validEntries(live[0]) : false;
+    const matched = source.excluded ? null : source.chequeStatus ? chequeMatched : source.active
       ? live.length === 1 && live[0].sourceRevision === source.revision && live[0].amount.eq(source.amount) && live[0].currency === source.currency
         && live[0].exchangeRate.eq(source.rate) && live[0].baseUsd.eq(source.usd) && validEntries(live[0]) && reversed.length === originals.length - 1
       : originals.length > 0 && live.length === 0 && reversed.length === originals.length;
     const businessDate = prismaDateToBusinessDate(source.date);
     return { sourceType: source.sourceType, sourceId: source.id, businessDate, inDocumentPeriod: businessDate >= period.from && businessDate <= period.to,
       currency: source.currency, amount: source.amount.toFixed(2), sourceUsd: source.usd.toFixed(2), active: source.active, excludedReason: source.excluded, matched,
+      ...(source.chequeStatus ? { chequeStatus: source.chequeStatus } : {}),
       liveVoucherCount: live.length, liveVoucherUsd: sum(live.map(voucher => voucher.baseUsd)).toFixed(2), voucherIds: related.map(voucher => voucher.id),
       postingDates: [...new Set(related.map(voucher => prismaDateToBusinessDate(voucher.businessDate)))] };
   });
@@ -103,7 +111,7 @@ export async function treasuryReconciliation(tx: TreasuryTx, userId: string, sco
   const trackedNet = sum(documentSources.filter(source => source.active && !source.excluded).map(source => source.usd.times(source.sign)));
   const netFor = (items: Voucher[]) => sum(items.flatMap(voucher => voucher.entries.map(entry => entry.amount.eq(0) ? new Prisma.Decimal(0) : entry.amount.gt(0) ? voucher.baseUsd : voucher.baseUsd.negated())));
   const external = inPeriodVouchers.filter(voucher => ['RECEIPT', 'PAYMENT', 'REVERSAL'].includes(voucher.type));
-  const knownTypes = ['CUSTOMER_PAYMENT', 'SUPPLIER_PAYMENT', 'CUSTOMER_REFUND', 'RETURN_REVERSAL'];
+  const knownTypes = ['CUSTOMER_PAYMENT', 'SUPPLIER_PAYMENT', 'CHEQUE_OUT', 'CUSTOMER_REFUND', 'RETURN_REVERSAL'];
   const sourcePeriod = netFor(external.filter(voucher => knownTypes.includes(voucher.sourceType)));
   const missingReferences = external.filter(voucher => knownTypes.includes(voucher.sourceType) && !sources.some(source => source.sourceType === voucher.sourceType && source.id === voucher.sourceId));
   return { period, usdBasis: 'Saved source and voucher exchange rates / أسعار الصرف المحفوظة', rows,
@@ -125,5 +133,5 @@ export async function treasuryHistory(tx: TreasuryTx, userId: string, scope: Bra
   range(period);
   const next = businessDateToPrisma(period.to); next.setUTCDate(next.getUTCDate() + 1);
   return tx.staffShortage.findMany({ where: { branchId: { in: context.branchIds }, createdAt: { gte: businessDateStartInstant(period.from), lt: businessDateStartInstant(prismaDateToBusinessDate(next)) } },
-    include: { user: { select: { fullName: true, username: true } }, branch: { select: { name: true } } }, orderBy: { createdAt: 'desc' } });
+    include: { writeOff: true, user: { select: { fullName: true, username: true } }, branch: { select: { name: true } } }, orderBy: { createdAt: 'desc' } });
 }

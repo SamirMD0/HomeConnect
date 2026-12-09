@@ -850,7 +850,7 @@ async function assessCancellation(order: SalesOrderRecord, tx: Prisma.Transactio
   if (order.debtId) {
     const debt = await SalesOrdersRepository.findDebtMoneyState(order.debtId, tx);
     if (debt) {
-      const moneyReceived = debt._count.paymentAllocations + debt._count.returnAllocations + debt._count.creditApplications > 0;
+      const moneyReceived = debt._count.paymentAllocations + debt._count.returnAllocations + debt._count.creditApplications + (debt._count.advanceApplications ?? 0) > 0;
       linkedFinancial = {
         type: 'DEBT', id: debt.id, amount: moneyToApiString(debt.originalAmount, debt.currency), currency: debt.currency,
         status: debt.status, alreadyCancelled: debt.status === DebtStatus.CANCELLED, moneyReceived,
@@ -860,7 +860,7 @@ async function assessCancellation(order: SalesOrderRecord, tx: Prisma.Transactio
     const plan = await SalesOrdersRepository.findPlanMoneyState(order.installmentPlanId, tx);
     if (plan) {
       const moneyReceived = plan.installments.some((installment) =>
-        installment._count.paymentAllocations + installment._count.returnAllocations + installment._count.creditApplications > 0);
+        installment._count.paymentAllocations + installment._count.returnAllocations + installment._count.creditApplications + (installment._count.advanceApplications ?? 0) > 0);
       linkedFinancial = {
         type: 'INSTALLMENT_PLAN', id: plan.id, amount: moneyToApiString(plan.totalAmount, plan.currency), currency: plan.currency,
         status: plan.status, alreadyCancelled: plan.status === InstallmentPlanStatus.CANCELLED, moneyReceived,

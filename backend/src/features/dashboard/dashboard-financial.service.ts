@@ -1,3 +1,5 @@
+import { paymentBookRelief } from '../financial/domain/fx-settlement';
+import { settlementCredits } from '../financial/domain/settlement-credits';
 import { branchFields } from '../branches/branch-breakdown';
 import { withBranchBreakdown, } from '../branches/branch-breakdown';
 import { type BranchScope } from '../branches/branch-scope';
@@ -149,7 +151,7 @@ export class DashboardFinancialService {
   private static computeDebt(debt: DashboardDebtRecord, businessDate: string): DebtComputation {
     const balance = calculateDebtBalance({
       originalAmount: debt.baseOriginalAmount ?? debt.originalAmount,
-      credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+      credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.baseAmount })),
       allocations: debt.paymentAllocations.map((allocation) => ({
         amount: allocationBaseAmount(allocation),
         isVoided: isPaymentAllocationVoided(allocation),
@@ -177,7 +179,7 @@ export class DashboardFinancialService {
     const installments = plan.installments.map((installment) => {
       const balance = calculateInstallmentBalance({
         amountDue: installment.baseAmountDue ?? installment.amountDue,
-        credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
         allocations: installment.paymentAllocations.map((allocation) => ({
           amount: allocationBaseAmount(allocation),
           isVoided: isPaymentAllocationVoided(allocation),
@@ -205,7 +207,7 @@ export class DashboardFinancialService {
           dueDate: prismaDateToBusinessDate(installment.dueDate),
           amountDue: installment.baseAmountDue ?? installment.amountDue,
           status: installment.status,
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
           allocations: installment.paymentAllocations.map((allocation) => ({
             amount: allocationBaseAmount(allocation),
             isVoided: isPaymentAllocationVoided(allocation),
@@ -379,15 +381,6 @@ export class DashboardFinancialService {
   }
 }
 
-function allocationBaseAmount(allocation: {
-  amount: Decimal;
-  paymentAmount: Decimal;
-  payment: { currency: Currency; exchangeRate: Decimal };
-}): Decimal {
-  return toBaseAmount(
-    allocation.paymentAmount ?? allocation.amount,
-    allocation.payment?.currency ?? Currency.USD,
-    allocation.payment?.exchangeRate ?? new Decimal(1),
-    Decimal.ROUND_HALF_UP
-  );
+function allocationBaseAmount(allocation: Parameters<typeof paymentBookRelief>[0]): Decimal {
+  return paymentBookRelief(allocation);
 }

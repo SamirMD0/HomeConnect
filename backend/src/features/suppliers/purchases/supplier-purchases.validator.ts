@@ -1,3 +1,4 @@
+import { chequeDetailsSchema } from '../../treasury/cheque-validation';
 import { Currency, SupplierPaymentMethod } from '@prisma/client';
 import { z } from 'zod';
 import { compareBusinessDates, parseBusinessDate, todayInBusinessTimezone } from '../../financial/domain/business-date';
@@ -68,6 +69,7 @@ const purchaseLine = z.discriminatedUnion('kind', [existingProductLine, newProdu
 
 export const createSupplierPurchaseSchema = z.object({
   paymentMethod: z.nativeEnum(SupplierPaymentMethod).optional(),
+  cheque: chequeDetailsSchema.optional(),
   treasuryBoxId: uuid.optional(),
   idempotencyKey: z.string().trim().max(128, 'Idempotency key is too long').optional().nullable(),
   receiptNumber: optionalText('Receipt number', 200),

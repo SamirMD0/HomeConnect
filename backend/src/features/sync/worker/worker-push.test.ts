@@ -18,6 +18,15 @@ describe('worker push', () => {
     request.mockImplementation(async path => path === '/state' ? { lastPcSeq: '100' } : { completed: false });
   });
   const run = () => pushRecords(state, { request }, Date.now() + 10000, deps as PushDependencies);
+  it('replaces customer snapshots when advance support is gained or lost', async () => {
+    request.mockImplementation(async path => path === '/capabilities' ? { customerAdvances: true } : path === '/state' ? { lastPcSeq: '5' } : { completed: false });
+    await run();
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ customerAdvancesSupported: true, snapshotDone: false }));
+    state.customerAdvancesSupported = true; request.mockClear();
+    await run(); expect(request.mock.calls.some(call => call[0] === '/snapshot/begin')).toBe(false);
+    request.mockImplementation(async path => path === '/capabilities' ? {} : path === '/state' ? { lastPcSeq: '5' } : { completed: false });
+    await run(); expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ customerAdvancesSupported: false, snapshotDone: false }));
+  });
   it('replaces the snapshot once when cost support is gained or lost', async () => {
     state.branchStockSupported = true;
     request.mockImplementation(async path => path === '/capabilities' ? {branchStock: true, inventoryCostUsd: true} : path === '/state' ? {lastPcSeq: '5'} : {completed: false});

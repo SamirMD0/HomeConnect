@@ -58,8 +58,50 @@ export function BoxCards({
             )}
           </div>
           <dl className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-sm">
+            {box.kind === 'BANK' && box.chequesWrittenNotCleared !== undefined && (
+              <>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-slate-600">
+                    Cheques written, not cleared / شيكات محرّرة غير مصروفة
+                  </dt>
+                  <dd>
+                    <Money
+                      value={box.chequesWrittenNotCleared}
+                      currency={box.currency}
+                      className="text-amber-900"
+                    />
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2">
+                  <dt className="text-slate-600">
+                    Expected after assigned cheques / المتوقع بعد الشيكات المعيّنة
+                  </dt>
+                  <dd>
+                    <Money
+                      value={box.expectedBankBalanceAfterAssignedCheques ?? box.balance}
+                      currency={box.currency}
+                    />
+                  </dd>
+                </div>
+                {box.unassignedChequesWrittenNotCleared &&
+                  !/^0(?:\.0+)?$/.test(box.unassignedChequesWrittenNotCleared) && (
+                    <div className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                      Unassigned written cheques in this branch and currency / شيكات محرّرة لم
+                      يُعيّن مصرفها في هذا الفرع وبهذه العملة:{' '}
+                      <Money
+                        value={box.unassignedChequesWrittenNotCleared}
+                        currency={box.currency}
+                      />
+                    </div>
+                  )}
+              </>
+            )}
             <div className="flex flex-wrap justify-between gap-2">
-              <dt className="text-slate-600">Pending handover / تسليم معلّق</dt>
+              <dt className="text-slate-600">
+                {box.kind === 'CHEQUE_WALLET'
+                  ? 'Pending deposit / إيداع معلّق'
+                  : 'Pending handover / تسليم معلّق'}
+              </dt>
               <dd>
                 <Money
                   value={box.reservedAmount}
@@ -87,7 +129,7 @@ export function BoxCards({
             <Button variant="secondary" onClick={() => onStatement(box)}>
               Statement / كشف
             </Button>
-            {canWrite && box.isActive && (
+            {canWrite && box.isActive && box.kind !== 'CHEQUE_WALLET' && (
               <>
                 <Button variant="secondary" onClick={() => onAction('close', box)}>
                   Close day / إقفال اليوم
@@ -95,11 +137,13 @@ export function BoxCards({
                 {box.kind === 'CUSTODY' && box.ownerUserId === userId && (
                   <Button onClick={() => onAction('handover', box)}>Hand over / تسليم</Button>
                 )}
-                {admin && !box.openedAt && (box.kind !== 'CUSTODY' || box.balance.startsWith('-')) && (
-                  <Button variant="secondary" onClick={() => onAction('open', box)}>
-                    Open box / افتتاح
-                  </Button>
-                )}
+                {admin &&
+                  !box.openedAt &&
+                  (box.kind !== 'CUSTODY' || box.balance.startsWith('-')) && (
+                    <Button variant="secondary" onClick={() => onAction('open', box)}>
+                      Open box / افتتاح
+                    </Button>
+                  )}
                 {admin && (
                   <Button variant="secondary" onClick={() => onAction('adjust', box)}>
                     Adjustment / تسوية
@@ -112,7 +156,7 @@ export function BoxCards({
                 )}
               </>
             )}
-            {admin && canWrite && (
+            {admin && canWrite && box.kind !== 'CHEQUE_WALLET' && (
               <Button variant="ghost" onClick={() => onAction('settings', box)}>
                 Settings / إعدادات
               </Button>
@@ -234,10 +278,12 @@ export function ShortageList({
   rows,
   canWrite,
   settle,
+  writeOff,
 }: {
   rows: Shortage[];
   canWrite: boolean;
   settle: (row: Shortage) => void;
+  writeOff?: (row: Shortage) => void;
 }) {
   return !rows.length ? (
     <State kind="empty" />
@@ -260,11 +306,25 @@ export function ShortageList({
             </p>
           </div>
           <Money value={row.amount} currency={row.currency} className="text-red-700" />
-          {row.settledVoucherId ? (
+          {row.writeOff ? (
+            <div className="text-sm text-slate-600">
+              <p className="font-semibold">
+                Written off / مشطوب · {treasuryDate(row.writeOff.businessDate)}
+              </p>
+              <p dir="auto">{row.writeOff.reason}</p>
+            </div>
+          ) : row.settledVoucherId ? (
             <VoucherLink id={row.settledVoucherId}>Settled / مسدّد</VoucherLink>
           ) : (
             canWrite && (
-              <Button onClick={() => settle(row)}>Receive settlement / قبض التسديد</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => settle(row)}>Receive settlement / قبض التسديد</Button>
+                {writeOff && (
+                  <Button variant="ghost" onClick={() => writeOff(row)}>
+                    Write off / شطب
+                  </Button>
+                )}
+              </div>
             )
           )}
         </li>

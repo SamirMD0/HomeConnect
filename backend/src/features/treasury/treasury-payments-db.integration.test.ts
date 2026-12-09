@@ -89,18 +89,20 @@ describe.runIf(treasuryDbEnabled)('customer payments post treasury money with re
     expect(await f.db.payment.count({ where: { branchId: f.branch.id } })).toBe(3);
   });
 
-  it('routes customer CHECK receipts to the branch bank once and refuses a missing bank', async () => {
-    const input = payment({ paymentMethod: 'CHECK' });
+  it('routes customer CHECK receipts to the cheque wallet once and does not require a bank before deposit', async () => {
+    const cheque = { number: randomUUID(), bankName: 'Synthetic bank', partyName: 'Synthetic drawer', issueDate: today(), dueDate: today() };
+    const input = payment({ paymentMethod: 'CHECK', cheque });
     const response = await send(`/debts/${debtId}/payments`, input);
     expect(response.status, JSON.stringify(response.body)).toBe(201);
     expect((await send(`/debts/${debtId}/payments`, input)).status).toBe(201);
     const voucher = await f.db.treasuryVoucher.findFirstOrThrow({ where: { branchId: f.branch.id } });
-    expect(voucher.toBoxId).toBe(f.bankUsd.id);
+    const wallet = await f.db.cashBox.findUniqueOrThrow({ where: { id: voucher.toBoxId! } });
+    expect(wallet.kind).toBe('CHEQUE_WALLET');
     expect(await f.db.treasuryVoucher.count({ where: { branchId: f.branch.id } })).toBe(1);
     await f.db.cashBox.update({ where: { id: f.bankUsd.id }, data: { isActive: false } });
-    const missing = await send(`/installment-plans/${planId}/payments`, payment({ paymentMethod: 'CHECK' }));
-    expect(missing.status).toBe(400);
-    expect(JSON.stringify(missing.body)).toContain('bank box');
+    const second = await send(`/installment-plans/${planId}/payments`, payment({ paymentMethod: 'CHECK', cheque: { ...cheque, number: randomUUID() } }));
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: wallet.id } })).balance.toFixed(2)).toBe('200.00');
   });
 
   it('posts a prepaid deposit in the same transaction as its obligation', async () => {

@@ -203,7 +203,8 @@ describeDatabase('financial Prisma integration', () => {
         }))),
       });
       const balances = await SuppliersRepository.balances([supplierId]);
-      expect(balances.get(supplierId)?.increase).toBe('200000');
+      // Phase 3B balances are computed per currency and formatted like every other USD money string.
+      expect(balances.get(supplierId)?.increase).toBe('200000.00');
     } finally {
       await prisma.paymentAllocation.deleteMany({ where: { payment: { customerId } } });
       await prisma.payment.deleteMany({ where: { customerId } });

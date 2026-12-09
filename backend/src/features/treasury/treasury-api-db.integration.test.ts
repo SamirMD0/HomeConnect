@@ -29,6 +29,49 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
   }, 60000);
   afterEach(async () => { await f.close(); }, 60000);
 
+  it('records expenses without a password and blocks employee lists and guessed expense vouchers', async () => {
+    await runFinancialTransaction(tx => TreasuryService.openBox(tx, { branchId: f.branch.id, userId: f.admin.id, boxId: f.cashUsd.id,
+      countedBalance: '1000', businessDate: today() }));
+    const category = await f.db.expenseCategory.findUniqueOrThrow({ where: { seedKey: 'rent' } });
+    const input = { categoryId: category.id, boxId: f.cashUsd.id, currency: 'USD', amount: '100', businessDate: today(), note: 'Synthetic rent', requestId: randomUUID() };
+    const created = await post('/expenses', input);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect((await get('/expenses')).body.data.map((row: { id: string }) => row.id)).toContain(created.body.data.id);
+    expect((await get('/expenses', f.employee)).status).toBe(403);
+    expect((await post('/expenses', { ...input, requestId: randomUUID() }, f.employee)).status).toBe(403);
+    expect((await post(`/expenses/${created.body.data.id}/reverse`, { reason: 'Wrong branch' }, f.admin, f.foreignBranch.id)).status).toBe(404);
+    await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.employee.id });
+    const voucher = await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceType: 'EXPENSE', sourceId: created.body.data.id } });
+    expect((await get(`/vouchers/${voucher.id}`, f.employee)).status).toBe(404);
+    const statement = await get(`/boxes/${f.cashUsd.id}/statement`, f.employee);
+    const privateEntry = statement.body.data.entries.find((row: { voucherId: string }) => row.voucherId === voucher.id);
+    expect(privateEntry.voucher.sourceType).toBe('RESTRICTED');
+    expect(privateEntry.voucher.sourceId).toBeNull();
+    const movements = await get(`/reports/movements?from=${today()}&to=${today()}`, f.employee);
+    expect(movements.body.data.entries.find((row: { voucherId: string }) => row.voucherId === voucher.id).sourceId).toBeNull();
+    expect((await post(`/expenses/${created.body.data.id}/reverse`, { reason: 'Correct the bill' })).status).toBe(200);
+  });
+
+  it('keeps owner withdrawals and capital admin-only over HTTP, in both the category list and recording', async () => {
+    const kinds = (rows: Array<{ kind: string }>) => new Set(rows.map(row => row.kind));
+    const adminList = await get('/expense-categories'), accountantList = await get('/expense-categories', f.accountant);
+    expect([adminList.status, accountantList.status]).toEqual([200, 200]);
+    expect(kinds(adminList.body.data)).toEqual(new Set(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']));
+    expect(kinds(accountantList.body.data)).toEqual(new Set(['EXPENSE']));
+    for (const seedKey of ['owner_withdrawal', 'capital_in']) {
+      const category = await f.db.expenseCategory.findUniqueOrThrow({ where: { seedKey } });
+      const refused = await post('/expenses', { categoryId: category.id, boxId: accountantBox, currency: 'USD', amount: '10',
+        businessDate: today(), note: 'Synthetic owner money', requestId: randomUUID() }, f.accountant);
+      expect(refused.status).toBe(403);
+      expect(refused.body.error.message).toMatch(/Only an admin may record owner withdrawals or capital/);
+    }
+    expect(await f.db.expense.count({ where: { createdById: f.accountant.id } })).toBe(0);
+    const power = await f.db.expenseCategory.findUniqueOrThrow({ where: { seedKey: 'power' } });
+    const ordinary = await post('/expenses', { categoryId: power.id, boxId: accountantBox, currency: 'USD', amount: '10',
+      businessDate: today(), note: 'Synthetic generator fuel', requestId: randomUUID() }, f.accountant);
+    expect(ordinary.status, JSON.stringify(ordinary.body)).toBe(201);
+  });
+
   it.each(['employee', 'accountant'] as const)('limits %s reads to own custody and refuses guessed boxes, vouchers and shortages', async role => {
     const user = f[role], own = role === 'employee' ? employeeBox : accountantBox, other = role === 'employee' ? accountantBox : employeeBox;
     const list = await get('/boxes', user);
@@ -39,6 +82,67 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     expect((await get(`/vouchers/${role === 'employee' ? accountantVoucher : employeeVoucher}`, user)).status).toBe(404);
     expect((await get('/shortages', user)).status).toBe(403);
     expect((await get(`/shortages/${randomUUID()}`, user)).status).toBe(403);
+  });
+
+  it('keeps the cheque register and deposit decisions admin-only, including guessed ids', async () => {
+    const customer = await f.db.customer.create({ data: { branchId: f.branch.id, name: 'Synthetic cheque HTTP customer', phone: randomUUID(), createdBy: f.admin.id } });
+    const { DebtsService } = await import('../financial/debts/debts.service.js');
+    const debt = await DebtsService.createDebt(customer.id, { amount: '500', description: 'Cheque HTTP debt', dueDate: today() }, { userId: f.admin.id, role: 'ADMIN' });
+    await DebtsService.recordDebtPayment(debt.id, { amount: '500', currency: 'USD', paymentDate: today(), paymentMethod: 'CHECK', idempotencyKey: randomUUID(),
+      cheque: { number: randomUUID(), bankName: 'Synthetic bank', partyName: 'Drawer', issueDate: today(), dueDate: today() } }, { userId: f.employee.id, role: 'EMPLOYEE' }, f.scope);
+    const cheque = await f.db.cheque.findFirstOrThrow({ where: { customerId: customer.id } });
+    expect((await get('/cheques')).status).toBe(200);
+    for (const user of [f.employee, f.accountant]) {
+      expect((await get('/cheques', user)).status).toBe(403);
+      expect((await get(`/cheques/${cheque.id}`, user)).status).toBe(403);
+      expect((await post(`/cheques/${cheque.id}/deposit`, { bankBoxId: f.bankUsd.id, businessDate: today() }, user)).status).toBe(403);
+    }
+    expect((await get(`/cheques/${cheque.id}`, f.admin, f.foreignBranch.id)).status).toBe(404);
+    expect((await post(`/cheques/${cheque.id}/deposit`, { bankBoxId: f.bankUsd.id, businessDate: today() })).status).toBe(200);
+    const deposited = await f.db.cheque.findUniqueOrThrow({ where: { id: cheque.id } });
+    await post(`/boxes/${f.bankUsd.id}/keepers`, { userId: f.employee.id });
+    expect((await get(`/vouchers/${deposited.depositVoucherId}`, f.employee)).status).toBe(404);
+    expect((await post(`/handovers/${deposited.depositVoucherId}/confirm`, {})).status).toBe(404);
+    expect((await post(`/cheques/${cheque.id}/clear`, { businessDate: today() })).status).toBe(200);
+  });
+
+  it('records paired currency exchanges and keeps their rows and vouchers hidden from staff keepers', async () => {
+    const rate = await f.db.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate: '90000',
+      effectiveFrom: new Date(`${today()}T00:00:00Z`), createdById: f.admin.id } });
+    try {
+      await runFinancialTransaction(tx => TreasuryService.openBox(tx, { branchId: f.branch.id, userId: f.admin.id, boxId: f.cashUsd.id,
+        countedBalance: '100', businessDate: today() }));
+      const input = { fromBoxId: f.cashUsd.id, toBoxId: f.cashLbp.id, fromAmount: '100', toAmount: '9100000', businessDate: today(),
+        reason: 'Synthetic exchange', requestId: randomUUID() };
+      const recorded = await post('/currency-exchanges', input);
+      expect(recorded.status, JSON.stringify(recorded.body)).toBe(201);
+      const id = recorded.body.data.id;
+      expect((await get(`/currency-exchanges/${id}`)).status).toBe(200);
+      expect((await get(`/currency-exchanges/${id}`, f.admin, f.foreignBranch.id)).status).toBe(404);
+      await post(`/boxes/${f.cashUsd.id}/keepers`, { userId: f.employee.id });
+      const voucher = await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceType: 'CURRENCY_EXCHANGE', sourceId: id } });
+      expect((await get(`/vouchers/${voucher.id}`, f.employee)).status).toBe(404);
+      expect((await get('/currency-exchanges', f.accountant)).status).toBe(403);
+      expect((await post('/currency-exchanges', { ...input, requestId: randomUUID() }, f.accountant)).status).toBe(403);
+      expect((await post(`/currency-exchanges/${id}/reverse`, { reason: 'Wrong dealer quote' })).status).toBe(200);
+    } finally { await f.db.exchangeRate.delete({ where: { id: rate.id } }); }
+  });
+
+  it('lets branch staff record and apply an advance while reserving refunds for current admins', async () => {
+    const customer = await f.db.customer.create({ data: { branchId: f.branch.id, name: 'Synthetic advance HTTP customer', phone: randomUUID(), createdBy: f.admin.id } });
+    const { DebtsService } = await import('../financial/debts/debts.service.js');
+    const debt = await DebtsService.createDebt(customer.id, { amount: '10', description: 'Advance HTTP debt', dueDate: today() }, { userId: f.admin.id, role: 'ADMIN' });
+    const recorded = await post(`/customers/${customer.id}/advances`, { amount: '25', currency: 'USD', businessDate: today(), paymentMethod: 'CASH', requestId: randomUUID() }, f.employee);
+    expect(recorded.status, JSON.stringify(recorded.body)).toBe(201);
+    const advanceId = recorded.body.data.id;
+    expect((await post(`/customers/${customer.id}/advances/${advanceId}/apply`, { debtId: debt.id, amount: '10', requestId: randomUUID() }, f.accountant)).status).toBe(200);
+    expect((await get(`/customers/${customer.id}/advances`, f.employee)).body.data.held.USD).toBe('15.00');
+    expect((await get(`/customers/${customer.id}/advances`, f.admin, f.foreignBranch.id)).status).toBe(404);
+    const refund = { amount: '5', boxId: f.cashUsd.id, businessDate: today(), reason: 'Synthetic advance refund', requestId: randomUUID() };
+    expect((await post(`/customers/${customer.id}/advances/${advanceId}/refund`, refund, f.employee)).status).toBe(403);
+    await runFinancialTransaction(tx => TreasuryService.openBox(tx, { branchId: f.branch.id, userId: f.admin.id, boxId: f.cashUsd.id, countedBalance: '100', businessDate: today() }));
+    expect((await post(`/customers/${customer.id}/advances/${advanceId}/refund`, refund)).status).toBe(200);
+    expect((await get(`/customers/${customer.id}/advances`, f.employee)).body.data.held.USD).toBe('10.00');
   });
 
   it('lets a named keeper receive a pending handover without exposing the sender custody statement', async () => {
@@ -151,12 +255,13 @@ describe.runIf(treasuryDbEnabled)('treasury HTTP scope and current access', () =
     expect((await get(`/reports/reconciliation${dates}`)).status).toBe(200);
   });
 
-  it('seeds exactly three unopened boxes atomically when a branch is created', async () => {
+  it('seeds the original unopened boxes and two counted zero cheque wallets atomically for a new branch', async () => {
     const branch = await BranchesService.create({ code: randomUUID().slice(0, 10), name: `Synthetic ${randomUUID()}`, isActive: false }, { userId: f.admin.id, role: 'ADMIN' });
     f.ownedBranchIds.push(branch.id);
     const boxes = await f.db.cashBox.findMany({ where: { branchId: branch.id } });
-    expect(boxes.map(box => `${box.kind}:${box.currency}`).sort()).toEqual(['BANK:USD', 'BRANCH_CASH:LBP', 'BRANCH_CASH:USD']);
-    expect(boxes.every(box => !box.openedAt && box.balance.eq(0))).toBe(true);
+    expect(boxes.map(box => `${box.kind}:${box.currency}`).sort()).toEqual(['BANK:USD', 'BRANCH_CASH:LBP', 'BRANCH_CASH:USD', 'CHEQUE_WALLET:LBP', 'CHEQUE_WALLET:USD']);
+    expect(boxes.filter(box => box.kind !== 'CHEQUE_WALLET').every(box => !box.openedAt && box.balance.eq(0))).toBe(true);
+    expect(boxes.filter(box => box.kind === 'CHEQUE_WALLET').every(box => box.openedAt && box.openedById === f.admin.id && box.balance.eq(0))).toBe(true);
     expect(await f.db.treasuryVoucher.count({ where: { branchId: branch.id } })).toBe(0);
   });
 });

@@ -288,6 +288,8 @@ async function inspect(db: Db, customerId: string, toBranchId: string): Promise<
     blocker = { code: 'CUSTOMER_ALREADY_IN_BRANCH', message: 'The customer already belongs to this branch.' };
   } else if (!toBranch.isActive) {
     blocker = { code: 'BRANCH_INACTIVE', message: 'The destination branch is inactive.' };
+  } else if ((await db.customerAdvance.count({ where: { customerId } })) || (await db.cheque.count({ where: { customerId } }))) {
+    blocker = { code: 'CUSTOMER_TREASURY_HISTORY', message: 'This customer has advances or cheques tied to this branch’s funds boxes. Keep the customer in this branch to preserve that history. / لهذا الزبون سلف أو شيكات مرتبطة بصناديق الفرع. يجب إبقاء الزبون في هذا الفرع للحفاظ على السجل المالي.' };
   } else if (
     customer.phone &&
     (await db.customer.findFirst({

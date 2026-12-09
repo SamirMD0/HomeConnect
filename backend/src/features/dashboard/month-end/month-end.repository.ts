@@ -1,10 +1,11 @@
+import { supplierLedger } from '../../suppliers/domain/supplier-ledger';
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { SupplierTransactionStatus } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 
 export class MonthEndRepository {
   static async loadOperationalRecords(scope: BranchScope) {
-    const [supplierTransactions, serviceJobs] = await Promise.all([
+    const [supplierTransactions, serviceJobs, advances] = await Promise.all([
       prisma.supplierTransaction.findMany({
         where: { ...scopeWhere(scope),  status: SupplierTransactionStatus.ACTIVE },
         select: {
@@ -12,7 +13,7 @@ export class MonthEndRepository {
           supplierId: true,
           type: true,
           direction: true,
-          amount: true, baseAmount: true,
+          amount: true, baseAmount: true, currency: true, createdAt: true,
           transactionDate: true,
           supplier: { select: { isActive: true } },
         },
@@ -26,8 +27,10 @@ export class MonthEndRepository {
           cancelledAt: true,
         },
       }),
+      prisma.customerAdvance.findMany({ where: scopeWhere(scope), include: { applications: true, refunds: true, payment: { select: { voidedAt: true } } } }),
     ]);
-    return { supplierTransactions: supplierTransactions.map(row => ({ ...row, amount: row.baseAmount })), serviceJobs };
+    const ledgers = new Map([...new Set(supplierTransactions.map(row => row.supplierId))].map(id => [id, supplierLedger(supplierTransactions.filter(row => row.supplierId === id))]));
+    return { supplierTransactions: supplierTransactions.map(row => ({ ...row, amount: ledgers.get(row.supplierId)!.entries.get(row.id)!.bookEffect.abs(), nativeAmount: row.amount })), serviceJobs, advances };
   }
 }
 

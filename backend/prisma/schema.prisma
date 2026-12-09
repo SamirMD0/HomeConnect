@@ -404,6 +404,15 @@ enum RepairStatus {
 }
 
 model User {
+  expensesCreated Expense[] @relation("ExpenseCreatedBy")
+  expensesReversed Expense[] @relation("ExpenseReversedBy")
+  chequesCreated Cheque[]
+  chequeStatusChanges ChequeStatusChange[]
+  currencyExchangesCreated CurrencyExchange[] @relation("ExchangeCreatedBy")
+  currencyExchangesReversed CurrencyExchange[] @relation("ExchangeReversedBy")
+  advancesCreated CustomerAdvance[]
+  advanceApplications CustomerAdvanceApplication[]
+  advanceRefunds CustomerAdvanceRefund[]
   custodyBoxes CashBox[] @relation("CashBoxOwner")
   boxesOpened CashBox[] @relation("CashBoxOpenedBy")
   keptBoxes CashBoxKeeper[] @relation("CashBoxKeeperUser")
@@ -513,6 +522,12 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  expenses Expense[]
+  cheques Cheque[]
+  currencyExchanges CurrencyExchange[]
+  customerAdvances CustomerAdvance[]
+  advanceApplications CustomerAdvanceApplication[]
+  advanceRefunds CustomerAdvanceRefund[]
   cashBoxes CashBox[]
   treasuryVouchers TreasuryVoucher[]
   treasuryEntries TreasuryEntry[]
@@ -669,6 +684,9 @@ model CustomerImportAccount {
 }
 
 model Customer {
+  advances CustomerAdvance[]
+  advanceApplications CustomerAdvanceApplication[]
+  cheques Cheque[]
   collectionFollowUps CollectionFollowUp[]
   paymentPromises PaymentPromise[]
   branchId String @db.Uuid
@@ -728,6 +746,7 @@ model ActivityLog {
 
 /// Raw SQL branch closure: debts_customerId_branchId_fkey.
 model Debt {
+  advanceApplications CustomerAdvanceApplication[]
   sourceCustomerImportId String?         @db.Uuid
   sourceCustomerImport   CustomerImport? @relation(fields: [sourceCustomerImportId], references: [id], onDelete: Restrict)
 
@@ -867,6 +886,7 @@ model InstallmentPlan {
 }
 
 model Installment {
+  advanceApplications CustomerAdvanceApplication[]
   id                String            @id @default(uuid()) @db.Uuid
   installmentPlanId String            @db.Uuid
   installmentPlan   InstallmentPlan   @relation(fields: [installmentPlanId], references: [id], onDelete: Restrict)
@@ -893,6 +913,8 @@ model Installment {
 
 /// Raw SQL branch closure: payments_customerId_branchId_fkey, payments_salesOrderId_branchId_fkey.
 model Payment {
+  cheque Cheque?
+  advance CustomerAdvance?
   treasuryExcludedReason String?
   treasuryRevision Int @default(0)
   branchId String @db.Uuid
@@ -934,6 +956,7 @@ model Payment {
 }
 
 model PaymentAllocation {
+  fxDifferenceUsd Decimal? @db.Decimal(18, 2)
   id            String                    @id @default(uuid()) @db.Uuid
   paymentId     String                    @db.Uuid
   payment       Payment                   @relation(fields: [paymentId], references: [id], onDelete: Restrict)
@@ -1644,6 +1667,7 @@ model ServiceAudit {
 
 /// Raw SQL branch closure: sales_orders_customerId_branchId_fkey.
 model SalesOrder {
+  advanceApplications CustomerAdvanceApplication[]
   branchId String @db.Uuid
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
@@ -1997,6 +2021,7 @@ model SalesReturnItem {
 }
 
 model SalesReturnReceivableAllocation {
+  fxDifferenceUsd Decimal? @db.Decimal(18, 2)
   id            String       @id @default(uuid()) @db.Uuid
   salesReturnId String       @db.Uuid
   salesReturn   SalesReturn  @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
@@ -2077,6 +2102,7 @@ model CustomerCredit {
 }
 
 model CustomerCreditApplication {
+  fxDifferenceUsd Decimal? @db.Decimal(18, 2)
   id                 String         @id @default(uuid()) @db.Uuid
   customerCreditId   String         @db.Uuid
   customerCredit     CustomerCredit @relation(fields: [customerCreditId], references: [id], onDelete: Restrict)
@@ -2133,6 +2159,7 @@ model SalesAudit {
 }
 
 model Supplier {
+  cheques Cheque[]
   branchId String @db.Uuid
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
 
@@ -2356,6 +2383,9 @@ model SupplierPurchaseLine {
 
 /// Raw SQL branch closure: supplier_transactions_supplierId_branchId_fkey.
 model SupplierTransaction {
+  cheque Cheque?
+  fxDifferenceUsd Decimal? @db.Decimal(18, 2)
+  fxOpeningRate Decimal? @db.Decimal(18, 6)
   treasuryExcludedReason String?
   treasuryRevision Int @default(0)
   branchId String @db.Uuid
@@ -2487,6 +2517,7 @@ model SyncChange {
 }
 
 model SyncWorkerState {
+  customerAdvancesSupported Boolean @default(false) @map("customer_advances_supported")
   inventoryCostSupported Boolean @default(false) @map("inventory_cost_supported")
   branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")
   figureSnapshots       Json      @default("{}") @map("figure_snapshots")
@@ -2586,6 +2617,252 @@ enum CashBoxKind {
   CUSTODY
   BRANCH_CASH
   BANK
+  CHEQUE_WALLET
+}
+
+enum ExpenseCategoryKind {
+  EXPENSE
+  OWNER_WITHDRAWAL
+  CAPITAL_IN
+}
+
+enum ChequeDirection {
+  IN
+  OUT
+}
+
+enum ChequeStatus {
+  ON_HAND
+  DEPOSITED
+  CLEARED
+  BOUNCED
+  RETURNED_TO_CUSTOMER
+  ISSUED
+  CANCELLED
+}
+
+model ExpenseCategory {
+  id String @id @default(uuid()) @db.Uuid
+  seedKey String? @unique @db.VarChar(64)
+  nameEn String @db.VarChar(160)
+  nameAr String @db.VarChar(160)
+  kind ExpenseCategoryKind @default(EXPENSE)
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  expenses Expense[]
+  @@map("expense_categories")
+}
+
+model Expense {
+  id String @id @default(uuid()) @db.Uuid
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  categoryId String @db.Uuid
+  category ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  categoryKind ExpenseCategoryKind
+  businessDate DateTime @db.Date
+  amount Decimal @db.Decimal(18, 2)
+  currency Currency
+  exchangeRate Decimal @db.Decimal(18, 6)
+  baseUsd Decimal @db.Decimal(18, 2)
+  payee String? @db.VarChar(160)
+  note String @db.Text
+  reference String? @db.VarChar(160)
+  requestId String @unique @db.Uuid
+  requestFingerprint String @db.VarChar(64)
+  createdById String @db.Uuid
+  createdBy User @relation("ExpenseCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  reversedAt DateTime?
+  reversedById String? @db.Uuid
+  reversedBy User? @relation("ExpenseReversedBy", fields: [reversedById], references: [id], onDelete: Restrict)
+  reversalReason String? @db.Text
+  photo ExpensePhoto?
+  chequeFees Cheque[]
+  @@index([branchId, businessDate, categoryId])
+  @@map("expenses")
+}
+
+model ExpensePhoto {
+  id String @id @default(uuid()) @db.Uuid
+  expenseId String @unique @db.Uuid
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  filename String @db.VarChar(64)
+  mime String @db.VarChar(64)
+  bytes Int
+  data Bytes?
+  createdAt DateTime @default(now())
+  @@map("expense_photos")
+}
+
+model Cheque {
+  id String @id @default(uuid()) @db.Uuid
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  direction ChequeDirection
+  number String @db.VarChar(100)
+  bankName String @db.VarChar(160)
+  duplicateKey String @db.VarChar(300)
+  duplicateReason String? @db.Text
+  partyName String @db.VarChar(160)
+  issueDate DateTime @db.Date
+  dueDate DateTime @db.Date
+  amount Decimal @db.Decimal(18, 2)
+  currency Currency
+  status ChequeStatus
+  customerId String? @db.Uuid
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplierId String? @db.Uuid
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  paymentId String? @unique @db.Uuid
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  supplierTransactionId String? @unique @db.Uuid
+  supplierTransaction SupplierTransaction? @relation(fields: [supplierTransactionId], references: [id], onDelete: Restrict)
+  walletBoxId String? @db.Uuid
+  walletBox CashBox? @relation("ChequeWallet", fields: [walletBoxId, branchId, currency], references: [id, branchId, currency], onDelete: Restrict)
+  bankBoxId String? @db.Uuid
+  bankBox CashBox? @relation("ChequeBank", fields: [bankBoxId, branchId, currency], references: [id, branchId, currency], onDelete: Restrict)
+  depositVoucherId String? @unique @db.Uuid
+  clearingVoucherId String? @unique @db.Uuid
+  bankFeeExpenseId String? @db.Uuid
+  bankFeeExpense Expense? @relation(fields: [bankFeeExpenseId], references: [id], onDelete: Restrict)
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  version Int @default(0)
+  history ChequeStatusChange[]
+  @@index([branchId, direction, duplicateKey])
+  @@index([branchId, status, dueDate])
+  @@map("cheques")
+}
+
+model ChequeStatusChange {
+  id String @id @default(uuid()) @db.Uuid
+  chequeId String @db.Uuid
+  cheque Cheque @relation(fields: [chequeId], references: [id], onDelete: Restrict)
+  fromStatus ChequeStatus?
+  toStatus ChequeStatus
+  businessDate DateTime @db.Date
+  reason String? @db.Text
+  changedById String @db.Uuid
+  changedBy User @relation(fields: [changedById], references: [id], onDelete: Restrict)
+  changedAt DateTime @default(now())
+  @@index([chequeId, changedAt])
+  @@map("cheque_status_changes")
+}
+
+model CurrencyExchange {
+  id String @id @default(uuid()) @db.Uuid
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  businessDate DateTime @db.Date
+  fromBoxId String @db.Uuid
+  fromBox CashBox @relation("ExchangeFromBox", fields: [fromBoxId], references: [id], onDelete: Restrict)
+  toBoxId String @db.Uuid
+  toBox CashBox @relation("ExchangeToBox", fields: [toBoxId], references: [id], onDelete: Restrict)
+  fromAmount Decimal @db.Decimal(18, 2)
+  toAmount Decimal @db.Decimal(18, 2)
+  fromCurrency Currency
+  toCurrency Currency
+  rateUsed Decimal @db.Decimal(18, 6)
+  officialRate Decimal @db.Decimal(18, 6)
+  gainUsd Decimal @db.Decimal(18, 2)
+  reason String @db.Text
+  requestId String @unique @db.Uuid
+  requestFingerprint String @db.VarChar(64)
+  createdById String @db.Uuid
+  createdBy User @relation("ExchangeCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  reversedAt DateTime?
+  reversedById String? @db.Uuid
+  reversedBy User? @relation("ExchangeReversedBy", fields: [reversedById], references: [id], onDelete: Restrict)
+  reversalReason String? @db.Text
+  @@index([branchId, businessDate])
+  @@map("currency_exchanges")
+}
+
+model CustomerAdvance {
+  id String @id @default(uuid()) @db.Uuid
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId String @db.Uuid
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  currency Currency
+  amountReceived Decimal @db.Decimal(18, 2)
+  exchangeRate Decimal @db.Decimal(18, 6)
+  baseUsd Decimal @db.Decimal(18, 2)
+  businessDate DateTime @db.Date
+  paymentId String? @unique @db.Uuid
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  sourceVoucherId String? @unique @db.Uuid
+  requestId String @unique @db.Uuid
+  requestFingerprint String @db.VarChar(64)
+  note String? @db.Text
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  version Int @default(0)
+  applications CustomerAdvanceApplication[]
+  refunds CustomerAdvanceRefund[]
+  @@index([customerId, branchId])
+  @@map("customer_advances")
+}
+
+model CustomerAdvanceApplication {
+  /// Voided with a bounced funding payment; original application rows are retained.
+  voidedAt DateTime?
+  voidedById String? @db.Uuid
+  voidReason String? @db.Text
+  id String @id @default(uuid()) @db.Uuid
+  advanceId String @db.Uuid
+  advance CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId String @db.Uuid
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  debtId String? @db.Uuid
+  debt Debt? @relation(fields: [debtId], references: [id], onDelete: Restrict)
+  installmentId String? @db.Uuid
+  installment Installment? @relation(fields: [installmentId], references: [id], onDelete: Restrict)
+  salesOrderId String? @db.Uuid
+  salesOrder SalesOrder? @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  amount Decimal @db.Decimal(18, 2)
+  advanceAmount Decimal @db.Decimal(18, 2)
+  currency Currency
+  exchangeRate Decimal @db.Decimal(18, 6)
+  baseUsd Decimal @db.Decimal(18, 2)
+  fxDifferenceUsd Decimal? @db.Decimal(18, 2)
+  businessDate DateTime @db.Date
+  requestId String @unique @db.Uuid
+  requestFingerprint String @db.VarChar(64)
+  appliedById String @db.Uuid
+  appliedBy User @relation(fields: [appliedById], references: [id], onDelete: Restrict)
+  appliedAt DateTime @default(now())
+  @@index([advanceId])
+  @@index([customerId, businessDate])
+  @@index([debtId])
+  @@index([installmentId])
+  @@index([salesOrderId])
+  @@map("customer_advance_applications")
+}
+
+model CustomerAdvanceRefund {
+  id String @id @default(uuid()) @db.Uuid
+  advanceId String @db.Uuid
+  advance CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  amount Decimal @db.Decimal(18, 2)
+  businessDate DateTime @db.Date
+  requestId String @unique @db.Uuid
+  requestFingerprint String @db.VarChar(64)
+  reason String @db.Text
+  refundedById String @db.Uuid
+  refundedBy User @relation(fields: [refundedById], references: [id], onDelete: Restrict)
+  refundedAt DateTime @default(now())
+  @@index([advanceId])
+  @@map("customer_advance_refunds")
 }
 
 enum TreasuryVoucherType {
@@ -2605,6 +2882,10 @@ enum TreasuryVoucherStatus {
 }
 
 model CashBox {
+  chequeWalletItems Cheque[] @relation("ChequeWallet")
+  chequeBankItems Cheque[] @relation("ChequeBank")
+  exchangesOut CurrencyExchange[] @relation("ExchangeFromBox")
+  exchangesIn CurrencyExchange[] @relation("ExchangeToBox")
   id String @id @default(uuid()) @db.Uuid
   branchId String @db.Uuid
   branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -2732,6 +3013,7 @@ model TreasuryEntry {
 }
 
 model StaffShortage {
+  writeOff StaffShortageWriteOff?
   id String @id @default(uuid()) @db.Uuid
   userId String @db.Uuid
   user User @relation("StaffShortageUser", fields: [userId], references: [id], onDelete: Restrict)
@@ -2752,6 +3034,22 @@ model StaffShortage {
   @@unique([source, sourceId])
   @@index([branchId, settledAt, userId])
   @@map("staff_shortages")
+}
+
+model StaffShortageWriteOff {
+  id String @id @default(uuid()) @db.Uuid
+  shortageId String @unique @db.Uuid
+  shortage StaffShortage @relation(fields: [shortageId], references: [id], onDelete: Restrict, map: "staff_shortage_write_offs_shortage_fkey")
+  branchId String @db.Uuid
+  businessDate DateTime @db.Date
+  exchangeRate Decimal @db.Decimal(18, 6)
+  baseUsd Decimal @db.Decimal(18, 2)
+  reason String @db.Text
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([branchId, businessDate])
+  @@map("staff_shortage_write_offs")
 }
 
 model TreasuryDailyClose {

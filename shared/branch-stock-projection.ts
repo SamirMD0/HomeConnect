@@ -7,6 +7,7 @@ const hiddenCostFields = new Set([
   'unitCost', 'costOfGoods', 'grossProfit', 'marginPercent', 'stockValue', 'retailValue',
   'potentialProfit', 'inTransitValue', 'totalInventoryValue', 'estimatedSalesValue',
   'estimatedLineCount', 'missingCostProducts', 'productsWithoutCost', 'estimatedCost',
+  'fxDifferenceUsd', 'fxOpeningRate', 'gainUsd', 'exchangeDifferences', 'netProfit',
 ]);
 
 export function projectCostVisibility<T>(value: T, role?: string): T {

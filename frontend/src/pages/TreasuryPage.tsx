@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Wallet, RefreshCw, Plus } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { useTreasuryContext, useTreasuryQuery } from '../features/treasury/hooks';
@@ -51,7 +51,7 @@ export function TreasuryPage() {
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<MoneyTarget>();
   const [settings, setSettings] = useState<CashBox | 'create'>();
-  const [includeSettled, setIncludeSettled] = useState(false);
+  const [includeSettled, setIncludeSettled] = useState(params.get('includeSettled') === 'true');
   const boxes = useTreasuryQuery<CashBox[]>('boxes');
   const pending = useTreasuryQuery<Voucher[]>(
     'handovers',
@@ -144,6 +144,38 @@ export function TreasuryPage() {
           )}
         </div>
       </header>
+      <nav className="flex flex-wrap gap-3" aria-label="Treasury records / سجلات الصندوق">
+        {(context.admin || context.user?.role === 'ACCOUNTANT') && (
+          <Link
+            className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
+            to="/treasury/expenses"
+          >
+            Expenses / المصاريف
+          </Link>
+        )}
+        {context.admin && (
+          <>
+            <Link
+              className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
+              to="/treasury/cheques"
+            >
+              Cheques / الشيكات
+            </Link>
+            <Link
+              className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
+              to="/treasury/exchanges"
+            >
+              Currency exchange / صرف العملات
+            </Link>
+            <Link
+              className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
+              to="/reports/management-profit-loss"
+            >
+              Profit and loss / الربح والخسارة
+            </Link>
+          </>
+        )}
+      </nav>
       {!context.canWrite && (
         <p
           role="status"
@@ -291,7 +323,11 @@ export function TreasuryPage() {
                               <bdi>{treasuryDate(row.businessDate)}</bdi>
                             </td>
                             <td>
-                              <VoucherLink id={row.voucher.id}>{row.voucher.number}</VoucherLink>
+                              {row.voucher.canView === false ? (
+                                <span>{row.voucher.number}</span>
+                              ) : (
+                                <VoucherLink id={row.voucher.id}>{row.voucher.number}</VoucherLink>
+                              )}
                             </td>
                             <td>{typeLabels[row.voucher.type]}</td>
                             <td>
@@ -471,6 +507,7 @@ export function TreasuryPage() {
                     rows={shortages.data ?? []}
                     canWrite={context.canWrite}
                     settle={(shortage) => setTarget({ action: 'settle', shortage })}
+                    writeOff={(shortage) => setTarget({ action: 'write-off', shortage })}
                   />
                 )}
               </Panel>
