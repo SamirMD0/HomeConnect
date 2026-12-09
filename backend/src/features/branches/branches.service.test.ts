@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { repo, tx, prismaMock } = vi.hoisted(() => {
   const tx = {
     user: { findUnique: vi.fn() },
-    cashBox: { createMany: vi.fn().mockResolvedValue({ count: 3 }) },
+    branch: { findUniqueOrThrow: vi.fn().mockResolvedValue({createdById:"admin-1"}) },
+    cashBox: { createMany: vi.fn().mockResolvedValue({ count: 5 }) },
     activityLog: { create: vi.fn() },
   };
   return {

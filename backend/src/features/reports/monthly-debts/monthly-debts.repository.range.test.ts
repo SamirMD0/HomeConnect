@@ -6,6 +6,8 @@ const { prismaMock } = vi.hoisted(() => ({
     installmentPlan: { findMany: vi.fn() },
     payment: { findMany: vi.fn() },
     salesReturn: { findMany: vi.fn() },
+    customerAdvance: { findMany: vi.fn().mockResolvedValue([]) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
   },
 }));
 

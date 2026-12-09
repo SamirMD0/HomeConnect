@@ -23,7 +23,7 @@ describe('phone report columns match the PC', () => {
   });
 
   it.each(slices)('%s: same column labels, order and number alignment', (slice) => {
-    const pc = isPhoneCostReport(slice) ? [] : columnsFor(slice).filter(column => column.label !== 'Estimated cost').map((column) => [column.label, Boolean(column.numeric)]);
+    const pc = isPhoneCostReport(slice) ? [] : columnsFor(slice).filter(column => column.label !== 'Estimated cost' && !column.desktopOnly).map((column) => [column.label, Boolean(column.numeric)]);
     const phone = reportColumns(slice).map((column) => [column.label, Boolean(column.numeric)]);
     expect(phone).toEqual(pc);
   });

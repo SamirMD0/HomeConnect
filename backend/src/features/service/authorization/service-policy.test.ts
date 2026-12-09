@@ -8,6 +8,12 @@ import {
 } from './service-policy';
 
 describe('service mutation policy', () => {
+  it.each(['EMPLOYEE', 'ACCOUNTANT'])('hides Phase 3B profit and saved FX from %s while preserving advance held', role => {
+    const source = { advanceHeld: { USD: '30.00', LBP: '0' }, advanceHeldUsd: '30.00',
+      applications: [{ amount: '895000', fxDifferenceUsd: '1.25' }], fxOpeningRate: '89500', gainUsd: '0.56', exchangeDifferences: '1.81', netProfit: '401.81' };
+    expect(projectCostVisibility(source, role)).toEqual({ advanceHeld: { USD: '30.00', LBP: '0' }, advanceHeldUsd: '30.00', applications: [{ amount: '895000' }] });
+    expect(projectCostVisibility(source, 'ADMIN')).toBe(source);
+  });
   it.each(['EMPLOYEE', 'ACCOUNTANT', undefined])('hides every nested cost snapshot from %s without changing dates or sale amounts', role => {
     const createdAt = new Date('2026-12-04T00:00:00Z');
     const source = {createdAt, amount: '500.00', averageCostUsd: '100.000000', inventoryValueUsd: '1000.000000',

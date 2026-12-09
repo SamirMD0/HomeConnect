@@ -388,7 +388,7 @@ function ExchangeDialog({ boxes, onClose }: { boxes: CashBox[]; onClose: () => v
               name="fromAmount"
               required
               inputMode="decimal"
-              pattern={fromBox?.currency === 'LBP' ? '[0-9]+' : '[0-9]+(\.[0-9]{1,2})?'}
+              pattern={fromBox?.currency === 'LBP' ? '[0-9]+' : '[0-9]+(\\.[0-9]{1,2})?'}
               className={fieldClass}
             />
           </Field>
@@ -420,7 +420,7 @@ function ExchangeDialog({ boxes, onClose }: { boxes: CashBox[]; onClose: () => v
               name="toAmount"
               required
               inputMode="decimal"
-              pattern={toBox?.currency === 'LBP' ? '[0-9]+' : '[0-9]+(\.[0-9]{1,2})?'}
+              pattern={toBox?.currency === 'LBP' ? '[0-9]+' : '[0-9]+(\\.[0-9]{1,2})?'}
               className={fieldClass}
             />
           </Field>

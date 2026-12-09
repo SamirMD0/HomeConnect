@@ -95,14 +95,17 @@ describe('lookup boundaries and formatting', () => {
       new NodeURL('../../../frontend/src/features/reports/reports.registry.ts', import.meta.url),
       'utf8'
     );
-    const ids = [...source.matchAll(/\bid: '([^']+)'/g)].map((match) => match[1]);
+    // Phase 3B adds management P&L only on the PC; the phone adds advance held only.
+    const desktopOnly = new Set(['management-profit-loss']);
+    expect(source).toMatch(/id: 'management-profit-loss',[\s\S]*?desktopOnly: true/);
+    const ids = [...source.matchAll(/\bid: '([^']+)'/g)].map((match) => match[1] ?? '').filter(id => !desktopOnly.has(id));
     expect(REPORT_CATALOG.map((report) => report.id)).toEqual(ids);
     const desktopApi = readFileSync(
       new NodeURL('../../../frontend/src/features/reports/api/report-rows.api.ts', import.meta.url),
       'utf8'
     );
     const desktopPaths = Object.fromEntries(
-      [...desktopApi.matchAll(/(?:'([^']+)'|\b(profit)):\s*'([^']+)'/g)].map((match) => [
+      [...desktopApi.matchAll(/(?:'([^']+)'|\b(profit)):\s*'([^']+)'/g)].filter(match => !desktopOnly.has(match[1] ?? '')).map((match) => [
         match[1] ?? match[2],
         match[3],
       ])

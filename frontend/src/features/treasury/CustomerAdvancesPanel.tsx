@@ -256,7 +256,7 @@ function ReceiveAdvanceDialog({
               className={fieldClass}
               inputMode="decimal"
               required
-              pattern={currency === 'LBP' ? '[0-9]+' : '[0-9]+(\.[0-9]{1,2})?'}
+              pattern={currency === 'LBP' ? '[0-9]+' : '[0-9]+(\\.[0-9]{1,2})?'}
             />
           </Field>
           <Field label="Business date / التاريخ">
@@ -391,7 +391,7 @@ function ApplyAdvanceDialog({
                 className={fieldClass}
                 inputMode="decimal"
                 required
-                pattern={target.currency === 'LBP' ? '[0-9]+' : '[0-9]+(\.[0-9]{1,2})?'}
+                pattern={target.currency === 'LBP' ? '[0-9]+' : '[0-9]+(\\.[0-9]{1,2})?'}
               />
             </Field>
             {target.currency !== advance.currency && (

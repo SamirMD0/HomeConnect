@@ -18,6 +18,7 @@ export interface ReportColumn {
   render: (row: ReportRow) => ReactNode;
   /** Right-aligned, tabular figures. */
   numeric?: boolean;
+  desktopOnly?: boolean;
 }
 
 function categoryColumn(): ReportColumn {
@@ -103,9 +104,10 @@ const supplierMovementColumns = (): ReportColumn[] => [
   money('New bills', 'billed'),
   money('Paid', 'paid'),
   money('Credits', 'credits'),
-  money('Owed now USD', 'closingBalance'),
+  money('Owed now', 'closingBalance'),
   {
     label: 'Native balances / أرصدة العملات',
+    desktopOnly: true,
     render: (r) => (
       <NativeBalances
         value={record(r).balanceByCurrency as { USD: string; LBP: string } | undefined}

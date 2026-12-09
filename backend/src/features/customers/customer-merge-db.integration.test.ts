@@ -103,6 +103,10 @@ const outstanding = async (customerId: string) =>
         'CollectionFollowUp',
         'PaymentPromise',
         'cash_refunds',
+        // Phase 3B: CustomerMergeService.merge moves advances, their applications and cheques.
+        'cheques',
+        'customer_advance_applications',
+        'customer_advances',
         'customer_credit_applications',
         'customer_credits',
         'customer_import_accounts',

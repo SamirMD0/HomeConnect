@@ -413,7 +413,7 @@ function ExpenseDialog({
               name="amount"
               required
               inputMode="decimal"
-              pattern={currency === 'LBP' ? '[0-9]+' : '[0-9]+(\.[0-9]{1,2})?'}
+              pattern={currency === 'LBP' ? '[0-9]+' : '[0-9]+(\\.[0-9]{1,2})?'}
               className={fieldClass}
             />
           </Field>
