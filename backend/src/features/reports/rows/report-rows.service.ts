@@ -1,4 +1,5 @@
 import { paymentBookRelief } from '../../financial/domain/fx-settlement';
+import { managementProfit } from './management-profit';
 import { settlementCredits } from '../../financial/domain/settlement-credits';
 import { branchFields, branchLabel } from '../../branches/branch-breakdown';
 import { CollectionsService } from '../../financial/collections/collections.service';
@@ -217,6 +218,7 @@ export class ReportRowsService {
   }
 
   private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope) {
+    if (slice === 'management-profit-loss') return managementProfit(period, scope);
     if (slice === 'collections-follow-up') return CollectionsService.monthlyReport(period.from, period.to, scope);
     if (isErpReportSlice(slice)) return loadErpReport(slice, period, scope);
     if (slice === 'customers-new') {
@@ -608,6 +610,8 @@ function financialIntegritySummary<Row extends { status: 'OK' | 'MISMATCH' }>(
 
 function csvDefinition(slice: ReportSlice, rows: Array<Record<string, unknown>>): { headers: CsvValue[]; rows: CsvValue[][] } {
   const definitions: Record<ReportSlice, { headers: string[]; values: (row: Record<string, unknown>) => CsvValue[] }> = {
+    'management-profit-loss': { headers: ['Report', 'Line', 'Arabic', 'Amount USD', 'Estimated', 'Owner movement', 'Detail'],
+      values: r => ['Management report — not the official accounts', r.label as string, r.labelAr as string, r.amountUsd as string, r.estimated as boolean, r.belowProfit as boolean, r.detailRoute as string] },
     'collections-follow-up': { headers: ['Customer', 'Phone', 'Contacts', 'No answer', 'Promised', 'Kept', 'Broken', 'Collected', 'Status at month end'], values: row => { const customer = row.customer as { name: string; phone: string }; return [customer.name, customer.phone, row.contacts as number, row.noAnswer as number, row.promised as string, row.kept as string, row.broken as number, row.collected as string, row.status as string]; } },
     'customers-new': { headers: ['Date', 'Customer', 'Phone', 'Active'], values: (r) => [r.createdOn as string, r.name as string, r.phone as string, r.isActive as boolean] },
     'customers-debts': { headers: ['Customer', 'Phone', 'Outstanding', 'Due by cutoff', 'Overdue', 'Last payment'], values: (r) => { const c = r.customer as Record<string, unknown>; return [c.name as string, c.phone as string, r.totalOutstanding as string, r.amountDueByCutoff as string, r.overdueAmountAtCutoff as string, r.lastPaymentDate as string | null]; } },

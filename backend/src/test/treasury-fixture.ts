@@ -44,6 +44,7 @@ export async function treasuryFixture() {
           await tx.expensePhoto.deleteMany({ where: { expense: { branchId: { in: branchIds } } } });
           await tx.expense.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.treasuryDailyClose.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.staffShortageWriteOff.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.staffShortage.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.treasuryEntry.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.treasuryVoucher.deleteMany({ where: { branchId: { in: branchIds }, type: 'REVERSAL' } });

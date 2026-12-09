@@ -26,6 +26,24 @@ export interface TreasuryPayment extends TreasuryMovement {
 }
 
 export class TreasuryService {
+  static async writeOffShortage(tx: TreasuryTx, input: { branchId: string; userId: string; shortageId: string; businessDate: string; reason: string }) {
+    await treasuryActor(tx, input.userId, input.branchId);
+    await treasuryAdmin(tx, input.userId, 'WRITE_OFF_STAFF_SHORTAGE', input.shortageId);
+    const reason = input.reason.trim();
+    if (!reason) throw new ValidationError('A write-off reason is required');
+    const shortage = await tx.staffShortage.findFirst({ where: { id: input.shortageId, branchId: input.branchId }, include: { writeOff: true } });
+    if (!shortage) throw new AppError('Staff shortage not found', 404, 'NOT_FOUND');
+    if (shortage.writeOff) {
+      if (shortage.writeOff.reason !== reason || prismaDateToBusinessDate(shortage.writeOff.businessDate) !== input.businessDate) throw new AppError('This shortage was already written off with different details', 409, 'IDEMPOTENCY_CONFLICT');
+      return shortage.writeOff;
+    }
+    if (shortage.settledAt) throw new ValidationError('A settled shortage cannot be written off');
+    if (input.businessDate < prismaDateToBusinessDate(shortage.createdAt)) throw new ValidationError('A shortage cannot be written off before it was recorded');
+    const date = businessDateToPrisma(input.businessDate);
+    const rate = await ExchangeRatesService.snapshotFor(shortage.currency, date, tx);
+    const baseUsd = shortage.currency === 'USD' ? shortage.amount : shortage.amount.div(rate).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    return tx.staffShortageWriteOff.create({ data: { shortageId: shortage.id, branchId: shortage.branchId, businessDate: date, exchangeRate: rate, baseUsd, reason, createdById: input.userId } });
+  }
   static async expenseMovement(tx: TreasuryTx, input: TreasuryMovement & { boxId: string; capital: boolean }) {
     const actor = await treasuryActor(tx, input.userId, input.branchId);
     const box = await activeBox(tx, input.boxId, input.branchId, input.currency);
@@ -52,8 +70,9 @@ export class TreasuryService {
   static async settleShortage(tx: TreasuryTx, input: { branchId: string; userId: string; shortageId: string; businessDate: string; method: PaymentMethod; boxId?: string }) {
     await treasuryActor(tx, input.userId, input.branchId);
     await treasuryAdmin(tx, input.userId, 'SETTLE_STAFF_SHORTAGE', input.shortageId);
-    const shortage = await tx.staffShortage.findFirst({ where: { id: input.shortageId, branchId: input.branchId }, include: { settledVoucher: true } });
+    const shortage = await tx.staffShortage.findFirst({ where: { id: input.shortageId, branchId: input.branchId }, include: { settledVoucher: true, writeOff: true } });
     if (!shortage) throw new AppError('Staff shortage not found', 404, 'NOT_FOUND');
+    if (shortage.writeOff) throw new ValidationError('This shortage has been written off');
     const rate = shortage.settledVoucher?.exchangeRate ?? await ExchangeRatesService.snapshotFor(shortage.currency, businessDateToPrisma(input.businessDate), tx);
     const voucher = await this.receive(tx, { ...input, sourceType: 'SHORTAGE_SETTLEMENT', sourceId: shortage.id, amount: shortage.amount,
       currency: shortage.currency, exchangeRate: rate, reason: 'Staff shortage settled' });

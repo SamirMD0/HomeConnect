@@ -120,8 +120,8 @@ export async function dailyCloses(tx: TreasuryTx, userId: string, scope: BranchS
 export async function shortages(tx: TreasuryTx, userId: string, scope: BranchScope, id?: string, includeSettled = false) {
   const { actor, branchIds } = await treasuryReadContext(tx, userId, scope);
   if (actor.role !== 'ADMIN') throw new AuthorizationError('Only administrators may view staff shortages');
-  const rows = await tx.staffShortage.findMany({ where: { branchId: { in: branchIds }, ...(id ? { id } : {}), ...(includeSettled || id ? {} : { settledAt: null }) },
-    include: { user: { select: { fullName: true, username: true } }, branch: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take: 500 });
+  const rows = await tx.staffShortage.findMany({ where: { branchId: { in: branchIds }, ...(id ? { id } : {}), ...(includeSettled || id ? {} : { settledAt: null, writeOff: null }) },
+    include: { writeOff: true, user: { select: { fullName: true, username: true } }, branch: { select: { name: true } } }, orderBy: { createdAt: 'desc' }, take: 500 });
   if (id && !rows.length) throw new NotFoundError('Staff shortage not found');
   return rows;
 }

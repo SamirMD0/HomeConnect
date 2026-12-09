@@ -3012,6 +3012,7 @@ model TreasuryEntry {
 }
 
 model StaffShortage {
+  writeOff StaffShortageWriteOff?
   id String @id @default(uuid()) @db.Uuid
   userId String @db.Uuid
   user User @relation("StaffShortageUser", fields: [userId], references: [id], onDelete: Restrict)
@@ -3032,6 +3033,22 @@ model StaffShortage {
   @@unique([source, sourceId])
   @@index([branchId, settledAt, userId])
   @@map("staff_shortages")
+}
+
+model StaffShortageWriteOff {
+  id String @id @default(uuid()) @db.Uuid
+  shortageId String @unique @db.Uuid
+  shortage StaffShortage @relation(fields: [shortageId], references: [id], onDelete: Restrict, map: "staff_shortage_write_offs_shortage_fkey")
+  branchId String @db.Uuid
+  businessDate DateTime @db.Date
+  exchangeRate Decimal @db.Decimal(18, 6)
+  baseUsd Decimal @db.Decimal(18, 2)
+  reason String @db.Text
+  createdById String @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([branchId, businessDate])
+  @@map("staff_shortage_write_offs")
 }
 
 model TreasuryDailyClose {

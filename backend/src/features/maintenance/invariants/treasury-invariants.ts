@@ -89,7 +89,7 @@ export async function treasuryChecks(client: Client, scope?: { branchIds: string
       v."createdById" AS "userId", v."createdAt", ROUND((EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - v."createdAt")) / 3600)::numeric, 2) AS "ageHours"
       FROM treasury_vouchers v WHERE v.status = 'PENDING' ${branch('v')} ORDER BY v."createdAt"`),
     client.$queryRaw<Row[]>(Prisma.sql`SELECT s.id AS "shortageId", s."userId", s."branchId", s.currency, s.amount, s.source, s.reason, s."createdAt"
-      FROM staff_shortages s WHERE s."settledAt" IS NULL ${branch('s')} ORDER BY s."createdAt"`),
+      FROM staff_shortages s WHERE s."settledAt" IS NULL AND NOT EXISTS (SELECT 1 FROM staff_shortage_write_offs w WHERE w."shortageId" = s.id) ${branch('s')} ORDER BY s."createdAt"`),
     // Custody boxes are counted from creation; one left unopened below zero predates that rule and needs a person.
     client.$queryRaw<Row[]>(Prisma.sql`SELECT b.id AS "boxId", b.name, b."branchId", b."ownerUserId" AS "userId", b.currency, b.balance
       FROM cash_boxes b WHERE b.kind = 'CUSTODY' AND b."openedAt" IS NULL AND b.balance < 0 ${branch('b')} ORDER BY b."createdAt"`),

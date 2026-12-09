@@ -133,5 +133,5 @@ export async function treasuryHistory(tx: TreasuryTx, userId: string, scope: Bra
   range(period);
   const next = businessDateToPrisma(period.to); next.setUTCDate(next.getUTCDate() + 1);
   return tx.staffShortage.findMany({ where: { branchId: { in: context.branchIds }, createdAt: { gte: businessDateStartInstant(period.from), lt: businessDateStartInstant(prismaDateToBusinessDate(next)) } },
-    include: { user: { select: { fullName: true, username: true } }, branch: { select: { name: true } } }, orderBy: { createdAt: 'desc' } });
+    include: { writeOff: true, user: { select: { fullName: true, username: true } }, branch: { select: { name: true } } }, orderBy: { createdAt: 'desc' } });
 }
