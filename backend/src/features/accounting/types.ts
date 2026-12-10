@@ -14,9 +14,12 @@ export interface CaptureInput {
   businessDate: string; createdById: string; memo: string; kind?: 'AUTO' | 'OPENING_CORRECTION' | 'MANUAL';
   lines: JournalLineInput[]; beforeLines?: JournalLineInput[];
   sourceSnapshot?: Prisma.InputJsonValue; diagnostics?: string[];
+  /** Set by the sweep: rebuilt later from the current rows; failureId is the failed capture it replaces, if any. */
+  recapturedLate?: { failureId: string | null };
 }
 export interface StoredAccountingSnapshot {
   version: 1; captureKey: string; memo: string; lines: ResolvedJournalLine[];
   beforeLines: ResolvedJournalLine[]; sourceSnapshot?: Prisma.InputJsonValue; diagnostics?: string[];
+  recapturedLate?: { failureId: string | null };
 }
 export type PostResult = { status: 'OFF' | 'POSTED' | 'OPENING_ABSORBED' | 'NO_MONETARY_EFFECT'; entryIds: string[] };

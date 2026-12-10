@@ -8,9 +8,11 @@ import { Amount, Field, inputClass, LedgerTable, Notice, Pill, PrintButton, Prin
 interface Settings { startDate: string; homeBranchId: string | null; openingEntryId: string | null; enabledAt: string | null; captureLiveAt: string }
 interface Blocker { code: string; message: string; messageAr: string; count?: number; sample?: string[] }
 interface OpeningRow { code: string; nameEn: string; nameAr: string; branchId: string; currency: string; customerId: string | null; supplierId: string | null; staffUserId: string | null; cashBoxId: string | null; productId: string | null; location: string | null; currentNative: string; capturedNative: string; openingNative: string; openingUsd: string }
-interface Preview { startDate: string; captureLiveDate: string; lbpRate: string | null; posted: boolean; rows: OpeningRow[]; capital: Array<{ branchId: string; side: string; amountUsd: string }>; totals: { debitUsd: string; creditUsd: string; capitalUsd: string }; blockers: Blocker[]; hash: string }
+interface Preview { startDate: string; captureLiveDate: string; lbpRate: string | null; posted: boolean; rows: OpeningRow[]; capital: Array<{ branchId: string; side: string; amountUsd: string }>; totals: { debitUsd: string; creditUsd: string; capitalUsd: string }; blockers: Blocker[]; hash: string; recapturedLate?: LateEvent[] }
+interface LateEvent { eventId: string; sourceType: string; sourceId: string; businessDate: string; failureId: string | null; needsReview: boolean }
+interface CaptureFailure { id: string; sourceType: string; sourceId: string; changeCount: number; message: string; failedAt: string }
 interface Sweep { transactions: number; changes: number; remaining: number; failures: Array<{ transactionId: string; changes: number; message: string }> }
-interface Completeness { sweep?: Sweep; complete: boolean; counts: Record<string, number>; uncapturedChanges: Array<{ sourceType: string; count: number }>; total: number; rows: Array<{ eventId: string; sourceType: string; sourceId: string; businessDate: string; status: string; journals: Array<{ number: string }>; diagnostics: string[] }> }
+interface Completeness { sweep?: Sweep; captureFailures?: { count: number; rows: CaptureFailure[] }; recapturedLate?: number; complete: boolean; counts: Record<string, number>; uncapturedChanges: Array<{ sourceType: string; count: number }>; total: number; rows: Array<{ eventId: string; sourceType: string; sourceId: string; businessDate: string; status: string; journals: Array<{ number: string }>; diagnostics: string[] }> }
 
 const statusText: Record<string, string> = {
   POSTED: 'Posted / مرحّل', OPENING_ABSORBED: 'In opening / ضمن الافتتاحي', NO_MONETARY_EFFECT: 'No money effect / بلا أثر مالي',
@@ -68,6 +70,14 @@ export function OpeningPanel() {
                     ))}</ul>
                   </Notice>
                 ) : <Verdict ok yes="Ready to post. Review the balances, then post once. / جاهز للترحيل. راجع الأرصدة ثم رحّل مرة واحدة." no="" />}
+                {(preview.data.recapturedLate?.length ?? 0) > 0 && (
+                  <Notice tone="info">
+                    <p className="font-semibold">Re-captured late (rebuilt after the sale, not at sale time): / أعيد التقاطها لاحقًا (بنيت بعد البيع لا وقت البيع):</p>
+                    <ul className="mt-1 list-disc ps-5">{preview.data.recapturedLate!.slice(0, 20).map(item => (
+                      <li key={item.eventId}>{item.businessDate} · {item.sourceType}{item.needsReview ? ' — needs review / يحتاج مراجعة' : ''}</li>
+                    ))}</ul>
+                  </Notice>
+                )}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <Figure label="Debits / المدين" value={preview.data.totals.debitUsd} />
                   <Figure label="Credits / الدائن" value={preview.data.totals.creditUsd} />
@@ -116,7 +126,7 @@ export function OpeningPanel() {
       {post.data && <Verdict ok yes={`Opening ${post.data.number} posted; ${post.data.caughtUp.posted} later entries caught up. / تم ترحيل الافتتاحي وتحديث القيود اللاحقة.`} no="" />}
 
       <Section title="Completeness / الاكتمال" subtitle="Every captured business event is posted, inside the opening, without money effect, or listed here as a problem. / كل حدث ملتقط إمّا مرحّل أو ضمن الافتتاحي أو بلا أثر مالي، أو يظهر هنا كمشكلة."
-        action={<><Button variant="secondary" size="sm" isLoading={recapture.isPending} onClick={() => recapture.mutate({ path: 'capture/sweep' })}>Re-capture changes / إعادة الالتقاط</Button>{posted && <Button variant="secondary" size="sm" isLoading={catchUp.isPending} onClick={() => catchUp.mutate({ path: 'catch-up' })}>Catch up now / تحديث الترحيل</Button>}<PrintButton /></>}>
+        action={<><Button variant="secondary" size="sm" isLoading={recapture.isPending} onClick={() => recapture.mutate({ path: 'capture/sweep' })}>Retry capture / إعادة الالتقاط</Button>{posted && <Button variant="secondary" size="sm" isLoading={catchUp.isPending} onClick={() => catchUp.mutate({ path: 'catch-up' })}>Catch up now / تحديث الترحيل</Button>}<PrintButton /></>}>
         <PrintHeading title="Completeness / الاكتمال" />
         {catchUp.data && <div className="mb-3"><Verdict ok yes={`Checked ${catchUp.data.examined}, posted ${catchUp.data.posted}. / تم الفحص والترحيل.`} no="" /></div>}
         {catchUp.isError && <div className="mb-3"><Notice tone="problem">{accountingErrorText(catchUp.error)}</Notice></div>}
@@ -134,6 +144,13 @@ export function OpeningPanel() {
               </div>
               {recapture.data && <Verdict ok={recapture.data.failures.length === 0} yes={`Re-captured ${recapture.data.changes} change(s). / تمت إعادة الالتقاط.`} no={`${recapture.data.failures.length} group(s) could not be captured. / تعذر التقاط بعض المجموعات.`} />}
               {recapture.isError && <Notice tone="problem">{accountingErrorText(recapture.error)}</Notice>}
+              {(completeness.data.captureFailures?.count ?? 0) > 0 && (
+                <Notice tone="problem">
+                  <p className="font-semibold">{completeness.data.captureFailures!.count} capture(s) failed; the sales and payments were kept. Retry capture before the opening. / فشل التقاط {completeness.data.captureFailures!.count}؛ حُفظت العمليات. أعد الالتقاط قبل الافتتاحي.</p>
+                  <ul className="mt-1 list-disc ps-5">{completeness.data.captureFailures!.rows.slice(0, 10).map(item => <li key={item.id}>{new Date(item.failedAt).toLocaleString()} · {item.sourceType} · {item.changeCount} change(s): {item.message}</li>)}</ul>
+                </Notice>
+              )}
+              {(completeness.data.recapturedLate ?? 0) > 0 && <Notice tone="info">{completeness.data.recapturedLate} event(s) were re-captured late from the current rows. / {completeness.data.recapturedLate} حدث أعيد التقاطه لاحقًا.</Notice>}
               {(completeness.data.sweep?.failures.length ?? 0) > 0 && (
                 <Notice tone="problem">
                   <p className="font-semibold">Changes saved outside a sale or payment could not be captured. The opening and month close wait for them. / تغييرات محفوظة خارج البيع أو الدفع تعذر التقاطها؛ الافتتاحي والإقفال بانتظارها.</p>

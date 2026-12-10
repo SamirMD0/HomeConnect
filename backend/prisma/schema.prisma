@@ -3171,6 +3171,20 @@ model AccountingEvent {
   @@map("accounting_events")
 }
 
+/// A capture that failed before the opening entry; the business write was kept.
+model AccountingCaptureFailure {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  transactionId String @db.VarChar(32)
+  sourceType String @db.VarChar(64)
+  sourceId String @db.VarChar(160)
+  changeCount Int
+  message String
+  failedAt DateTime @default(now())
+  resolvedAt DateTime?
+  @@index([transactionId])
+  @@map("accounting_capture_failures")
+}
+
 /// Raw, immutable row evidence; source adapters must cover every relevant change.
 model AccountingSourceChange {
   ordinal BigInt @id @default(autoincrement())

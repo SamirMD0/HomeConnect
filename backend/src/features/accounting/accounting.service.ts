@@ -61,7 +61,7 @@ export class AccountingService {
     const revision=(state?.revision??0)+1;
     const lines=await resolveJournalLines(tx,input.lines);
     const beforeLines=previous?.lines??await resolveJournalLines(tx,input.beforeLines??[]);
-    const snapshot:StoredAccountingSnapshot={version:1,captureKey:input.captureKey,memo:input.memo,lines,beforeLines,sourceSnapshot:input.sourceSnapshot,diagnostics:input.diagnostics};
+    const snapshot:StoredAccountingSnapshot={version:1,captureKey:input.captureKey,memo:input.memo,lines,beforeLines,sourceSnapshot:input.sourceSnapshot,diagnostics:input.diagnostics,...(input.recapturedLate?{recapturedLate:input.recapturedLate}:{})};
     const event=await tx.accountingEvent.create({data:{...key,sourceRevision:revision,sourceEvent:input.sourceEvent,businessDate:businessDateToPrisma(input.businessDate),kind:input.kind??'AUTO',createdById:input.createdById,snapshot:json(snapshot)}});
     await tx.accountingSourceState.upsert({where:{sourceType_sourceId:key},create:{...key,revision,snapshot:json({lines,captureKey:input.captureKey,eventId:event.id})},update:{revision,snapshot:json({lines,captureKey:input.captureKey,eventId:event.id})}});
     return event;

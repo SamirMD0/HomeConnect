@@ -7,6 +7,7 @@ import { chequeHoldingPosition, exchangePosition, expensePosition, shortageWrite
 import type { JournalLineInput } from './types';
 import {lockAccountingSettings} from './periods';
 import {writeValuationPools} from './valuation-pools';
+import {logger} from '../../lib/logger';
 import {isSerializationConflict} from '../financial/infrastructure/serialization';
 import {advanceApplicationPosition,independentObligationPosition,salePosition,prepaidPosition,importPaymentPosition,returnPosition,creditApplicationPosition} from './customer-sources';
 import {supplierPosition} from './supplier-sources';
@@ -181,7 +182,23 @@ export async function captureAccountingTransaction(tx:Prisma.TransactionClient){
   const transactionId=(await tx.$queryRaw<Array<{id:string}>>`SELECT txid_current()::text AS id`)[0].id;
   const changes=await tx.accountingSourceChange.findMany({where:{transactionId,coveredBy:null},orderBy:{ordinal:'asc'}});
   if(!changes.length)return;
-  await flushChanges(tx,changes,'transaction');
+  // After the opening every capture fails hard: the business write rolls back with the bilingual message.
+  if((await tx.accountingSettings.findUnique({where:{id:1},select:{openingEntryId:true}}))?.openingEntryId){await flushChanges(tx,changes,'transaction');return;}
+  // Before it, a capture error never stops a sale, payment or edit. Only the capture rolls back; the raw
+  // trigger rows stay uncovered, so completeness lists them, the opening preview waits for them, and the
+  // sweep ("Retry capture") rebuilds them. SERIALIZABLE orders this against a concurrent opening post.
+  await tx.$executeRawUnsafe('SAVEPOINT accounting_capture');
+  try{
+    await flushChanges(tx,changes,'transaction');
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT accounting_capture');
+  }catch(error){
+    if(isSerializationConflict(error))throw error;
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT accounting_capture');
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT accounting_capture');
+    const message=(error instanceof Error?error.message:String(error)).slice(0,2000);
+    await tx.accountingCaptureFailure.create({data:{transactionId,sourceType:changes[0].sourceType,sourceId:changes[0].sourceId,changeCount:changes.length,message}});
+    logger.warn(`Accounting capture failed before the opening; the change was kept and waits for a retry (${changes[0].sourceType}, ${changes.length} change(s)): ${message}`);
+  }
 }
 
 export interface SweepResult{transactions:number;changes:number;remaining:number;failures:Array<{transactionId:string;changes:number;message:string}>}
@@ -207,9 +224,11 @@ export async function sweepUncoveredChanges(tx:Prisma.TransactionClient,options:
   for(const {transactionId,count} of pending){
     const changes=await tx.accountingSourceChange.findMany({where:{transactionId,coveredBy:null},orderBy:{ordinal:'asc'}});
     if(!changes.length)continue;
+    const failure=await tx.accountingCaptureFailure.findFirst({where:{transactionId,resolvedAt:null},orderBy:{failedAt:'asc'},select:{id:true}});
     await tx.$executeRawUnsafe('SAVEPOINT accounting_sweep');
     try{
-      await flushChanges(tx,changes,'sweep');
+      await flushChanges(tx,changes,'sweep',{failureId:failure?.id??null});
+      await tx.accountingCaptureFailure.updateMany({where:{transactionId,resolvedAt:null},data:{resolvedAt:new Date()}});
       await tx.$executeRawUnsafe('RELEASE SAVEPOINT accounting_sweep');
       result.transactions++;result.changes+=changes.length;
     }catch(error){
@@ -225,7 +244,7 @@ export async function sweepUncoveredChanges(tx:Prisma.TransactionClient,options:
   return result;
 }
 
-async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSourceChange[],mode:'transaction'|'sweep'){
+async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSourceChange[],mode:'transaction'|'sweep',late:{failureId:string|null}|null=null){
   const ctx=new SourceContext(tx,changes,{liveAfter:mode==='sweep'}),groups=new Map<string,{target:Owner;changes:AccountingSourceChange[]}>();
   for(const change of changes){
     const targets=[await owner(ctx,change),...await dependentOwners(ctx,change)];
@@ -261,8 +280,11 @@ async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSource
     const last=group.at(-1)!;
     const businessDate=eventBusinessDate(ctx,target,group,after,before);
     if(!lines.length&&!beforeLines.length&&!diagnostics.length&&await ctx.priorPosition(target.type,target.id)===null){unaffected.push({target,changes:group,businessDate});continue;}
+    // Rebuilt from the rows as they are now: if a row moved on since the change was written,
+    // the late snapshot is not what the sale saw, so it waits for an admin instead of posting.
+    if(late)for(const key of await movedOnSince(ctx,group))diagnostics.push(`Re-captured late and ${key} changed since; review / أعيد الالتقاط متأخرًا وتغير ${key} منذ ذلك؛ يلزم المراجعة`);
     const kind=target.type==='IMPORT_PAYMENT'||after&&text(after,'sourceCustomerImportId')||lines.some(item=>item.description==='Duplicate balance removed / إزالة رصيد مكرر')?'OPENING_CORRECTION':'AUTO';
-    const event=await AccountingService.capture(tx,{sourceType:target.type,sourceId:target.id,sourceEvent:'POSITION',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,kind,createdById:await ctx.actor(...[...group].reverse().flatMap(change=>[change.after as StoredRow|null,change.before as StoredRow|null]),after,before),memo:`${target.type} / حركة محاسبية`,lines,beforeLines,diagnostics,sourceSnapshot:{records:await ctx.evidence(),changes:JSON.parse(JSON.stringify(group,(_,value)=>typeof value==='bigint'?value.toString():value))} as Prisma.InputJsonValue});
+    const event=await AccountingService.capture(tx,{...(late?{recapturedLate:late}:{}),sourceType:target.type,sourceId:target.id,sourceEvent:'POSITION',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,kind,createdById:await ctx.actor(...[...group].reverse().flatMap(change=>[change.after as StoredRow|null,change.before as StoredRow|null]),after,before),memo:`${target.type} / حركة محاسبية`,lines,beforeLines,diagnostics,sourceSnapshot:{records:await ctx.evidence(),changes:JSON.parse(JSON.stringify(group,(_,value)=>typeof value==='bigint'?value.toString():value))} as Prisma.InputJsonValue});
     links.push(...group.map(change=>({changeId:change.id,eventId:event.id})));
     if(diagnostics.length&&mode==='transaction'){const settings=await lockedSettings();if(settings.openingEntryId)throw accountingError(`The stored accounting source needs admin review; nothing was saved (${target.type})`,`يحتاج المصدر المحاسبي المحفوظ إلى مراجعة المسؤول؛ لم يتم الحفظ`,{diagnostics});}
     // A swept source that needs review stays a NEEDS_REVIEW event: completeness lists it and month close waits for it.
@@ -272,7 +294,7 @@ async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSource
   if(unaffected.length){
     const all=unaffected.flatMap(item=>item.changes),first=changes[0],last=changes.at(-1)!;
     const businessDate=unaffected.map(item=>item.businessDate).sort()[0];
-    const event=await AccountingService.capture(tx,{sourceType:'NO_MONETARY_EFFECT',sourceId:`${first.transactionId}:${first.ordinal}`,sourceEvent:'COVERAGE',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,
+    const event=await AccountingService.capture(tx,{...(late?{recapturedLate:late}:{}),sourceType:'NO_MONETARY_EFFECT',sourceId:`${first.transactionId}:${first.ordinal}`,sourceEvent:'COVERAGE',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,
       createdById:await ctx.actor(...[...all].reverse().flatMap(change=>[change.after as StoredRow|null,change.before as StoredRow|null])),memo:'No accounting effect / لا أثر محاسبي',lines:[],beforeLines:[],
       sourceSnapshot:{targets:unaffected.map(item=>({sourceType:item.target.type,sourceId:item.target.id,businessDate:item.businessDate,changeIds:item.changes.map(change=>change.id)}))} as Prisma.InputJsonValue});
     links.push(...[...new Set(all.map(change=>change.id))].map(changeId=>({changeId,eventId:event.id})));
@@ -281,4 +303,16 @@ async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSource
   await writeValuationPools(ctx);
   // One insert links every change to its event; until it runs nothing in this flush reads the links.
   if(links.length)await tx.accountingEventChange.createMany({data:links,skipDuplicates:true});
+}
+
+const stable=(value:unknown):string=>value&&typeof value==='object'?Array.isArray(value)?`[${value.map(stable).join(',')}]`:`{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${stable((value as Record<string,unknown>)[key])}`).join(',')}}`:JSON.stringify(value??null);
+/** Rows of the group whose live state differs from the last saved trigger "after" snapshot. */
+async function movedOnSince(ctx:SourceContext,group:AccountingSourceChange[]){
+  const moved:string[]=[],seen=new Set<string>();
+  for(const change of [...group].reverse()){
+    const key=`${change.sourceType}:${change.sourceId}`;
+    if(seen.has(key))continue;seen.add(key);
+    if(stable(await ctx.get(change.sourceType as SourceTable,change.sourceId,'after'))!==stable(change.after))moved.push(key);
+  }
+  return moved;
 }

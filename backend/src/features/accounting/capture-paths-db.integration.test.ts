@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
 import { accountingDbEnabled, withAccountingFixture } from '../../test/accounting-fixture';
+import { AccountingService } from './accounting.service';
 import { captureAccountingTransaction, sweepUncoveredChanges } from './capture-transaction';
 import { completeness, openingPreview } from './opening.service';
 import { closePeriod } from './period-close.service';
@@ -32,7 +33,7 @@ async function booksFrom2032(tx: Tx, homeBranchId: string) {
 
 describe.runIf(accountingDbEnabled)('changes written outside money transactions', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2032-03-15T10:00:00Z')); });
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it('covers in-app non-money edits at once as no monetary effect, also after the opening', async () => {
     await withAccountingFixture(async (tx, f) => {
@@ -141,6 +142,64 @@ describe.runIf(accountingDbEnabled)('changes written outside money transactions'
       await sweepUncoveredChanges(tx, { transactionId: left });
       const closed = await closePeriod(tx, { userId: f.actorId, year: 2032, month: 1 });
       expect(closed.status).toBe('CLOSED');
+    }, true);
+  });
+
+  it('before the opening a capture error keeps the business write, is recorded and retried late', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      await booksFrom2032(tx, f.branchId);
+      const customer = await tx.customer.create({ data: { branchId: f.branchId, name: 'Failed capture customer', phone: randomUUID(), createdBy: f.actorId } });
+      const debt = await tx.debt.create({ data: { branchId: f.branchId, customerId: customer.id, description: 'Kept obligation', originalAmount: '75', baseOriginalAmount: '75', recognitionDate: new Date('2032-02-10'), dueDate: new Date('2032-06-01'), createdById: f.actorId } });
+      vi.spyOn(AccountingService, 'capture').mockRejectedValueOnce(new Error('Injected capture failure'));
+      await expect(captureAccountingTransaction(tx)).resolves.toBeUndefined();
+      vi.restoreAllMocks();
+
+      // The sale-side write stays; only the capture rolled back.
+      expect(await tx.debt.findUnique({ where: { id: debt.id } })).not.toBeNull();
+      const current = await txid(tx);
+      const [failure] = await tx.accountingCaptureFailure.findMany({ where: { transactionId: current } });
+      const kept = (await uncoveredIn(tx, current)).length;
+      expect(failure).toMatchObject({ changeCount: kept, message: 'Injected capture failure', resolvedAt: null });
+      expect(kept).toBeGreaterThanOrEqual(2);
+      const blocked = await openingPreview(tx, '2032-01-01');
+      expect(blocked.blockers.map(item => item.code)).toEqual(expect.arrayContaining(['CAPTURE_FAILURES', 'UNCAPTURED_CHANGES']));
+      expect((await completeness(tx)).captureFailures.count).toBe(1);
+
+      // Retry capture: the rows did not move on, so it is rebuilt normally and flagged as late.
+      expect(await sweepUncoveredChanges(tx, { transactionId: current })).toMatchObject({ transactions: 1, changes: kept, remaining: 0, failures: [] });
+      expect((await tx.accountingCaptureFailure.findUniqueOrThrow({ where: { id: failure.id } })).resolvedAt).not.toBeNull();
+      const event = await tx.accountingEvent.findFirstOrThrow({ where: { sourceId: debt.id } });
+      expect(event.snapshot).toMatchObject({ recapturedLate: { failureId: failure.id } });
+      expect((event.snapshot as { diagnostics?: string[] }).diagnostics ?? []).toEqual([]);
+      const preview = await openingPreview(tx, '2032-01-01');
+      expect(preview.blockers.map(item => item.code)).not.toContain('CAPTURE_FAILURES');
+      expect(preview.recapturedLate).toEqual(expect.arrayContaining([expect.objectContaining({ eventId: event.id, failureId: failure.id, needsReview: false })]));
+    });
+  });
+
+  it('a late re-capture of a row that moved on waits for review instead of posting', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      await booksFrom2032(tx, f.branchId);
+      const customer = await tx.customer.create({ data: { branchId: f.branchId, name: 'Moved on customer', phone: randomUUID(), createdBy: f.actorId } });
+      const debt = await tx.debt.create({ data: { branchId: f.branchId, customerId: customer.id, description: 'Moved on', originalAmount: '60', baseOriginalAmount: '60', recognitionDate: new Date('2032-02-10'), dueDate: new Date('2032-06-01'), createdById: f.actorId } });
+      await captureAccountingTransaction(tx);
+      const before = await snapshot(tx, 'debts', debt.id);
+      const left = await leftover(tx, 'debts', debt.id, before, { ...before, originalAmount: '90.00', baseOriginalAmount: '90.00' }, '2032-02-10');
+      // The live row is still 60, not the 90 the leftover recorded.
+      expect(await sweepUncoveredChanges(tx, { transactionId: left })).toMatchObject({ transactions: 1, failures: [] });
+      const event = (await tx.accountingEvent.findMany({ where: { sourceId: debt.id } })).find(row => (row.snapshot as { recapturedLate?: unknown }).recapturedLate)!;
+      expect((event.snapshot as { recapturedLate: unknown }).recapturedLate).toEqual({ failureId: null });
+      expect((event.snapshot as { diagnostics: string[] }).diagnostics.join(' ')).toMatch(/Re-captured late/);
+      expect(await tx.journalEntry.count({ where: { eventId: event.id } })).toBe(0);
+    });
+  });
+
+  it('after the opening a capture error still rolls the business write back', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      const customer = await tx.customer.create({ data: { branchId: f.branchId, name: 'Fail hard customer', phone: randomUUID(), createdBy: f.actorId } });
+      await tx.debt.create({ data: { branchId: f.branchId, customerId: customer.id, description: 'Fail hard', originalAmount: '40', baseOriginalAmount: '40', recognitionDate: new Date('2032-02-10'), dueDate: new Date('2032-06-01'), createdById: f.actorId } });
+      vi.spyOn(AccountingService, 'capture').mockRejectedValueOnce(new Error('Injected capture failure'));
+      await expect(captureAccountingTransaction(tx)).rejects.toThrow('Injected capture failure');
     }, true);
   });
 });

@@ -1,3 +1,4 @@
+import { openCaptureFailures, recapturedLateEvents } from './capture-failures';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { businessDateToPrisma, getBusinessTimezone, parseBusinessDate, prismaDateToBusinessDate, timestampToBusinessDate } from '../financial/domain/business-date';
@@ -19,6 +20,8 @@ export interface OpeningPreview {
   startDate: string; captureLiveDate: string; lbpRate: string | null; homeBranchId: string | null; posted: boolean;
   rows: OpeningRow[]; capital: Array<{ branchId: string; side: 'DEBIT' | 'CREDIT'; amountUsd: string }>;
   totals: { debitUsd: string; creditUsd: string; capitalUsd: string }; blockers: OpeningBlocker[]; hash: string;
+  /** Events the sweep rebuilt later from the current rows (listed apart; not a blocker unless they need review). */
+  recapturedLate: Awaited<ReturnType<typeof recapturedLateEvents>>;
 }
 
 const firstOfMonth = (date: string) => /^\d{4}-\d{2}-01$/.test(date);
@@ -58,7 +61,7 @@ export async function openingPreview(tx: Tx, requestedStart?: string): Promise<O
   if (settings.openingEntryId) blockers.push({ code: 'OPENING_POSTED', message: 'The opening entry is already posted', messageAr: 'تم ترحيل القيد الافتتاحي سابقًا' });
   if (!settings.homeBranchId) {
     blockers.push({ code: 'HOME_BRANCH_MISSING', message: 'Choose the home branch for unassigned stock', messageAr: 'اختر الفرع الرئيسي للمخزون غير الموزع' });
-    return { startDate, captureLiveDate: liveDate, lbpRate: null, homeBranchId: null, posted: Boolean(settings.openingEntryId), rows: [], capital: [], totals: { debitUsd: '0.00', creditUsd: '0.00', capitalUsd: '0.00' }, blockers, hash: '' };
+    return { startDate, captureLiveDate: liveDate, lbpRate: null, homeBranchId: null, posted: Boolean(settings.openingEntryId), rows: [], capital: [], totals: { debitUsd: '0.00', creditUsd: '0.00', capitalUsd: '0.00' }, blockers, hash: '', recapturedLate: [] };
   }
   const home = settings.homeBranchId;
   const start = problem?.code === 'START_DATE_INVALID' ? settings.startDate : businessDateToPrisma(startDate);
@@ -70,6 +73,9 @@ export async function openingPreview(tx: Tx, requestedStart?: string): Promise<O
     WHERE c."businessDate">=${start} AND NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id) GROUP BY 1 ORDER BY 1`;
   if (uncovered.length) blockers.push({ code: 'UNCAPTURED_CHANGES', message: 'Some saved changes after the start date have no accounting event', messageAr: 'بعض التغييرات بعد تاريخ البداية ليس لها حدث محاسبي',
     count: uncovered.reduce((sum, row) => sum + Number(row.count), 0), sample: uncovered.map(row => `${row.sourceType}: ${row.count}`) });
+  const failed = await openCaptureFailures(tx, 10);
+  if (failed.count) blockers.push({ code: 'CAPTURE_FAILURES', message: 'Some saved changes could not be captured; use Retry capture', messageAr: 'تعذر التقاط بعض التغييرات المحفوظة؛ استخدم إعادة الالتقاط',
+    count: failed.count, sample: failed.rows.map(row => `${row.sourceType}:${row.sourceId}: ${row.message.slice(0, 120)}`) });
   const review = await tx.$queryRaw<Array<{ sourceType: string; sourceId: string }>>`
     SELECT "sourceType","sourceId" FROM accounting_events WHERE "businessDate">=${start} AND jsonb_array_length(COALESCE(snapshot->'diagnostics','[]'::jsonb))>0 ORDER BY "capturedAt" LIMIT 50`;
   if (review.length) blockers.push({ code: 'EVENTS_NEED_REVIEW', message: 'Some captured events after the start date need an admin review', messageAr: 'بعض الأحداث بعد تاريخ البداية تحتاج إلى مراجعة المسؤول',
@@ -107,7 +113,8 @@ export async function openingPreview(tx: Tx, requestedStart?: string): Promise<O
   for (const row of capitalRows) { if (row.side === 'DEBIT') debit = debit.plus(row.amountUsd); else credit = credit.plus(row.amountUsd); }
   const hash = createHash('sha256').update(JSON.stringify({ startDate, rate: rate?.toFixed(6) ?? null, rows: rows.map(row => [row.code, row.branchId, row.currency, row.customerId, row.supplierId, row.staffUserId, row.cashBoxId, row.productId, row.location, row.openingNative, row.openingUsd]), capitalRows })).digest('hex');
   return { startDate, captureLiveDate: liveDate, lbpRate: rate?.toFixed(6) ?? null, homeBranchId: home, posted: Boolean(settings.openingEntryId), rows, capital: capitalRows,
-    totals: { debitUsd: debit.toFixed(2), creditUsd: credit.toFixed(2), capitalUsd: capitalNet.negated().toFixed(2) }, blockers, hash };
+    totals: { debitUsd: debit.toFixed(2), creditUsd: credit.toFixed(2), capitalUsd: capitalNet.negated().toFixed(2) }, blockers, hash,
+    recapturedLate: await recapturedLateEvents(tx, start) };
 }
 
 function openingLines(preview: OpeningPreview, accountIds: Map<string, string>): JournalLineInput[] {
@@ -189,14 +196,17 @@ export async function completeness(tx: Tx, input: { from?: string; to?: string; 
     counts[status]++;
     return { eventId: event.id, sourceType: event.sourceType, sourceId: event.sourceId, sourceRevision: event.sourceRevision, kind: event.kind,
       businessDate: prismaDateToBusinessDate(event.businessDate), capturedAt: event.capturedAt.toISOString(), status,
-      journals: event.journals.map(journal => ({ id: journal.id, number: journal.number, entryDate: prismaDateToBusinessDate(journal.entryDate) })), diagnostics: snapshot.diagnostics ?? [] };
+      journals: event.journals.map(journal => ({ id: journal.id, number: journal.number, entryDate: prismaDateToBusinessDate(journal.entryDate) })), diagnostics: snapshot.diagnostics ?? [],
+      recapturedLate: snapshot.recapturedLate ?? null };
   });
   const uncovered = await tx.$queryRaw<Array<{ sourceType: string; count: bigint }>>`
     SELECT c."sourceType", count(*) AS count FROM accounting_source_changes c
     WHERE c."businessDate">=${settings.startDate} AND NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id) GROUP BY 1 ORDER BY 1`;
   const filtered = input.status ? rows.filter(row => row.status === input.status) : rows;
   const page = input.page ?? 1, pageSize = input.pageSize ?? 100;
-  return { complete: counts.MISSING === 0 && counts.NEEDS_REVIEW === 0 && uncovered.length === 0, counts,
+  const captureFailures = await openCaptureFailures(tx);
+  return { complete: counts.MISSING === 0 && counts.NEEDS_REVIEW === 0 && uncovered.length === 0 && captureFailures.count === 0, counts, captureFailures,
+    recapturedLate: rows.filter(row => row.recapturedLate).length,
     uncapturedChanges: uncovered.map(row => ({ sourceType: row.sourceType, count: Number(row.count) })),
     total: filtered.length, page, pageSize, rows: filtered.slice((page - 1) * pageSize, page * pageSize) };
 }
