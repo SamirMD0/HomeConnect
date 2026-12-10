@@ -17,7 +17,7 @@ const { debtsServiceMock } = vi.hoisted(() => ({
   },
 }));
 
-const { transactionMock } = vi.hoisted(() => ({ transactionMock: { activityLog: { create: vi.fn() } } }));
+const { transactionMock } = vi.hoisted(() => ({ transactionMock: { activityLog: { create: vi.fn() }, $queryRaw: vi.fn().mockResolvedValue([{ id: '1' }]), accountingSourceChange: { findMany: vi.fn().mockResolvedValue([]) } } }));
 
 vi.mock('./debts.service', () => ({
   DebtsService: debtsServiceMock,

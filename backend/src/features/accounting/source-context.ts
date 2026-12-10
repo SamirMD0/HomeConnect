@@ -39,12 +39,17 @@ export class SourceContext {
   readonly groups=new Map<string,AccountingSourceChange[]>();
   private rows=new Map<string,Promise<StoredRow|null>>();
   private evidenceKeys=new Set<string>();
+  private valuationFacts=new Map<string,Prisma.InputJsonValue>();
   private sourceStates=new Map<string,Promise<JournalLineInput[]|null>>();
   private audits?:Promise<Array<{id:string;actorId:string;source:string;record:StoredRow}>>;
   constructor(readonly tx:Prisma.TransactionClient,readonly changes:AccountingSourceChange[]) {
     for(const change of changes){const key=`${change.sourceType}:${change.sourceId}`;const rows=this.groups.get(key)??[];rows.push(change);this.groups.set(key,rows);}
   }
   changesFor(table:SourceTable,id:string){return this.groups.get(`${table}:${id}`)??[];}
+  /** Changed ids whose first-before or final-after row has column=value; reads no rows, records no evidence. */
+  changedIdsWhere(table:SourceTable,column:string,value:string){
+    return this.ids(table).filter(id=>{const group=this.changesFor(table,id);const before=group[0]?.before as StoredRow|null,after=group.at(-1)?.after as StoredRow|null;return (before&&text(before,column)===value)||(after&&text(after,column)===value);});
+  }
   ids(table:ReadableTable){return [...this.groups.keys()].filter(key=>key.startsWith(`${table}:`)).map(key=>key.slice(table.length+1));}
   async get(table:ReadableTable,id:string,phase:Phase='after'):Promise<StoredRow|null> {
     if(!readableTables.includes(table))throw accountingError('Unrecognized accounting source','مصدر محاسبي غير معروف');
@@ -95,12 +100,13 @@ export class SourceContext {
       ORDER BY at DESC,id DESC`;
     return this.audits;
   }
-  beginEvidence(){this.evidenceKeys.clear();}
-  async evidence(){return {...Object.fromEntries(await Promise.all([...this.evidenceKeys].sort().map(async key=>[key,await this.rows.get(key)]))),actorAudits:this.audits?await this.audits:[]};}
+  beginEvidence(){this.evidenceKeys.clear();this.valuationFacts.clear();}
+  recordValuation(key:string,value:Prisma.InputJsonValue){this.valuationFacts.set(key,value);}
+  async evidence(){return {...Object.fromEntries(await Promise.all([...this.evidenceKeys].sort().map(async key=>[key,await this.rows.get(key)]))),actorAudits:this.audits?await this.audits:[],valuationFacts:Object.fromEntries(this.valuationFacts)};}
   async actor(...rows:Array<StoredRow|null|undefined>):Promise<string> {
     const recorded=(await this.auditRecords())[0];
     if(recorded)return recorded.actorId;
-    for(const row of rows)if(row)for(const field of ['voidedById','removedById','reversedById','confirmedById','rejectedById','cancelledById','updatedById','closedById','appliedById','refundedById','processedById','createdById','receivedById','sentById','userId','createdBy']){
+    for(const row of rows)if(row)for(const field of ['voidedById','removedById','reversedById','confirmedById','rejectedById','cancelledById','updatedById','closedById','appliedById','refundedById','processedById','receivedById','sentById','openedById','createdById','userId','createdBy']){
       const id=text(row,field);if(/^[a-f\d-]{36}$/i.test(id))return id;
     }
     const actor=await this.tx.user.findFirst({where:{role:'ADMIN',isActive:true,deletedAt:null},orderBy:{createdAt:'asc'},select:{id:true}});

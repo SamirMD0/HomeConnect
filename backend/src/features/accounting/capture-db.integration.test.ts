@@ -13,6 +13,24 @@ async function capture() {
 describe.runIf(accountingDbEnabled)('transactional source capture', () => {
   beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2027-01-15T10:00:00Z'));});
   afterEach(()=>vi.useRealTimers());
+  it('covers many zero-value writes with one compact coverage event', async () => {
+    const { captureAccountingTransaction }=await capture();
+    await withAccountingFixture(async (tx,f) => {
+      const ids:string[]=[];
+      for(let index=0;index<20;index++){const item=await tx.product.create({data:{sku:randomUUID(),name:`Zero ${index}`,model:'SYNTHETIC',trackStock:true,createdById:f.actorId}});ids.push(item.id);}
+      await captureAccountingTransaction(tx);
+      const changes=await tx.accountingSourceChange.findMany({where:{sourceType:'products',sourceId:{in:ids}},include:{coveredBy:{include:{event:true}}}});
+      expect(new Set(changes.map(change=>change.sourceId))).toEqual(new Set(ids));
+      expect(new Set(changes.map(change=>change.coveredBy?.event.sourceType))).toEqual(new Set(['NO_MONETARY_EFFECT']));
+      expect(new Set(changes.map(change=>change.coveredBy?.eventId)).size).toBe(1);
+      const event=changes[0].coveredBy!.event;
+      expect(JSON.stringify(event.snapshot).length).toBeLessThan(20000);
+      const targets=(event.snapshot as {sourceSnapshot:{targets:Array<{sourceType:string;sourceId:string}>}}).sourceSnapshot.targets;
+      expect(targets.filter(target=>target.sourceType==='PRODUCT_VALUE').map(target=>target.sourceId).sort()).toEqual([...ids].sort());
+      expect(await tx.accountingSourceState.count({where:{sourceId:{in:ids}}})).toBe(0);
+      expect(await tx.journalEntry.count({where:{eventId:event.id}})).toBe(0);
+    },true);
+  });
   it('retains monetary decimals above JavaScript safe precision as exact strings', async () => {
     await withAccountingFixture(async (tx,f) => {
       const category=await tx.expenseCategory.create({data:{nameEn:'Precision',nameAr:'دقة',kind:'EXPENSE'}});

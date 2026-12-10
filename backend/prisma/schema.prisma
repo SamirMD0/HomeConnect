@@ -1278,6 +1278,8 @@ model StockActionReceipt {
 }
 
 model StockMovement {
+  accountingLocationCostUsd Decimal? @db.Decimal(18, 6)
+  accountingGroupId String? @db.Uuid
   returnLossRecovery SalesReturnItem? @relation("ReturnLossRecoveryMovement")
   unitCostUsd Decimal? @db.Decimal(18, 6)
   costUsd Decimal? @db.Decimal(18, 6)
@@ -1312,6 +1314,7 @@ model StockMovement {
   @@index([branchId, productId, createdAt])
   @@index([movementType, createdAt])
   @@index([createdAt])
+  @@index([accountingGroupId])
   @@map("stock_movements")
 }
 
@@ -2354,6 +2357,8 @@ model SupplierReceivingAudit {
 /// stock points at the receiving item that moved it — that unique link is what
 /// makes a second stock increase for the same line impossible to represent.
 model SupplierPurchaseLine {
+  priceIncludesVat Boolean?
+  ledgerAccountId String? @db.Uuid
   id                    String                   @id @default(uuid()) @db.Uuid
   supplierTransactionId String                   @db.Uuid
   supplierTransaction   SupplierTransaction      @relation(fields: [supplierTransactionId], references: [id], onDelete: Restrict)
@@ -2385,6 +2390,7 @@ model SupplierPurchaseLine {
 
 /// Raw SQL branch closure: supplier_transactions_supplierId_branchId_fkey.
 model SupplierTransaction {
+  counterAccountId String? @db.Uuid
   cheque Cheque?
   fxDifferenceUsd Decimal? @db.Decimal(18, 2)
   fxOpeningRate Decimal? @db.Decimal(18, 6)
@@ -3232,6 +3238,7 @@ model JournalEntry {
 }
 
 model JournalLine {
+  accountSystemKey String? @db.VarChar(64)
   position Int @default(0)
   id String @id @default(uuid()) @db.Uuid
   entryId String @db.Uuid
@@ -3258,6 +3265,7 @@ model JournalLine {
   @@index([customerId])
   @@index([supplierId])
   @@index([cashBoxId])
+  @@index([accountSystemKey])
   @@map("journal_lines")
 }
 
@@ -3266,4 +3274,13 @@ model AccountingInventoryPosition {
   exactUsd Decimal @db.Decimal(24,6)
   postedUsd Decimal @db.Decimal(18,2)
   @@map("accounting_inventory_positions")
+}
+
+/// Exact running cost pools. Captured cent allocations are immutable in events;
+/// these rows are only transactionally maintained cursors for the next event.
+model AccountingValuationPool {
+  id String @id @db.VarChar(80)
+  exactUsd Decimal @db.Decimal(24, 6)
+  postedUsd Decimal @db.Decimal(18, 2)
+  @@map("accounting_valuation_pools")
 }

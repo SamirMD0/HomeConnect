@@ -58,6 +58,7 @@ const newProductLine = z.object({
 }).strict();
 
 const manualLine = z.object({
+  ledgerAccountId:uuid.optional().nullable(),
   kind: z.literal('MANUAL'),
   description: userTextSchema({ field: 'Description', min: 2, max: 500 }),
   amount: positiveAmount,

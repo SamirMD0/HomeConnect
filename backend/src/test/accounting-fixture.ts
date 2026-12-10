@@ -15,6 +15,10 @@ export async function withAccountingFixture(check: (tx: Prisma.TransactionClient
       const branch = await tx.branch.create({ data: { code: `AC_${randomUUID()}`, name: 'Accounting fixture', createdById: user.id } });
       const cashUsd = await tx.cashBox.create({ data: { branchId: branch.id, name: 'USD', kind: 'BRANCH_CASH', currency: 'USD' } });
       const cashLbp = await tx.cashBox.create({ data: { branchId: branch.id, name: 'LBP', kind: 'BRANCH_CASH', currency: 'LBP' } });
+      // Valuation pools are shop-wide cursors; other suites may have advanced them
+      // in this shared database. Reseed them from current state inside this
+      // rolled-back transaction so cent allocations are deterministic.
+      await tx.accountingValuationPool.deleteMany({});
       if (enable) {
         const opening = await tx.journalEntry.create({ data: { number: 'JV-2027-000001', entryDate: new Date('2027-01-01T00:00:00Z'), sourceType: 'OPENING', sourceId: '1', sourceEvent: 'POST', kind: 'OPENING', memo: 'Synthetic opening / افتتاحي تجريبي', createdById: user.id,
           lines: { create: [

@@ -264,7 +264,8 @@ export class ProductImportService {
         },
       });
       return committed;
-    });
+      // Bounded bulk write: accounting capture runs in this same transaction.
+    }, { timeoutMs: 120_000 });
     return result;
   }
 }

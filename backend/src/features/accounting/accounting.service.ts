@@ -39,7 +39,7 @@ export async function writeJournalEntry(tx: Prisma.TransactionClient, input: {
   const sequence=await tx.journalSequence.upsert({ where:{year},create:{year,lastNumber:1},update:{lastNumber:{increment:1}} });
   const {lines:unused,...header}=input; void unused;
   return tx.journalEntry.create({ data:{...header,number:`JV-${year}-${String(sequence.lastNumber).padStart(6,'0')}`,
-    lines:{create:lines.map((line,position)=>{const {accountKey,...data}=line;void accountKey;return {...data,position,id:randomUUID()};})} } });
+    lines:{create:lines.map((line,position)=>{const {accountKey,...data}=line;return {...data,accountSystemKey:accountKey??null,position,id:randomUUID()};})} } });
 }
 
 export class AccountingService {
@@ -86,7 +86,7 @@ export class AccountingService {
       if (!actor) throw accountingError('The source has no recorded accounting actor','المصدر لا يتضمن المستخدم الذي سجّل العملية');
       const previous=await tx.journalEntry.findFirst({where:{sourceType:event.sourceType,sourceId:event.sourceId,sourceRevision:{lt:event.sourceRevision},sourceEvent:event.sourceEvent,reversal:null},include:{lines:{orderBy:{position:'asc'}}},orderBy:{sourceRevision:'desc'}});
       const entries:string[]=[];
-      const priorLines:JournalLineInput[]=previous?previous.lines.map(line=>({accountId:line.accountId,branchId:line.branchId,side:line.side as 'DEBIT'|'CREDIT',amountUsd:line.amountUsd.toFixed(2),currency:line.currency,nativeAmount:line.nativeAmount.toFixed(2),exchangeRate:line.exchangeRate.toFixed(6),description:line.description,
+      const priorLines:JournalLineInput[]=previous?previous.lines.map(line=>({accountKey:line.accountSystemKey??undefined,accountId:line.accountId,branchId:line.branchId,side:line.side as 'DEBIT'|'CREDIT',amountUsd:line.amountUsd.toFixed(2),currency:line.currency,nativeAmount:line.nativeAmount.toFixed(2),exchangeRate:line.exchangeRate.toFixed(6),description:line.description,
         customerId:line.customerId,supplierId:line.supplierId,staffUserId:line.staffUserId,cashBoxId:line.cashBoxId,chequeId:line.chequeId,productId:line.productId,location:line.location as JournalLineInput['location'],transferId:line.transferId,exactInventoryUsd:line.exactInventoryUsd?.toFixed(6)})):snapshot.beforeLines;
       if (priorLines.length) {
         const reverse=await writeJournalEntry(tx,{eventId:event.id,sourceType:event.sourceType,sourceId:event.sourceId,sourceRevision:event.sourceRevision,sourceEvent:`REVERSAL:${event.sourceEvent}`,entryDate:date,kind:'REVERSAL',memo:`Reversal / قيد عكسي — ${snapshot.memo}`,createdById:actor,reversalOfId:previous?.id,

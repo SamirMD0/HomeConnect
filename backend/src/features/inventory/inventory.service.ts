@@ -48,7 +48,8 @@ export class InventoryService {
       const positions = new Map(input.items.map((item, index) => [item.productId, index]));
       written.sort((a,b) => positions.get(a.productId)! - positions.get(b.productId)!);
       return { dryRun: false, batchId, written, skipped, counts: { written: written.length, skipped: skipped.length } };
-    });
+      // Up to 100 rows plus their accounting capture in one transaction.
+    }, { timeoutMs: 120_000 });
   }
 
   static async verifyOpeningCount(productId: string, input: VerifyOpeningCountInput, user: InventoryUser, context: InventoryRequestContext = {}) {

@@ -39,6 +39,8 @@ describe.runIf(accountingDbEnabled)('stored-source accounting engine', () => {
       expect((await tx.journalSequence.findUniqueOrThrow({ where: { year: 2027 } })).lastNumber).toBe(2);
       expect((await tx.journalEntry.findFirstOrThrow({ where: { eventId: event.id } })).number).toBe('JV-2027-000002');
       expect((await AccountingService.capture(tx,input)).id).toBe(event.id);
+      const roles=await tx.$queryRaw<Array<{key:string|null}>>`SELECT to_jsonb(l)->>'accountSystemKey' AS key FROM journal_lines l WHERE "entryId"=${first.entryIds[0]}::uuid ORDER BY position`;
+      expect(roles.map(row=>row.key)).toEqual(['CASH_ON_HAND_USD','OWNER_CAPITAL']);
     },true);
   });
   it('appends an exact reversal and replacement in the first later open month', async () => {
