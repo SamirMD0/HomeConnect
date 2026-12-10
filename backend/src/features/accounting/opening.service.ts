@@ -160,6 +160,8 @@ export async function catchUp(tx: Tx) {
     SELECT e.id FROM accounting_events e
     WHERE (e."businessDate">=${settings.startDate} OR e."capturedAt">${settings.enabledAt})
       AND NOT EXISTS(SELECT 1 FROM journal_entries j WHERE j."eventId"=e.id)
+      -- Events kept for admin review are listed by completeness and block month close; they are not posted blindly.
+      AND jsonb_array_length(COALESCE(e.snapshot->'diagnostics','[]'::jsonb))=0
     ORDER BY e."capturedAt", e."sourceType", e."sourceId", e."sourceRevision"`;
   let posted = 0;
   for (const event of events) if ((await AccountingService.post(tx, event)).status === 'POSTED') posted++;

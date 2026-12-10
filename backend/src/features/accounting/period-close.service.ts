@@ -54,6 +54,13 @@ export async function closePeriod(tx: Tx, input: { userId: string; year: number;
   if (to >= todayInBusinessTimezone()) throw accountingError('A month can be closed only after it ends', 'لا يمكن إقفال الشهر إلا بعد انتهائه');
   const period = await lockedPeriodForUpdate(tx, input.year, input.month);
   if (period.status === 'CLOSED') throw accountingError(`${from.slice(0, 7)} is already closed`, `الشهر ${from.slice(0, 7)} مقفل مسبقًا`);
+  // Raw changes nothing covered may carry a money effect: they must be swept first.
+  const [uncovered] = await tx.$queryRaw<Array<{ count: bigint }>>`
+    SELECT count(*) AS count FROM accounting_source_changes c
+    WHERE c."businessDate" BETWEEN ${settings.startDate} AND ${businessDateToPrisma(to)}
+      AND NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id)`;
+  if (Number(uncovered.count) > 0) throw accountingError(`${uncovered.count} saved change(s) up to ${to} have no accounting event yet; re-capture them before closing`,
+    `${uncovered.count} تغيير محفوظ حتى ${to} بلا حدث محاسبي بعد؛ أعد الالتقاط قبل الإقفال`);
   const check = await completeness(tx, { to, pageSize: 20 });
   const open = check.counts.MISSING + check.counts.NEEDS_REVIEW;
   if (open > 0) throw accountingError(`Post or review ${open} accounting event(s) up to ${to} before closing`, `رحّل أو راجع ${open} حدثًا محاسبيًا حتى ${to} قبل الإقفال`,

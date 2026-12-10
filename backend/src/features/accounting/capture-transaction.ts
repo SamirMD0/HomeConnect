@@ -179,7 +179,52 @@ export async function captureAccountingTransaction(tx:Prisma.TransactionClient){
   const transactionId=(await tx.$queryRaw<Array<{id:string}>>`SELECT txid_current()::text AS id`)[0].id;
   const changes=await tx.accountingSourceChange.findMany({where:{transactionId,coveredBy:null},orderBy:{ordinal:'asc'}});
   if(!changes.length)return;
-  const ctx=new SourceContext(tx,changes),groups=new Map<string,{target:Owner;changes:AccountingSourceChange[]}>();
+  await flushChanges(tx,changes,'transaction');
+}
+
+export interface SweepResult{transactions:number;changes:number;remaining:number;failures:Array<{transactionId:string;changes:number;message:string}>}
+/**
+ * Covers raw changes that no capture flushed: SQL run outside the app's money
+ * transactions (bundled data migrations, maintenance repairs, manual edits).
+ * Each earlier transaction is re-evaluated against the rows as they are now
+ * ("after" is read live, "before" is the first uncovered snapshot), so a later
+ * capture of the same source is never undone by a stale snapshot. Changes with
+ * no ledger effect become one NO_MONETARY_EFFECT coverage event; changes with
+ * one post (or wait for the opening); an unreadable source is kept as a
+ * NEEDS_REVIEW event instead of being dropped. A failing transaction is rolled
+ * back to its savepoint and reported; the rest of the sweep continues.
+ */
+export async function sweepUncoveredChanges(tx:Prisma.TransactionClient,options:{transactionId?:string;maxTransactions?:number}={}):Promise<SweepResult>{
+  const limit=options.maxTransactions??200;
+  const pending=await tx.$queryRaw<Array<{transactionId:string;count:bigint}>>`
+    SELECT c."transactionId", count(*) AS count FROM accounting_source_changes c
+    WHERE NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id)
+      AND (${options.transactionId??null}::text IS NULL OR c."transactionId"=${options.transactionId??null}::text)
+    GROUP BY c."transactionId" ORDER BY min(c.ordinal) LIMIT ${limit}`;
+  const result:SweepResult={transactions:0,changes:0,remaining:0,failures:[]};
+  for(const {transactionId,count} of pending){
+    const changes=await tx.accountingSourceChange.findMany({where:{transactionId,coveredBy:null},orderBy:{ordinal:'asc'}});
+    if(!changes.length)continue;
+    await tx.$executeRawUnsafe('SAVEPOINT accounting_sweep');
+    try{
+      await flushChanges(tx,changes,'sweep');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT accounting_sweep');
+      result.transactions++;result.changes+=changes.length;
+    }catch(error){
+      if(isSerializationConflict(error))throw error;
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT accounting_sweep');
+      result.failures.push({transactionId,changes:Number(count),message:error instanceof Error?error.message:String(error)});
+    }
+  }
+  const [left]=await tx.$queryRaw<Array<{count:bigint}>>`SELECT count(*) AS count FROM accounting_source_changes c
+    WHERE NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id)
+      AND (${options.transactionId??null}::text IS NULL OR c."transactionId"=${options.transactionId??null}::text)`;
+  result.remaining=Number(left.count);
+  return result;
+}
+
+async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSourceChange[],mode:'transaction'|'sweep'){
+  const ctx=new SourceContext(tx,changes,{liveAfter:mode==='sweep'}),groups=new Map<string,{target:Owner;changes:AccountingSourceChange[]}>();
   for(const change of changes){
     const targets=[await owner(ctx,change),...await dependentOwners(ctx,change)];
     for(const target of targets){const key=`${target.type}:${target.id}`,group=groups.get(key)??{target,changes:[]};if(!group.changes.some(row=>row.id===change.id))group.changes.push(change);groups.set(key,group);}
@@ -213,7 +258,9 @@ export async function captureAccountingTransaction(tx:Prisma.TransactionClient){
     const kind=target.type==='IMPORT_PAYMENT'||after&&text(after,'sourceCustomerImportId')||lines.some(item=>item.description==='Duplicate balance removed / إزالة رصيد مكرر')?'OPENING_CORRECTION':'AUTO';
     const event=await AccountingService.capture(tx,{sourceType:target.type,sourceId:target.id,sourceEvent:'POSITION',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,kind,createdById:await ctx.actor(...[...group].reverse().flatMap(change=>[change.after as StoredRow|null,change.before as StoredRow|null]),after,before),memo:`${target.type} / حركة محاسبية`,lines,beforeLines,diagnostics,sourceSnapshot:{records:await ctx.evidence(),changes:JSON.parse(JSON.stringify(group,(_,value)=>typeof value==='bigint'?value.toString():value))} as Prisma.InputJsonValue});
     await tx.accountingEventChange.createMany({data:group.map(change=>({changeId:change.id,eventId:event.id})),skipDuplicates:true});
-    if(diagnostics.length){const settings=await tx.accountingSettings.findUniqueOrThrow({where:{id:1}});if(settings.openingEntryId)throw accountingError(`The stored accounting source needs admin review; nothing was saved (${target.type})`,`يحتاج المصدر المحاسبي المحفوظ إلى مراجعة المسؤول؛ لم يتم الحفظ`,{diagnostics});}
+    if(diagnostics.length&&mode==='transaction'){const settings=await tx.accountingSettings.findUniqueOrThrow({where:{id:1}});if(settings.openingEntryId)throw accountingError(`The stored accounting source needs admin review; nothing was saved (${target.type})`,`يحتاج المصدر المحاسبي المحفوظ إلى مراجعة المسؤول؛ لم يتم الحفظ`,{diagnostics});}
+    // A swept source that needs review stays a NEEDS_REVIEW event: completeness lists it and month close waits for it.
+    if(diagnostics.length&&mode==='sweep')continue;
     await AccountingService.post(tx,event);
   }
   if(unaffected.length){

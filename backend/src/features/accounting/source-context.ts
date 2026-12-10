@@ -42,7 +42,10 @@ export class SourceContext {
   private valuationFacts=new Map<string,Prisma.InputJsonValue>();
   private sourceStates=new Map<string,Promise<JournalLineInput[]|null>>();
   private audits?:Promise<Array<{id:string;actorId:string;source:string;record:StoredRow}>>;
-  constructor(readonly tx:Prisma.TransactionClient,readonly changes:AccountingSourceChange[]) {
+  /** liveAfter: the changes are from finished transactions; their final state is the row as it is now. */
+  private readonly liveAfter:boolean;
+  constructor(readonly tx:Prisma.TransactionClient,readonly changes:AccountingSourceChange[],options:{liveAfter?:boolean}={}) {
+    this.liveAfter=options.liveAfter??false;
     for(const change of changes){const key=`${change.sourceType}:${change.sourceId}`;const rows=this.groups.get(key)??[];rows.push(change);this.groups.set(key,rows);}
   }
   changesFor(table:SourceTable,id:string){return this.groups.get(`${table}:${id}`)??[];}
@@ -57,7 +60,7 @@ export class SourceContext {
     this.evidenceKeys.add(key);
     if(!this.rows.has(key))this.rows.set(key,(async()=>{
       const changes=this.groups.get(`${table}:${id}`)??[];
-      if(changes.length)return (phase==='before'?changes[0].before:changes.at(-1)!.after) as StoredRow|null;
+      if(changes.length&&!(this.liveAfter&&phase==='after'))return (phase==='before'?changes[0].before:changes.at(-1)!.after) as StoredRow|null;
       const result=await this.tx.$queryRawUnsafe<Array<{row:StoredRow}>>(`SELECT accounting_decimal_snapshot(to_jsonb(t),$2::regclass) AS row FROM "${table}" t WHERE id=$1::uuid`,id,table);
       return result[0]?.row??null;
     })());

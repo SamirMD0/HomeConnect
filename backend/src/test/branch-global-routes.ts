@@ -173,6 +173,7 @@ export const globalRouteGroups = [
   "GET /api/v1/scanner/session"
 ] },
   { group: "accounting", reason: "Admin-only shop-wide books: one ledger with branch tags; reports filter by branch, never scoped by staff grants.", routes: [
+  "POST /api/v1/accounting/capture/sweep",
   "GET /api/v1/accounting/settings",
   "PATCH /api/v1/accounting/settings",
   "GET /api/v1/accounting/opening/preview",

@@ -8,6 +8,7 @@ import { databaseUuidSchema } from '../../validators/database-uuid';
 import { parseBusinessDate } from '../financial/domain/business-date';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { catchUp, completeness, openingPreview, postOpening, updateAccountingSettings } from './opening.service';
+import { sweepUncoveredChanges } from './capture-transaction';
 import { closePeriod, listPeriods, reopenPeriod } from './period-close.service';
 import { createManualJournal, reverseManualJournal } from './manual-journals';
 import { balanceSheet, journalReport, ledgerReport, partyStatement, profitAndLoss, reconciliation, traceEntry, trialBalance } from './reports.service';
@@ -43,22 +44,38 @@ const statuses = ['POSTED', 'OPENING_ABSORBED', 'NO_MONETARY_EFFECT', 'WAITING_F
 accountingRoutes.get('/settings', accountingEndpoint('ACCOUNTING_SETTINGS_READ', async (_req, tx) => tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } })));
 accountingRoutes.patch('/settings', accountingEndpoint('ACCOUNTING_SETTINGS_UPDATE', (req, tx) =>
   updateAccountingSettings(tx, z.object({ startDate: accountingDate.optional(), homeBranchId: accountingUuid.optional() }).strict().parse(req.body))));
-accountingRoutes.get('/opening/preview', accountingEndpoint('ACCOUNTING_OPENING_PREVIEW', (req, tx) =>
-  openingPreview(tx, z.object({ startDate: accountingDate.optional() }).strict().parse(req.query).startDate), { timeoutMs: 120_000 }));
-accountingRoutes.post('/opening', accountingEndpoint('ACCOUNTING_OPENING_POST', (req, tx, userId) =>
-  postOpening(tx, { ...z.object({ startDate: accountingDate, hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict().parse(req.body), userId }), { status: 201, timeoutMs: 300_000 }));
-accountingRoutes.post('/catch-up', accountingEndpoint('ACCOUNTING_CATCH_UP', (_req, tx) => catchUp(tx), { timeoutMs: 300_000 }));
-accountingRoutes.get('/completeness', accountingEndpoint('ACCOUNTING_COMPLETENESS', (req, tx) => completeness(tx, z.object({
-  from: accountingDate.optional(), to: accountingDate.optional(), status: z.enum(statuses).optional(),
-  page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(500).default(100),
-}).strict().parse(req.query)), { timeoutMs: 120_000 }));
+// Raw changes written outside a money transaction (data migrations, repairs,
+// manual SQL) are covered before anything reads or relies on completeness.
+const withSweep = async <T extends object>(tx: Tx, operation: () => Promise<T>) => {
+  const sweep = await sweepUncoveredChanges(tx);
+  return { ...(await operation()), sweep };
+};
+accountingRoutes.post('/capture/sweep', accountingEndpoint('ACCOUNTING_CAPTURE_SWEEP', (_req, tx) => sweepUncoveredChanges(tx), { timeoutMs: 300_000 }));
+accountingRoutes.get('/opening/preview', accountingEndpoint('ACCOUNTING_OPENING_PREVIEW', (req, tx) => {
+  const { startDate } = z.object({ startDate: accountingDate.optional() }).strict().parse(req.query);
+  return withSweep(tx, () => openingPreview(tx, startDate));
+}, { timeoutMs: 300_000 }));
+accountingRoutes.post('/opening', accountingEndpoint('ACCOUNTING_OPENING_POST', (req, tx, userId) => {
+  const input = z.object({ startDate: accountingDate, hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict().parse(req.body);
+  return withSweep(tx, () => postOpening(tx, { ...input, userId }));
+}, { status: 201, timeoutMs: 300_000 }));
+accountingRoutes.post('/catch-up', accountingEndpoint('ACCOUNTING_CATCH_UP', (_req, tx) => withSweep(tx, () => catchUp(tx)), { timeoutMs: 300_000 }));
+accountingRoutes.get('/completeness', accountingEndpoint('ACCOUNTING_COMPLETENESS', (req, tx) => {
+  const input = z.object({
+    from: accountingDate.optional(), to: accountingDate.optional(), status: z.enum(statuses).optional(),
+    page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(500).default(100),
+  }).strict().parse(req.query);
+  return withSweep(tx, () => completeness(tx, input));
+}, { timeoutMs: 300_000 }));
 
 const reasonText = z.string().trim().min(1, 'Give a reason').max(1000);
 const monthBody = z.object({ year: z.coerce.number().int().min(2000).max(9999), month: z.coerce.number().int().min(1).max(12) });
 const amountText = z.string().trim().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact positive amount');
 accountingRoutes.get('/periods', accountingEndpoint('ACCOUNTING_PERIODS_READ', (_req, tx) => listPeriods(tx)));
-accountingRoutes.post('/periods/close', accountingEndpoint('ACCOUNTING_PERIOD_CLOSE', (req, tx, userId) =>
-  closePeriod(tx, { ...monthBody.strict().parse(req.body), userId }), { timeoutMs: 120_000 }));
+accountingRoutes.post('/periods/close', accountingEndpoint('ACCOUNTING_PERIOD_CLOSE', (req, tx, userId) => {
+  const input = monthBody.strict().parse(req.body);
+  return withSweep(tx, () => closePeriod(tx, { ...input, userId }));
+}, { timeoutMs: 300_000 }));
 accountingRoutes.post('/periods/reopen', accountingEndpoint('ACCOUNTING_PERIOD_REOPEN', (req, tx, userId) =>
   reopenPeriod(tx, { ...monthBody.extend({ reason: reasonText }).strict().parse(req.body), userId })));
 accountingRoutes.post('/manual-journals', accountingEndpoint('ACCOUNTING_MANUAL_JOURNAL', (req, tx, userId) => createManualJournal(tx, {
