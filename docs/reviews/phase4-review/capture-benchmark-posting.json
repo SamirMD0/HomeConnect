@@ -1,0 +1,105 @@
+{
+  "seeded": {
+    "products": 20800,
+    "customers": 10000,
+    "movements": 51040,
+    "debts": 15000,
+    "payments": 15016,
+    "changes": 24228,
+    "size": 50987008
+  },
+  "final": {
+    "products": 21200,
+    "customers": 10000,
+    "movements": 51560,
+    "debts": 15000,
+    "payments": 15024,
+    "changes": 48436,
+    "size": 101752832
+  },
+  "runsPerAction": 3,
+  "opening": {},
+  "results": {
+    "posting": {
+      "counterSale": {
+        "ms": [
+          242.8,
+          306.4,
+          729.4
+        ],
+        "median": 306.4,
+        "changes": 6,
+        "bytes": 8192
+      },
+      "payment": {
+        "ms": [
+          388.7,
+          396.4,
+          742.6
+        ],
+        "median": 396.4,
+        "changes": 6,
+        "bytes": 8192
+      },
+      "supplierPurchase20Lines": {
+        "ms": [
+          2122.2,
+          1960.4,
+          1899.1
+        ],
+        "median": 1960.4,
+        "changes": 102,
+        "bytes": 147456
+      },
+      "stockTransfer": {
+        "ms": [
+          497.5,
+          574.5,
+          450.2
+        ],
+        "median": 497.5,
+        "changes": 38,
+        "bytes": 49152
+      },
+      "brandCleanup500": {
+        "ms": [
+          2544.8,
+          2506.4,
+          2767.2
+        ],
+        "median": 2544.8,
+        "changes": 500,
+        "bytes": 1062229
+      },
+      "priceChange5000": {
+        "ms": [
+          5877.6,
+          5464.4,
+          5528.8
+        ],
+        "median": 5528.8,
+        "changes": 5000,
+        "bytes": 10810709
+      },
+      "productImport100": {
+        "ms": [
+          7246.8,
+          8057.6,
+          7929.7
+        ],
+        "median": 7929.7,
+        "changes": 400,
+        "bytes": 658091
+      }
+    }
+  },
+  "addedMs": {
+    "counterSale": {},
+    "payment": {},
+    "supplierPurchase20Lines": {},
+    "stockTransfer": {},
+    "brandCleanup500": {},
+    "priceChange5000": {},
+    "productImport100": {}
+  }
+}
