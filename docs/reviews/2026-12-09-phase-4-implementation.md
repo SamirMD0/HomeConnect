@@ -87,3 +87,15 @@ Step 6 commit: `82685c8c`.
 - Routes `/api/v1/accounting/{settings,opening/preview,opening,catch-up,completeness}`: admin role, then the account is re-read inside the transaction (no password prompt). They are mounted only when `HOSTED_MODE` is not `true`, so the hosted relay never serves the books.
 - Known limit for review: inventory per branch/location in the opening is split by quantity; the engine afterwards moves value by actual movements, so reconciliation compares inventory per product (Step 9), not per location.
 - Tests: opening preview/post/hash/catch-up/back-dated/completeness/settings-lock database test, start-date unit test, admin-only and validation route test, hosted-mode 404 test. Accounting directory: **16 files, 67 passed, 0 failed, 0 skipped** (run with the accounting/treasury DB flags). ESLint and backend type check passed.
+
+Step 7 commit: `784b030b`.
+
+## Step 8 — month close/reopen and manual journals
+
+- **Close** (admin only): the opening must be posted; the month must be on/after the start and already ended; every captured event up to its last day must be posted or explained (no MISSING or NEEDS_REVIEW in completeness). The period row is locked FOR UPDATE, so it serializes against postings, which lock it FOR SHARE. Closing writes a CLOSE event. Sources saved later for a closed month post on the first day of the next open month (R13, already in `postingDate`); nothing posted is changed.
+- **Reopen** (admin only): needs a non-blank reason (the database check also refuses a blank one); writes a REOPEN event with the reason. `GET /periods` lists every month from the start to today with status and the full close/reopen history (who, when, why).
+- **Manual journals** (admin only): non-blank reason (stored as the memo), at least two lines, exact balance in USD with no automatic rounding (the difference is named), an open month on or after the start (never moved silently), not in the future, active leaf accounts only and **no control account** (refused in the service with a clear bilingual message, and again by the existing database trigger). LBP lines carry the admin's USD value; the rate is derived. `requestId` makes the post idempotent.
+- **Corrections** are full reversals (`REVERSAL`, linked by `reversalOfId`) in an open month on/after the original; a second reversal is refused; the original entry is never edited.
+- Completeness now classifies an event inside the opening as OPENING_ABSORBED before looking at its review notes: once absorbed, its notes cannot change the books, so they must not block a month close.
+- Routes: `GET /periods`, `POST /periods/close`, `POST /periods/reopen`, `POST /manual-journals`, `POST /manual-journals/:entryId/reverse`, all behind the same admin check (no password prompt).
+- Tests: close/reopen/R13-forwarding/history and manual journal rules/LBP/idempotency/reversal database tests (isolated from shared-database leftovers by starting the books in 2032); route test covers non-admin refusal for every new path and a blank reopen reason. Accounting directory: **17 files, 69 passed, 0 failed, 0 skipped**. ESLint and backend type check passed.

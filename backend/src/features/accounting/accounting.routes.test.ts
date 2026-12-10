@@ -21,7 +21,7 @@ describe('accounting routes', () => {
   it('refuses every non-admin role before opening a transaction', async () => {
     for (const role of ['STAFF', 'MANAGER', 'CASHIER']) {
       const app = appFor(role);
-      for (const [method, path] of [['get', '/settings'], ['patch', '/settings'], ['get', '/opening/preview'], ['post', '/opening'], ['post', '/catch-up'], ['get', '/completeness']] as const) {
+      for (const [method, path] of [['get', '/settings'], ['patch', '/settings'], ['get', '/opening/preview'], ['post', '/opening'], ['post', '/catch-up'], ['get', '/completeness'], ['get', '/periods'], ['post', '/periods/close'], ['post', '/periods/reopen'], ['post', '/manual-journals'], ['post', '/manual-journals/00000000-0000-4000-8000-000000000002/reverse']] as const) {
         expect((await request(app)[method](`/api/v1/accounting${path}`).send({})).status).toBe(403);
       }
     }
@@ -31,5 +31,7 @@ describe('accounting routes', () => {
   it('validates the opening request before touching the database', async () => {
     const response = await request(appFor('ADMIN')).post('/api/v1/accounting/opening').send({ startDate: '2027-01-01', hash: 'not-a-hash' });
     expect(response.status).toBe(400);
+    const reopen = await request(appFor('ADMIN')).post('/api/v1/accounting/periods/reopen').send({ year: 2027, month: 1, reason: '   ' });
+    expect(reopen.status).toBe(400);
   });
 });

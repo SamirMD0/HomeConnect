@@ -176,11 +176,13 @@ export async function completeness(tx: Tx, input: { from?: string; to?: string; 
   const rows = events.map(event => {
     const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
     let status: EventStatus;
-    if (snapshot.diagnostics?.length) status = 'NEEDS_REVIEW';
-    else if (event.journals.length) status = 'POSTED';
+    // An event inside the opening no longer affects the books, whatever its notes say.
+    const absorbed = Boolean(settings.openingEntryId && settings.enabledAt && event.businessDate < settings.startDate && event.capturedAt <= settings.enabledAt);
+    if (event.journals.length) status = 'POSTED';
+    else if (absorbed) status = 'OPENING_ABSORBED';
+    else if (snapshot.diagnostics?.length) status = 'NEEDS_REVIEW';
     else if (samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? [])) status = 'NO_MONETARY_EFFECT';
     else if (!settings.openingEntryId) status = 'WAITING_FOR_OPENING';
-    else if (event.businessDate < settings.startDate && settings.enabledAt && event.capturedAt <= settings.enabledAt) status = 'OPENING_ABSORBED';
     else status = 'MISSING';
     counts[status]++;
     return { eventId: event.id, sourceType: event.sourceType, sourceId: event.sourceId, sourceRevision: event.sourceRevision, kind: event.kind,
