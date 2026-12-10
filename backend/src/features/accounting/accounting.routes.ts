@@ -10,6 +10,7 @@ import { runFinancialTransaction } from '../financial/infrastructure/transaction
 import { catchUp, completeness, openingPreview, postOpening, updateAccountingSettings } from './opening.service';
 import { closePeriod, listPeriods, reopenPeriod } from './period-close.service';
 import { createManualJournal, reverseManualJournal } from './manual-journals';
+import { balanceSheet, journalReport, ledgerReport, partyStatement, profitAndLoss, reconciliation, traceEntry, trialBalance } from './reports.service';
 
 type Tx = Prisma.TransactionClient;
 export const accountingUuid = databaseUuidSchema();
@@ -67,3 +68,21 @@ accountingRoutes.post('/manual-journals', accountingEndpoint('ACCOUNTING_MANUAL_
   }).strict()).min(2).max(100) }).strict().parse(req.body), userId }), { status: 201 }));
 accountingRoutes.post('/manual-journals/:entryId/reverse', accountingEndpoint('ACCOUNTING_MANUAL_REVERSAL', (req, tx, userId) => reverseManualJournal(tx, {
   ...z.object({ entryDate: accountingDate, reason: reasonText }).strict().parse(req.body), entryId: accountingUuid.parse(req.params.entryId), userId }), { status: 201 }));
+
+const range = { from: accountingDate.optional(), to: accountingDate.optional(), branchId: accountingUuid.optional() };
+const paging = { page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(500).default(50) };
+accountingRoutes.get('/accounts', accountingEndpoint('ACCOUNTING_ACCOUNTS_READ', (_req, tx) => tx.ledgerAccount.findMany({
+  select: { id: true, code: true, nameEn: true, nameAr: true, accountClass: true, nature: true, parentId: true, isPostable: true, isControl: true, isActive: true }, orderBy: { code: 'asc' } })));
+accountingRoutes.get('/reports/journal', accountingEndpoint('ACCOUNTING_JOURNAL_REPORT', (req, tx) =>
+  journalReport(tx, z.object({ ...range, ...paging, sourceType: z.string().trim().max(64).optional() }).strict().parse(req.query))));
+accountingRoutes.get('/reports/ledger', accountingEndpoint('ACCOUNTING_LEDGER_REPORT', (req, tx) => ledgerReport(tx, z.object({ ...range, ...paging, accountId: accountingUuid,
+  customerId: accountingUuid.optional(), supplierId: accountingUuid.optional(), cashBoxId: accountingUuid.optional(), staffUserId: accountingUuid.optional(), productId: accountingUuid.optional() }).strict().parse(req.query))));
+accountingRoutes.get('/reports/trial-balance', accountingEndpoint('ACCOUNTING_TRIAL_BALANCE', (req, tx) => trialBalance(tx, z.object(range).strict().parse(req.query))));
+accountingRoutes.get('/reports/profit-and-loss', accountingEndpoint('ACCOUNTING_PROFIT_AND_LOSS', (req, tx) => profitAndLoss(tx, z.object(range).strict().parse(req.query))));
+accountingRoutes.get('/reports/balance-sheet', accountingEndpoint('ACCOUNTING_BALANCE_SHEET', (req, tx) =>
+  balanceSheet(tx, z.object({ asOf: accountingDate.optional(), branchId: accountingUuid.optional() }).strict().parse(req.query))));
+accountingRoutes.get('/reports/statements/:party/:partyId', accountingEndpoint('ACCOUNTING_STATEMENT', (req, tx) => partyStatement(tx, {
+  ...z.object({ from: accountingDate.optional(), to: accountingDate.optional() }).strict().parse(req.query),
+  party: z.enum(['CUSTOMER', 'SUPPLIER']).parse(String(req.params.party).toUpperCase()), partyId: accountingUuid.parse(req.params.partyId) })));
+accountingRoutes.get('/reconciliation', accountingEndpoint('ACCOUNTING_RECONCILIATION', (_req, tx) => reconciliation(tx), { timeoutMs: 120_000 }));
+accountingRoutes.get('/entries/:entryId/trace', accountingEndpoint('ACCOUNTING_TRACE', (req, tx) => traceEntry(tx, accountingUuid.parse(req.params.entryId))));
