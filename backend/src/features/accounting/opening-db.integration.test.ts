@@ -1,0 +1,103 @@
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Prisma } from '@prisma/client';
+import { accountingDbEnabled, withAccountingFixture } from '../../test/accounting-fixture';
+import { recordExpense } from '../treasury/expenses';
+import { captureAccountingTransaction } from './capture-transaction';
+import { catchUp, completeness, openingPreview, postOpening, startDateProblem, updateAccountingSettings } from './opening.service';
+
+// Dates sit far after anything other suites leave in the shared test database,
+// so the roll-back only sees this fixture's events.
+const LIVE = new Date('2031-12-20T08:00:00Z');
+const START = '2032-01-01';
+
+async function prepare(tx: Prisma.TransactionClient, f: { actorId: string; branchId: string; cashUsdId: string }) {
+  await tx.accountingSettings.update({ where: { id: 1 }, data: { captureLiveAt: LIVE, homeBranchId: f.branchId, startDate: new Date(`${START}T00:00:00Z`) } });
+  await tx.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate: '89500', effectiveFrom: new Date('2031-12-01T00:00:00Z'), createdById: f.actorId } });
+  const capitalIn = await tx.expenseCategory.create({ data: { nameEn: 'Capital', nameAr: 'رأس المال', kind: 'CAPITAL_IN' } });
+  const expense = await tx.expenseCategory.create({ data: { nameEn: 'Expense', nameAr: 'مصروف', kind: 'EXPENSE' } });
+  const funded = await recordExpense(tx, { branchId: f.branchId, userId: f.actorId, boxId: f.cashUsdId, categoryId: capitalIn.id, businessDate: '2031-12-25', amount: '100', currency: 'USD', note: 'Capital / رأس المال', requestId: randomUUID() });
+  await captureAccountingTransaction(tx);
+  const spent = await recordExpense(tx, { branchId: f.branchId, userId: f.actorId, boxId: f.cashUsdId, categoryId: expense.id, businessDate: '2032-01-10', amount: '10', currency: 'USD', note: 'Bill / فاتورة', requestId: randomUUID() });
+  await captureAccountingTransaction(tx);
+  return { funded, spent, expenseCategoryId: expense.id };
+}
+
+describe('opening start date rule', () => {
+  it('requires the first of a month on or after capture went live', () => {
+    expect(startDateProblem('2032-01-01', '2031-12-20')).toBeNull();
+    expect(startDateProblem('2032-01-15', '2031-12-20')?.code).toBe('START_DATE_NOT_MONTH_START');
+    const early = startDateProblem('2031-12-01', '2031-12-20');
+    expect(early?.code).toBe('START_BEFORE_CAPTURE');
+    expect(early?.message).toContain('2032-01-01');
+    expect(startDateProblem('2031-13-01', '2031-12-20')?.code).toBe('START_DATE_INVALID');
+  });
+});
+
+describe.runIf(accountingDbEnabled)('opening preview, post and catch-up', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2032-01-15T10:00:00Z')); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('rolls current balances back by captured effects, posts once and catches up later events', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      const { funded, spent, expenseCategoryId } = await prepare(tx, f);
+      // Accounting is still off: captured events wait for the opening.
+      expect(await tx.journalEntry.count({ where: { sourceId: { in: [funded.id, spent.id] } } })).toBe(0);
+
+      const preview = await openingPreview(tx, START);
+      const box = preview.rows.find(row => row.cashBoxId === f.cashUsdId)!;
+      expect([box.code, box.currentNative, box.capturedNative, box.openingNative, box.openingUsd]).toEqual(['530010', '90.00', '-10.00', '100.00', '100.00']);
+      // Owner capital balances each branch (the shared test database may hold other unassigned stock at home).
+      const branchNet = preview.rows.filter(row => row.branchId === f.branchId).reduce((sum, row) => sum + Math.round(Number(row.openingUsd) * 100), 0);
+      expect(preview.capital.find(row => row.branchId === f.branchId)).toEqual({ branchId: f.branchId, side: 'CREDIT', amountUsd: (branchNet / 100).toFixed(2) });
+      expect(preview.totals.debitUsd).toBe(preview.totals.creditUsd);
+      expect(preview.blockers).toEqual([]);
+      expect(preview.lbpRate).toBe('89500.000000');
+
+      expect((await openingPreview(tx, '2031-12-01')).blockers.map(item => item.code)).toContain('START_BEFORE_CAPTURE');
+      await expect(postOpening(tx, { userId: f.actorId, startDate: START, hash: 'stale' })).rejects.toThrow(/review the preview again/);
+
+      const posted = await postOpening(tx, { userId: f.actorId, startDate: START, hash: preview.hash });
+      expect(posted.number).toBe('JV-2032-000001');
+      const opening = await tx.journalEntry.findUniqueOrThrow({ where: { id: posted.entryId }, include: { lines: { include: { account: true } } } });
+      expect(opening.kind).toBe('OPENING');
+      const mine = opening.lines.filter(line => line.branchId === f.branchId).map(line => [line.account.code, line.side, line.amountUsd.toFixed(2), line.cashBoxId]).sort();
+      expect(mine).toContainEqual(['530010', 'DEBIT', '100.00', f.cashUsdId]);
+      expect(mine).toContainEqual(['101301', 'CREDIT', (branchNet / 100).toFixed(2), null]);
+      const settings = await tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } });
+      expect(settings.openingEntryId).toBe(posted.entryId);
+
+      // The later bill posts on its own date; the earlier capital is inside the opening.
+      const spentEntry = await tx.journalEntry.findFirstOrThrow({ where: { sourceType: 'EXPENSE', sourceId: spent.id }, include: { lines: { include: { account: true } } } });
+      expect(spentEntry.entryDate.toISOString().slice(0, 10)).toBe('2032-01-10');
+      expect(spentEntry.lines.map(line => [line.account.code, line.side, line.amountUsd.toFixed(2)]).sort()).toEqual([['530010', 'CREDIT', '10.00'], ['626991', 'DEBIT', '10.00']]);
+      expect(await tx.journalEntry.count({ where: { sourceId: funded.id } })).toBe(0);
+      expect(posted.caughtUp.posted).toBeGreaterThanOrEqual(1);
+      expect((await catchUp(tx)).posted).toBe(0);
+      await expect(postOpening(tx, { userId: f.actorId, startDate: START, hash: preview.hash })).rejects.toThrow(/already posted/);
+      await expect(updateAccountingSettings(tx, { homeBranchId: f.branchId })).rejects.toThrow(/locked/);
+
+      // A late, back-dated entry captured after the opening posts in the start month.
+      const late = await recordExpense(tx, { branchId: f.branchId, userId: f.actorId, boxId: f.cashUsdId, categoryId: expenseCategoryId, businessDate: '2031-12-28', amount: '5', currency: 'USD', note: 'Late bill / فاتورة متأخرة', requestId: randomUUID() });
+      await captureAccountingTransaction(tx);
+      const lateEntry = await tx.journalEntry.findFirstOrThrow({ where: { sourceType: 'EXPENSE', sourceId: late.id } });
+      expect(lateEntry.entryDate.toISOString().slice(0, 10)).toBe(START);
+
+      const report = await completeness(tx, { from: '2031-12-01', pageSize: 1000 });
+      const status = (id: string) => report.rows.find(row => row.sourceType === 'EXPENSE' && row.sourceId === id)?.status;
+      expect([status(funded.id), status(spent.id), status(late.id)]).toEqual(['OPENING_ABSORBED', 'POSTED', 'POSTED']);
+      expect(report.counts.MISSING).toBe(0);
+    });
+  });
+
+  it('blocks the preview until a home branch is chosen and checks the start date', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      await tx.accountingSettings.update({ where: { id: 1 }, data: { captureLiveAt: LIVE, homeBranchId: null } });
+      expect((await openingPreview(tx, START)).blockers.map(item => item.code)).toContain('HOME_BRANCH_MISSING');
+      await expect(updateAccountingSettings(tx, { startDate: '2031-12-01' })).rejects.toThrow(/2032-01-01/);
+      await updateAccountingSettings(tx, { startDate: START, homeBranchId: f.branchId });
+      const preview = await openingPreview(tx, START);
+      expect(preview.homeBranchId).toBe(f.branchId);
+    });
+  });
+});

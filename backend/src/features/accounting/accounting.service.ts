@@ -7,7 +7,7 @@ import {isSerializationConflict} from '../financial/infrastructure/serialization
 import type { CaptureInput, JournalLineInput, PostResult, ResolvedJournalLine, StoredAccountingSnapshot } from './types';
 
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
-function samePosition(a: readonly ResolvedJournalLine[], b: readonly ResolvedJournalLine[]) {
+export function samePosition(a: readonly ResolvedJournalLine[], b: readonly ResolvedJournalLine[]) {
   const key=(line: ResolvedJournalLine) => JSON.stringify({ accountId:line.accountId, branchId:line.branchId, side:line.side, amountUsd:new Prisma.Decimal(line.amountUsd).toFixed(2),
     nativeAmount:new Prisma.Decimal(line.nativeAmount).toFixed(2), currency:line.currency, exchangeRate:new Prisma.Decimal(line.exchangeRate).toFixed(6),
     customerId:line.customerId??null, supplierId:line.supplierId??null, staffUserId:line.staffUserId??null, cashBoxId:line.cashBoxId??null, chequeId:line.chequeId??null,
@@ -73,7 +73,9 @@ export class AccountingService {
       const settings=await lockAccountingSettings(tx);
       if (!settings.openingEntryId) return {status:'OFF',entryIds:[]};
       const event=await tx.accountingEvent.findUniqueOrThrow({where:{id:source.id}});
-      if (event.businessDate<settings.startDate) return {status:'OPENING_ABSORBED',entryIds:[]};
+      // Only history that existed when the opening was computed is inside it. A
+      // back-dated source captured later posts in the first open month (R13).
+      if (event.businessDate<settings.startDate && settings.enabledAt && event.capturedAt<=settings.enabledAt) return {status:'OPENING_ABSORBED',entryIds:[]};
       const posted=await tx.journalEntry.findMany({where:{eventId:event.id},orderBy:{number:'asc'},select:{id:true}});
       if (posted.length) return {status:'POSTED',entryIds:posted.map(row=>row.id)};
       const snapshot=event.snapshot as unknown as StoredAccountingSnapshot;
@@ -81,7 +83,7 @@ export class AccountingService {
         throw accountingError('The stored accounting source needs admin review; nothing was saved','يحتاج المصدر المحاسبي المحفوظ إلى مراجعة المسؤول؛ لم يتم الحفظ');
       }
       if (samePosition(snapshot.lines,snapshot.beforeLines)) return {status:'NO_MONETARY_EFFECT',entryIds:[]};
-      const date=await postingDate(tx,prismaDateToBusinessDate(event.businessDate));
+      const date=await postingDate(tx,prismaDateToBusinessDate(event.businessDate<settings.startDate?settings.startDate:event.businessDate));
       const actor=event.createdById;
       if (!actor) throw accountingError('The source has no recorded accounting actor','المصدر لا يتضمن المستخدم الذي سجّل العملية');
       const previous=await tx.journalEntry.findFirst({where:{sourceType:event.sourceType,sourceId:event.sourceId,sourceRevision:{lt:event.sourceRevision},sourceEvent:event.sourceEvent,reversal:null},include:{lines:{orderBy:{position:'asc'}}},orderBy:{sourceRevision:'desc'}});

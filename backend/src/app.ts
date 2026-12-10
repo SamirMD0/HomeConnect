@@ -3,6 +3,7 @@ import { customerImportRoutes } from './features/customers/customer-import.route
 import { customerMergeRoutes } from './features/customers/customer-merge.routes';
 import { branchScopeMiddleware } from './middleware/branch-scope.middleware';
 import { treasuryRoutes } from './features/treasury/treasury.routes';
+import { accountingRoutes } from './features/accounting/accounting.routes';
 import { customerParentGuard, supplierParentGuard, recordScopeGuard } from './middleware/branch-parent.middleware';
 import express from 'express';
 import cors from 'cors';
@@ -158,6 +159,8 @@ app.use('/api/v1/reports', requireAuth, branchScopeMiddleware, reportRowsRoutes)
 app.use('/api/v1/reports', requireAuth, branchScopeMiddleware, analysisRoutes);
 if (process.env.HOSTED_MODE !== 'true') {
   app.use('/api/v1/admin/backups', requireAuth, backupRoutes);
+  // The books live on the shop PC only; the hosted relay never serves them.
+  app.use('/api/v1/accounting', requireAuth, accountingRoutes);
 }
 app.use('/api/v1/admin/diagnostics', requireAuth, diagnosticsRoutes);
 app.use('/api/v1/admin/preflight', requireAuth, preflightRoutes);

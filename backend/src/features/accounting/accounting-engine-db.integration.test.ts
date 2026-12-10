@@ -100,8 +100,21 @@ describe.runIf(accountingDbEnabled)('stored-source accounting engine', () => {
     const { AccountingService } = await engine();
     await withAccountingFixture(async (tx,f) => {
       const event = await AccountingService.capture(tx,{ ...source(f), businessDate: '2026-12-31' });
+      // Captured before the opening was posted, so its effect is inside the opening.
+      await tx.accountingSettings.update({ where: { id: 1 }, data: { enabledAt: (await tx.accountingEvent.findUniqueOrThrow({ where: { id: event.id } })).capturedAt } });
       expect(await AccountingService.post(tx,{ id: event.id })).toMatchObject({ status: 'OPENING_ABSORBED', entryIds: [] });
       expect(await tx.journalEntry.count()).toBe(1);
+    },true);
+  });
+  it('posts a back-dated event captured after the opening on the start date', async () => {
+    const { AccountingService } = await engine();
+    await withAccountingFixture(async (tx,f) => {
+      await tx.accountingSettings.update({ where: { id: 1 }, data: { enabledAt: new Date('2000-01-01T00:00:00Z') } });
+      const event = await AccountingService.capture(tx,{ ...source(f), businessDate: '2026-12-31' });
+      const result = await AccountingService.post(tx,{ id: event.id });
+      expect(result.status).toBe('POSTED');
+      const entry = await tx.journalEntry.findUniqueOrThrow({ where: { id: result.entryIds[0] } });
+      expect(entry.entryDate.toISOString().slice(0,10)).toBe('2027-01-01');
     },true);
   });
   it('rolls back the business source and captured event when accounting is unbalanced', async () => {
