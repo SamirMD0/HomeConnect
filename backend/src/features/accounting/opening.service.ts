@@ -76,6 +76,14 @@ export async function openingPreview(tx: Tx, requestedStart?: string): Promise<O
   const failed = await openCaptureFailures(tx, 10);
   if (failed.count) blockers.push({ code: 'CAPTURE_FAILURES', message: 'Some saved changes could not be captured; use Retry capture', messageAr: 'تعذر التقاط بعض التغييرات المحفوظة؛ استخدم إعادة الالتقاط',
     count: failed.count, sample: failed.rows.map(row => `${row.sourceType}:${row.sourceId}: ${row.message.slice(0, 120)}`) });
+  // The shop has no sales VAT, and after the opening a sale that carries VAT is refused. Every
+  // install gets an 11% default profile, so catch it here, before the books open.
+  const taxed = await tx.$queryRaw<Array<{ code: string; rate: string }>>`
+    SELECT p.code, r."ratePercent"::text AS rate FROM tax_profiles p JOIN tax_rates r ON r.id=p."taxRateId"
+    WHERE p."isActive" AND r."isActive" AND r."ratePercent">0 AND (r."effectiveTo" IS NULL OR r."effectiveTo">=${start})
+      AND (p."isDefault" OR EXISTS(SELECT 1 FROM products pr WHERE pr."taxProfileId"=p.id AND pr."isActive")) ORDER BY 1`;
+  if (taxed.length) blockers.push({ code: 'SALES_TAX_PROFILE', message: 'Sales would carry VAT, but this shop has no sales VAT and taxed sales are refused once the books open; make the default tax profile (and any product profile) zero-rated', messageAr: 'ستُحتسب ضريبة على المبيعات، لكن هذا المحل لا يفرض ضريبة مبيعات وتُرفض المبيعات الخاضعة للضريبة بعد فتح الدفاتر؛ اجعل ملف الضريبة الافتراضي (وأي ملف لمنتج) بنسبة صفر',
+    count: taxed.length, sample: taxed.map(row => `${row.code}: ${row.rate}%`) });
   const review = await tx.$queryRaw<Array<{ sourceType: string; sourceId: string }>>`
     SELECT "sourceType","sourceId" FROM accounting_events WHERE "businessDate">=${start} AND jsonb_array_length(COALESCE(snapshot->'diagnostics','[]'::jsonb))>0 ORDER BY "capturedAt" LIMIT 50`;
   if (review.length) blockers.push({ code: 'EVENTS_NEED_REVIEW', message: 'Some captured events after the start date need an admin review', messageAr: 'بعض الأحداث بعد تاريخ البداية تحتاج إلى مراجعة المسؤول',

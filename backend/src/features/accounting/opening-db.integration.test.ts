@@ -100,4 +100,19 @@ describe.runIf(accountingDbEnabled)('opening preview, post and catch-up', () => 
       expect(preview.homeBranchId).toBe(f.branchId);
     });
   });
+
+  it('blocks the opening while sales would carry VAT, because taxed sales are refused once the books open', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      await prepare(tx, f);
+      expect((await openingPreview(tx, START)).blockers.map(item => item.code)).not.toContain('SALES_TAX_PROFILE');
+      const rate = await tx.taxRate.create({ data: { code: `T11-${randomUUID().slice(0, 8)}`, name: 'Standard', nameAr: 'قياسي', ratePercent: '11.000', effectiveFrom: new Date('2026-01-01T00:00:00Z'), createdById: f.actorId } });
+      await tx.taxProfile.updateMany({ where: { isDefault: true }, data: { isDefault: false } });
+      const profile = await tx.taxProfile.create({ data: { code: `P11-${randomUUID().slice(0, 8)}`, name: 'Standard', nameAr: 'قياسي', taxRateId: rate.id, isDefault: true } });
+      const blocked = await openingPreview(tx, START);
+      expect(blocked.blockers.find(item => item.code === 'SALES_TAX_PROFILE')?.sample).toEqual([`${profile.code}: 11.000%`]);
+      await expect(postOpening(tx, { userId: f.actorId, startDate: START, hash: blocked.hash })).rejects.toThrow(/this shop has no sales VAT/);
+      await tx.taxProfile.update({ where: { id: profile.id }, data: { isDefault: false } });
+      expect((await openingPreview(tx, START)).blockers.map(item => item.code)).not.toContain('SALES_TAX_PROFILE');
+    });
+  });
 });
