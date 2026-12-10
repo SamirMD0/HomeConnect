@@ -1,6 +1,6 @@
 # Phase 4 accounting implementation evidence
 
-Status: implementation in progress. The owner approved continuing Steps 2–11 in `2026-12-09-phase-4-owner-review.md`; that review supersedes the indicated Step 1 proposals. This is not a final completion claim.
+Status: Steps 2–11 implemented and the Step 11 final gate passed with zero failures and zero skips (see the last section). Not pushed or merged; awaiting owner review. The owner review `2026-12-09-phase-4-owner-review.md` is binding and supersedes the Step 1 proposals.
 
 ## Workspace and decisions
 
@@ -128,3 +128,38 @@ Step 9 commit: `c12f2662`.
 - **Sync boundary**: a new `withoutAccountingFields` removes those fields at every depth for **every role, admin included**. It runs on everything the PC worker sends to the relay and again on every record and result the relay serves to a device. The relay capability list is unchanged.
 - Tests: `sync-exclusion.test.ts` (nested records, arrays, results and error details; every staff role; a fake relay that accepts admin cost data still receives no accounting field) and `accounting-frontend.test.tsx` (nav item admin-only, EMPLOYEE and ACCOUNTANT refused without loading books, all ten sections bilingual with print controls). Sync, relay and shared suites: **33 files, 292 passed** (the 42 skips are database-gated suites that run in the Step 11 gate). Frontend accounting and layout tests: **3 files, 20 passed**. Frontend type check, backend type check and ESLint passed (four existing warnings on untouched lines). Design detector: no findings after one fix (notice tone colours).
 - Not checked in a live browser: the screens were verified by type check, render tests and the design detector, not by a click-through against a running backend.
+
+Step 10 commit: `e5fae3f1`.
+
+## Step 11 — final gate
+
+Gate fixes (test-side only, no behaviour change):
+- `9197a3c5`: the branch-scope route registry (`backend/src/test/branch-global-routes.ts`) now classifies the 20 admin-only `/api/v1/accounting/*` routes as shop-wide (one ledger with branch tags; reports filter by branch).
+- `81e4fb33`: the mocked Prisma client in `auth.service.test.ts` gains the accounting-capture surface (`$queryRaw`, `accountingSourceChange.findMany`), because every financial transaction now ends with the capture step.
+
+Results (exact):
+- `graphify update .`: rebuilt, 16,585 nodes, 53,479 edges, 522 communities (`graphify-out` is ignored by git).
+- `npm test` with `DATABASE_URL` and `RELAY_DATABASE_URL` unset: **487 files passed, 84 skipped; 3,974 tests passed, 832 skipped, 0 failed** (the skips are the database-gated suites, covered by test:ci).
+- `npm run test:ci` in a temporary Docker `postgres:16` on `127.0.0.1:55432` (tmpfs data, random password never printed), database `homeconnect_ci_phase4_phase5_phase6`, relay database `homeconnect_relay_ci`, all migrations applied fresh: **571 files, 4,806 tests passed; 0 failed, 0 skipped files, 0 skipped tests** (`assert-zero-skips` passed). The container was removed afterwards.
+- `npm run audit:migration-drift` on that database: 0 allowlisted rows, no unknown drift.
+- SQL safety scanner over all four Phase 4 migrations (`20261209110000_accounting`, `20261209120000_accounting_line_order`, `20261209130000_accounting_exact_capture`, `20261210110000_accounting_inventory_sources`): all SAFE (718, 1, 2 and 10 statements, no violations). No DROP; the only UPDATEs are `WHERE <newcol> IS NULL` backfills (`debts.recognitionDate`, `installment_plans.recognitionDate`, `expense_categories.ledgerAccountId`); no new enum values.
+- `npm run lint`: exit 0, 0 errors (234 warnings, none in accounting files). `npm run typecheck` (frontend, backend, relay): exit 0. `npm run typecheck:electron`: exit 0. `npm run build`: exit 0.
+- The packaged release-audit runner (`scripts/release-audit-run.ts`) was not run as a wrapper: it requires its own `hc_audit_test_ci_*` database, which conflicts with the database name this gate requires. Its parts (drift audit, test:ci, lint, type check, build) were run directly above. Installer packaging (`pack:win`/`dist:win`) was not run.
+- Worktree left clean.
+
+Owner decisions applied:
+- Not VAT-registered: supplier VAT goes into product cost (the one allowed change to existing purchase behaviour).
+- Books start 2027-01-01 (setting), in USD with native amounts kept; one set of books with branch tags; financial year January–December; legal form skipped (neutral owner accounts 101301 capital, 451521 current, 101401 retained earnings).
+- Month close and reopen are admin-only; reopen needs a reason; history is permanent. No password prompts for a signed-in admin.
+- R1 handovers post at confirmation; R2 cheque deposits move collect → clearing per wallet; R3 issued supplier cheques post at clearing, with the issued-not-cleared bridge per supplier and currency; R13 entry date is the source date if its month is open, else the first day of the next open month; R14 cumulative per-product cent posting.
+- Opening = current balances minus captured effects dated on or after the start; owner capital is the plug per branch; uncovered balances block posting; catch-up runs afterwards.
+- Accounting stays out of every sync payload for every role, admin phones included; the relay capability list is unchanged; the phone app is untouched.
+
+Commits on `feature/phase-4-accounting` (oldest first): `113a4fcd` map, `915cb961` schema/chart/capture, `c273d6ee` posting engine, `2d0404f6` treasury, `84d9f535` customer side, `82685c8c` supplier/stock, `784b030b` opening, `e4215110` periods/manual journals, `c12f2662` reports/reconciliation, `e5fae3f1` screens/sync exclusion, `9197a3c5` and `81e4fb33` gate test fixes, and this document's commit.
+
+Known limits for review:
+- Inventory reconciles per product, not per branch/location (the opening splits value by quantity).
+- The management P&L note explains the gap to the Phase 3B report; it does not compute the Phase 3B figure.
+- VAT-in-cost applies unconditionally (no per-purchase toggle).
+- Prepaid conversion and credit applications in operational receivables have no dedicated reconciliation test.
+- The accounting screens were checked by type check, render tests and the design detector, not clicked through against a running backend.
