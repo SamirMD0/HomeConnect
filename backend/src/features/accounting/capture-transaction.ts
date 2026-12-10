@@ -5,6 +5,8 @@ import { accountingError, AccountingDecimal as D } from './money';
 import { SourceContext, savedDay, text, type SourceTable, type StoredRow } from './source-context';
 import { chequeHoldingPosition, exchangePosition, expensePosition, shortageWriteOffPosition, voucherPosition } from './treasury-sources';
 import type { JournalLineInput } from './types';
+import {lockAccountingSettings} from './periods';
+import {writeValuationPools} from './valuation-pools';
 import {isSerializationConflict} from '../financial/infrastructure/serialization';
 import {advanceApplicationPosition,independentObligationPosition,salePosition,prepaidPosition,importPaymentPosition,returnPosition,creditApplicationPosition} from './customer-sources';
 import {supplierPosition} from './supplier-sources';
@@ -233,13 +235,17 @@ async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSource
   // Sources that have never had, and still have no, accounting effect share one
   // coverage event per flush; their raw before/after rows stay immutable in
   // accounting_source_changes. This keeps bulk zero-value writes bounded.
+  const links:Array<{changeId:string;eventId:string}>=[];
+  // Settings cannot change inside one flush: lock and read them once.
+  let settingsRead:ReturnType<typeof lockAccountingSettings>|undefined;
+  const lockedSettings=()=>settingsRead??=lockAccountingSettings(tx);
   const unaffected:Array<{target:Owner;changes:AccountingSourceChange[];businessDate:string}>=[];
   for(const {target,changes:group} of groups.values()){
     ctx.beginEvidence();
     const after=await ownerRow(ctx,target,'after'),before=await ownerRow(ctx,target,'before');
     let lines:JournalLineInput[]=[],beforeLines:JournalLineInput[]=[],diagnostics:string[]=[];
     const valuation=valuationTypes.has(target.type);
-    if(valuation)await tx.$executeRawUnsafe('SAVEPOINT accounting_source_build');
+    if(valuation)ctx.armValuationSavepoint();
     try{
       beforeLines=await position(ctx,target,'before');lines=preserveHistoricalDimensions(await position(ctx,target,'after'),await ctx.priorPosition(target.type,target.id));
       if(target.table==='cash_boxes'){
@@ -250,18 +256,18 @@ async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSource
       }else if(!supportedTypes.has(target.type)&&!passiveTables.has(target.table)){
         diagnostics.push(`Source adapter required / يلزم ربط المصدر: ${target.table}`);
       }
-    }catch(error){if(isSerializationConflict(error))throw error;if(valuation)await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT accounting_source_build');diagnostics=[error instanceof Error?error.message:'Invalid stored source / مصدر محفوظ غير صالح'];}
-    if(valuation)await tx.$executeRawUnsafe('RELEASE SAVEPOINT accounting_source_build');
+    }catch(error){if(isSerializationConflict(error))throw error;if(valuation)await ctx.settleValuationSavepoint(false);diagnostics=[error instanceof Error?error.message:'Invalid stored source / مصدر محفوظ غير صالح'];}
+    if(valuation)await ctx.settleValuationSavepoint(true);
     const last=group.at(-1)!;
     const businessDate=eventBusinessDate(ctx,target,group,after,before);
     if(!lines.length&&!beforeLines.length&&!diagnostics.length&&await ctx.priorPosition(target.type,target.id)===null){unaffected.push({target,changes:group,businessDate});continue;}
     const kind=target.type==='IMPORT_PAYMENT'||after&&text(after,'sourceCustomerImportId')||lines.some(item=>item.description==='Duplicate balance removed / إزالة رصيد مكرر')?'OPENING_CORRECTION':'AUTO';
     const event=await AccountingService.capture(tx,{sourceType:target.type,sourceId:target.id,sourceEvent:'POSITION',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,kind,createdById:await ctx.actor(...[...group].reverse().flatMap(change=>[change.after as StoredRow|null,change.before as StoredRow|null]),after,before),memo:`${target.type} / حركة محاسبية`,lines,beforeLines,diagnostics,sourceSnapshot:{records:await ctx.evidence(),changes:JSON.parse(JSON.stringify(group,(_,value)=>typeof value==='bigint'?value.toString():value))} as Prisma.InputJsonValue});
-    await tx.accountingEventChange.createMany({data:group.map(change=>({changeId:change.id,eventId:event.id})),skipDuplicates:true});
-    if(diagnostics.length&&mode==='transaction'){const settings=await tx.accountingSettings.findUniqueOrThrow({where:{id:1}});if(settings.openingEntryId)throw accountingError(`The stored accounting source needs admin review; nothing was saved (${target.type})`,`يحتاج المصدر المحاسبي المحفوظ إلى مراجعة المسؤول؛ لم يتم الحفظ`,{diagnostics});}
+    links.push(...group.map(change=>({changeId:change.id,eventId:event.id})));
+    if(diagnostics.length&&mode==='transaction'){const settings=await lockedSettings();if(settings.openingEntryId)throw accountingError(`The stored accounting source needs admin review; nothing was saved (${target.type})`,`يحتاج المصدر المحاسبي المحفوظ إلى مراجعة المسؤول؛ لم يتم الحفظ`,{diagnostics});}
     // A swept source that needs review stays a NEEDS_REVIEW event: completeness lists it and month close waits for it.
     if(diagnostics.length&&mode==='sweep')continue;
-    await AccountingService.post(tx,event);
+    await AccountingService.post(tx,event,{settings:await lockedSettings()});
   }
   if(unaffected.length){
     const all=unaffected.flatMap(item=>item.changes),first=changes[0],last=changes.at(-1)!;
@@ -269,7 +275,10 @@ async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSource
     const event=await AccountingService.capture(tx,{sourceType:'NO_MONETARY_EFFECT',sourceId:`${first.transactionId}:${first.ordinal}`,sourceEvent:'COVERAGE',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,
       createdById:await ctx.actor(...[...all].reverse().flatMap(change=>[change.after as StoredRow|null,change.before as StoredRow|null])),memo:'No accounting effect / لا أثر محاسبي',lines:[],beforeLines:[],
       sourceSnapshot:{targets:unaffected.map(item=>({sourceType:item.target.type,sourceId:item.target.id,businessDate:item.businessDate,changeIds:item.changes.map(change=>change.id)}))} as Prisma.InputJsonValue});
-    await tx.accountingEventChange.createMany({data:[...new Set(all.map(change=>change.id))].map(changeId=>({changeId,eventId:event.id})),skipDuplicates:true});
-    await AccountingService.post(tx,event);
+    links.push(...[...new Set(all.map(change=>change.id))].map(changeId=>({changeId,eventId:event.id})));
+    await AccountingService.post(tx,event,{settings:await lockedSettings()});
   }
+  await writeValuationPools(ctx);
+  // One insert links every change to its event; until it runs nothing in this flush reads the links.
+  if(links.length)await tx.accountingEventChange.createMany({data:links,skipDuplicates:true});
 }

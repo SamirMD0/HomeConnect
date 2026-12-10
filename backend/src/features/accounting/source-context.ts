@@ -104,6 +104,27 @@ export class SourceContext {
     return this.audits;
   }
   beginEvidence(){this.evidenceKeys.clear();this.valuationFacts.clear();}
+  /**
+   * Valuation writes are isolated per source group by a savepoint that is opened
+   * only right before the group's first write: a group that writes nothing (a
+   * renamed product, a non-money edit) costs no savepoint round trips. Pool rows
+   * and the pool lock are cached for the flush and restored with the savepoint.
+   */
+  private savepoint:'off'|'armed'|'taken'='off';
+  private valuationCacheBackup=new Map<string,unknown>();
+  valuationCache=new Map<string,unknown>();
+  armValuationSavepoint(){this.savepoint='armed';}
+  async beforeValuationWrite(){
+    if(this.savepoint!=='armed')return;
+    await this.tx.$executeRawUnsafe('SAVEPOINT accounting_source_build');
+    this.savepoint='taken';this.valuationCacheBackup=new Map(this.valuationCache);
+  }
+  async settleValuationSavepoint(ok:boolean){
+    const taken=this.savepoint==='taken';this.savepoint='off';
+    if(!taken)return;
+    if(!ok){await this.tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT accounting_source_build');this.valuationCache=this.valuationCacheBackup;}
+    await this.tx.$executeRawUnsafe('RELEASE SAVEPOINT accounting_source_build');
+  }
   recordValuation(key:string,value:Prisma.InputJsonValue){this.valuationFacts.set(key,value);}
   async evidence(){return {...Object.fromEntries(await Promise.all([...this.evidenceKeys].sort().map(async key=>[key,await this.rows.get(key)]))),actorAudits:this.audits?await this.audits:[],valuationFacts:Object.fromEntries(this.valuationFacts)};}
   async actor(...rows:Array<StoredRow|null|undefined>):Promise<string> {

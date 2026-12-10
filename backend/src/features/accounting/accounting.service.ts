@@ -68,9 +68,10 @@ export class AccountingService {
   }
 
   /** All posting facts come from the immutable stored event, never an HTTP request. */
-  static async post(tx: Prisma.TransactionClient, source: {id:string}): Promise<PostResult> {
+  static async post(tx: Prisma.TransactionClient, source: {id:string}, options: {settings?: Awaited<ReturnType<typeof lockAccountingSettings>>} = {}): Promise<PostResult> {
     try {
-      const settings=await lockAccountingSettings(tx);
+      // A capture flush passes the settings it already locked in this transaction.
+      const settings=options.settings??await lockAccountingSettings(tx);
       if (!settings.openingEntryId) return {status:'OFF',entryIds:[]};
       const event=await tx.accountingEvent.findUniqueOrThrow({where:{id:source.id}});
       // Only history that existed when the opening was computed is inside it. A

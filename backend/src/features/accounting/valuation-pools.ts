@@ -31,14 +31,17 @@ async function grniBefore(ctx:SourceContext){
   return grniSeeds.get(ctx)!;
 }
 
+type PoolRow={exactUsd:{toFixed(places:number):string;toString():string};postedUsd:{toFixed(places:number):string;toString():string}};
 /** Pools allocate cents from exact saved six-decimal amounts, also while OFF. */
 export async function advanceValuationPool(ctx:SourceContext,key:string,delta:InstanceType<typeof D>){
-  await ctx.tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('accounting:valuation-pools',0))::text`;
-  let pool=await ctx.tx.accountingValuationPool.findUnique({where:{id:key}});
+  await ctx.beforeValuationWrite();
+  if(!ctx.valuationCache.has('lock')){await ctx.tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('accounting:valuation-pools',0))::text`;ctx.valuationCache.set('lock',true);}
+  let pool=ctx.valuationCache.get(`pool:${key}`) as PoolRow|undefined??await ctx.tx.accountingValuationPool.findUnique({where:{id:key}});
   if(!pool){const initial=key==='INVENTORY'?await inventoryBefore(ctx):key==='GOODS_RECEIVED_UNBILLED'?await grniBefore(ctx):new D(0);pool=await ctx.tx.accountingValuationPool.create({data:{id:key,exactUsd:initial.toFixed(6),postedUsd:initial.toFixed(2)}});}
   const exact=new D(pool.exactUsd.toString()).plus(delta).toDecimalPlaces(6),posted=exact.toDecimalPlaces(2);
   if(key==='INVENTORY'&&exact.lt(0))throw accountingError('Captured inventory would have a negative value','ستصبح قيمة المخزون الملتقطة سالبة');
-  await ctx.tx.accountingValuationPool.update({where:{id:key},data:{exactUsd:exact.toFixed(6),postedUsd:posted.toFixed(2)}});
+  // Written once when the flush ends (writeValuationPools); a rolled-back group restores the cache.
+  ctx.valuationCache.set(`pool:${key}`,{exactUsd:new D(exact.toFixed(6)),postedUsd:new D(posted.toFixed(2)),dirty:true});
   ctx.recordValuation(`pool:${key}`,{before:{exactUsd:pool.exactUsd.toFixed(6),postedUsd:pool.postedUsd.toFixed(2)},after:{exactUsd:exact.toFixed(6),postedUsd:posted.toFixed(2)},deltaExactUsd:delta.toFixed(6),deltaUsd:posted.minus(pool.postedUsd.toString()).toFixed(2)});
   return posted.minus(pool.postedUsd.toString());
 }
@@ -51,4 +54,13 @@ export async function inventoryCents(ctx:SourceContext,productId:string,delta:In
   await ctx.tx.accountingInventoryPosition.update({where:{productId},data:{exactUsd:exact.toFixed(6),postedUsd:posted.toFixed(2)}});
   ctx.recordValuation(`product:${productId}`,{before:{exactUsd:position.exactUsd.toFixed(6),postedUsd:position.postedUsd.toFixed(2)},after:{exactUsd:exact.toFixed(6),postedUsd:posted.toFixed(2)},deltaExactUsd:delta.toFixed(6),deltaUsd:product.toFixed(2),allocationUsd:global.minus(product).toFixed(2)});
   return {product,allocation:global.minus(product)};
+}
+
+/** Persists the pool totals a capture flush advanced; called once after every source group is settled. */
+export async function writeValuationPools(ctx:SourceContext){
+  for(const [cacheKey,value] of ctx.valuationCache){
+    if(!cacheKey.startsWith('pool:')||!(value as {dirty?:boolean}).dirty)continue;
+    const pool=value as PoolRow;
+    await ctx.tx.accountingValuationPool.update({where:{id:cacheKey.slice(5)},data:{exactUsd:pool.exactUsd.toFixed(6),postedUsd:pool.postedUsd.toFixed(2)}});
+  }
 }

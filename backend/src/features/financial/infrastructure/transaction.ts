@@ -6,7 +6,7 @@ import {isSerializationConflict} from './serialization';
 export type FinancialTransactionClient = Prisma.TransactionClient;
 
 export interface TransactionRetryOptions {
-  /** Optional for bounded batch operations; existing callers keep Prisma defaults. */
+  /** Optional for bounded batch operations; otherwise FINANCIAL_TRANSACTION_TIMEOUT_MS. */
   timeoutMs?: number;
   maxRetries?: number;
   isRetryable?: (error: unknown) => boolean;
@@ -35,6 +35,8 @@ export async function retrySerializableTransaction<T>(
   throw new Error('Unreachable transaction retry state');
 }
 
+export const FINANCIAL_TRANSACTION_TIMEOUT_MS = 30_000;
+
 export async function runFinancialTransaction<T>(
   operation: (tx: FinancialTransactionClient) => Promise<T>,
   options: TransactionRetryOptions = {}
@@ -47,7 +49,10 @@ export async function runFinancialTransaction<T>(
         return result;
       }, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
+        // Accounting capture runs inside every money transaction (about 50 ms per
+        // product line at shop scale), so a 100-line purchase no longer fits
+        // Prisma's 5 s default. Callers with their own bound keep it.
+        timeout: options.timeoutMs ?? FINANCIAL_TRANSACTION_TIMEOUT_MS,
       }),
     options
   );
