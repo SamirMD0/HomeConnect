@@ -1,5 +1,5 @@
 import { legacyStockProjection } from '../../../../../shared/branch-stock-projection';
-import { projectCostVisibility } from '../../../../../shared/cost-visibility';
+import { projectCostVisibility, withoutAccountingFields } from '../../../../../shared/cost-visibility';
 import { projectCustomerAdvances } from '../../../../../shared/customer-advance-projection';
 export class RelayFailure extends Error {
   constructor(readonly status: number, readonly code?: string) { super('Cloud sync request failed'); }
@@ -19,6 +19,8 @@ export class WorkerRelay {
 
   async request(path: string, body?: unknown, raw = false, waits = 0): Promise<any> {
     if (path === '/capabilities') { this.branchStock = false; this.inventoryCost = false; this.customerAdvances = false; }
+    // The books never leave the shop PC, for any role or device.
+    body = withoutAccountingFields(body);
     body = projectCustomerAdvances(body, this.customerAdvances);
     body = projectCostVisibility(body, this.inventoryCost ? 'ADMIN' : undefined);
     const records = (body as { records?: any[] } | undefined)?.records;

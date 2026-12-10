@@ -8,7 +8,34 @@ const hiddenCostFields = new Set([
   'potentialProfit', 'inTransitValue', 'totalInventoryValue', 'estimatedSalesValue',
   'estimatedLineCount', 'missingCostProducts', 'productsWithoutCost', 'estimatedCost',
   'fxDifferenceUsd', 'fxOpeningRate', 'gainUsd', 'exchangeDifferences', 'netProfit',
+  ...accountingFieldNames(),
 ]);
+
+/** Every field the accounting layer (Phase 4) adds: ids, settings, accounts,
+ * rules, entries, lines, totals, source snapshots and revision metadata. Staff
+ * never see them, and sync never carries them for any role. */
+function accountingFieldNames(): readonly string[] {
+  return [
+    'accountingLocationCostUsd', 'accountingGroupId', 'ledgerAccountId', 'counterAccountId', 'accountSystemKey',
+    'exactInventoryUsd', 'postedUsd', 'exactUsd', 'openingEntryId', 'captureLiveAt', 'homeBranchId', 'reportCurrency', 'sourceEvent',
+    'accountingSettings', 'ledgerAccount', 'ledgerAccounts', 'postingRule', 'postingRules', 'journalEntry', 'journalEntries',
+    'journalLine', 'journalLines', 'accountingEvent', 'accountingEvents', 'accountingEventChanges', 'accountingSourceChanges',
+    'accountingSourceState', 'accountingSourceStates', 'accountingPeriod', 'accountingPeriods', 'accountingPeriodEvents',
+    'accountingValuationPool', 'accountingValuationPools', 'accountingInventoryPosition', 'accountingInventoryPositions',
+  ];
+}
+const accountingFields = new Set(accountingFieldNames());
+
+/** Removes accounting fields at every depth, whatever the role. Used at the sync
+ * boundary: the books stay on the shop PC, admin phones included. */
+export function withoutAccountingFields<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutAccountingFields) as T;
+  if (!value || typeof value !== 'object') return value;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !accountingFields.has(key))
+    .map(([key, child]) => [key, withoutAccountingFields(child)])) as T;
+}
 
 export function projectCostVisibility<T>(value: T, role?: string): T {
   if (role === 'ADMIN') return value;
