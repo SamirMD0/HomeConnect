@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { ledgerAccountId } from '../features/accounting/chart-seed';
+import {retrySerializableTransaction} from '../features/financial/infrastructure/transaction';
 
 export const accountingDbEnabled = process.env.RUN_ACCOUNTING_DB_TESTS === '1' || process.env.RUN_TREASURY_DB_TESTS === '1';
 export async function withAccountingFixture(check: (tx: Prisma.TransactionClient, f: { actorId: string; branchId: string; cashUsdId: string; cashLbpId: string }) => Promise<void>, enable = false) {
@@ -9,7 +10,7 @@ export async function withAccountingFixture(check: (tx: Prisma.TransactionClient
   const db = new PrismaClient();
   const rollback = new Error('rollback accounting fixture');
   try {
-    await db.$transaction(async tx => {
+    await retrySerializableTransaction(()=>db.$transaction(async tx => {
       const user = await tx.user.create({ data: { username: `accounting_${randomUUID()}`, password: 'unused synthetic account', fullName: 'Accounting admin', role: 'ADMIN' } });
       const branch = await tx.branch.create({ data: { code: `AC_${randomUUID()}`, name: 'Accounting fixture', createdById: user.id } });
       const cashUsd = await tx.cashBox.create({ data: { branchId: branch.id, name: 'USD', kind: 'BRANCH_CASH', currency: 'USD' } });
@@ -26,6 +27,6 @@ export async function withAccountingFixture(check: (tx: Prisma.TransactionClient
       await check(tx,{ actorId: user.id, branchId: branch.id, cashUsdId: cashUsd.id, cashLbpId: cashLbp.id });
       await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
       throw rollback;
-    }, { isolationLevel: 'Serializable', timeout: 60000 }).catch(error => { if (error !== rollback) throw error; });
+    }, { isolationLevel: 'Serializable', timeout: 60000 }).catch(error => { if (error !== rollback) throw error; }),{maxRetries:8});
   } finally { await db.$disconnect(); }
 }

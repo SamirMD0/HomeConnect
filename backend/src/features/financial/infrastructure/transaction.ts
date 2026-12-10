@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
+import { captureAccountingTransaction } from '../../accounting/capture-transaction';
+import {isSerializationConflict} from './serialization';
 
 export type FinancialTransactionClient = Prisma.TransactionClient;
 
@@ -39,7 +41,11 @@ export async function runFinancialTransaction<T>(
 ): Promise<T> {
   return retrySerializableTransaction(
     () =>
-      prisma.$transaction(operation, {
+      prisma.$transaction(async tx => {
+        const result = await operation(tx);
+        await captureAccountingTransaction(tx);
+        return result;
+      }, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
         ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
       }),
@@ -48,7 +54,7 @@ export async function runFinancialTransaction<T>(
 }
 
 export function isRetryableTransactionError(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+  return isSerializationConflict(error);
 }
 
 function defaultRetryDelayMs(attempt: number): number {

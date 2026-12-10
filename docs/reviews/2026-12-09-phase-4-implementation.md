@@ -32,4 +32,18 @@ Step 2 commit: `915cb961`. Backend type check passed with no errors.
 - Targeted engine/schema/money check: **3 files, 23 passed, 0 failed, 0 skipped**. This includes real transaction rollback of a business source on accounting failure, closed-month reversal, frozen capture mappings and a one-LBP zero-cent receipt. SQL scanner is rerun for the additional line-order migration before the checkpoint commit.
 - Backend type check passed before the final capture-conflict guard, whose types and behavior are exercised by the following checkpoint verification.
 
-Steps 4–11 remain pending. Final full-suite totals, final gate evidence and the complete commit list will be recorded here as work proceeds.
+Steps 5–11 remain pending. Final full-suite totals, final gate evidence and the complete commit list will be recorded here as work proceeds.
+
+## Step 4 — treasury capture and postings
+
+- Transaction-end capture runs after the complete financial aggregate in the same SERIALIZABLE transaction. Raw source changes receive immutable coverage; unknown monetary sources remain diagnostic while OFF and block the business write after activation. Customer and inventory adapters are completed in the following checkpoints.
+- Expense/owner movements and exchanges own their related vouchers, preventing duplicate cash or expense journals. Reversals preserve the original entry and its saved account mapping. Generic voucher reversals reclassify cash only if the actual reversal box differs.
+- Pending/rejected handovers have no journal. Confirmed handovers use the confirmation business day for accounting. Daily-close deficits create staff receivables. Shortage settlement/write-off adapters retain the original carrying value.
+- Cheque deposit position moves collect to clearing and remains through clearing; the finalized bank voucher closes clearing. Written-cheque relief uses the saved supplier payment book value and separate clearing FX. Cheque lifecycle regression tests retain the existing treasury behavior.
+- Exact capture migration converts NUMERIC fields to JSON strings before decoding, preventing precision loss beyond JavaScript's safe integer range. A database regression stores 9999999999999999.99 exactly.
+- PostgreSQL raw-query serialization/deadlock conflicts are preserved through capture/posting and recognized by the existing transaction retry handler. Red/green regression evidence: the new SQLSTATE test initially failed, then all **8 retry/idempotency tests passed**. Rollback fixtures use the same bounded retry policy.
+- Targeted checkpoint: **10 files, 59 passed, 0 failed, 0 skipped** (accounting engine/chart/money/schema/migration/capture, saved treasury sources, retry helpers, incoming and outgoing cheque regressions). A cold-start run had 58 passes and one 5-second timeout; the complete rerun used a 60-second test allowance and passed. The disposable postgres:16 container applied all migrations and was removed afterward. No database credentials were saved or printed.
+- Backend type check passed; SQL safety and the final staged diff are checked again immediately before the checkpoint commit.
+- SQL safety checkpoint: **1 file, 167 passed, 0 failed, 0 skipped**. Combined with the treasury/accounting checkpoint: **11 files, 226 passed, 0 failed, 0 skipped**.
+
+Step 5 tests have been written and run red: independent obligations and advance application correctly fail because their adapters are not yet installed. The draft-sale fixture also exposed a missing existing delivery-VAT snapshot field, which is corrected before implementation verification.

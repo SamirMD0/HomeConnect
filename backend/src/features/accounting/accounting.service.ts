@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate } from '../financial/domain/business-date';
 import { accountingError, balanceJournalLines } from './money';
 import { lockAccountingSettings, postingDate } from './periods';
+import {isSerializationConflict} from '../financial/infrastructure/serialization';
 import type { CaptureInput, JournalLineInput, PostResult, ResolvedJournalLine, StoredAccountingSnapshot } from './types';
 
 const json = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -95,9 +96,11 @@ export class AccountingService {
       }
       return {status:entries.length?'POSTED':'NO_MONETARY_EFFECT',entryIds:entries};
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code==='P2034') throw error;
+      if (isSerializationConflict(error)) throw error;
       if (error instanceof Error && 'code' in error && error.code==='ACCOUNTING_POSTING_FAILED') throw error;
-      throw accountingError('Accounting could not record this operation; nothing was saved. Ask an admin to review it','تعذّر تسجيل العملية محاسبيًا؛ لم يتم الحفظ. اطلب من المسؤول مراجعتها');
+      const failure=accountingError('Accounting could not record this operation; nothing was saved. Ask an admin to review it','تعذّر تسجيل العملية محاسبيًا؛ لم يتم الحفظ. اطلب من المسؤول مراجعتها');
+      Object.defineProperty(failure,'cause',{value:error});
+      throw failure;
     }
   }
 }

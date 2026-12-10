@@ -83,7 +83,7 @@ describe.runIf(enabled)('accounting database invariants', () => {
       expect(changes).toHaveLength(1);
       expect(changes[0].operation).toBe('INSERT');
       expect(changes[0].before).toBeNull();
-      expect(changes[0].after).toMatchObject({ id: debt.id, originalAmount: 100 });
+        expect(changes[0].after).toMatchObject({ id: debt.id, originalAmount: '100.00' });
       expect(debt.recognitionDate).toBeInstanceOf(Date);
       await refused(tx, () => tx.accountingSourceChange.delete({ where: { id: changes[0].id } }));
       expect(await tx.journalEntry.count()).toBe(0);

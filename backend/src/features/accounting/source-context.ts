@@ -1,0 +1,89 @@
+import type { AccountingSourceChange, Prisma } from '@prisma/client';
+import { getBusinessTimezone, prismaDateToBusinessDate, timestampToBusinessDate } from '../financial/domain/business-date';
+import { accountingError, AccountingDecimal as D } from './money';
+import type { JournalLineInput } from './types';
+
+export const sourceTables = ['cash_boxes','treasury_vouchers','treasury_entries','treasury_daily_closes','staff_shortages','staff_shortage_write_offs','expenses','currency_exchanges','cheques','cheque_status_changes','customer_advances','customer_advance_applications','customer_advance_refunds','payments','payment_allocations','debts','installment_plans','installments','prepaid_purchases','customer_credits','customer_credit_applications','customers','sales_orders','sales_order_items','sales_order_stock_fulfillments','sales_returns','sales_return_items','sales_return_receivable_allocations','supplier_transactions','supplier_purchase_lines','supplier_receivings','supplier_receiving_items','products','stock_movements','inventory_cost_adjustments','stock_transfers','stock_transfer_lines'] as const;
+export type SourceTable=typeof sourceTables[number];
+const readableTables:readonly string[]=[...sourceTables,'expense_categories','cash_refunds'];
+export type ReadableTable=SourceTable|'expense_categories'|'cash_refunds';
+export type StoredRow=Record<string,Prisma.JsonValue>;
+export type Phase='before'|'after';
+export const text=(row:StoredRow,key:string,fallback='')=>row[key]==null?fallback:String(row[key]);
+export const decimal=(row:StoredRow,key:string,fallback='0')=>new D(text(row,key,fallback));
+export const currency=(row:StoredRow,key='currency')=>text(row,key,'USD') as 'USD'|'LBP';
+export function savedDay(row:StoredRow,key:string,fallback:string):string {
+  const value=text(row,key);
+  if (!value) return fallback;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return timestampToBusinessDate(getBusinessTimezone(),new Date(/Z$|[+-]\d\d:\d\d$/.test(value)?value:`${value}Z`));
+}
+export function nativeUsd(amount:Prisma.Decimal|string,cur:'USD'|'LBP',rate:Prisma.Decimal|string) {
+  return new D(amount.toString()).div(cur==='USD'?'1':rate.toString()).toDecimalPlaces(2,PrismaRounding);
+}
+const PrismaRounding=D.ROUND_HALF_UP;
+export function accountingLine(accountKey:string,side:'DEBIT'|'CREDIT',usd:Prisma.Decimal|string,native:Prisma.Decimal|string,cur:'USD'|'LBP',rate:Prisma.Decimal|string,branchId:string,description:string,dimensions:Partial<JournalLineInput>={}):JournalLineInput[] {
+  const amount=new D(native.toString());
+  if (amount.eq(0)) return [];
+  if (amount.lt(0)) throw accountingError('Stored accounting amounts need review','تحتاج المبالغ المحاسبية المحفوظة إلى مراجعة');
+  return [{accountKey,side,amountUsd:new D(usd.toString()).toFixed(2),nativeAmount:amount.toFixed(cur==='LBP'?0:2),currency:cur,exchangeRate:new D(rate.toString()).toFixed(6),branchId,description,...dimensions}];
+}
+export function withSettlementFx(lines:JournalLineInput[],branchId:string,description='Exchange difference / فرق صرف'):JournalLineInput[] {
+  const net=lines.reduce((sum,line)=>sum.plus(new D(line.amountUsd).mul(line.side==='DEBIT'?1:-1)),new D(0));
+  if (net.eq(0)) return lines;
+  return [...lines,...accountingLine(net.gt(0)?'FX_GAIN':'FX_LOSS',net.gt(0)?'CREDIT':'DEBIT',net.abs(),net.abs(),'USD','1',branchId,description)];
+}
+
+/** Reconstructs the transaction's first-before and final-after aggregate, never intermediate rows. */
+export class SourceContext {
+  readonly groups=new Map<string,AccountingSourceChange[]>();
+  private rows=new Map<string,Promise<StoredRow|null>>();
+  private evidenceKeys=new Set<string>();
+  constructor(readonly tx:Prisma.TransactionClient,readonly changes:AccountingSourceChange[]) {
+    for(const change of changes){const key=`${change.sourceType}:${change.sourceId}`;const rows=this.groups.get(key)??[];rows.push(change);this.groups.set(key,rows);}
+  }
+  changesFor(table:SourceTable,id:string){return this.groups.get(`${table}:${id}`)??[];}
+  ids(table:SourceTable){return [...this.groups.keys()].filter(key=>key.startsWith(`${table}:`)).map(key=>key.slice(table.length+1));}
+  async get(table:ReadableTable,id:string,phase:Phase='after'):Promise<StoredRow|null> {
+    if(!readableTables.includes(table))throw accountingError('Unrecognized accounting source','مصدر محاسبي غير معروف');
+    const key=`${phase}:${table}:${id}`;
+    this.evidenceKeys.add(key);
+    if(!this.rows.has(key))this.rows.set(key,(async()=>{
+      const changes=this.groups.get(`${table}:${id}`)??[];
+      if(changes.length)return (phase==='before'?changes[0].before:changes.at(-1)!.after) as StoredRow|null;
+      const result=await this.tx.$queryRawUnsafe<Array<{row:StoredRow}>>(`SELECT accounting_decimal_snapshot(to_jsonb(t),$2::regclass) AS row FROM "${table}" t WHERE id=$1::uuid`,id,table);
+      return result[0]?.row??null;
+    })());
+    return this.rows.get(key)!;
+  }
+  async list(table:SourceTable,column:string,id:string,phase:Phase='after'):Promise<StoredRow[]> {
+    if(!/^[a-zA-Z][a-zA-Z0-9]*$/.test(column) || !sourceTables.includes(table))throw accountingError('Invalid accounting source relation','علاقة مصدر محاسبي غير صالحة');
+    const found=await this.tx.$queryRawUnsafe<Array<{id:string}>>(`SELECT id FROM "${table}" WHERE "${column}"=$1::${column==='sourceId'?'text':'uuid'}`,id);
+    const ids=new Set(found.map(row=>row.id));
+    for(const changedId of this.ids(table)){
+      const group=this.changesFor(table,changedId);
+      if(group.some(change=>text((change.before??{}) as StoredRow,column)===id||text((change.after??{}) as StoredRow,column)===id))ids.add(changedId);
+    }
+    const rows=await Promise.all([...ids].map(rowId=>this.get(table,rowId,phase)));
+    return rows.filter((row):row is StoredRow=>Boolean(row)&&text(row!,column)===id);
+  }
+  date(table:SourceTable,id:string):string {return prismaDateToBusinessDate(this.changesFor(table,id).at(-1)!.businessDate);}
+  beginEvidence(){this.evidenceKeys.clear();}
+  async evidence(){return Object.fromEntries(await Promise.all([...this.evidenceKeys].sort().map(async key=>[key,await this.rows.get(key)])));}
+  async actor(...rows:Array<StoredRow|null|undefined>):Promise<string> {
+    for(const row of rows)if(row)for(const field of ['voidedById','removedById','reversedById','confirmedById','rejectedById','cancelledById','updatedById','closedById','appliedById','refundedById','processedById','createdById','receivedById','sentById','userId','createdBy']){
+      const id=text(row,field);if(/^[a-f\d-]{36}$/i.test(id))return id;
+    }
+    const actor=await this.tx.user.findFirst({where:{role:'ADMIN',isActive:true,deletedAt:null},orderBy:{createdAt:'asc'},select:{id:true}});
+    if(!actor)throw accountingError('An admin must review this accounting source','يجب أن يراجع مسؤول هذا المصدر المحاسبي');
+    return actor.id;
+  }
+}
+
+export async function cashLine(ctx:SourceContext,boxId:string,side:'DEBIT'|'CREDIT',usd:Prisma.Decimal|string,amount:Prisma.Decimal|string,rate:Prisma.Decimal|string,phase:Phase='after',holding:'COLLECT'|'CLEARING'='COLLECT',dimensions:Partial<JournalLineInput>={}):Promise<JournalLineInput[]> {
+  const box=await ctx.get('cash_boxes',boxId,phase)??await ctx.get('cash_boxes',boxId,'before');
+  if(!box)throw accountingError('The accounting cash box is missing','الصندوق المحاسبي مفقود');
+  const cur=currency(box);
+  const accountKey=text(box,'kind')==='BANK'?`BANK_${cur}`:text(box,'kind')==='CHEQUE_WALLET'?(holding==='CLEARING'?'CHEQUES_IN_CLEARING':`CHEQUES_TO_COLLECT_${cur}`):`CASH_ON_HAND_${cur}`;
+  return accountingLine(accountKey,side,usd,amount,cur,rate,text(box,'branchId'),'Cash movement / حركة صندوق',{...dimensions,cashBoxId:boxId});
+}
