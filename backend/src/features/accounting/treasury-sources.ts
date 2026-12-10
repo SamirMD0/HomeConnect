@@ -1,12 +1,12 @@
-import type { JournalLineInput, StoredAccountingSnapshot } from './types';
+import type { JournalLineInput } from './types';
 import { accountingLine as line, cashLine, currency, decimal as dec, nativeUsd, SourceContext, text, type Phase, type StoredRow } from './source-context';
 import { AccountingDecimal as D, accountingError } from './money';
 
-export async function paymentReceiptLines(ctx:SourceContext,payment:StoredRow,voucher:StoredRow,phase:Phase):Promise<JournalLineInput[]> {
-  const branch=text(voucher,'branchId'), cur=currency(payment), rate=dec(payment,'exchangeRate','1');
+export async function paymentReceiptLines(ctx:SourceContext,payment:StoredRow,voucher:StoredRow,phase:Phase,receiptLeg?:JournalLineInput[]):Promise<JournalLineInput[]> {
+  const branch=text(payment,'branchId'), cur=currency(payment), rate=dec(payment,'exchangeRate','1');
   const cheque=(await ctx.list('cheques','paymentId',text(payment,'id'),phase))[0];
   const dimensions={customerId:text(payment,'customerId')||null,chequeId:cheque?text(cheque,'id'):null};
-  const result=await cashLine(ctx,text(voucher,'toBoxId'),'DEBIT',dec(voucher,'baseUsd'),dec(voucher,'amount'),dec(voucher,'exchangeRate','1'),phase,'COLLECT',dimensions);
+  const result=receiptLeg??await cashLine(ctx,text(voucher,'toBoxId'),'DEBIT',dec(voucher,'baseUsd'),dec(voucher,'amount'),dec(voucher,'exchangeRate','1'),phase,'COLLECT',dimensions);
   if(text(payment,'salesOrderId')){
     const sale=await ctx.get('sales_orders',text(payment,'salesOrderId'),phase);
     const key=sale&&text(sale,'fulfillmentStatus')!=='DRAFT'?'CUSTOMER_RECEIVABLE':'CUSTOMER_ADVANCES';
@@ -29,7 +29,7 @@ export async function paymentReceiptLines(ctx:SourceContext,payment:StoredRow,vo
   const held=dec(payment,'totalAmount').minus(allocated);
   if(held.lt(0))throw accountingError('Payment allocations exceed their stored receipt','توزيعات الدفعة تتجاوز قيمة القبض المحفوظة');
   result.push(...line('CUSTOMER_ADVANCES','CREDIT',nativeUsd(held,cur,rate),held,cur,rate,branch,'Advance held / سلفة محتفظ بها',dimensions));
-  return settlementFx(result,branch);
+  return receiptLeg?result:settlementFx(result,branch);
 }
 
 function settlementFx(lines:JournalLineInput[],branch:string):JournalLineInput[]{
@@ -56,9 +56,8 @@ export async function voucherPosition(ctx:SourceContext,row:StoredRow|null,phase
   if(text(row,'status')==='REVERSED')return [];
   if(type==='REVERSAL'){
     const originalId=text(row,'reversesVoucherId');
-    const stored=await ctx.tx.accountingSourceState.findUnique({where:{sourceType_sourceId:{sourceType:'TREASURY_VOUCHER',sourceId:originalId}}});
     const original=await ctx.get('treasury_vouchers',originalId,'before')??await ctx.get('treasury_vouchers',originalId,'after');
-    const originalLines=(stored?.snapshot as unknown as {lines:StoredAccountingSnapshot['lines']}|undefined)?.lines??await voucherPosition(ctx,original?{...original,status:'POSTED'}:null,'before');
+    const originalLines=await ctx.priorPosition('TREASURY_VOUCHER',originalId)??await voucherPosition(ctx,original?{...original,status:'POSTED'}:null,'before');
     const reversed:JournalLineInput[]=[];
     for(const item of originalLines){
       const side=item.side==='DEBIT'?'CREDIT':'DEBIT';
@@ -91,6 +90,13 @@ export async function voucherPosition(ctx:SourceContext,row:StoredRow|null,phase
     const shortage=await ctx.get('staff_shortages',sourceId,phase);if(!shortage)throw accountingError('The shortage source is missing','مصدر العجز مفقود');
     const book=await shortageValue(ctx,shortage,phase);
     return settlementFx([...await cashLine(ctx,text(row,'toBoxId'),'DEBIT',usd,amount,rate,phase),...line('STAFF_RECEIVABLE','CREDIT',book.usd,amount,cur,book.rate,branch,'Staff repayment / تسديد عجز موظف',{staffUserId:text(shortage,'userId')})],branch);
+  }
+  if(source==='CUSTOMER_ADVANCE_REFUND'){
+    const refund=await ctx.get('customer_advance_refunds',sourceId,phase);
+    const advance=refund?await ctx.get('customer_advances',text(refund,'advanceId'),phase):null;
+    if(!advance)throw accountingError('The refunded advance is missing','السلفة المستردة مفقودة');
+    const bookRate=dec(advance,'exchangeRate','1'),dims={customerId:text(advance,'customerId')};
+    return settlementFx([...line('CUSTOMER_ADVANCES','DEBIT',nativeUsd(amount,currency(advance),bookRate),amount,currency(advance),bookRate,branch,'Advance refunded / رد سلفة العميل',dims),...await cashLine(ctx,text(row,'fromBoxId'),'CREDIT',usd,amount,rate,phase,'COLLECT',dims)],branch);
   }
   if(source==='CUSTOMER_REFUND'||source==='RETURN_REVERSAL'){
     const refund=source==='CUSTOMER_REFUND'?await ctx.get('cash_refunds',sourceId,phase):null;

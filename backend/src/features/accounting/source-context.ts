@@ -39,11 +39,13 @@ export class SourceContext {
   readonly groups=new Map<string,AccountingSourceChange[]>();
   private rows=new Map<string,Promise<StoredRow|null>>();
   private evidenceKeys=new Set<string>();
+  private sourceStates=new Map<string,Promise<JournalLineInput[]|null>>();
+  private audits?:Promise<Array<{id:string;actorId:string;source:string;record:StoredRow}>>;
   constructor(readonly tx:Prisma.TransactionClient,readonly changes:AccountingSourceChange[]) {
     for(const change of changes){const key=`${change.sourceType}:${change.sourceId}`;const rows=this.groups.get(key)??[];rows.push(change);this.groups.set(key,rows);}
   }
   changesFor(table:SourceTable,id:string){return this.groups.get(`${table}:${id}`)??[];}
-  ids(table:SourceTable){return [...this.groups.keys()].filter(key=>key.startsWith(`${table}:`)).map(key=>key.slice(table.length+1));}
+  ids(table:ReadableTable){return [...this.groups.keys()].filter(key=>key.startsWith(`${table}:`)).map(key=>key.slice(table.length+1));}
   async get(table:ReadableTable,id:string,phase:Phase='after'):Promise<StoredRow|null> {
     if(!readableTables.includes(table))throw accountingError('Unrecognized accounting source','مصدر محاسبي غير معروف');
     const key=`${phase}:${table}:${id}`;
@@ -56,21 +58,48 @@ export class SourceContext {
     })());
     return this.rows.get(key)!;
   }
-  async list(table:SourceTable,column:string,id:string,phase:Phase='after'):Promise<StoredRow[]> {
-    if(!/^[a-zA-Z][a-zA-Z0-9]*$/.test(column) || !sourceTables.includes(table))throw accountingError('Invalid accounting source relation','علاقة مصدر محاسبي غير صالحة');
+  async list(table:ReadableTable,column:string,id:string,phase:Phase='after'):Promise<StoredRow[]> {
+    if(!/^[a-zA-Z][a-zA-Z0-9]*$/.test(column) || !readableTables.includes(table))throw accountingError('Invalid accounting source relation','علاقة مصدر محاسبي غير صالحة');
     const found=await this.tx.$queryRawUnsafe<Array<{id:string}>>(`SELECT id FROM "${table}" WHERE "${column}"=$1::${column==='sourceId'?'text':'uuid'}`,id);
     const ids=new Set(found.map(row=>row.id));
     for(const changedId of this.ids(table)){
-      const group=this.changesFor(table,changedId);
+      const group=this.groups.get(`${table}:${changedId}`)??[];
       if(group.some(change=>text((change.before??{}) as StoredRow,column)===id||text((change.after??{}) as StoredRow,column)===id))ids.add(changedId);
     }
     const rows=await Promise.all([...ids].map(rowId=>this.get(table,rowId,phase)));
     return rows.filter((row):row is StoredRow=>Boolean(row)&&text(row!,column)===id);
   }
   date(table:SourceTable,id:string):string {return prismaDateToBusinessDate(this.changesFor(table,id).at(-1)!.businessDate);}
+  async primeSourceStates(targets:Array<{type:string;id:string}>){
+    const rows=await this.tx.accountingSourceState.findMany({where:{OR:targets.map(target=>({sourceType:target.type,sourceId:target.id}))}});
+    for(const target of targets){const state=rows.find(row=>row.sourceType===target.type&&row.sourceId===target.id);this.sourceStates.set(`${target.type}:${target.id}`,Promise.resolve(state?(state.snapshot as unknown as {lines:JournalLineInput[]}).lines:null));}
+  }
+  priorPosition(type:string,id:string):Promise<JournalLineInput[]|null>{
+    const key=`${type}:${id}`;
+    if(!this.sourceStates.has(key))this.sourceStates.set(key,this.tx.accountingSourceState.findUnique({where:{sourceType_sourceId:{sourceType:type,sourceId:id}}}).then(state=>state?(state.snapshot as unknown as {lines:JournalLineInput[]}).lines:null));
+    return this.sourceStates.get(key)!;
+  }
+  async isMergeCancellation(id:string):Promise<boolean>{
+    return (await this.auditRecords()).some(row=>{
+      const details=row.record.details as StoredRow|undefined;
+      return text(row.record,'action')==='CUSTOMER_MERGED'&&Array.isArray(details?.cancelledDebtIds)&&details.cancelledDebtIds.includes(id);
+    });
+  }
+  private auditRecords(){
+    this.audits??=this.tx.$queryRaw<Array<{id:string;actorId:string;source:string;record:StoredRow}>>`
+      SELECT id::text,"userId"::text AS "actorId",'activity_logs' AS source,to_jsonb(a) AS record,"createdAt" AS at
+      FROM activity_logs a WHERE xmin::text=(txid_current()%4294967296)::text AND "createdAt">=(transaction_timestamp() AT TIME ZONE 'UTC')-interval '5 seconds'
+      UNION ALL
+      SELECT id::text,"correctedById"::text,'financial_correction_audits',to_jsonb(a),"correctedAt"
+      FROM financial_correction_audits a WHERE xmin::text=(txid_current()%4294967296)::text AND "correctedAt">=(transaction_timestamp() AT TIME ZONE 'UTC')-interval '5 seconds'
+      ORDER BY at DESC,id DESC`;
+    return this.audits;
+  }
   beginEvidence(){this.evidenceKeys.clear();}
-  async evidence(){return Object.fromEntries(await Promise.all([...this.evidenceKeys].sort().map(async key=>[key,await this.rows.get(key)])));}
+  async evidence(){return {...Object.fromEntries(await Promise.all([...this.evidenceKeys].sort().map(async key=>[key,await this.rows.get(key)]))),actorAudits:this.audits?await this.audits:[]};}
   async actor(...rows:Array<StoredRow|null|undefined>):Promise<string> {
+    const recorded=(await this.auditRecords())[0];
+    if(recorded)return recorded.actorId;
     for(const row of rows)if(row)for(const field of ['voidedById','removedById','reversedById','confirmedById','rejectedById','cancelledById','updatedById','closedById','appliedById','refundedById','processedById','createdById','receivedById','sentById','userId','createdBy']){
       const id=text(row,field);if(/^[a-f\d-]{36}$/i.test(id))return id;
     }

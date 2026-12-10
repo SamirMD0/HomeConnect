@@ -32,6 +32,9 @@ export async function writeJournalEntry(tx: Prisma.TransactionClient, input: {
   const balanced=balanceJournalLines(input.lines,input.kind!=='MANUAL');
   if (balanced.length<2) throw accountingError('A journal needs at least two native lines','يحتاج القيد إلى طرفين على الأقل بالعملة الأصلية');
   const lines=await resolveJournalLines(tx,balanced);
+  // Some business commands validate their deferred branch links immediately.
+  // The journal header and its nested lines still need one atomic insertion.
+  await tx.$executeRawUnsafe('SET CONSTRAINTS journal_entries_balanced, journal_lines_balanced DEFERRED');
   const year=input.entryDate.getUTCFullYear();
   const sequence=await tx.journalSequence.upsert({ where:{year},create:{year,lastNumber:1},update:{lastNumber:{increment:1}} });
   const {lines:unused,...header}=input; void unused;

@@ -1,16 +1,33 @@
 import type { AccountingSourceChange, Prisma } from '@prisma/client';
-import { prismaDateToBusinessDate } from '../financial/domain/business-date';
+import {todayInBusinessTimezone} from '../financial/domain/business-date';
 import { AccountingService } from './accounting.service';
 import { accountingError, AccountingDecimal as D } from './money';
 import { SourceContext, savedDay, text, type SourceTable, type StoredRow } from './source-context';
 import { chequeHoldingPosition, exchangePosition, expensePosition, shortageWriteOffPosition, voucherPosition } from './treasury-sources';
 import type { JournalLineInput } from './types';
 import {isSerializationConflict} from '../financial/infrastructure/serialization';
+import {advanceApplicationPosition,independentObligationPosition,salePosition,prepaidPosition,importPaymentPosition,returnPosition,creditApplicationPosition} from './customer-sources';
 
 type Owner={table:SourceTable;id:string;type:string};
+async function returnOwner(ctx:SourceContext,id:string):Promise<Owner>{
+  const row=await ctx.get('sales_returns',id)??await ctx.get('sales_returns',id,'before');
+  return {table:'sales_returns',id:row&&text(row,'reversesReturnId')?text(row,'reversesReturnId'):id,type:'SALE_RETURN'};
+}
+async function paymentOwner(ctx:SourceContext,id:string):Promise<Owner>{
+  const payment=await ctx.get('payments',id)??await ctx.get('payments',id,'before');
+  const vouchers=await ctx.list('treasury_vouchers','sourceId',id);
+  const receipt=vouchers.filter(row=>text(row,'type')==='RECEIPT').sort((a,b)=>Number(text(b,'sourceRevision'))-Number(text(a,'sourceRevision')))[0];
+  if(receipt)return {table:'treasury_vouchers',id:text(receipt,'id'),type:'TREASURY_VOUCHER'};
+  return {table:'payments',id,type:payment&&text(payment,'treasuryExcludedReason')==='CUSTOMER_IMPORT'?'IMPORT_PAYMENT':'MISSING_PAYMENT'};
+}
 async function voucherOwner(ctx:SourceContext,id:string):Promise<Owner>{
   const row=await ctx.get('treasury_vouchers',id)??await ctx.get('treasury_vouchers',id,'before');
   if(row&&['EXPENSE','CURRENCY_EXCHANGE'].includes(text(row,'sourceType')))return {table:text(row,'sourceType')==='EXPENSE'?'expenses':'currency_exchanges',id:text(row,'sourceId'),type:text(row,'sourceType')};
+  if(row&&text(row,'sourceType')==='CUSTOMER_REFUND'){
+    const refund=await ctx.get('cash_refunds',text(row,'sourceId'))??await ctx.get('cash_refunds',text(row,'sourceId'),'before');
+    if(refund)return returnOwner(ctx,text(refund,'salesReturnId'));
+  }
+  if(row&&text(row,'sourceType')==='RETURN_REVERSAL')return returnOwner(ctx,text(row,'sourceId'));
   return {table:'treasury_vouchers',id,type:'TREASURY_VOUCHER'};
 }
 async function owner(ctx:SourceContext,change:AccountingSourceChange):Promise<Owner>{
@@ -22,10 +39,33 @@ async function owner(ctx:SourceContext,change:AccountingSourceChange):Promise<Ow
   if(table==='cheque_status_changes')return {table:'cheques',id:text(row,'chequeId'),type:'CHEQUE_HOLDING'};
   if(table==='cheques')return {table,id,type:'CHEQUE_HOLDING'};
   if(table==='staff_shortage_write_offs')return {table,id,type:'SHORTAGE_WRITE_OFF'};
+  if(table==='payments')return paymentOwner(ctx,id);
+  if(table==='payment_allocations')return paymentOwner(ctx,text(row,'paymentId'));
+  if(table==='sales_orders')return {table,id,type:'SALE'};
+  if(table==='sales_order_items')return {table:'sales_orders',id:text(row,'salesOrderId'),type:'SALE'};
+  if(table==='debts')return {table,id,type:'DEBT'};
+  if(table==='installment_plans')return {table,id,type:'PLAN'};
+  if(table==='customer_advance_applications')return {table,id,type:'ADVANCE_APPLICATION'};
+  if(table==='prepaid_purchases')return {table,id,type:'PREPAID'};
+  if(table==='sales_returns')return returnOwner(ctx,id);
+  if(table==='sales_return_receivable_allocations'||table==='customer_credits')return returnOwner(ctx,text(row,'salesReturnId'));
+  if(table==='customer_credit_applications')return {table,id,type:'CREDIT_APPLICATION'};
+  if(table==='staff_shortages'&&text(row,'source')==='UNRECOVERED_REFUND')return returnOwner(ctx,text(row,'sourceId'));
+  if(table==='customer_advance_refunds'){
+    const voucher=(await ctx.list('treasury_vouchers','sourceId',id)).find(item=>text(item,'sourceType')==='CUSTOMER_ADVANCE_REFUND');
+    if(voucher)return voucherOwner(ctx,text(voucher,'id'));
+  }
   return {table,id,type:table.toUpperCase()};
 }
 
 async function position(ctx:SourceContext,target:Owner,phase:'before'|'after'):Promise<JournalLineInput[]>{
+  const prior=await ctx.priorPosition(target.type,target.id);
+  if(prior&&phase==='before')return prior;
+  if(prior&&phase==='after'&&target.type==='TREASURY_VOUCHER'&&!ctx.changesFor(target.table,target.id).length){
+    const voucher=await ctx.get('treasury_vouchers',target.id);
+    const payment=voucher&&text(voucher,'sourceType')==='CUSTOMER_PAYMENT'?await ctx.get('payments',text(voucher,'sourceId')):null;
+    return payment?prior.map(item=>partyControlKeys.has(item.accountKey??'')?{...item,branchId:text(payment,'branchId'),customerId:text(payment,'customerId')||null}:item):prior;
+  }
   const row=await ctx.get(target.table,target.id,phase);
   switch(target.type){
     case 'EXPENSE':return expensePosition(ctx,row,phase);
@@ -33,10 +73,61 @@ async function position(ctx:SourceContext,target:Owner,phase:'before'|'after'):P
     case 'TREASURY_VOUCHER':return voucherPosition(ctx,row,phase);
     case 'CHEQUE_HOLDING':return chequeHoldingPosition(ctx,row,phase);
     case 'SHORTAGE_WRITE_OFF':return shortageWriteOffPosition(ctx,row,phase);
+    case 'SALE':return salePosition(ctx,row,phase);
+    case 'DEBT':return independentObligationPosition(ctx,'debts',row,phase);
+    case 'PLAN':return independentObligationPosition(ctx,'installment_plans',row,phase);
+    case 'ADVANCE_APPLICATION':return advanceApplicationPosition(ctx,row,phase);
+    case 'PREPAID':return prepaidPosition(ctx,row,phase);
+    case 'IMPORT_PAYMENT':return importPaymentPosition(ctx,row,phase);
+    case 'SALE_RETURN':return returnPosition(ctx,row,phase);
+    case 'CREDIT_APPLICATION':return creditApplicationPosition(ctx,row,phase);
     default:return [];
   }
 }
-const passiveTables=new Set(['cash_boxes','treasury_daily_closes','staff_shortages','cheque_status_changes','customers','installments','sales_order_items','sales_return_items','sales_return_receivable_allocations','supplier_purchase_lines','supplier_receiving_items','stock_transfer_lines']);
+const passiveTables=new Set(['cash_boxes','treasury_daily_closes','staff_shortages','cheque_status_changes','customers','installments','sales_order_items','sales_return_items','sales_return_receivable_allocations','supplier_purchase_lines','supplier_receiving_items','stock_transfer_lines','customer_advances']);
+const supportedTypes=new Set(['EXPENSE','CURRENCY_EXCHANGE','TREASURY_VOUCHER','CHEQUE_HOLDING','SHORTAGE_WRITE_OFF','SALE','DEBT','PLAN','ADVANCE_APPLICATION','PREPAID','IMPORT_PAYMENT','SALE_RETURN','CREDIT_APPLICATION']);
+const partyControlKeys=new Set(['CUSTOMER_RECEIVABLE','CUSTOMER_ADVANCES','STORE_CREDIT_LIABILITY']);
+function preserveHistoricalDimensions(lines:JournalLineInput[],prior:JournalLineInput[]|null):JournalLineInput[]{
+  if(!prior)return lines;
+  return lines.map(item=>{
+    if(partyControlKeys.has(item.accountKey??'')||!item.cashBoxId&&!['SALES_REVENUE','SERVICE_REVENUE','OWNER_CAPITAL','OWNER_CURRENT'].includes(item.accountKey??''))return item;
+    const old=prior.find(saved=>saved.accountKey===item.accountKey&&saved.cashBoxId===item.cashBoxId&&saved.productId===item.productId&&saved.side===item.side);
+    return old?{...item,branchId:old.branchId,customerId:old.customerId,supplierId:old.supplierId}:item;
+  });
+}
+
+async function dependentOwners(ctx:SourceContext,change:AccountingSourceChange):Promise<Owner[]>{
+  const rows=[change.before,change.after].filter(Boolean) as StoredRow[];
+  const debtIds=new Set<string>();
+  if(change.sourceType==='debts')debtIds.add(change.sourceId);
+  if(change.sourceType==='payment_allocations')for(const row of rows)if(text(row,'debtId'))debtIds.add(text(row,'debtId'));
+  const targets=new Map<string,Owner>();
+  for(const id of debtIds)for(const phase of ['before','after'] as const)for(const column of ['debtId','remainderDebtId']){
+    for(const prepaid of await ctx.list('prepaid_purchases',column,id,phase))targets.set(text(prepaid,'id'),{table:'prepaid_purchases',id:text(prepaid,'id'),type:'PREPAID'});
+  }
+  return [...targets.values()];
+}
+
+function eventBusinessDate(ctx:SourceContext,target:Owner,group:AccountingSourceChange[],after:StoredRow|null,before:StoredRow|null):string{
+  let date=todayInBusinessTimezone();
+  const initial=ctx.changesFor(target.table,target.id).some(change=>change.operation==='INSERT');
+  if(initial&&after){
+    const key=target.type==='SALE'?'orderDate':['DEBT','PLAN'].includes(target.type)?'recognitionDate':target.type==='IMPORT_PAYMENT'?'paymentDate':target.type==='SALE_RETURN'?'returnDate':target.type==='CREDIT_APPLICATION'?'appliedAt':'businessDate';
+    date=savedDay(after,key,date);
+  }
+  if(after){
+    for(const field of ['reversedAt','voidedAt','cancelledAt','confirmedAt','rejectedAt','deliveredAt'])if(after[field]&&after[field]!==before?.[field])date=savedDay(after,field,date);
+  }
+  if(target.type==='CHEQUE_HOLDING'){
+    const history=[...group].reverse().find(change=>change.sourceType==='cheque_status_changes'&&change.after);
+    if(history)date=savedDay(history.after as StoredRow,'businessDate',date);
+  }
+  if(target.type==='SALE_RETURN'){
+    const reversal=[...group].reverse().map(change=>change.after as StoredRow|null).find(row=>row&&text(row,'reversesReturnId')===target.id);
+    if(reversal)date=savedDay(reversal,'returnDate',date);
+  }
+  return date;
+}
 
 /** Flush only after the caller's complete business aggregate, in its SERIALIZABLE transaction. */
 export async function captureAccountingTransaction(tx:Prisma.TransactionClient){
@@ -44,28 +135,31 @@ export async function captureAccountingTransaction(tx:Prisma.TransactionClient){
   const changes=await tx.accountingSourceChange.findMany({where:{transactionId,coveredBy:null},orderBy:{ordinal:'asc'}});
   if(!changes.length)return;
   const ctx=new SourceContext(tx,changes),groups=new Map<string,{target:Owner;changes:AccountingSourceChange[]}>();
-  for(const change of changes){const target=await owner(ctx,change),key=`${target.type}:${target.id}`,group=groups.get(key)??{target,changes:[]};group.changes.push(change);groups.set(key,group);}
+  for(const change of changes){
+    const targets=[await owner(ctx,change),...await dependentOwners(ctx,change)];
+    for(const target of targets){const key=`${target.type}:${target.id}`,group=groups.get(key)??{target,changes:[]};if(!group.changes.some(row=>row.id===change.id))group.changes.push(change);groups.set(key,group);}
+  }
+  await ctx.primeSourceStates([...groups.values()].map(group=>group.target));
   for(const {target,changes:group} of groups.values()){
     ctx.beginEvidence();
     const after=await ctx.get(target.table,target.id),before=await ctx.get(target.table,target.id,'before');
     let lines:JournalLineInput[]=[],beforeLines:JournalLineInput[]=[],diagnostics:string[]=[];
     try{
-      beforeLines=await position(ctx,target,'before');lines=await position(ctx,target,'after');
+      beforeLines=await position(ctx,target,'before');lines=preserveHistoricalDimensions(await position(ctx,target,'after'),await ctx.priorPosition(target.type,target.id));
       if(target.table==='cash_boxes'){
         const delta=new D(text(after??{},'balance','0')).minus(text(before??{},'balance','0'));
         const entries=changes.filter(change=>change.sourceType==='treasury_entries'&&text((change.after??change.before) as StoredRow,'boxId')===target.id);
         const movement=entries.reduce((sum,change)=>{const row=change.after as StoredRow|null;return row?sum.plus(text(row,'amount')):sum;},new D(0));
         if(!delta.eq(movement))diagnostics.push('Cash balance change has no matching treasury entries / تغير رصيد الصندوق دون حركات خزينة مطابقة');
-      }else if(!['EXPENSE','CURRENCY_EXCHANGE','TREASURY_VOUCHER','CHEQUE_HOLDING','SHORTAGE_WRITE_OFF'].includes(target.type)&&!passiveTables.has(target.table)){
+      }else if(!supportedTypes.has(target.type)&&!passiveTables.has(target.table)){
         diagnostics.push(`Source adapter required / يلزم ربط المصدر: ${target.table}`);
       }
     }catch(error){if(isSerializationConflict(error))throw error;diagnostics=[error instanceof Error?error.message:'Invalid stored source / مصدر محفوظ غير صالح'];}
     const last=group.at(-1)!;
-    let fallback=prismaDateToBusinessDate(last.businessDate);
-    for(const field of ['reversedAt','voidedAt','cancelledAt','confirmedAt','rejectedAt'])if(after&&after[field]&&after[field]!==before?.[field])fallback=savedDay(after,field,fallback);
-    const businessDate=target.type==='TREASURY_VOUCHER'&&after&&text(after,'type')==='TRANSFER'&&text(after,'status')==='POSTED'?savedDay(after,'confirmedAt',fallback):fallback;
-    const event=await AccountingService.capture(tx,{sourceType:target.type,sourceId:target.id,sourceEvent:'POSITION',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,createdById:await ctx.actor(after,before),memo:`${target.type} / حركة محاسبية`,lines,beforeLines,diagnostics,sourceSnapshot:{records:await ctx.evidence(),changes:JSON.parse(JSON.stringify(group,(_,value)=>typeof value==='bigint'?value.toString():value))} as Prisma.InputJsonValue});
-    await tx.accountingEventChange.createMany({data:group.map(change=>({changeId:change.id,eventId:event.id}))});
+    const businessDate=eventBusinessDate(ctx,target,group,after,before);
+    const kind=target.type==='IMPORT_PAYMENT'||after&&text(after,'sourceCustomerImportId')||lines.some(item=>item.description==='Duplicate balance removed / إزالة رصيد مكرر')?'OPENING_CORRECTION':'AUTO';
+    const event=await AccountingService.capture(tx,{sourceType:target.type,sourceId:target.id,sourceEvent:'POSITION',captureKey:`${last.transactionId}:${last.ordinal}`,businessDate,kind,createdById:await ctx.actor(...[...group].reverse().flatMap(change=>[change.after as StoredRow|null,change.before as StoredRow|null]),after,before),memo:`${target.type} / حركة محاسبية`,lines,beforeLines,diagnostics,sourceSnapshot:{records:await ctx.evidence(),changes:JSON.parse(JSON.stringify(group,(_,value)=>typeof value==='bigint'?value.toString():value))} as Prisma.InputJsonValue});
+    await tx.accountingEventChange.createMany({data:group.map(change=>({changeId:change.id,eventId:event.id})),skipDuplicates:true});
     if(diagnostics.length){const settings=await tx.accountingSettings.findUniqueOrThrow({where:{id:1}});if(settings.openingEntryId)throw accountingError(`The stored accounting source needs admin review; nothing was saved (${target.type})`,`يحتاج المصدر المحاسبي المحفوظ إلى مراجعة المسؤول؛ لم يتم الحفظ`,{diagnostics});}
     await AccountingService.post(tx,event);
   }

@@ -32,7 +32,7 @@ Step 2 commit: `915cb961`. Backend type check passed with no errors.
 - Targeted engine/schema/money check: **3 files, 23 passed, 0 failed, 0 skipped**. This includes real transaction rollback of a business source on accounting failure, closed-month reversal, frozen capture mappings and a one-LBP zero-cent receipt. SQL scanner is rerun for the additional line-order migration before the checkpoint commit.
 - Backend type check passed before the final capture-conflict guard, whose types and behavior are exercised by the following checkpoint verification.
 
-Steps 5–11 remain pending. Final full-suite totals, final gate evidence and the complete commit list will be recorded here as work proceeds.
+Steps 6–11 remain pending. Final full-suite totals, final gate evidence and the complete commit list will be recorded here as work proceeds.
 
 ## Step 4 — treasury capture and postings
 
@@ -47,3 +47,18 @@ Steps 5–11 remain pending. Final full-suite totals, final gate evidence and th
 - SQL safety checkpoint: **1 file, 167 passed, 0 failed, 0 skipped**. Combined with the treasury/accounting checkpoint: **11 files, 226 passed, 0 failed, 0 skipped**.
 
 Step 5 tests have been written and run red: independent obligations and advance application correctly fail because their adapters are not yet installed. The draft-sale fixture also exposed a missing existing delivery-VAT snapshot field, which is corrected before implementation verification.
+
+Step 4 commit: `2d0404f6`.
+
+## Step 5 — customer ownership and corrections
+
+- A confirmed sale owns the full goods and separately saved delivery revenue. Draft receipts remain advances; confirmation releases them without recognizing linked debt/plan revenue again. Independent debts and whole plans use their saved recognition date, not maturity or installment dates.
+- Complete stored payment allocations settle receivables at saved book values and retain held overpayments as advances. Advance application/refund uses original carrying value and separate FX. Voiding a funding receipt reverses its applications and its cash once.
+- Legacy prepaid delivery recognizes the full price, releases held deposits, and leaves only the unpaid receivable. Moved deposit allocations do not rewrite the receipt's original liability treatment. Reverting delivery moves no cash; voiding a previously applied deposit reopens the delivered receivable.
+- Returns own their cash/store-credit disposition and receivable relief. A reversal becomes a revision of the original return source, so the engine appends the exact original journal reversal; changed cash recovery then posts a replacement reclassification to the actual receiving box or the original refund payer's staff receivable. Store-credit applications use 419110.
+- Imports and synthetic imported settlements post OPENING_CORRECTION against capital, with no cash or sales revenue. Branch/party moves append control-account reclassifications while preserving historical cash/revenue dimensions and all original rows. KEEP_ONLY duplicate cancellation uses the persisted merge audit's cancelled-debt IDs, preserving previously earned revenue against capital; no description-based guess is used.
+- Capture dates come from the owning stored document rather than the final child-row insertion. Related prepaid parents are recaptured after deposit allocation changes. Transaction-local activity/correction audit evidence supplies the acting user and is retained in the immutable snapshot.
+- A branch-transfer regression exposed the business service's SET CONSTRAINTS ALL IMMEDIATE. Journal insertion now defers only its two balance constraints before inserting the header and nested lines; commit still validates balance.
+- Red/green database regressions covered missing customer adapters, draft advance release, owning-document dates, prepaid deposit voiding, KEEP_ONLY equity correction and acting-user attribution.
+- Targeted accounting/customer/schema check: **11 files, 52 passed, 0 failed, 0 skipped**. Existing customer/financial/sales service regressions: **6 files, 110 passed, 0 failed, 0 skipped**. Combined checkpoint: **17 files, 162 passed, 0 failed, 0 skipped**. Temporary containers were removed after each check.
+- Accounting ESLint check passed. Backend type check passed before the final added plan/advance-void assertions and is repeated immediately before committing this checkpoint.
