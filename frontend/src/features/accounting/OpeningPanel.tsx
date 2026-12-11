@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { branchesApi } from '../branches/branches';
 import { accountingErrorText, useAccountingMutation, useAccountingQuery } from './api';
@@ -66,7 +67,8 @@ export function OpeningPanel() {
                   <Notice tone="problem">
                     <p className="font-semibold">Posting is blocked until these are fixed: / الترحيل متوقف حتى معالجة ما يلي:</p>
                     <ul className="mt-1 list-disc ps-5">{preview.data.blockers.map(blocker => (
-                      <li key={blocker.code}>{blocker.message} / <span dir="rtl">{blocker.messageAr}</span>{blocker.sample?.length ? ` — ${blocker.sample.slice(0, 5).join(', ')}` : ''}</li>
+                      <li key={blocker.code}>{blocker.message} / <span dir="rtl">{blocker.messageAr}</span>{blocker.sample?.length ? ` — ${blocker.sample.slice(0, 5).join(', ')}` : ''}
+                        {blocker.code === 'SALES_TAX_PROFILE' && <> <Link to="/settings?section=tax" className="font-semibold text-brand-700 underline print:hidden">Fix in Settings / الإصلاح في الإعدادات</Link></>}</li>
                     ))}</ul>
                   </Notice>
                 ) : <Verdict ok yes="Ready to post. Review the balances, then post once. / جاهز للترحيل. راجع الأرصدة ثم رحّل مرة واحدة." no="" />}

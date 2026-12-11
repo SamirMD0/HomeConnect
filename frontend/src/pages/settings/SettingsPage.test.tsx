@@ -34,6 +34,10 @@ vi.mock('../../features/documents/components/BusinessSettingsPanel', () => ({
   BusinessSettingsPanel: () => <section>Business settings panel rendered</section>,
 }));
 
+vi.mock('../../features/tax/TaxSettingsPanel', () => ({
+  TaxSettingsPanel: () => <section>Tax settings panel rendered</section>,
+}));
+
 vi.mock('../../features/branches/BranchesPanel', () => ({
   BranchesPanel: () => <section>Branches panel rendered</section>,
 }));
@@ -57,6 +61,7 @@ describe('SettingsPage', () => {
     expect(html).toContain('Exchange rate panel rendered');
     expect(html).toContain('Business settings panel rendered');
     expect(html).toContain('Branches panel rendered');
+    expect(html).toContain('Tax settings panel rendered');
     expect(html).toContain('Phone cloud sync');
   });
 
@@ -71,6 +76,7 @@ describe('SettingsPage', () => {
     expect(html).not.toContain('Exchange rate panel rendered');
     expect(html).not.toContain('Business settings panel rendered');
     expect(html).not.toContain('Branches panel rendered');
+    expect(html).not.toContain('Tax settings panel rendered');
     expect(html).not.toContain('Phone cloud sync');
   });
 });

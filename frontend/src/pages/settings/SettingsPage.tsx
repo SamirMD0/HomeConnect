@@ -8,6 +8,7 @@ import { BranchesPanel } from '../../features/branches/BranchesPanel';
 import { useAuth } from '../../hooks/useAuth';
 import { UpdateSettingsPanel } from '../../features/updates/UpdateSettingsPanel';
 import { PhoneCloudSyncPanel } from '../../features/sync/PhoneCloudSyncPanel';
+import { TaxSettingsPanel } from '../../features/tax/TaxSettingsPanel';
 
 export const SettingsPage: React.FC = () => {
   const { user } = useAuth();
@@ -42,6 +43,8 @@ export const SettingsPage: React.FC = () => {
       <PhoneCloudSyncPanel />
 
       <ExchangeRatePanel />
+
+      <TaxSettingsPanel />
 
       <div className="mt-8">
         <MaintenancePanel />
