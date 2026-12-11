@@ -359,3 +359,101 @@ Seen, not changed (outside Phase 4 or cosmetic):
   - `npm run audit:migration-drift` on a freshly migrated database (the tmpfs container stopped once, between test:ci and this step, and was re-created): 0 allowlisted rows, no unknown drift.
   - SQL safety scanner: all five Phase 4 migrations SAFE, with 718, 1, 2, 10 and 2 statements. The new one is `20261210140000_accounting_capture_failures`.
   - Vitest rewrote 8 snapshot files to LF line endings with identical content; they were restored. The worktree was left clean.
+
+## Last round before merge (2026-12-11)
+
+The owner approved a last round ("Yes, last round"). There is one commit per item, nothing is pushed or merged, and the worktree is left clean.
+
+| Commit | Item |
+|---|---|
+| `5de38644` | 1. Default sales tax profile in Settings, plus a one-click product reset |
+| `f77be991` | 2. Resolve NEEDS_REVIEW events from the completeness list |
+| `dc76082a` | 3. Polish: opening column, source names, one print title, setup first |
+| — | 4. Investigation only; no code change |
+| `dfd22125` | Gate: two DB test fixes found by the full run (see Gate) |
+
+### 1. Default tax profile screen (go-live blocker)
+
+- **The panel.** Settings has a new admin-only "Sales tax / ضريبة المبيعات" panel. It shows the note "This shop is not VAT-registered: use 0% / المحل غير مسجّل في الضريبة: استخدم 0%".
+  - A picker lists every active profile, LB_ZERO included. A profile whose rate is not in effect today is listed but disabled.
+  - A non-zero default is marked "Not zero-rated".
+- **The bulk reset.** "Set all products to the default profile" first shows how many active products carry their own profile, and which of those profiles are above 0%.
+  - The server repeats the count before it writes. If the number changed, it refuses and asks the admin to confirm again.
+  - The reset clears `products.taxProfileId`, so each product follows the default.
+- **The link.** The opening preview's SALES_TAX_PROFILE blocker now links to it: "Fix in Settings", which opens `#/settings?section=tax`.
+- **Rules.** There is no password prompt. Both actions are logged: `TAX_DEFAULT_PROFILE_CHANGED` and `TAX_PRODUCTS_SET_TO_DEFAULT`. No migration touches tax data, and both writes run only when an admin clicks.
+- **Existing sales are not changed.** Checked in code:
+  - Every sale item stores its own `taxRateSnapshot`, `taxCodeSnapshot`, `vatAmount` and `lineTotalIncVat`. Order delivery stores `deliveryTaxRateSnapshot` and `deliveryVatAmount`.
+  - `recalculateOrder` totals from those stored item snapshots. Invoices, receipts and returns read the stored values; the return reversals negate stored amounts.
+  - The profile is read again only when a line is added or edited, or when the delivery fee or delivery treatment changes. That is the normal "re-price this line" path, on orders that can still be edited; the item routes also refuse orders linked to a debt or plan.
+  - The DB test checks this directly: the hash of all `sales_order_items` rows is the same before and after both actions.
+- **Owner step on the shop PC.** With clicks only:
+  1. Settings → Sales tax: pick LB_ZERO and click Save default.
+  2. If the panel lists products with their own profile, click "Set all products to the default profile", then Confirm.
+  3. Open the opening preview again. The SALES_TAX_PROFILE blocker is gone.
+- **Tests:**
+  - `tax-settings.routes.test.ts` (3): EMPLOYEE and ACCOUNTANT are refused on all three routes before the service runs; an admin succeeds without a password; input is validated.
+  - `opening-db.integration.test.ts` (+2): the picker plus the bulk reset clear the blocker; a count mismatch is refused; stored sale items are unchanged; both log rows are written. A default whose rate has ended is refused.
+  - `TaxSettingsPanel.test.tsx` (4) and `SettingsPage.test.tsx`: the note, the list with LB_ZERO, the count before confirming, and the panel hidden from non-admins.
+
+### 2. Resolve NEEDS_REVIEW (go-live blocker)
+
+Each NEEDS_REVIEW row in Setup & completeness now has two admin actions. Neither edits a posted entry.
+
+- **a) Rebuild and post.**
+  - Builds the source again from the rows as they are now, using the same adapter as capture (`buildTargetPosition`, extracted unchanged from `flushChanges`).
+  - Stores the result as a new event that starts from the position before the reviewed event, then posts it. Posting reverses the source's last posted entry and posts the new position, as for every correction.
+  - Refused with a message, and nothing saved, when:
+    - the source still has diagnostics or has no adapter;
+    - a later event exists for the same source;
+    - the event is not an unresolved review event.
+- **b) Accept as no ledger effect.**
+  - Needs a reason (1–500 characters).
+  - Allowed directly when the event's position did not change. When it did, the admin must tick "This event changes the ledger position; nothing will be posted for it", and the server refuses without `confirmed: true`.
+  - Nothing is posted.
+- **Record.** Who, when and why go to the new additive table `accounting_event_resolutions`, created by migration `20261211100000_accounting_event_resolutions`.
+  - It has a unique `eventId`, an action check (REBUILT or ACCEPTED_NO_EFFECT), and a check that an acceptance has a non-blank reason.
+  - The reviewed event itself is not changed.
+- **Effect elsewhere.**
+  - A resolved event shows as **Resolved / تمت المعالجة**, with its resolution in the Notes column.
+  - It no longer counts in completeness, the opening's EVENTS_NEED_REVIEW blocker or month close.
+  - Routes: `POST /accounting/events/:id/rebuild` and `POST /accounting/events/:id/accept`. Both are admin-only; EMPLOYEE and ACCOUNTANT get 403.
+- **DB tests** in `review-resolution-db.integration.test.ts` (3):
+  - **Accept.** February will not close while the event waits. A blank reason is refused. Acceptance posts nothing: the journal-line hash and entry count are unchanged. The row shows RESOLVED with the reason and user, the preview blocker clears, a second answer is refused, and February closes.
+  - **Rebuild.** The receivable goes from 60 to 90 with a reversal plus a new entry. Every journal line that existed before is byte-for-byte unchanged. Accepting needed confirmation because the position changed. A second rebuild is refused. January and February then close.
+  - **Unbuildable source.** A stock value written without a cost source is refused, and no event or resolution is saved.
+
+### 3. Polish
+
+- **Trial balance.** The opening entry (kind OPENING) is always in the Opening column, also when the period starts on the books' first day. The DB test checks that period debits exclude it. P&L and the balance sheet are unchanged.
+- **Source names.** The journal, ledger, statements and completeness show bilingual source names instead of codes. For example, "Customer debt / دين زبون" replaces DEBT, and "Treasury voucher / سند خزينة" replaces TREASURY_VOUCHER.
+  - Stored memos such as "DEBT / حركة محاسبية" are shown with the name. Posted entries themselves are not rewritten.
+  - An unknown code still shows as it is.
+- **Print title.** Each report title prints once. The print stamp now carries only the period and the print time, under the section's own title.
+- **Landing.** Until the opening entry is posted, the accounting page opens on Setup & completeness. Afterwards it opens on Reconciliation.
+
+### 4. Investigation: the delivered API sale that moved no stock
+
+This is not a fault, and not Phase 4's. Marking a sale delivered never moves stock, in the API or in the desktop UI.
+
+- Stock leaves through a separate, explicit step: "Deduct stock" in the order's Inventory panel (`POST /sales-orders/:id/deduct-stock`). The dashboard counts "Orders awaiting stock deduction".
+- That step writes a `SALE_FULFILLMENT` stock movement. The inventory adapter posts it to COGS against stock, which `inventory-sources-db.integration.test.ts` covers.
+- My click-through API calls marked the sale delivered but never called deduct-stock, so neither stock nor COGS moved. The UI path is fine.
+
+### Gate
+
+Run after all commits, with no click servers running, on a new temporary Docker `postgres:16` at 127.0.0.1:55432 (tmpfs; removed afterwards).
+
+- **`npm run test:ci`: 575 files and 4,833 tests passed, with 0 skipped files and 0 skipped tests**, in 748 s.
+- Two earlier runs did not pass, and both are fixed:
+  1. **The relay database was not migrated** in the new container: 1 suite failed with "relay_devices does not exist". Fixed by running `npm run relay:migrate:deploy`.
+  2. **A slow run (5,207 s) failed 4 tests:**
+     - Three were 5–10 s timeouts on the busy machine.
+     - One was a wrong assertion in my new trial-balance check: it compared the netted Opening column with gross opening debits, and the shared CI database holds other suites' entries.
+     - Commit `dfd22125` fixes the assertion and gives the capture-path DB tests 30 s.
+- `npm run lint`: 0 errors, 234 warnings (unchanged).
+- `npm run typecheck` and `npm run typecheck:electron`: exit 0.
+- `npm run build`: exit 0.
+- `npm run audit:migration-drift`: 0 allowlisted rows, no unknown drift.
+- SQL safety scanner: all six Phase 4 migrations are SAFE. Statement counts are 718, 1, 2, 10, 2 and 3; the new `20261211100000_accounting_event_resolutions` has 3.
+- Vitest rewrote 8 snapshot files to LF line endings, content identical; they were restored.
