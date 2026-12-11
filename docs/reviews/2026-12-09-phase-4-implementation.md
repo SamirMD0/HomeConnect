@@ -162,4 +162,200 @@ Known limits for review:
 - The management P&L note explains the gap to the Phase 3B report; it does not compute the Phase 3B figure.
 - VAT-in-cost applies unconditionally (no per-purchase toggle).
 - Prepaid conversion and credit applications in operational receivables have no dedicated reconciliation test.
-- The accounting screens were checked by type check, render tests and the design detector, not clicked through against a running backend.
+- The accounting screens were checked by type check, render tests and the design detector, not clicked through against a running backend. (Superseded: see "Review checks" below.)
+
+## Review checks (2026-12-10)
+
+Three checks were asked for before merge. All work is on `feature/phase-4-accounting`, one commit per fix, not pushed or merged:
+
+| Commit | What |
+|---|---|
+| `d9d599d5` | sweep raw changes written outside money transactions |
+| `d11905d2` | fewer capture round trips; 30 s default money-transaction timeout |
+| `fc8e16c4` | before the opening, keep the sale when capture fails, record it, retry later |
+| `d60f4955` | shop-scale benchmark script and results |
+| `8067003f` | block the opening while sales would carry VAT (found in the click-through) |
+| `b4b15d37` | manual journal Side/Currency columns readable (found in the click-through) |
+
+### 1. Writes outside money transactions
+
+Write paths to the 37 captured tables:
+- **Runtime app writes** all go through `runFinancialTransaction`, which ends with `captureAccountingTransaction`.
+  - Plain `prisma.$transaction` callers were checked: none write a captured table.
+- **Paths that bypass it:**
+  - the bundled migration executor (migrations and backfills);
+  - the repair runner (deliberately left without a capture hook);
+  - dev/maintenance scripts;
+  - manual SQL;
+  - backup restore.
+- The capture trigger still records each raw change in `accounting_source_changes`; nothing links it to an event yet ("uncovered").
+
+How uncovered changes are handled (`d9d599d5`):
+- `sweepUncoveredChanges` turns uncovered changes into events.
+  - It processes one savepoint per source transaction and rebuilds against the live row.
+  - Groups with no money effect share one NO_MONETARY_EFFECT event, so non-money edits never block anything and never pile up.
+  - Money groups get a normal event. If the rebuilt values need review, the event is stored with its diagnostics and not posted. The sweep never throws, so a capture problem cannot break a non-money edit.
+- When it runs:
+  - on backend start, in non-hosted mode (`capture-sweep-job.ts`);
+  - before the opening preview, opening post, catch-up and completeness;
+  - before month close;
+  - from the admin "Retry capture" button (`POST /accounting/capture/sweep`).
+- Before the opening:
+  - The preview blocks on any uncovered change dated on or after the start date (`UNCAPTURED_CHANGES`).
+  - Completeness lists any that remain.
+- After the opening:
+  - Money edits made through the app fail hard if they cannot be posted, as before.
+  - Edits from outside the app are picked up by the sweep and posted by catch-up, or held for review. Catch-up skips events with diagnostics.
+  - Month close refuses while uncovered changes exist in the month.
+- DB tests (`capture-paths-db.integration.test.ts`), one per class:
+  - in-app non-money edits are covered as no money effect, also after the opening;
+  - SQL written outside capture: no-effect edits are covered, money edits post, unreadable ones wait for review;
+  - a later capture is never undone by an older snapshot;
+  - a swept non-money leftover blocks neither the opening preview nor completeness;
+  - month close waits for unswept changes, then closes, and a bad leftover never breaks later edits.
+- **Restore check:** the perf database (48,978 capture rows) was dumped with `pg_dump` and restored into a fresh database in the same container. The counts are identical: 48,978 changes, 0 uncovered, 404 events, 173 journal entries.
+
+### 2a/2b. Speed at shop scale
+
+Disposable database `homeconnect_perf_phase4` (`scripts/phase4-capture-benchmark.ts`, which refuses any other database).
+- Seeded with made-up data: 20,800 products, 10,000 customers, 51,040 stock movements, 15,000 debts and 15,016 payments.
+- Medians in ms. The results JSON is in `docs/reviews/phase4-review/`.
+
+| Action | Before Phase 4 (triggers off) | Capture only (books not opened) | Books opened (posting) | Added with books open | Capture rows / bytes |
+|---|---:|---:|---:|---:|---:|
+| Counter sale (9 samples) | 75.3 | — | 169.3 | **+94** | 6 / 9 KB |
+| Customer payment (9 samples) | 80.4 | — | 162.0 | **+82** | 6 / 9 KB |
+| Stock transfer (9 samples) | 272.8 | — | 498.4 | **+226** | 41 / 53 KB |
+| 20-line supplier purchase (3 samples) | 901.9 | 1,354.3 | 1,960.4 | **+1,058** | 102 / 147 KB |
+| Brand cleanup, 500 products | 2,077.6 | 2,451.5 | 2,544.8 | +467 | 500 / 1.06 MB |
+| Price change, 5,000 products | 714.1 | 5,769.9 | 5,528.8 | +4,815 | 5,000 / 10.8 MB |
+| Import, 100 rows | 6,094.2 | 7,343.0 | 7,929.7 | +1,836 | 400 / 658 KB |
+
+The 3-sample "capture only" medians from the first run, with 9 samples where marked above, were:
+- counter sale 170.4 ms;
+- payment 127.5 ms;
+- stock transfer 347.5 ms.
+
+Baselines move about ±30% between runs.
+
+Target check:
+- **Met:** counter sale and payment add under 150 ms.
+- **Not met:**
+  - A stock transfer adds about 226 ms.
+  - A 20-line purchase adds about 1.06 s, roughly 50 ms per line.
+  - Each stock line is valued, posted and linked. Profiling already cut the purchase's capture queries from 468 to 286 (`d11905d2`), and the remaining cost is per-line posting work. Further cuts need a batched posting path; that is a design change and was not made here.
+- **Bulk actions stay within their limits:**
+  - `d11905d2` raised the default money-transaction timeout from Prisma's 5 s to 30 s. The 500-product brand cleanup has its own 120 s limit; it hit "Transaction not found" at 5 s before this.
+  - The 5,000-price change, at 5.5 s, is not an app action: prices come from presets. It shows the cost of a bulk edit.
+- Growth of `accounting_source_changes`:
+  - about 1.5 KB per captured row; about 2.2 KB per row for price rows, which store whole product rows.
+  - A day of 50 sales, 30 payments and a few purchases adds roughly 1–2 MB.
+  - The perf database grew from 51 MB to 102 MB over all benchmark runs, including a 5,000-row price change per run.
+- The real opening at this scale (start 2027-01-01):
+  - preview 11.1 s;
+  - post 189.5 s for 30,042 opening rows.
+  - The accounting routes allow 300 s.
+
+### 2c. Capture failures before the opening (`fc8e16c4`)
+
+No Settings switch was built, as instructed.
+- Before the opening is posted, capture runs inside `SAVEPOINT accounting_capture`.
+  - On an error other than a serialization failure, only the savepoint is rolled back.
+  - The business write commits.
+  - A row is recorded in `accounting_capture_failures` (migration `20261210140000_accounting_capture_failures`, additive, scanner SAFE).
+- The raw rows stay uncovered, so:
+  - completeness lists them;
+  - the opening preview blocks (`CAPTURE_FAILURES`, plus `UNCAPTURED_CHANGES`).
+- "Retry capture" runs the sweep.
+  - Each re-captured event carries `recapturedLate: { failureId }` in its snapshot.
+  - Completeness shows a count and a per-row flag; the opening preview lists these events under their own heading.
+  - The failure row is marked resolved.
+- A late event goes to NEEDS_REVIEW only if a money row it rebuilds from has changed since the raw trigger "after" row. Otherwise it posts normally.
+- After the opening, capture fails hard, exactly as before.
+- The accounting page shows open failures with a Retry button.
+- DB tests:
+  - a failure before the opening is kept, recorded and retried late;
+  - a row that moved on goes to review;
+  - after the opening, capture fails hard.
+
+**How this weakens R15, stated plainly:**
+- A late re-capture is rebuilt from the database as it is when the sweep runs, not as it was at sale time. The comparison with the raw "after" row covers only rows the transaction changed.
+- Rows it only read are read live in both paths. For example:
+  - a product's average cost used for cost of sales;
+  - an exchange rate;
+  - a tax profile.
+  - If one of these changed between the failure and the retry, the late event uses the newer value and is not flagged.
+- The window is only between a failure and the retry, and only before the opening. The opening rolls back by these same events, so the opening absorbs any difference rather than the P&L.
+- There is also a gap that predates these checks:
+  - NEEDS_REVIEW has no admin action to resolve it.
+  - Such an event blocks month close for its month until a code-level fix exists.
+  - A "resolve review" action (repost after the source is corrected, or accept with a reason) is needed before go-live.
+
+### 3. Click-through against a running backend
+
+Setup:
+- Disposable `homeconnect_click_phase4` in the temporary container.
+- Backend on 127.0.0.1:3091 with its own APPDATA:
+  - automatic backups off, backup folder pointing to an empty dedicated folder;
+  - 0 files were written there.
+- Sync off: `sync_worker_state.enabled = false`.
+- Vite on 127.0.0.1:3092.
+- Signed in as the seed admin; EMPLOYEE and ACCOUNTANT test users created through the API.
+- Capture was backdated to 2026-11-30 on this database so the books could start 2026-12-01 and posting after the opening could be exercised today.
+- 17 screenshots are in `docs/reviews/phase-4-screens/`.
+
+Walked:
+- Setup: start date and home branch.
+- Opening preview: debits 3,166 = credits 3,166; owner capital 2,500.
+- Posted `JV-2026-000001`; catch-up posted 2 later entries.
+- Business actions after the opening, created through the API:
+  - a counter sale (450);
+  - a customer cash payment (100);
+  - a cash expense (40);
+  - a customer cheque (150), deposited to the bank;
+  - an issued supplier cheque (200).
+- Reconciliation: zero differences in every section, with both bridges shown:
+  - R2: the cheque wallet holds 150 in clearing;
+  - R3: issued supplier cheque OUT-2001, 200, not cleared; supplier screen −466, bridge −200, ledger −666.
+- Journal, ledger (cash 1,010) and trial balance (5,522 / 5,522 for the period; 3,916 / 3,916 closing).
+- P&L (revenue 750, expenses 40, profit 710).
+- Balance sheet (3,876 = 666 + 3,210).
+- Customer statement (closing 50).
+- A manual journal (`JV-2026-000010`, Dr Miscellaneous / Cr Owner current account, 25) and its reversal (`JV-2026-000011`).
+- Catch-up and Retry capture: complete; 8 posted, 4 in the opening, 14 with no money effect, 0 problems.
+- Print preview of the trial balance: the app chrome is hidden and the period/printed stamp shows.
+- Roles:
+  - All 21 `/api/v1/accounting/*` routes return 403 for EMPLOYEE and for ACCOUNTANT.
+  - In the UI the accountant has no Accounting link, and `#/accounting` redirects to the dashboard (`ProtectedRoute allowedRoles={['ADMIN']}` plus the page's own admin check).
+
+Found and fixed:
+- **Every sale after the opening was refused** with "The stored accounting source needs admin review; nothing was saved (SALE)".
+  - Cause: the seed and migration `20260906150000_seed_default_tax_configuration` give every install an 11% default tax profile. The shop has no sales VAT, so after the opening a taxed sale is refused by design.
+  - Fix (`8067003f`): the opening preview now blocks (`SALES_TAX_PROFILE`) while the default or any in-use product tax profile has a rate above zero. Posting is blocked too. Tested in `opening-db.integration.test.ts`.
+  - **Owner action needed:** there is no screen to change the default tax profile. Before the books are opened on the shop PC, its default profile must be zero-rated. Nothing was changed on the shop PC or the live database. The click database was switched to `LB_ZERO` with SQL.
+- **Manual journal columns** (`b4b15d37`): at 1440 px the Side and Currency selects shrank to their arrows, so you could not see Debit or Credit. Widths are rebalanced and the row fits.
+
+Seen, not changed (outside Phase 4 or cosmetic):
+- A delivered sale created through the API did not move stock: stock stayed at 3 and no cost of sales was posted. Ledger and records still agree. This is existing sales/fulfilment behaviour.
+- With the books opened on the start date, the trial balance shows the opening entry in the Period column, not the Opening column.
+- Journal and statement lines show raw source codes such as `DEBT` and `TREASURY_VOUCHER` instead of friendly names.
+- The printed trial balance shows its title twice: the panel heading and the print stamp header.
+- Months: December 2026 cannot be closed until it ends, so close and reopen with a reason were not clicked. They are covered by `period-manual-db.integration.test.ts`.
+- The first accounting page before setup opens on Reconciliation with "Choose the home branch" rather than on Setup.
+
+### Tests and gate for the review checks
+
+- **Targeted runs:**
+  - The accounting suite with DB tests: 77 passed / 5 timed out at 5 s while the click backend and Vite were running. The two affected files rerun alone: 7/7 passed.
+  - One earlier combined run had 6 failures, in capture-db and reports-db. Each passed alone, and the next three full runs were clean (79/79, 79/79, 82/82). Both events are recorded here as load-related flakiness.
+  - `opening-db.integration.test.ts`: 4/4.
+  - Frontend accounting tests: 3/3.
+- **Full gate**, run after all six commits with the click servers stopped:
+  - `npm run test:ci` in the temporary Docker `postgres:16` on 127.0.0.1:55432 (database `homeconnect_ci_phase4_phase5_phase6`, relay `homeconnect_relay_ci`): **572 files, 4,816 tests passed; 0 failed, 0 skipped files, 0 skipped tests**, in 940 s.
+  - `npm run lint`: exit 0, 0 errors, 234 warnings (unchanged from Step 11).
+  - `npm run typecheck` (frontend, backend, relay): exit 0.
+  - `npm run typecheck:electron`: exit 0.
+  - `npm run build`: exit 0.
+  - `npm run audit:migration-drift` on a freshly migrated database (the tmpfs container stopped once, between test:ci and this step, and was re-created): 0 allowlisted rows, no unknown drift.
+  - SQL safety scanner: all five Phase 4 migrations SAFE, with 718, 1, 2, 10 and 2 statements. The new one is `20261210140000_accounting_capture_failures`.
+  - Vitest rewrote 8 snapshot files to LF line endings with identical content; they were restored. The worktree was left clean.
