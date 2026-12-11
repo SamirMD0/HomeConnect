@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { isItemVisible, NAVIGATION } from '../../layouts/navigation';
 import { AccountingPage } from './AccountingPage';
+import { ReviewActions } from './OpeningPanel';
 
 const auth = vi.hoisted(() => ({ role: 'ADMIN' }));
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1', role: auth.role } }) }));
@@ -42,5 +43,11 @@ describe('accounting screens', () => {
     }
     expect(render('months')).toContain('Months / الأشهر');
     expect(render('manual')).toContain('Manual journal / قيد يدوي');
+  });
+
+  it('offers an admin both answers to an event that needs review', () => {
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><ReviewActions eventId="e1" positionChanged /></QueryClientProvider>);
+    expect(html).toContain('Rebuild and post / إعادة البناء والترحيل');
+    expect(html).toContain('Accept as no ledger effect / قبول بلا أثر محاسبي');
   });
 });

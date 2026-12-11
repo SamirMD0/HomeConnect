@@ -1,10 +1,10 @@
 import type { AccountingSourceChange, Prisma } from '@prisma/client';
-import {todayInBusinessTimezone} from '../financial/domain/business-date';
+import {prismaDateToBusinessDate,todayInBusinessTimezone} from '../financial/domain/business-date';
 import { AccountingService } from './accounting.service';
 import { accountingError, AccountingDecimal as D } from './money';
 import { SourceContext, savedDay, text, type SourceTable, type StoredRow } from './source-context';
 import { chequeHoldingPosition, exchangePosition, expensePosition, shortageWriteOffPosition, voucherPosition } from './treasury-sources';
-import type { JournalLineInput } from './types';
+import type { CaptureInput, JournalLineInput, StoredAccountingSnapshot } from './types';
 import {lockAccountingSettings} from './periods';
 import {writeValuationPools} from './valuation-pools';
 import {logger} from '../../lib/logger';
@@ -244,6 +244,26 @@ export async function sweepUncoveredChanges(tx:Prisma.TransactionClient,options:
   return result;
 }
 
+/** Builds one source's position from the rows; an unreadable source returns diagnostics instead of throwing. */
+async function buildTargetPosition(ctx:SourceContext,target:Owner,changes:AccountingSourceChange[],after:StoredRow|null,before:StoredRow|null){
+  let lines:JournalLineInput[]=[],beforeLines:JournalLineInput[]=[],diagnostics:string[]=[];
+  const valuation=valuationTypes.has(target.type);
+  if(valuation)ctx.armValuationSavepoint();
+  try{
+    beforeLines=await position(ctx,target,'before');lines=preserveHistoricalDimensions(await position(ctx,target,'after'),await ctx.priorPosition(target.type,target.id));
+    if(target.table==='cash_boxes'){
+      const delta=new D(text(after??{},'balance','0')).minus(text(before??{},'balance','0'));
+      const entries=changes.filter(change=>change.sourceType==='treasury_entries'&&text((change.after??change.before) as StoredRow,'boxId')===target.id);
+      const movement=entries.reduce((sum,change)=>{const row=change.after as StoredRow|null;return row?sum.plus(text(row,'amount')):sum;},new D(0));
+      if(!delta.eq(movement))diagnostics.push('Cash balance change has no matching treasury entries / تغير رصيد الصندوق دون حركات خزينة مطابقة');
+    }else if(!supportedTypes.has(target.type)&&!passiveTables.has(target.table)){
+      diagnostics.push(`Source adapter required / يلزم ربط المصدر: ${target.table}`);
+    }
+  }catch(error){if(isSerializationConflict(error))throw error;if(valuation)await ctx.settleValuationSavepoint(false);diagnostics=[error instanceof Error?error.message:'Invalid stored source / مصدر محفوظ غير صالح'];}
+  if(valuation)await ctx.settleValuationSavepoint(true);
+  return {lines,beforeLines,diagnostics};
+}
+
 async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSourceChange[],mode:'transaction'|'sweep',late:{failureId:string|null}|null=null){
   const ctx=new SourceContext(tx,changes,{liveAfter:mode==='sweep'}),groups=new Map<string,{target:Owner;changes:AccountingSourceChange[]}>();
   for(const change of changes){
@@ -262,21 +282,7 @@ async function flushChanges(tx:Prisma.TransactionClient,changes:AccountingSource
   for(const {target,changes:group} of groups.values()){
     ctx.beginEvidence();
     const after=await ownerRow(ctx,target,'after'),before=await ownerRow(ctx,target,'before');
-    let lines:JournalLineInput[]=[],beforeLines:JournalLineInput[]=[],diagnostics:string[]=[];
-    const valuation=valuationTypes.has(target.type);
-    if(valuation)ctx.armValuationSavepoint();
-    try{
-      beforeLines=await position(ctx,target,'before');lines=preserveHistoricalDimensions(await position(ctx,target,'after'),await ctx.priorPosition(target.type,target.id));
-      if(target.table==='cash_boxes'){
-        const delta=new D(text(after??{},'balance','0')).minus(text(before??{},'balance','0'));
-        const entries=changes.filter(change=>change.sourceType==='treasury_entries'&&text((change.after??change.before) as StoredRow,'boxId')===target.id);
-        const movement=entries.reduce((sum,change)=>{const row=change.after as StoredRow|null;return row?sum.plus(text(row,'amount')):sum;},new D(0));
-        if(!delta.eq(movement))diagnostics.push('Cash balance change has no matching treasury entries / تغير رصيد الصندوق دون حركات خزينة مطابقة');
-      }else if(!supportedTypes.has(target.type)&&!passiveTables.has(target.table)){
-        diagnostics.push(`Source adapter required / يلزم ربط المصدر: ${target.table}`);
-      }
-    }catch(error){if(isSerializationConflict(error))throw error;if(valuation)await ctx.settleValuationSavepoint(false);diagnostics=[error instanceof Error?error.message:'Invalid stored source / مصدر محفوظ غير صالح'];}
-    if(valuation)await ctx.settleValuationSavepoint(true);
+    const {lines,beforeLines,diagnostics}=await buildTargetPosition(ctx,target,changes,after,before);
     const last=group.at(-1)!;
     const businessDate=eventBusinessDate(ctx,target,group,after,before);
     if(!lines.length&&!beforeLines.length&&!diagnostics.length&&await ctx.priorPosition(target.type,target.id)===null){unaffected.push({target,changes:group,businessDate});continue;}
@@ -315,4 +321,45 @@ async function movedOnSince(ctx:SourceContext,group:AccountingSourceChange[]){
     if(stable(await ctx.get(change.sourceType as SourceTable,change.sourceId,'after'))!==stable(change.after))moved.push(key);
   }
   return moved;
+}
+
+/**
+ * Admin answer to a NEEDS_REVIEW event: build the source again from the rows as
+ * they are now and post it as a new event. Posting reverses the source's last
+ * posted entry and posts the new position, so no posted entry is edited. The
+ * reviewed event must be its source's latest; if the source still cannot be
+ * built cleanly, nothing is saved.
+ */
+export async function rebuildReviewEvent(tx:Prisma.TransactionClient,input:{eventId:string;userId:string}){
+  const event=await tx.accountingEvent.findUnique({where:{id:input.eventId},include:{journals:{select:{id:true}},resolution:{select:{id:true}},changes:{include:{change:true}}}});
+  if(!event)throw accountingError('Accounting event not found','الحدث المحاسبي غير موجود');
+  const snapshot=event.snapshot as unknown as StoredAccountingSnapshot;
+  if(!snapshot.diagnostics?.length||event.journals.length||event.resolution)throw accountingError('Only an unresolved event that needs review can be rebuilt','لا يمكن إعادة بناء إلا حدث غير محلول يحتاج إلى مراجعة');
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${event.sourceType}:${event.sourceId}`},0))::text`;
+  const key={sourceType:event.sourceType,sourceId:event.sourceId};
+  const state=await tx.accountingSourceState.findUnique({where:{sourceType_sourceId:key}});
+  if((state?.snapshot as {eventId?:string}|undefined)?.eventId!==event.id)throw accountingError('A later event exists for this source; it cannot be rebuilt here','يوجد حدث لاحق لهذا المصدر؛ لا يمكن إعادة بنائه هنا');
+  const changes=event.changes.map(link=>link.change).sort((a,b)=>Number(a.ordinal)-Number(b.ordinal));
+  if(!changes.length)throw accountingError('This event has no saved changes to rebuild from','لا توجد تغييرات محفوظة لإعادة البناء منها');
+  // The rebuilt event starts from the position before the reviewed one, which never posted.
+  await tx.accountingSourceState.update({where:{sourceType_sourceId:key},data:{snapshot:{lines:snapshot.beforeLines,captureKey:`rebuild-base:${event.id}`,eventId:event.id} as unknown as Prisma.InputJsonValue}});
+  const ctx=new SourceContext(tx,changes,{liveAfter:true});
+  let target:Owner|undefined;
+  for(const change of changes){
+    target=[await owner(ctx,change),...await dependentOwners(ctx,change)].find(item=>item.type===event.sourceType&&item.id===event.sourceId);
+    if(target)break;
+  }
+  if(!target)throw accountingError('This source cannot be rebuilt; accept it as having no ledger effect instead','لا يمكن إعادة بناء هذا المصدر؛ اقبله بلا أثر محاسبي بدلًا من ذلك');
+  await ctx.primeSourceStates([target]);
+  ctx.beginEvidence();
+  const after=await ownerRow(ctx,target,'after'),before=await ownerRow(ctx,target,'before');
+  const {lines,diagnostics}=await buildTargetPosition(ctx,target,changes,after,before);
+  if(diagnostics.length)throw accountingError(`The source still needs review: ${diagnostics.join('; ')}`,`لا يزال المصدر يحتاج إلى مراجعة: ${diagnostics.join('؛ ')}`);
+  const rebuilt=await AccountingService.capture(tx,{sourceType:event.sourceType,sourceId:event.sourceId,sourceEvent:'POSITION',captureKey:`rebuild:${event.id}`,
+    businessDate:prismaDateToBusinessDate(event.businessDate),kind:event.kind as CaptureInput["kind"],createdById:event.createdById??input.userId,memo:`${event.sourceType} / حركة محاسبية (rebuilt / أعيد بناؤه)`,
+    lines,beforeLines:snapshot.beforeLines,sourceSnapshot:{records:await ctx.evidence(),rebuiltFrom:event.id} as Prisma.InputJsonValue});
+  await writeValuationPools(ctx);
+  const posted=await AccountingService.post(tx,rebuilt);
+  await tx.accountingEventResolution.create({data:{eventId:event.id,action:'REBUILT',newEventId:rebuilt.id,userId:input.userId}});
+  return {eventId:event.id,newEventId:rebuilt.id,status:posted.status,entryIds:posted.entryIds};
 }

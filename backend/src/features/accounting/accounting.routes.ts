@@ -8,7 +8,8 @@ import { databaseUuidSchema } from '../../validators/database-uuid';
 import { parseBusinessDate } from '../financial/domain/business-date';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { catchUp, completeness, openingPreview, postOpening, updateAccountingSettings } from './opening.service';
-import { sweepUncoveredChanges } from './capture-transaction';
+import { rebuildReviewEvent, sweepUncoveredChanges } from './capture-transaction';
+import { acceptNoLedgerEffect } from './review-resolution';
 import { closePeriod, listPeriods, reopenPeriod } from './period-close.service';
 import { createManualJournal, reverseManualJournal } from './manual-journals';
 import { balanceSheet, journalReport, ledgerReport, partyStatement, profitAndLoss, reconciliation, traceEntry, trialBalance } from './reports.service';
@@ -40,7 +41,7 @@ export function accountingEndpoint(action: string, operation: (req: Request, tx:
 export const accountingRoutes = Router();
 accountingRoutes.use(requireRole(['ADMIN']));
 
-const statuses = ['POSTED', 'OPENING_ABSORBED', 'NO_MONETARY_EFFECT', 'WAITING_FOR_OPENING', 'MISSING', 'NEEDS_REVIEW'] as const;
+const statuses = ['POSTED', 'OPENING_ABSORBED', 'NO_MONETARY_EFFECT', 'WAITING_FOR_OPENING', 'MISSING', 'NEEDS_REVIEW', 'RESOLVED'] as const;
 accountingRoutes.get('/settings', accountingEndpoint('ACCOUNTING_SETTINGS_READ', async (_req, tx) => tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } })));
 accountingRoutes.patch('/settings', accountingEndpoint('ACCOUNTING_SETTINGS_UPDATE', (req, tx) =>
   updateAccountingSettings(tx, z.object({ startDate: accountingDate.optional(), homeBranchId: accountingUuid.optional() }).strict().parse(req.body))));
@@ -59,6 +60,12 @@ accountingRoutes.post('/opening', accountingEndpoint('ACCOUNTING_OPENING_POST', 
   const input = z.object({ startDate: accountingDate, hash: z.string().regex(/^[0-9a-f]{64}$/) }).strict().parse(req.body);
   return withSweep(tx, () => postOpening(tx, { ...input, userId }));
 }, { status: 201, timeoutMs: 300_000 }));
+accountingRoutes.post('/events/:eventId/rebuild', accountingEndpoint('ACCOUNTING_EVENT_REBUILD', (req, tx, userId) =>
+  rebuildReviewEvent(tx, { eventId: accountingUuid.parse(req.params.eventId), userId })));
+accountingRoutes.post('/events/:eventId/accept', accountingEndpoint('ACCOUNTING_EVENT_ACCEPT', (req, tx, userId) => {
+  const input = z.object({ reason: z.string().trim().min(1).max(500), confirmed: z.boolean().optional() }).strict().parse(req.body);
+  return acceptNoLedgerEffect(tx, { eventId: accountingUuid.parse(req.params.eventId), userId, ...input });
+}));
 accountingRoutes.post('/catch-up', accountingEndpoint('ACCOUNTING_CATCH_UP', (_req, tx) => withSweep(tx, () => catchUp(tx)), { timeoutMs: 300_000 }));
 accountingRoutes.get('/completeness', accountingEndpoint('ACCOUNTING_COMPLETENESS', (req, tx) => {
   const input = z.object({

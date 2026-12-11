@@ -85,7 +85,8 @@ export async function openingPreview(tx: Tx, requestedStart?: string): Promise<O
   if (taxed.length) blockers.push({ code: 'SALES_TAX_PROFILE', message: 'Sales would carry VAT, but this shop has no sales VAT and taxed sales are refused once the books open; make the default tax profile (and any product profile) zero-rated', messageAr: 'ستُحتسب ضريبة على المبيعات، لكن هذا المحل لا يفرض ضريبة مبيعات وتُرفض المبيعات الخاضعة للضريبة بعد فتح الدفاتر؛ اجعل ملف الضريبة الافتراضي (وأي ملف لمنتج) بنسبة صفر',
     count: taxed.length, sample: taxed.map(row => `${row.code}: ${row.rate}%`) });
   const review = await tx.$queryRaw<Array<{ sourceType: string; sourceId: string }>>`
-    SELECT "sourceType","sourceId" FROM accounting_events WHERE "businessDate">=${start} AND jsonb_array_length(COALESCE(snapshot->'diagnostics','[]'::jsonb))>0 ORDER BY "capturedAt" LIMIT 50`;
+    SELECT "sourceType","sourceId" FROM accounting_events e WHERE "businessDate">=${start} AND jsonb_array_length(COALESCE(snapshot->'diagnostics','[]'::jsonb))>0
+      AND NOT EXISTS(SELECT 1 FROM accounting_event_resolutions r WHERE r."eventId"=e.id) ORDER BY "capturedAt" LIMIT 50`;
   if (review.length) blockers.push({ code: 'EVENTS_NEED_REVIEW', message: 'Some captured events after the start date need an admin review', messageAr: 'بعض الأحداث بعد تاريخ البداية تحتاج إلى مراجعة المسؤول',
     count: review.length, sample: review.map(row => `${row.sourceType}:${row.sourceId}`) });
 
@@ -183,13 +184,13 @@ export async function catchUp(tx: Tx) {
   return { examined: events.length, posted };
 }
 
-export type EventStatus = 'POSTED' | 'OPENING_ABSORBED' | 'NO_MONETARY_EFFECT' | 'WAITING_FOR_OPENING' | 'MISSING' | 'NEEDS_REVIEW';
+export type EventStatus = 'POSTED' | 'OPENING_ABSORBED' | 'NO_MONETARY_EFFECT' | 'WAITING_FOR_OPENING' | 'MISSING' | 'NEEDS_REVIEW' | 'RESOLVED';
 /** Every captured event is accounted for, explained, or listed as a problem. */
 export async function completeness(tx: Tx, input: { from?: string; to?: string; status?: EventStatus; page?: number; pageSize?: number } = {}) {
   const settings = await tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } });
   const where: Prisma.AccountingEventWhereInput = { businessDate: { ...(input.from ? { gte: businessDateToPrisma(input.from) } : {}), ...(input.to ? { lte: businessDateToPrisma(input.to) } : {}) } };
-  const events = await tx.accountingEvent.findMany({ where, orderBy: [{ capturedAt: 'asc' }, { sourceRevision: 'asc' }], include: { journals: { select: { id: true, number: true, entryDate: true } } } });
-  const counts: Record<EventStatus, number> = { POSTED: 0, OPENING_ABSORBED: 0, NO_MONETARY_EFFECT: 0, WAITING_FOR_OPENING: 0, MISSING: 0, NEEDS_REVIEW: 0 };
+  const events = await tx.accountingEvent.findMany({ where, orderBy: [{ capturedAt: 'asc' }, { sourceRevision: 'asc' }], include: { journals: { select: { id: true, number: true, entryDate: true } }, resolution: true } });
+  const counts: Record<EventStatus, number> = { POSTED: 0, OPENING_ABSORBED: 0, NO_MONETARY_EFFECT: 0, WAITING_FOR_OPENING: 0, MISSING: 0, NEEDS_REVIEW: 0, RESOLVED: 0 };
   const rows = events.map(event => {
     const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
     let status: EventStatus;
@@ -197,6 +198,8 @@ export async function completeness(tx: Tx, input: { from?: string; to?: string; 
     const absorbed = Boolean(settings.openingEntryId && settings.enabledAt && event.businessDate < settings.startDate && event.capturedAt <= settings.enabledAt);
     if (event.journals.length) status = 'POSTED';
     else if (absorbed) status = 'OPENING_ABSORBED';
+    // An admin rebuilt it as a new event or accepted it with no ledger effect.
+    else if (event.resolution) status = 'RESOLVED';
     else if (snapshot.diagnostics?.length) status = 'NEEDS_REVIEW';
     else if (samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? [])) status = 'NO_MONETARY_EFFECT';
     else if (!settings.openingEntryId) status = 'WAITING_FOR_OPENING';
@@ -205,7 +208,10 @@ export async function completeness(tx: Tx, input: { from?: string; to?: string; 
     return { eventId: event.id, sourceType: event.sourceType, sourceId: event.sourceId, sourceRevision: event.sourceRevision, kind: event.kind,
       businessDate: prismaDateToBusinessDate(event.businessDate), capturedAt: event.capturedAt.toISOString(), status,
       journals: event.journals.map(journal => ({ id: journal.id, number: journal.number, entryDate: prismaDateToBusinessDate(journal.entryDate) })), diagnostics: snapshot.diagnostics ?? [],
-      recapturedLate: snapshot.recapturedLate ?? null };
+      recapturedLate: snapshot.recapturedLate ?? null,
+      resolution: event.resolution ? { action: event.resolution.action, reason: event.resolution.reason, newEventId: event.resolution.newEventId, userId: event.resolution.userId,
+        resolvedAt: event.resolution.resolvedAt.toISOString() } : null,
+      positionChanged: !samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? []) };
   });
   const uncovered = await tx.$queryRaw<Array<{ sourceType: string; count: bigint }>>`
     SELECT c."sourceType", count(*) AS count FROM accounting_source_changes c

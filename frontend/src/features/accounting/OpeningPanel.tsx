@@ -13,11 +13,13 @@ interface Preview { startDate: string; captureLiveDate: string; lbpRate: string 
 interface LateEvent { eventId: string; sourceType: string; sourceId: string; businessDate: string; failureId: string | null; needsReview: boolean }
 interface CaptureFailure { id: string; sourceType: string; sourceId: string; changeCount: number; message: string; failedAt: string }
 interface Sweep { transactions: number; changes: number; remaining: number; failures: Array<{ transactionId: string; changes: number; message: string }> }
-interface Completeness { sweep?: Sweep; captureFailures?: { count: number; rows: CaptureFailure[] }; recapturedLate?: number; complete: boolean; counts: Record<string, number>; uncapturedChanges: Array<{ sourceType: string; count: number }>; total: number; rows: Array<{ eventId: string; sourceType: string; sourceId: string; businessDate: string; status: string; journals: Array<{ number: string }>; diagnostics: string[] }> }
+interface Completeness { sweep?: Sweep; captureFailures?: { count: number; rows: CaptureFailure[] }; recapturedLate?: number; complete: boolean; counts: Record<string, number>; uncapturedChanges: Array<{ sourceType: string; count: number }>; total: number; rows: Array<{ eventId: string; sourceType: string; sourceId: string; businessDate: string; status: string; journals: Array<{ number: string }>; positionChanged?: boolean; resolution?: Resolution | null; diagnostics: string[] }> }
 
+interface Resolution { action: string; reason: string | null; newEventId: string | null; userId: string; resolvedAt: string }
 const statusText: Record<string, string> = {
   POSTED: 'Posted / مرحّل', OPENING_ABSORBED: 'In opening / ضمن الافتتاحي', NO_MONETARY_EFFECT: 'No money effect / بلا أثر مالي',
   WAITING_FOR_OPENING: 'Waiting for opening / بانتظار الافتتاحي', MISSING: 'Not posted / غير مرحّل', NEEDS_REVIEW: 'Needs review / يحتاج مراجعة',
+  RESOLVED: 'Resolved / تمت المعالجة',
 };
 const statusTone = (status: string) => (status === 'POSTED' ? 'done' : status === 'MISSING' || status === 'NEEDS_REVIEW' ? 'problem' : status === 'WAITING_FOR_OPENING' ? 'warn' : 'quiet') as 'done' | 'problem' | 'warn' | 'quiet';
 const dimension = (row: OpeningRow) => row.cashBoxId ? 'Box / صندوق' : row.customerId ? 'Customer / زبون' : row.supplierId ? 'Supplier / مورد' : row.staffUserId ? 'Staff / موظف' : row.location ? `Stock · ${row.location}` : '';
@@ -161,14 +163,15 @@ export function OpeningPanel() {
               )}
               {completeness.data.uncapturedChanges.length > 0 && <Notice tone="problem">Saved changes with no accounting event: / تغييرات محفوظة بلا حدث محاسبي: {completeness.data.uncapturedChanges.map(row => `${row.sourceType} (${row.count})`).join(', ')}</Notice>}
               <LedgerTable>
-                <thead><tr><th>Date / التاريخ</th><th>Source / المصدر</th><th>Status / الحالة</th><th>Journal / القيد</th><th>Notes / ملاحظات</th></tr></thead>
+                <thead><tr><th>Date / التاريخ</th><th>Source / المصدر</th><th>Status / الحالة</th><th>Journal / القيد</th><th>Notes / ملاحظات</th><th className="print:hidden">Action / إجراء</th></tr></thead>
                 <tbody>{completeness.data.rows.map(row => (
                   <tr key={row.eventId}>
                     <td className="whitespace-nowrap tabular-nums">{row.businessDate}</td>
                     <td><span className="font-medium">{row.sourceType}</span> <span className="text-xs text-slate-500">{row.sourceId.slice(0, 8)}</span></td>
                     <td><Pill tone={statusTone(row.status)}>{statusText[row.status] ?? row.status}</Pill></td>
                     <td className="tabular-nums">{row.journals.map(journal => journal.number).join(', ')}</td>
-                    <td className="text-xs text-slate-600">{row.diagnostics.join('; ')}</td>
+                    <td className="text-xs text-slate-600">{row.diagnostics.join('; ')}{row.resolution && <span className="mt-1 block font-medium text-slate-800">{resolutionText(row.resolution)}</span>}</td>
+                    <td className="print:hidden">{row.status === 'NEEDS_REVIEW' && <ReviewActions eventId={row.eventId} positionChanged={Boolean(row.positionChanged)} />}</td>
                   </tr>
                 ))}</tbody>
               </LedgerTable>
@@ -177,6 +180,50 @@ export function OpeningPanel() {
           )}
         </QueryState>
       </Section>
+    </div>
+  );
+}
+
+function resolutionText(resolution: Resolution) {
+  const when = resolution.resolvedAt.slice(0, 16).replace('T', ' ');
+  return resolution.action === 'REBUILT'
+    ? `Rebuilt and posted as a new event, ${when}. / أعيد بناؤه وترحيله كحدث جديد.`
+    : `Accepted with no ledger effect, ${when}: ${resolution.reason ?? ''} / قُبل بلا أثر محاسبي.`;
+}
+
+/** Admin answers to an event that needs review; neither edits a posted entry. */
+export function ReviewActions({ eventId, positionChanged }: { eventId: string; positionChanged: boolean }) {
+  const rebuild = useAccountingMutation(), accept = useAccountingMutation();
+  const [accepting, setAccepting] = useState(false);
+  const [reason, setReason] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const busy = rebuild.isPending || accept.isPending;
+  return (
+    <div className="flex min-w-56 flex-col gap-2">
+      {!accepting ? (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={busy} isLoading={rebuild.isPending} onClick={() => rebuild.mutate({ path: `events/${eventId}/rebuild` })}>Rebuild and post / إعادة البناء والترحيل</Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setAccepting(true)}>Accept as no ledger effect / قبول بلا أثر محاسبي</Button>
+        </div>
+      ) : (
+        <form className="flex flex-col gap-2" onSubmit={event => { event.preventDefault(); accept.mutate({ path: `events/${eventId}/accept`, body: { reason: reason.trim(), ...(positionChanged ? { confirmed } : {}) } }); }}>
+          <label className="text-xs font-medium text-slate-700">Reason (required) / السبب (مطلوب)
+            <textarea required maxLength={500} rows={2} className={inputClass} value={reason} onChange={event => setReason(event.target.value)} />
+          </label>
+          {positionChanged && (
+            <label className="flex items-start gap-2 text-xs font-medium text-red-800">
+              <input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} className="mt-0.5" />
+              This event changes the ledger position; nothing will be posted for it. / هذا الحدث يغيّر الرصيد ولن يُرحّل له شيء.
+            </label>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" type="submit" disabled={!reason.trim() || (positionChanged && !confirmed)} isLoading={accept.isPending}>Accept / قبول</Button>
+            <Button size="sm" variant="ghost" type="button" onClick={() => setAccepting(false)}>Cancel / إلغاء</Button>
+          </div>
+        </form>
+      )}
+      {rebuild.isError && <Notice tone="problem">{accountingErrorText(rebuild.error)}</Notice>}
+      {accept.isError && <Notice tone="problem">{accountingErrorText(accept.error)}</Notice>}
     </div>
   );
 }

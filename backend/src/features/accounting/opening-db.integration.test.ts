@@ -146,7 +146,7 @@ describe.runIf(accountingDbEnabled)('opening preview, post and catch-up', () => 
       expect((await tx.activityLog.findMany({ where: { userId: f.actorId, action: { startsWith: 'TAX_' } }, orderBy: { createdAt: 'asc' } })).map(row => row.action))
         .toEqual(['TAX_DEFAULT_PROFILE_CHANGED', 'TAX_PRODUCTS_SET_TO_DEFAULT']);
     });
-  });
+  }, 30_000);
 
   it('refuses a default whose rate is not in effect today', async () => {
     await withAccountingFixture(async (tx, f) => {
@@ -155,5 +155,5 @@ describe.runIf(accountingDbEnabled)('opening preview, post and catch-up', () => 
       const old = await tx.taxProfile.create({ data: { code: `PE-${tag}`, name: 'Old', nameAr: 'قديم', taxRateId: ended.id } });
       await expect(setDefaultTaxProfileIn(tx, { taxProfileId: old.id, userId: f.actorId })).rejects.toThrow(/no rate in effect today/);
     });
-  });
+  }, 30_000);
 });

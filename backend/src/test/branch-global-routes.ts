@@ -179,6 +179,8 @@ export const globalRouteGroups = [
 ] },
   { group: "accounting", reason: "Admin-only shop-wide books: one ledger with branch tags; reports filter by branch, never scoped by staff grants.", routes: [
   "POST /api/v1/accounting/capture/sweep",
+  "POST /api/v1/accounting/events/:eventId/rebuild",
+  "POST /api/v1/accounting/events/:eventId/accept",
   "GET /api/v1/accounting/settings",
   "PATCH /api/v1/accounting/settings",
   "GET /api/v1/accounting/opening/preview",

@@ -19,9 +19,9 @@ function appFor(role: string) {
 
 describe('accounting routes', () => {
   it('refuses every non-admin role before opening a transaction', async () => {
-    for (const role of ['STAFF', 'MANAGER', 'CASHIER']) {
+    for (const role of ['STAFF', 'MANAGER', 'CASHIER', 'EMPLOYEE', 'ACCOUNTANT']) {
       const app = appFor(role);
-      for (const [method, path] of [['get', '/settings'], ['patch', '/settings'], ['get', '/opening/preview'], ['post', '/opening'], ['post', '/catch-up'], ['get', '/completeness'], ['get', '/periods'], ['post', '/periods/close'], ['post', '/periods/reopen'], ['post', '/manual-journals'], ['post', '/manual-journals/00000000-0000-4000-8000-000000000002/reverse'], ['get', '/accounts'], ['get', '/reports/journal'], ['get', '/reports/ledger'], ['get', '/reports/trial-balance'], ['get', '/reports/profit-and-loss'], ['get', '/reports/balance-sheet'], ['get', '/reports/statements/customer/00000000-0000-4000-8000-000000000003'], ['get', '/reconciliation'], ['get', '/entries/00000000-0000-4000-8000-000000000004/trace']] as const) {
+      for (const [method, path] of [['post', '/events/00000000-0000-4000-8000-000000000002/rebuild'], ['post', '/events/00000000-0000-4000-8000-000000000002/accept'], ['get', '/settings'], ['patch', '/settings'], ['get', '/opening/preview'], ['post', '/opening'], ['post', '/catch-up'], ['get', '/completeness'], ['get', '/periods'], ['post', '/periods/close'], ['post', '/periods/reopen'], ['post', '/manual-journals'], ['post', '/manual-journals/00000000-0000-4000-8000-000000000002/reverse'], ['get', '/accounts'], ['get', '/reports/journal'], ['get', '/reports/ledger'], ['get', '/reports/trial-balance'], ['get', '/reports/profit-and-loss'], ['get', '/reports/balance-sheet'], ['get', '/reports/statements/customer/00000000-0000-4000-8000-000000000003'], ['get', '/reconciliation'], ['get', '/entries/00000000-0000-4000-8000-000000000004/trace']] as const) {
         expect((await request(app)[method](`/api/v1/accounting${path}`).send({})).status).toBe(403);
       }
     }

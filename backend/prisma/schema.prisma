@@ -3166,9 +3166,23 @@ model AccountingEvent {
   capturedAt DateTime @default(now())
   changes AccountingEventChange[]
   journals JournalEntry[]
+  resolution AccountingEventResolution?
   @@unique([sourceType, sourceId, sourceRevision, sourceEvent])
   @@index([businessDate, capturedAt])
   @@map("accounting_events")
+}
+
+/// An admin's resolution of an event that needed review; the event itself stays as captured.
+model AccountingEventResolution {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventId String @unique @db.Uuid
+  event AccountingEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  action String @db.VarChar(24)
+  reason String?
+  newEventId String? @db.Uuid
+  userId String @db.Uuid
+  resolvedAt DateTime @default(now())
+  @@map("accounting_event_resolutions")
 }
 
 /// A capture that failed before the opening entry; the business write was kept.

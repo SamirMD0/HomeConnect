@@ -18,7 +18,8 @@ export async function openCaptureFailures(tx: Tx, limit = 20) {
 export async function recapturedLateEvents(tx: Tx, from: Date, limit = 50) {
   const rows = await tx.$queryRaw<Array<{ id: string; sourceType: string; sourceId: string; businessDate: Date; failureId: string | null; review: boolean }>>`
     SELECT id, "sourceType", "sourceId", "businessDate", snapshot->'recapturedLate'->>'failureId' AS "failureId",
-      jsonb_array_length(COALESCE(snapshot->'diagnostics','[]'::jsonb))>0 AS review
+      jsonb_array_length(COALESCE(snapshot->'diagnostics','[]'::jsonb))>0
+        AND NOT EXISTS(SELECT 1 FROM accounting_event_resolutions r WHERE r."eventId"=accounting_events.id) AS review
     FROM accounting_events WHERE snapshot ? 'recapturedLate' AND "businessDate">=${from}
     ORDER BY "capturedAt" DESC LIMIT ${limit}`;
   return rows.map(row => ({ eventId: row.id, sourceType: row.sourceType, sourceId: row.sourceId, businessDate: prismaDateToBusinessDate(row.businessDate),
