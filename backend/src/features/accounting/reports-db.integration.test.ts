@@ -71,6 +71,13 @@ describe.runIf(accountingDbEnabled)('accounting reports and reconciliation', () 
 
       const tb = await trialBalance(tx, { from: '2032-01-01', to: '2032-02-28' });
       expect(tb.balanced).toBe(true);
+      // The opening entry sits in the Opening column even though it is dated on the first day of the period.
+      const inRange = await tx.journalLine.findMany({ where: { entry: { entryDate: { gte: new Date('2032-01-01'), lte: new Date('2032-02-28') } } }, include: { entry: { select: { kind: true } } } });
+      const sumOf = (rows: typeof inRange) => rows.filter(line => line.side === 'DEBIT').reduce((total, line) => total + Number(line.amountUsd), 0);
+      const openingDebit = sumOf(inRange.filter(line => line.entry.kind === 'OPENING'));
+      expect(openingDebit).toBeGreaterThan(0);
+      expect(Number(tb.totals.debit)).toBeCloseTo(sumOf(inRange.filter(line => line.entry.kind !== 'OPENING')), 2);
+      expect(Number(tb.totals.openingDebit)).toBeGreaterThanOrEqual(openingDebit - 0.005);
       const pl = await profitAndLoss(tx, { from: '2032-01-01', to: '2032-02-28' });
       expect([pl.totalRevenueUsd, pl.totalExpensesUsd, pl.netProfitUsd]).toEqual(['100.00', '35.00', '65.00']);
       expect(pl.managementNote.en).toContain('Phase 3B');

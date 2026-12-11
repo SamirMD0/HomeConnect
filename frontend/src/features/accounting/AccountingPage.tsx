@@ -7,6 +7,7 @@ import '../reports/print.css';
 import { OpeningPanel } from './OpeningPanel';
 import { ManualJournalPanel, PeriodsPanel } from './PeriodsPanel';
 import { BalanceSheetPanel, JournalPanel, LedgerPanel, ProfitLossPanel, ReconciliationPanel, StatementsPanel, TrialBalancePanel } from './ReportsPanels';
+import { useAccountingQuery } from './api';
 import { Notice } from './ui';
 
 const views = [
@@ -26,8 +27,11 @@ const views = [
 export function AccountingPage() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
+  const settings = useAccountingQuery<{ openingEntryId: string | null }>('settings');
   if (user?.role !== 'ADMIN') return <Notice tone="problem">Only an admin can open the accounting books. / المحاسبة للمسؤول فقط.</Notice>;
-  const current = views.find(view => view.id === params.get('view')) ?? views[0];
+  // Until the opening entry is posted there are no books to read: start on setup.
+  const fallback = settings.data && !settings.data.openingEntryId ? views[views.length - 1] : views[0];
+  const current = views.find(view => view.id === params.get('view')) ?? fallback;
   return (
     <div className="report-print-root min-w-0 space-y-6 text-slate-900">
       <PageHeader className="print:hidden" icon={<Landmark />} title={{ en: 'Accounting', ar: 'المحاسبة' }}

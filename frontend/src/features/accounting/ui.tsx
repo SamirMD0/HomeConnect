@@ -118,10 +118,10 @@ export function FilterBar({ children }: { children: ReactNode }) {
 }
 
 /** Shown only on paper: what this is, for which dates, and when it was printed. */
+/** The print stamp under a section's own title, which prints once; `title` names the report for screen readers. */
 export function PrintHeading({ title, range }: { title: string; range?: string }) {
   return (
-    <div className="mb-4 hidden border-b border-slate-300 pb-2 print:block">
-      <p className="text-lg font-bold">{title}</p>
+    <div className="mb-4 hidden border-b border-slate-300 pb-2 print:block" aria-label={title}>
       <p className="text-xs text-slate-600">{range ? `${range} · ` : ''}Printed / طُبع {new Date().toLocaleString('en-GB')}</p>
     </div>
   );
@@ -137,4 +137,22 @@ export function PrintButton() {
 export interface Account { id: string; code: string; nameEn: string; nameAr: string; accountClass: number; nature: string; isPostable: boolean; isControl: boolean; isActive: boolean }
 export function accountLabel(account: Pick<Account, 'code' | 'nameEn' | 'nameAr'>) {
   return `${account.code} · ${account.nameEn} / ${account.nameAr}`;
+}
+
+/** Bilingual names for the stored source codes; unknown codes show as they are. */
+export const SOURCE_NAMES: Record<string, string> = {
+  SALE: 'Sale / بيع', DEBT: 'Customer debt / دين زبون', PLAN: 'Installment plan / خطة تقسيط', EXPENSE: 'Expense / مصروف',
+  CURRENCY_EXCHANGE: 'Currency exchange / صرف عملة', TREASURY_VOUCHER: 'Treasury voucher / سند خزينة', CHEQUE_HOLDING: 'Cheque / شيك',
+  CHEQUE_OUT: 'Issued cheque / شيك صادر', SHORTAGE_WRITE_OFF: 'Shortage write-off / شطب عجز', ADVANCE_APPLICATION: 'Advance applied / تطبيق دفعة مقدمة',
+  PREPAID: 'Prepayment / دفعة مسبقة', IMPORT_PAYMENT: 'Imported payment / دفعة مستوردة', SALE_RETURN: 'Sales return / مرتجع مبيعات',
+  CREDIT_APPLICATION: 'Credit applied / تطبيق رصيد دائن', SUPPLIER_TRANSACTION: 'Supplier transaction / حركة مورد', STOCK_MOVEMENT: 'Stock movement / حركة مخزون',
+  STOCK_PLACEMENT: 'Stock placement / توزيع مخزون', STOCK_TRANSFER: 'Stock transfer / نقل مخزون', INVENTORY_ADJUSTMENT: 'Stock adjustment / تسوية مخزون',
+  PRODUCT_VALUE: 'Stock value / قيمة المخزون', RETURN_COST: 'Return cost / تكلفة المرتجع', OPENING: 'Opening entry / القيد الافتتاحي',
+  MANUAL: 'Manual journal / قيد يدوي', NO_MONETARY_EFFECT: 'No money effect / بلا أثر مالي',
+};
+export const sourceName = (code: string) => SOURCE_NAMES[code] ?? code;
+/** Stored memos start with the source code ("DEBT / حركة محاسبية"); show the bilingual name instead. */
+export function friendlyText(text: string | null | undefined): string {
+  if (!text) return '';
+  return text.replace(/^([A-Z][A-Z_]+)(?:\s*\/\s*حركة محاسبية)?/, (match, code: string) => SOURCE_NAMES[code] ?? match);
 }

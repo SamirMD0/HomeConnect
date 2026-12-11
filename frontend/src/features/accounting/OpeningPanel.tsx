@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { branchesApi } from '../branches/branches';
 import { accountingErrorText, useAccountingMutation, useAccountingQuery } from './api';
-import { Amount, Field, inputClass, LedgerTable, Notice, Pill, PrintButton, PrintHeading, QueryState, Section, Verdict } from './ui';
+import { Amount, Field, inputClass, LedgerTable, Notice, Pill, PrintButton, PrintHeading, QueryState, Section, sourceName, Verdict } from './ui';
 
 interface Settings { startDate: string; homeBranchId: string | null; openingEntryId: string | null; enabledAt: string | null; captureLiveAt: string }
 interface Blocker { code: string; message: string; messageAr: string; count?: number; sample?: string[] }
@@ -78,7 +78,7 @@ export function OpeningPanel() {
                   <Notice tone="info">
                     <p className="font-semibold">Re-captured late (rebuilt after the sale, not at sale time): / أعيد التقاطها لاحقًا (بنيت بعد البيع لا وقت البيع):</p>
                     <ul className="mt-1 list-disc ps-5">{preview.data.recapturedLate!.slice(0, 20).map(item => (
-                      <li key={item.eventId}>{item.businessDate} · {item.sourceType}{item.needsReview ? ' — needs review / يحتاج مراجعة' : ''}</li>
+                      <li key={item.eventId}>{item.businessDate} · {sourceName(item.sourceType)}{item.needsReview ? ' — needs review / يحتاج مراجعة' : ''}</li>
                     ))}</ul>
                   </Notice>
                 )}
@@ -167,7 +167,7 @@ export function OpeningPanel() {
                 <tbody>{completeness.data.rows.map(row => (
                   <tr key={row.eventId}>
                     <td className="whitespace-nowrap tabular-nums">{row.businessDate}</td>
-                    <td><span className="font-medium">{row.sourceType}</span> <span className="text-xs text-slate-500">{row.sourceId.slice(0, 8)}</span></td>
+                    <td><span className="font-medium">{sourceName(row.sourceType)}</span> <span className="text-xs text-slate-500">{row.sourceId.slice(0, 8)}</span></td>
                     <td><Pill tone={statusTone(row.status)}>{statusText[row.status] ?? row.status}</Pill></td>
                     <td className="tabular-nums">{row.journals.map(journal => journal.number).join(', ')}</td>
                     <td className="text-xs text-slate-600">{row.diagnostics.join('; ')}{row.resolution && <span className="mt-1 block font-medium text-slate-800">{resolutionText(row.resolution)}</span>}</td>

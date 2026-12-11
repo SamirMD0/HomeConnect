@@ -6,7 +6,7 @@ import { suppliersApi } from '../suppliers/api/suppliers.api';
 import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
 import { useAccountingQuery } from './api';
 import { ReverseManualButton } from './PeriodsPanel';
-import { accountLabel, Amount, Field, FilterBar, inputClass, isZero, LedgerTable, Notice, Pill, PrintButton, PrintHeading, QueryState, Section, Verdict, type Account } from './ui';
+import { accountLabel, Amount, Field, FilterBar, friendlyText, inputClass, isZero, LedgerTable, Notice, Pill, PrintButton, PrintHeading, QueryState, Section, sourceName, Verdict, type Account } from './ui';
 
 const monthStart = () => `${todayAsBusinessDate().slice(0, 7)}-01`;
 function useRange() {
@@ -56,10 +56,10 @@ export function JournalPanel() {
                     <span className="font-semibold tabular-nums text-brand-800">{entry.number}</span>
                     <span className="tabular-nums text-slate-600">{entry.entryDate}</span>
                     <Pill tone={entry.kind === 'REVERSAL' ? 'warn' : entry.kind === 'MANUAL' ? 'open' : 'quiet'}>{kindText[entry.kind] ?? entry.kind}</Pill>
-                    <span className="min-w-0 text-slate-800"><bdi dir="auto">{entry.memo}</bdi></span>
+                    <span className="min-w-0 text-slate-800"><bdi dir="auto">{friendlyText(entry.memo)}</bdi></span>
                     {entry.reversalOf && <span className="text-xs text-slate-500">reverses / يعكس {entry.reversalOf}</span>}
                     {entry.reversedBy && <span className="text-xs text-slate-500">reversed by / معكوس بـ {entry.reversedBy}</span>}
-                    <span className="ms-auto text-xs text-slate-500">{entry.sourceType} · {entry.createdBy ?? ''}</span>
+                    <span className="ms-auto text-xs text-slate-500">{sourceName(entry.sourceType)} · {entry.createdBy ?? ''}</span>
                   </div>
                   {entry.kind === 'MANUAL' && !entry.reversedBy && <ReverseManualButton entryId={entry.id} number={entry.number} />}
                 </td>
@@ -68,7 +68,7 @@ export function JournalPanel() {
                 <tr key={index}>
                   <td />
                   <td className={line.side === 'CREDIT' ? 'ps-8' : ''}><span className="tabular-nums font-medium">{line.code}</span> <span className="text-slate-600">{line.nameEn}</span></td>
-                  <td className="text-slate-600"><bdi dir="auto">{line.description}</bdi></td>
+                  <td className="text-slate-600"><bdi dir="auto">{friendlyText(line.description)}</bdi></td>
                   <td className="num">{line.side === 'DEBIT' && <Amount value={line.amountUsd} showZero />}</td>
                   <td className="num">{line.side === 'CREDIT' && <Amount value={line.amountUsd} showZero />}</td>
                   <td className="num text-slate-500">{line.currency !== 'USD' && <Amount value={line.nativeAmount} currency={line.currency} />}</td>
@@ -123,7 +123,7 @@ export function LedgerPanel({ initialAccountId = '' }: { initialAccountId?: stri
                   <tr key={index}>
                     <td className="whitespace-nowrap tabular-nums">{row.entryDate}</td>
                     <td className="tabular-nums text-brand-800">{row.number}</td>
-                    <td><bdi dir="auto">{row.description}</bdi></td>
+                    <td><bdi dir="auto">{friendlyText(row.description)}</bdi></td>
                     <td className="num">{row.side === 'DEBIT' && <Amount value={row.amountUsd} showZero />}</td>
                     <td className="num">{row.side === 'CREDIT' && <Amount value={row.amountUsd} showZero />}</td>
                     <td className="num font-medium"><Amount value={row.balanceUsd} showZero /></td>
@@ -281,7 +281,7 @@ export function StatementsPanel() {
                   {bucket.rows.map((row, index) => (
                     <tr key={index}>
                       <td className="whitespace-nowrap tabular-nums">{row.entryDate}</td><td className="tabular-nums text-brand-800">{row.number}</td>
-                      <td><bdi dir="auto">{row.memo}</bdi></td><td className="tabular-nums text-slate-600">{row.account}</td>
+                      <td><bdi dir="auto">{friendlyText(row.memo)}</bdi></td><td className="tabular-nums text-slate-600">{row.account}</td>
                       <td className="num"><Amount value={row.debit} currency={bucket.currency} /></td><td className="num"><Amount value={row.credit} currency={bucket.currency} /></td>
                       <td className="num font-medium"><Amount value={row.balance} currency={bucket.currency} showZero /></td>
                     </tr>

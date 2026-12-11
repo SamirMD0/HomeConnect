@@ -44,13 +44,14 @@ export async function journalReport(tx: Tx, input: ReportFilter & { sourceType?:
 }
 
 interface AccountTotals { accountId: string; opening: Dec; debit: Dec; credit: Dec }
-async function accountTotals(tx: Tx, filter: ReportFilter): Promise<AccountTotals[]> {
+/** `openingAsOpening`: the opening entry always counts as opening balance, even on the first day of the books. */
+async function accountTotals(tx: Tx, filter: ReportFilter, openingAsOpening = false): Promise<AccountTotals[]> {
   const from = filter.from ? day(filter.from) : null, to = filter.to ? day(filter.to) : null;
   const rows = await tx.$queryRaw<Array<{ accountId: string; opening: string; debit: string; credit: string }>>`
     SELECT l."accountId",
-      COALESCE(sum(CASE WHEN ${from}::date IS NOT NULL AND e."entryDate"<${from}::date THEN (CASE l.side WHEN 'DEBIT' THEN l."amountUsd" ELSE -l."amountUsd" END) END),0)::text AS opening,
-      COALESCE(sum(CASE WHEN (${from}::date IS NULL OR e."entryDate">=${from}::date) AND l.side='DEBIT' THEN l."amountUsd" END),0)::text AS debit,
-      COALESCE(sum(CASE WHEN (${from}::date IS NULL OR e."entryDate">=${from}::date) AND l.side='CREDIT' THEN l."amountUsd" END),0)::text AS credit
+      COALESCE(sum(CASE WHEN (${from}::date IS NOT NULL AND e."entryDate"<${from}::date) OR (${openingAsOpening} AND e.kind='OPENING') THEN (CASE l.side WHEN 'DEBIT' THEN l."amountUsd" ELSE -l."amountUsd" END) END),0)::text AS opening,
+      COALESCE(sum(CASE WHEN (${from}::date IS NULL OR e."entryDate">=${from}::date) AND NOT (${openingAsOpening} AND e.kind='OPENING') AND l.side='DEBIT' THEN l."amountUsd" END),0)::text AS debit,
+      COALESCE(sum(CASE WHEN (${from}::date IS NULL OR e."entryDate">=${from}::date) AND NOT (${openingAsOpening} AND e.kind='OPENING') AND l.side='CREDIT' THEN l."amountUsd" END),0)::text AS credit
     FROM journal_lines l JOIN journal_entries e ON e.id=l."entryId"
     WHERE (${to}::date IS NULL OR e."entryDate"<=${to}::date) AND (${filter.branchId ?? null}::uuid IS NULL OR l."branchId"=${filter.branchId ?? null}::uuid)
     GROUP BY 1`;
@@ -59,7 +60,7 @@ async function accountTotals(tx: Tx, filter: ReportFilter): Promise<AccountTotal
 
 /** Trial balance in USD: opening, period debits and credits, closing, per account. */
 export async function trialBalance(tx: Tx, filter: ReportFilter) {
-  const [totals, accounts] = await Promise.all([accountTotals(tx, filter), accountMap(tx)]);
+  const [totals, accounts] = await Promise.all([accountTotals(tx, filter, true), accountMap(tx)]);
   const rows = totals.map(row => { const account = accounts.get(row.accountId)!; const closing = row.opening.plus(row.debit).minus(row.credit); return {
     accountId: row.accountId, code: account.code, nameEn: account.nameEn, nameAr: account.nameAr, accountClass: account.accountClass, nature: account.nature,
     openingDebit: money(row.opening.gt(0) ? row.opening : 0), openingCredit: money(row.opening.lt(0) ? row.opening.abs() : 0),
