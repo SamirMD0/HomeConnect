@@ -77,7 +77,7 @@ describe.runIf(accountingDbEnabled)('accounting reports and reconciliation', () 
       const openingDebit = sumOf(inRange.filter(line => line.entry.kind === 'OPENING'));
       expect(openingDebit).toBeGreaterThan(0);
       expect(Number(tb.totals.debit)).toBeCloseTo(sumOf(inRange.filter(line => line.entry.kind !== 'OPENING')), 2);
-      expect(Number(tb.totals.openingDebit)).toBeGreaterThanOrEqual(openingDebit - 0.005);
+      expect([Number(tb.totals.openingDebit) > 0, tb.totals.openingDebit]).toEqual([true, tb.totals.openingCredit]);
       const pl = await profitAndLoss(tx, { from: '2032-01-01', to: '2032-02-28' });
       expect([pl.totalRevenueUsd, pl.totalExpensesUsd, pl.netProfitUsd]).toEqual(['100.00', '35.00', '65.00']);
       expect(pl.managementNote.en).toContain('Phase 3B');

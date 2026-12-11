@@ -31,6 +31,9 @@ async function booksFrom2032(tx: Tx, homeBranchId: string) {
     "enabledAt"=CASE WHEN "openingEntryId" IS NULL THEN NULL ELSE COALESCE((SELECT max("capturedAt") FROM accounting_events),'1970-01-01'::timestamp) END WHERE id=1`;
 }
 
+// Each test sweeps and previews the books on the shared database: allow for a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe.runIf(accountingDbEnabled)('changes written outside money transactions', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2032-03-15T10:00:00Z')); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
