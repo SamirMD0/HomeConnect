@@ -124,10 +124,12 @@ describe.runIf(enabled)('inventory cost inside the real stock transaction', () =
     const original=await SupplierPurchasesService.create(supplierId,input,admin,{},scope());
     const replay=await SupplierPurchasesService.create(supplierId,input,admin,{},scope());
     expect(replay.id).toBe(original.id);
-    expect(await balance(id)).toMatchObject({quantity:2,value:'20.000000',average:'10.000000',basis:'ACTUAL'});
-    // Existing purchase pricing stores the ex-VAT last price in LBP; the new
-    // average is USD and never replaces that price or its label inputs.
-    expect((await db.product.findUniqueOrThrow({where:{id}})).costPrice?.toFixed(2)).toBe('895000.00');
+    // Phase 4 owner decision: the shop is not VAT-registered, so the paid
+    // purchase VAT is part of cost (2 x 993,450 LBP / 89,500 = USD 22.20).
+    expect(await balance(id)).toMatchObject({quantity:2,value:'22.200000',average:'11.100000',basis:'ACTUAL'});
+    // The last purchase price stays in LBP (now VAT-inclusive); the USD
+    // average never replaces that price or its label inputs.
+    expect((await db.product.findUniqueOrThrow({where:{id}})).costPrice?.toFixed(2)).toBe('993450.00');
   });
 
   it('refuses an external link to an earlier receiving instead of posting a late price twice', async () => {

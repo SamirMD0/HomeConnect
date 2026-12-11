@@ -32,6 +32,11 @@ export const globalRouteGroups = [
   "GET /api/v1/admin/exchange-rates",
   "POST /api/v1/admin/exchange-rates"
 ] },
+  { group: "admin/tax-settings", reason: "Global tax configuration; stored sales keep their own tax snapshots.", routes: [
+  "GET /api/v1/admin/tax-settings",
+  "PUT /api/v1/admin/tax-settings/default",
+  "POST /api/v1/admin/tax-settings/products/apply-default"
+] },
   { group: "products", reason: "Shared product catalog and pricing; quantity-bearing responses are explicitly scoped.", routes: [
   "POST /api/v1/products",
   "POST /api/v1/products/imports",
@@ -171,6 +176,31 @@ export const globalRouteGroups = [
   "POST /api/v1/scanner/events",
   "POST /api/v1/scanner/pair",
   "GET /api/v1/scanner/session"
+] },
+  { group: "accounting", reason: "Admin-only shop-wide books: one ledger with branch tags; reports filter by branch, never scoped by staff grants.", routes: [
+  "POST /api/v1/accounting/capture/sweep",
+  "POST /api/v1/accounting/events/:eventId/rebuild",
+  "POST /api/v1/accounting/events/:eventId/accept",
+  "GET /api/v1/accounting/settings",
+  "PATCH /api/v1/accounting/settings",
+  "GET /api/v1/accounting/opening/preview",
+  "POST /api/v1/accounting/opening",
+  "POST /api/v1/accounting/catch-up",
+  "GET /api/v1/accounting/completeness",
+  "GET /api/v1/accounting/periods",
+  "POST /api/v1/accounting/periods/close",
+  "POST /api/v1/accounting/periods/reopen",
+  "POST /api/v1/accounting/manual-journals",
+  "POST /api/v1/accounting/manual-journals/:entryId/reverse",
+  "GET /api/v1/accounting/accounts",
+  "GET /api/v1/accounting/reports/journal",
+  "GET /api/v1/accounting/reports/ledger",
+  "GET /api/v1/accounting/reports/trial-balance",
+  "GET /api/v1/accounting/reports/profit-and-loss",
+  "GET /api/v1/accounting/reports/balance-sheet",
+  "GET /api/v1/accounting/reports/statements/:party/:partyId",
+  "GET /api/v1/accounting/reconciliation",
+  "GET /api/v1/accounting/entries/:entryId/trace"
 ] },
 ] as const;
 

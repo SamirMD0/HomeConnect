@@ -13,6 +13,7 @@ import { prisma } from './lib/prisma';
 import { seedDefaultCategories } from './features/categories/category-defaults';
 import { syncWorker } from './features/sync/worker/worker-scheduler';
 import { relayWaitLoop } from './features/sync/worker/worker-wait';
+import { sweepAccountingInBackground } from './features/accounting/capture-sweep-job';
 
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
@@ -29,6 +30,8 @@ const startServer = async () => {
         BackupScheduler.start();
         syncWorker.start();
         relayWaitLoop.start();
+        // Cover raw changes that update-time data migrations wrote outside capture.
+        void sweepAccountingInBackground('startup');
       } else {
         logger.info('BackupScheduler skipped: HOSTED_MODE=true');
       }

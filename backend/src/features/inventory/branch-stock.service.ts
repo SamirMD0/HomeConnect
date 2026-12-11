@@ -1,10 +1,11 @@
 import { Prisma, Role, StockMovementType, type StockMovement } from '@prisma/client';
+import {randomUUID} from 'node:crypto';
 import { requireCurrentAdmin } from '../../lib/admin-verification';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import { type BranchScope } from '../branches/branch-scope';
 import { assertIdempotentReplay, createIdempotencyFingerprint } from '../financial/infrastructure/idempotency';
 import { normalizeRequiredReason } from './inventory.validator';
-import { applyInventoryCost, type CostBasis, type CostValuation } from './inventory-cost';
+import {applyInventoryCost,currentCostShare,type CostBasis,type CostValuation} from './inventory-cost';
 
 type Tx = Prisma.TransactionClient;
 interface StockActor { userId: string; productId: string; reason: string }
@@ -27,6 +28,7 @@ export interface BranchStockChange extends StockActor {
   referenceId?: string | null;
   /** Internal opening transition; public callers use open(). */
   opening?: boolean;
+  accountingGroupId?:string;
 }
 export interface BranchStockResult {
   changed: boolean;
@@ -144,6 +146,8 @@ export class BranchStockService {
       productId: product.id, branchId, movementType, quantityChange: change, quantityBefore: before, quantityAfter: after,
       reason, note: input.note ?? null, referenceType: input.referenceType ?? null, referenceId: input.referenceId ?? null, createdById: input.userId,
       unitCostUsd:cost.unitCostUsd, costUsd:cost.costUsd, costBasis:cost.movementCostBasis,
+      accountingLocationCostUsd:valuation.kind==='LOCATION'?currentCostShare({...product,costBasis:product.costBasis as CostBasis},Math.abs(change)):null,
+      accountingGroupId:input.accountingGroupId??null,
     } });
     return { changed: true, movement, branchId, quantityBefore: before, quantityAfter: after };
   }
@@ -199,8 +203,9 @@ export class BranchStockService {
     await this.assertAccess(tx, input.userId, input.branchId);
     await requireCurrentAdmin(input.userId, { action: 'PLACE_UNASSIGNED_STOCK', recordType: 'PRODUCT', recordId: input.productId }, tx);
     return this.replay(tx, input.idempotencyKey, input.userId, input, async () => {
-      const out = await this.change(tx, { ...input, branchId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_REMOVE', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
-      const into = await this.change(tx, { ...input, quantityChange: input.quantity, movementType: 'STOCK_PLACEMENT', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
+      const accountingGroupId=randomUUID();
+      const out = await this.change(tx, { ...input, accountingGroupId,branchId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_REMOVE', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
+      const into = await this.change(tx, { ...input, accountingGroupId,quantityChange: input.quantity, movementType: 'STOCK_PLACEMENT', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
       await tx.productBranchStock.updateMany({ where: { productId: input.productId, branchId: input.branchId, openedAt: null }, data: { openedAt: new Date(), openedById: input.userId } });
       return { out, into };
     });

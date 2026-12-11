@@ -246,7 +246,8 @@ export class ProductsService {
         updated.push(toBrandNormalizeProduct(result));
       }
       return { targetBrand: input.targetBrand, updatedCount: updated.length, products: updated };
-    });
+      // Up to 500 products plus their accounting capture: past Prisma's 5 s default (as product imports are).
+    }, { timeoutMs: 120_000 });
   }
 
   static async create(input: CreateProductInput, user: ServiceMutationUser, context: RequestContext) {

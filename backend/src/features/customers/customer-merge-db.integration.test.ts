@@ -113,6 +113,8 @@ const outstanding = async (customerId: string) =>
         'debts',
         'financial_correction_audits',
         'installment_plans',
+        // Phase 4: journal lines are immutable; merge appends reclassification entries instead of moving them.
+        'journal_lines',
         'payments',
         'sales_orders',
         'sales_returns',

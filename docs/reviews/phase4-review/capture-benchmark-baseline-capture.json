@@ -1,0 +1,173 @@
+{
+  "note": "Three samples per action after one warm-up, fresh homeconnect_perf_phase4; capture = triggers on, books not opened. Opening timed with the real preview and post.",
+  "results": {
+    "baseline": {
+      "counterSale": {
+        "ms": [
+          77,
+          109.8,
+          74.9
+        ],
+        "median": 77,
+        "changes": 0,
+        "bytes": 0
+      },
+      "payment": {
+        "ms": [
+          94.6,
+          136.8,
+          123.1
+        ],
+        "median": 123.1,
+        "changes": 0,
+        "bytes": 0
+      },
+      "supplierPurchase20Lines": {
+        "ms": [
+          895.1,
+          901.9,
+          949.2
+        ],
+        "median": 901.9,
+        "changes": 0,
+        "bytes": 0
+      },
+      "stockTransfer": {
+        "ms": [
+          263.5,
+          306.1,
+          259.3
+        ],
+        "median": 263.5,
+        "changes": 0,
+        "bytes": 0
+      },
+      "brandCleanup500": {
+        "ms": [
+          2077.6,
+          2237.2,
+          2055.2
+        ],
+        "median": 2077.6,
+        "changes": 0,
+        "bytes": 0
+      },
+      "priceChange5000": {
+        "ms": [
+          714.1,
+          723.7,
+          637.8
+        ],
+        "median": 714.1,
+        "changes": 0,
+        "bytes": 0
+      },
+      "productImport100": {
+        "ms": [
+          5769.2,
+          6094.2,
+          6401.9
+        ],
+        "median": 6094.2,
+        "changes": 0,
+        "bytes": 0
+      }
+    },
+    "capture": {
+      "counterSale": {
+        "ms": [
+          171.7,
+          170.4,
+          165.1
+        ],
+        "median": 170.4,
+        "changes": 6,
+        "bytes": 16384
+      },
+      "payment": {
+        "ms": [
+          126.4,
+          127.5,
+          162.4
+        ],
+        "median": 127.5,
+        "changes": 6,
+        "bytes": 8192
+      },
+      "supplierPurchase20Lines": {
+        "ms": [
+          1408.3,
+          1354.3,
+          1247.2
+        ],
+        "median": 1354.3,
+        "changes": 102,
+        "bytes": 150187
+      },
+      "stockTransfer": {
+        "ms": [
+          347.5,
+          348.1,
+          346.2
+        ],
+        "median": 347.5,
+        "changes": 43,
+        "bytes": 60075
+      },
+      "brandCleanup500": {
+        "ms": [
+          2451.5,
+          2437.7,
+          2585.9
+        ],
+        "median": 2451.5,
+        "changes": 500,
+        "bytes": 1084075
+      },
+      "priceChange5000": {
+        "ms": [
+          5597.2,
+          5769.9,
+          5788.4
+        ],
+        "median": 5769.9,
+        "changes": 5000,
+        "bytes": 10756096
+      },
+      "productImport100": {
+        "ms": [
+          7343,
+          7358.4,
+          6723.6
+        ],
+        "median": 7343,
+        "changes": 400,
+        "bytes": 660821
+      }
+    }
+  },
+  "seeded": {
+    "products": 20000,
+    "customers": 10000,
+    "movements": 50000,
+    "debts": 15000,
+    "payments": 15000,
+    "changes": 0,
+    "size": 40960
+  },
+  "opening": {
+    "previewMs": 11060,
+    "postMs": 189455,
+    "rows": 30042,
+    "startDate": "2027-01-01"
+  },
+  "addedMs": {
+    "counterSale": 93.4,
+    "payment": 4.4,
+    "supplierPurchase20Lines": 452.4,
+    "stockTransfer": 84.0,
+    "brandCleanup500": 373.9,
+    "priceChange5000": 5055.8,
+    "productImport100": 1248.8
+  }
+}

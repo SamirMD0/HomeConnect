@@ -51,6 +51,8 @@ interface ResolvedLine {
   currency: Currency;
   /** Product lines that should move stock; manual lines never can. */
   receivesStock: boolean;
+  priceIncludesVat:boolean;
+  ledgerAccountId?:string|null;
 }
 
 /**
@@ -96,7 +98,8 @@ export class SupplierPurchasesService {
               input,
               idempotencyKey,
               user.userId,
-              tx, Boolean(jsonObject(existingPurchase.audits[0]?.afterValues).treasuryTracked || input.paymentMethod || input.treasuryBoxId)
+              tx, Boolean(jsonObject(existingPurchase.audits[0]?.afterValues).treasuryTracked || input.paymentMethod || input.treasuryBoxId),
+              existingPurchase.purchaseLines.map(line=>line.priceIncludesVat!=null)
             ),
           });
           return serializeIdempotentPurchase(existingPurchase);
@@ -108,6 +111,10 @@ export class SupplierPurchasesService {
       const lines: ResolvedLine[] = [];
       for (const line of input.lines) {
         if (line.kind === 'MANUAL') {
+          if(line.ledgerAccountId){
+            const account=await tx.ledgerAccount.findUnique({where:{id:line.ledgerAccountId}});
+            if(!account?.isActive||!account.isPostable||account.isControl||account.accountClass!==6)throw new ValidationError('Choose an active expense leaf account / اختر حساب مصروف نهائيًا نشطًا');
+          }
           const profile = await TaxRepository.requireEffectiveProfile(line.taxProfileId, businessDateToPrisma(input.transactionDate), tx);
           const vat = calculateVatLine({
             currency, quotedUnitPrice: line.amount, quantity: 1,
@@ -119,7 +126,7 @@ export class SupplierPurchasesService {
             lineTotal: vat.lineTotalExVat,
             taxRateSnapshot: vat.taxRateSnapshot, taxCodeSnapshot: vat.taxCodeSnapshot,
             unitPriceExVat: vat.unitPriceExVat, vatAmount: vat.vatAmount, lineTotalIncVat: vat.lineTotalIncVat,
-            receivesStock: false, currency,
+            receivesStock: false, currency,priceIncludesVat:line.priceIncludesVat??false,ledgerAccountId:line.ledgerAccountId??null,
           });
           continue;
         }
@@ -154,7 +161,7 @@ export class SupplierPurchasesService {
           lineTotal: vat.lineTotalExVat,
           taxRateSnapshot: vat.taxRateSnapshot, taxCodeSnapshot: vat.taxCodeSnapshot,
           unitPriceExVat: vat.unitPriceExVat, vatAmount: vat.vatAmount, lineTotalIncVat: vat.lineTotalIncVat,
-          receivesStock: input.receiveStock, currency,
+          receivesStock: input.receiveStock, currency,priceIncludesVat:line.priceIncludesVat??false,
         });
       }
 
@@ -169,7 +176,7 @@ export class SupplierPurchasesService {
           referenceNumber: receiptNumber,
           note: input.notes ?? null,
           receivedOn: input.transactionDate,
-          items: stockLines.map((line) => ({ productId: line.productId!, quantity: line.quantity!, valuation:{kind:'PURCHASE' as const,costUsd:purchaseCostUsd(line.unitPriceExVat,line.quantity!,currency,exchangeRate)} })),
+          items: stockLines.map((line) => ({ productId: line.productId!, quantity: line.quantity!, valuation:{kind:'PURCHASE' as const,costUsd:purchaseCostUsd(line.lineTotalIncVat,1,currency,exchangeRate)} })),
           userId: user.userId,
         }, tx, scope);
         receivingId = posted.receivingId;
@@ -259,6 +266,8 @@ export class SupplierPurchasesService {
           unitPriceExVat: line.unitPriceExVat,
           vatAmount: line.vatAmount,
           lineTotalIncVat: line.lineTotalIncVat,
+          priceIncludesVat:line.priceIncludesVat,
+          ledgerAccountId:line.ledgerAccountId??null,
           receivingItemId: line.receivesStock ? receivedItemId(line, itemIdByProductId) : null,
           position,
         }, tx);
@@ -354,7 +363,7 @@ async function updateProductCostsFromPurchase(input: PurchaseCostUpdateContext, 
     if (line.kind !== SupplierPurchaseLineKind.PRODUCT || !line.productId || line.quantity == null || line.unitPrice == null) continue;
     const current = byProduct.get(line.productId) ?? { quantity: 0, extendedCost: new Decimal(0), lineCount: 0, currency: line.currency };
     current.quantity += line.quantity;
-    current.extendedCost = current.extendedCost.plus(line.unitPriceExVat.mul(line.quantity));
+    current.extendedCost = current.extendedCost.plus(line.lineTotalIncVat);
     current.lineCount += 1;
     byProduct.set(line.productId, current);
   }
@@ -562,18 +571,21 @@ async function createIncomingPurchaseFingerprint(
   idempotencyKey: string,
   createdById: string,
   tx: Prisma.TransactionClient,
-  includeTreasury = true
+  includeTreasury = true,
+  vatChoices:boolean[]=[]
 ): Promise<string> {
   const currency = input.currency ?? Currency.USD;
   const lines = [];
   const inclusiveTotals: Decimal[] = [];
-  for (const line of input.lines) {
+  for (const [lineIndex,line] of input.lines.entries()) {
     if (line.kind === 'MANUAL') {
       const profile = await TaxRepository.requireEffectiveProfile(line.taxProfileId, businessDateToPrisma(input.transactionDate), tx);
       const vat = calculateVatLine({ currency, quotedUnitPrice: line.amount, quantity: 1, priceIncludesVat: line.priceIncludesVat ?? false, taxRatePercent: profile.taxRate.ratePercent, taxCode: profile.code });
       inclusiveTotals.push(vat.lineTotalIncVat);
       lines.push({
         kind: 'MANUAL',
+        ...(vatChoices[lineIndex]?{priceIncludesVat:line.priceIncludesVat??false}:{}),
+        ...(line.ledgerAccountId?{ledgerAccountId:line.ledgerAccountId}:{}),
         description: line.description,
         lineTotal: moneyToApiString(vat.lineTotalExVat, currency),
         taxRateSnapshot: vat.taxRateSnapshot.toFixed(3),
@@ -602,6 +614,7 @@ async function createIncomingPurchaseFingerprint(
       : await existingProductIdentity(line.productId, tx);
     lines.push({
       kind: 'PRODUCT',
+      ...(vatChoices[lineIndex]?{priceIncludesVat:line.priceIncludesVat??false}:{}),
       identity,
       quantity: line.quantity,
       unitPrice: moneyToApiString(parseMoney(line.unitPrice, currency), currency),
@@ -652,6 +665,8 @@ function createExistingPurchaseFingerprint(
     if (line.kind === SupplierPurchaseLineKind.MANUAL || incomingLine?.kind === 'MANUAL') {
       return {
         kind: 'MANUAL',
+        ...(line.priceIncludesVat!=null?{priceIncludesVat:line.priceIncludesVat}:{}),
+        ...(line.ledgerAccountId?{ledgerAccountId:line.ledgerAccountId}:{}),
         description: line.description,
         lineTotal: moneyToApiString(line.lineTotal, currency),
         taxRateSnapshot: line.taxRateSnapshot?.toFixed(3) ?? '0.000',
@@ -674,6 +689,7 @@ function createExistingPurchaseFingerprint(
       : { mode: 'EXISTING_PRODUCT', productId: line.productId };
     return {
       kind: 'PRODUCT',
+      ...(line.priceIncludesVat!=null?{priceIncludesVat:line.priceIncludesVat}:{}),
       identity,
       quantity: line.quantity,
       unitPrice: line.unitPrice ? moneyToApiString(line.unitPrice, currency) : null,

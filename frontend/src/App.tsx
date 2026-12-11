@@ -191,6 +191,9 @@ const PaymentReceiptPage = lazy(() =>
 const TreasuryPage = lazy(() =>
   import('./pages/TreasuryPage').then((m) => ({ default: m.TreasuryPage }))
 );
+const AccountingPage = lazy(() =>
+  import('./features/accounting/AccountingPage').then((m) => ({ default: m.AccountingPage }))
+);
 const ExpensesPage = lazy(() =>
   import('./features/treasury/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
 );
@@ -263,6 +266,14 @@ const App: React.FC = () => {
                     <Route path="sales-returns" element={<ReturnApprovalsPage />} />
                     <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
                     <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
+                    <Route
+                      path="accounting"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <AccountingPage />
+                        </ProtectedRoute>
+                      }
+                    />
                     <Route path="treasury" element={<TreasuryPage />} />
                     <Route path="treasury/expenses" element={<ExpensesPage />} />
                     <Route path="treasury/cheques" element={<ChequesPage />} />

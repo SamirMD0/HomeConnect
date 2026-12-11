@@ -16,6 +16,7 @@ import {
   Warehouse,
   LayoutTemplate,
   Receipt,
+  Landmark,
   type LucideIcon,
 } from 'lucide-react';
 import type { BilingualText } from '../components/ui/BilingualLabel';
@@ -102,6 +103,7 @@ export const NAVIGATION: readonly NavigationSection[] = [
     heading: { en: 'Reports', ar: 'التقارير' },
     items: [
       { key: 'reports', label: { en: 'Reports', ar: 'التقارير' }, path: '/reports', icon: FileText },
+      { key: 'accounting', label: { en: 'Accounting', ar: 'المحاسبة' }, path: '/accounting', icon: Landmark, requiresRole: ['ADMIN'] },
     ],
   },
   {

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { stock } = vi.hoisted(() => ({ stock: { open: vi.fn() } }));
 vi.mock('../../inventory/branch-stock.service', async importOriginal => ({ ...await importOriginal<typeof import('../../inventory/branch-stock.service')>(), BranchStockService: { ...(await importOriginal<typeof import('../../inventory/branch-stock.service')>()).BranchStockService, writeBranch: (scope: { mode: string; branchIds: string[] }) => { if (scope.mode !== 'single') throw new Error('Select a branch'); return scope.branchIds[0]; }, open: stock.open } }));
 
-const tx = { id: 'tx', user: { findUnique: vi.fn() } };
+const tx = { id: 'tx', user: { findUnique: vi.fn() },ledgerAccount:{findUnique:vi.fn()} };
 const {
   suppliersRepository, transactionsRepository, purchasesRepository, inventoryRepository,
   productsRepository, receiving, audits, adminVerification, sku, taxRepository, exchangeRates,
@@ -112,6 +112,23 @@ describe('SupplierPurchasesService.create', () => {
     taxRepository.requireEffectiveProfile.mockResolvedValue({ code: 'LB_ZERO', taxRate: { ratePercent: '0.000' } });
   });
 
+  it.each([false,true])('includes non-reclaimable VAT in stock cost exactly once (quoted price includes VAT: %s)',async priceIncludesVat=>{
+    taxRepository.requireEffectiveProfile.mockResolvedValue({code:'LB_STANDARD',taxRate:{ratePercent:'11.000'}});
+    await SupplierPurchasesService.create(supplierId,purchase({lines:[productLine({quantity:2,unitPrice:priceIncludesVat?'111.00':'100.00',priceIncludesVat})]}),admin,context,phase3bScope);
+    expect(receiving.postSupplierReceiving.mock.calls[0][0].items[0].valuation.costUsd.toFixed(6)).toBe('222.000000');
+    expect(transactionsRepository.create.mock.calls[0][0].amount.toFixed(2)).toBe('222.00');
+    expect(purchasesRepository.createLine.mock.calls[0][0].vatAmount.toFixed(2)).toBe('22.00');
+    expect(purchasesRepository.createLine.mock.calls[0][0].priceIncludesVat).toBe(priceIncludesVat);
+  });
+  it('saves the selected non-stock expense leaf and refuses an inactive expense mapping',async()=>{
+    const ledgerAccountId='99999999-9999-4999-8999-999999999999';
+    tx.ledgerAccount.findUnique.mockResolvedValue({id:ledgerAccountId,isActive:true,isPostable:true,isControl:false,accountClass:6});
+    await SupplierPurchasesService.create(supplierId,purchase({receiveStock:false,lines:[{kind:'MANUAL',description:'Mapped service',amount:'100',ledgerAccountId}]}),admin,context,phase3bScope);
+    expect(purchasesRepository.createLine.mock.calls[0][0].ledgerAccountId).toBe(ledgerAccountId);
+    tx.ledgerAccount.findUnique.mockResolvedValue({id:ledgerAccountId,isActive:false,isPostable:true,isControl:false,accountClass:6});
+    await expect(SupplierPurchasesService.create(supplierId,purchase({receiveStock:false,lines:[{kind:'MANUAL',description:'Mapped service',amount:'100',ledgerAccountId}]}),admin,context,phase3bScope)).rejects.toThrow(/expense|مصروف/);
+  });
+
   it('posts one receiving and one debt for the line total, linking each stock line to the item that moved it', async () => {
     await SupplierPurchasesService.create(supplierId, purchase(), admin, context, phase3bScope);
 
@@ -201,6 +218,7 @@ describe('SupplierPurchasesService.create', () => {
         vatAmount: '0.00',
         lineTotalIncVat: '630.00',
         receivingItemId: itemId,
+        priceIncludesVat:false,
         product: { id: productId },
       }],
       audits: [{ afterValues: { paidAmount: '0.00', paymentReference: null } }],
@@ -215,6 +233,8 @@ describe('SupplierPurchasesService.create', () => {
     expect(replay.id).toBe(transactionId);
     expect(transactionsRepository.create).not.toHaveBeenCalled();
     expect(receiving.postSupplierReceiving).not.toHaveBeenCalled();
+
+    await expect(SupplierPurchasesService.create(supplierId,purchase({idempotencyKey,lines:[productLine({priceIncludesVat:true})]}),admin,context,phase3bScope)).rejects.toMatchObject({code:'PAYMENT_IDEMPOTENCY_CONFLICT'});
 
     await expect(SupplierPurchasesService.create(
       supplierId,
@@ -320,7 +340,7 @@ describe('SupplierPurchasesService.create', () => {
       lines: [productLine({ quantity: 1, unitPrice: '100000', priceIncludesVat: true })],
     }), admin, context, phase3bScope);
 
-    expect(productsRepository.update.mock.calls[0][1].costPrice.toFixed(0)).toBe('90090');
+    expect(productsRepository.update.mock.calls[0][1].costPrice.toFixed(0)).toBe('100000');
     expect(transactionsRepository.create).toHaveBeenCalledWith(expect.objectContaining({
       currency: Currency.LBP, amount: expect.objectContaining({}), baseAmount: expect.objectContaining({}),
     }), tx);

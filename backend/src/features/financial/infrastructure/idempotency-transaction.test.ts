@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@prisma/client';
 import { PaymentIdempotencyConflictError } from '../domain/financial-errors';
 import {
   assertIdempotentReplay,
   createIdempotencyFingerprint,
   normalizeIdempotencyKey,
 } from './idempotency';
-import { retrySerializableTransaction } from './transaction';
+import { isRetryableTransactionError, retrySerializableTransaction } from './transaction';
 
 describe('idempotency helpers', () => {
   it('normalizes valid keys and treats blank keys as absent', () => {
@@ -43,6 +44,12 @@ describe('idempotency helpers', () => {
 });
 
 describe('transaction retry helper', () => {
+  it('recognizes serialization and deadlock conflicts from raw PostgreSQL queries',()=>{
+    for(const sqlstate of ['40001','40P01']){
+      expect(isRetryableTransactionError(new Prisma.PrismaClientKnownRequestError('conflict',{code:'P2010',clientVersion:'5',meta:{code:sqlstate}}))).toBe(true);
+    }
+    expect(isRetryableTransactionError(new Prisma.PrismaClientKnownRequestError('constraint',{code:'P2010',clientVersion:'5',meta:{code:'23514'}}))).toBe(false);
+  });
   it('backs off between retryable transaction errors up to success', async () => {
     const operation = vi
       .fn<(_: number) => Promise<string>>()
