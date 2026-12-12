@@ -24,6 +24,21 @@ const CustomerProfilePage = lazy(() =>
 const DashboardPage = lazy(() =>
   import('./features/dashboard/pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 );
+const SalesDashboardPage = lazy(() =>
+  import('./features/dashboard/pages/ModuleDashboardPages').then((m) => ({ default: m.SalesDashboardPage }))
+);
+const CustomersDashboardPage = lazy(() =>
+  import('./features/dashboard/pages/ModuleDashboardPages').then((m) => ({ default: m.CustomersDashboardPage }))
+);
+const SuppliersDashboardPage = lazy(() =>
+  import('./features/dashboard/pages/ModuleDashboardPages').then((m) => ({ default: m.SuppliersDashboardPage }))
+);
+const InventoryDashboardPage = lazy(() =>
+  import('./features/dashboard/pages/ModuleDashboardPages').then((m) => ({ default: m.InventoryDashboardPage }))
+);
+const ServiceDashboardPage = lazy(() =>
+  import('./features/dashboard/pages/ModuleDashboardPages').then((m) => ({ default: m.ServiceDashboardPage }))
+);
 const LedgerPage = lazy(() =>
   import('./pages/LedgerPage').then((m) => ({ default: m.LedgerPage }))
 );
@@ -39,8 +54,11 @@ const ReportsPage = lazy(() =>
 const ReportDetailPage = lazy(() =>
   import('./pages/ReportDetailPage').then((m) => ({ default: m.ReportDetailPage }))
 );
-const SettingsPage = lazy(() =>
-  import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+const SettingsSectionPage = lazy(() =>
+  import('./pages/settings/SettingsSectionPage').then((m) => ({ default: m.SettingsSectionPage }))
+);
+const SettingsIndexRedirect = lazy(() =>
+  import('./pages/settings/SettingsSectionPage').then((m) => ({ default: m.SettingsIndexRedirect }))
 );
 const PricingCardsPage = lazy(() =>
   import('./pages/pricing-cards/PricingCardsPage').then((m) => ({ default: m.PricingCardsPage }))
@@ -252,6 +270,12 @@ const App: React.FC = () => {
                     }
                   >
                     <Route index element={<DashboardPage />} />
+                    <Route path="dashboards" element={<Navigate to="/" replace />} />
+                    <Route path="dashboards/sales" element={<SalesDashboardPage />} />
+                    <Route path="dashboards/customers" element={<CustomersDashboardPage />} />
+                    <Route path="dashboards/suppliers" element={<SuppliersDashboardPage />} />
+                    <Route path="dashboards/inventory" element={<InventoryDashboardPage />} />
+                    <Route path="dashboards/service" element={<ServiceDashboardPage />} />
                     <Route path="customers" element={<CustomersListPage />} />
                     <Route path="customers/:id" element={<CustomerProfilePage />} />
                     <Route path="customers/:id/statement" element={<CustomerStatementPage />} />
@@ -359,7 +383,9 @@ const App: React.FC = () => {
                     <Route path="supplier-ledger" element={<SupplierLedgerPage />} />
                     <Route path="reports" element={<ReportsPage />} />
                     <Route path="reports/:reportId" element={<ReportDetailPage />} />
-                    <Route path="settings" element={<SettingsPage />} />
+                    <Route path="settings" element={<SettingsIndexRedirect />} />
+                    {/* Static settings/pricing-cards/* redirects below outrank this param route. */}
+                    <Route path="settings/:sectionId" element={<SettingsSectionPage />} />
                     {/* Pricing cards is its own admin-only section. */}
                     <Route
                       path="pricing-cards"

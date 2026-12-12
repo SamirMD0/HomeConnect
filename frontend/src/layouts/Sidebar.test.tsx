@@ -3,7 +3,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Sidebar } from './Sidebar';
-import { findActiveItem, isItemVisible, isPathActive, NAVIGATION, type NavigationRole } from './navigation';
+import { findActiveItem, findActiveSection, isItemVisible, isPathActive, NAVIGATION, type NavigationRole } from './navigation';
+import { readOpenGroups } from './useOpenGroups';
 
 const authState = vi.hoisted(() => ({ role: 'ADMIN' as NavigationRole, fullName: 'Sam Owner' }));
 vi.stubGlobal('__APP_VERSION__', '0.0.0');
@@ -36,41 +37,53 @@ describe('Sidebar', () => {
     }
   });
 
-  it('omits section headings and labels in the collapsed rail', () => {
+  it('collapsed rail shows one button per group', () => {
     authState.role = 'ADMIN';
     const html = render({ path: '/', collapsed: true });
-    // Headings hidden
     expect(html).not.toContain('>Sales<');
-    expect(html).not.toContain('>Finance<');
-    // Icons remain accessible via aria-label / title
     expect(html).toContain('aria-label="Customers / الزبائن"');
     expect(html).toContain('title="Customers / الزبائن"');
   });
 
+  it('opens the group that holds the current page', () => {
+    authState.role = 'ADMIN';
+    const html = render({ path: '/products', collapsed: false });
+    expect(html).toContain('href="/products/brands"');
+    expect(html).not.toContain('href="/sales-orders"');
+  });
+
   it('hides ADMIN-only items from EMPLOYEE accounts', () => {
     authState.role = 'EMPLOYEE';
-    const html = render({ path: '/', collapsed: false });
-    expect(html).not.toContain('Pricing Cards');
-    expect(html).not.toContain('/pricing-cards');
-    expect(html).not.toContain('/settings');
-    // Non-admin items remain
-    expect(html).toContain('/products');
-    expect(html).toContain('/reports');
+    const settingsHtml = render({ path: '/settings/updates', collapsed: false });
+    expect(settingsHtml).toContain('href="/settings/updates"');
+    expect(settingsHtml).not.toContain('href="/settings/backup"');
+    expect(settingsHtml).not.toContain('href="/pricing-cards"');
+    const financeHtml = render({ path: '/treasury', collapsed: false });
+    expect(financeHtml).toContain('href="/treasury/cheques"');
+    expect(financeHtml).not.toContain('href="/accounting"');
+    authState.role = 'ADMIN';
   });
 
   it('marks a nested route as active on its parent item', () => {
     authState.role = 'ADMIN';
     const html = render({ path: '/products/abc-123', collapsed: false });
-    // Exactly one aria-current="page"
     expect(html.match(/aria-current="page"/g)?.length).toBe(1);
-    // And it is on the Products link (attribute order isn't guaranteed)
     const activeAnchor = html.match(/<a[^>]*aria-current="page"[^>]*>/)?.[0] ?? '';
     expect(activeAnchor).toContain('href="/products"');
   });
 
   it('never marks two links active for a single path', () => {
     authState.role = 'ADMIN';
-    for (const path of ['/', '/ledger', '/products', '/reports', '/settings']) {
+    for (const path of [
+      '/',
+      '/ledger',
+      '/products',
+      '/products/brands',
+      '/inventory/transfers',
+      '/treasury/cheques',
+      '/reports',
+      '/settings/general',
+    ]) {
       const html = render({ path, collapsed: false });
       const matches = html.match(/aria-current="page"/g) ?? [];
       expect(matches.length, `Expected exactly one active link for ${path}`).toBe(1);
@@ -82,7 +95,6 @@ describe('Sidebar', () => {
     const html = render({ path: '/', collapsed: false });
     expect(html).toContain('dir="rtl"');
     expect(html).toContain('الزبائن');
-    // No layout-level dir attribute on the aside
     expect(html).not.toMatch(/<aside[^>]*dir="rtl"/);
   });
 
@@ -128,12 +140,16 @@ describe('navigation helpers', () => {
     expect(item?.key).toBe('products');
   });
 
-  it('shows the returns waiting on Returns only when there are some', () => {
+  it('rolls waiting counts up to a closed group', () => {
     authState.role = 'ADMIN';
     returnsWaiting.count = 2;
-    expect(render({ path: '/', collapsed: true })).toContain('aria-label="Returns / المرتجعات, 2 returns waiting"');
+    expect(render({ path: '/', collapsed: true })).toContain('aria-label="Sales / المبيعات, 2 waiting"');
+    expect(render({ path: '/', collapsed: false })).toContain('aria-label="Sales / المبيعات, 2 waiting"');
+    expect(render({ path: '/sales-orders', collapsed: false })).toContain(
+      'aria-label="Returns / المرتجعات, 2 returns waiting"'
+    );
     returnsWaiting.count = 0;
-    expect(render({ path: '/', collapsed: false })).toContain('aria-label="Returns / المرتجعات"');
+    expect(render({ path: '/sales-orders', collapsed: false })).toContain('aria-label="Returns / المرتجعات"');
   });
 
   it('shows the unlinked supplier bills count on Suppliers only when there are some', () => {
@@ -141,9 +157,39 @@ describe('navigation helpers', () => {
     bills.count = 0;
     expect(render({ path: '/', collapsed: false })).not.toContain('unlinked bill');
     bills.count = 3;
-    const html = render({ path: '/', collapsed: false });
+    const html = render({ path: '/suppliers', collapsed: false });
     expect(html).toContain('aria-label="Suppliers / المورّدون, 3 unlinked bills"');
     expect(html).toMatch(/>3<\/span>/);
     bills.count = 0;
+  });
+
+  it('findActiveSection finds the group of a nested page', () => {
+    expect(findActiveSection('/treasury/cheques', 'ADMIN')?.id).toBe('finance');
+    expect(findActiveSection('/dashboards/sales', 'ADMIN')?.id).toBe('dashboards');
+  });
+
+  it('readOpenGroups survives bad stored values', () => {
+    expect(readOpenGroups('not json')).toEqual([]);
+    expect(readOpenGroups(null)).toEqual([]);
+    expect(readOpenGroups('{"a":1}')).toEqual([]);
+    expect(readOpenGroups('["sales"]')).toEqual(['sales']);
+    expect(readOpenGroups('["sales", 3]')).toEqual(['sales']);
+  });
+
+  it('gives every page a unique label so page jump and screen readers can tell them apart', () => {
+    const items = NAVIGATION.flatMap((section) => section.items);
+    const en = items.map((item) => item.label.en);
+    const ar = items.map((item) => item.label.ar);
+    expect(en.filter((label, index) => en.indexOf(label) !== index)).toEqual([]);
+    expect(ar.filter((label, index) => ar.indexOf(label) !== index)).toEqual([]);
+  });
+
+  it('shows short names inside the Dashboards group but keeps the full name for screen readers', () => {
+    authState.role = 'ADMIN';
+    const html = render({ path: '/dashboards/sales', collapsed: false });
+    const anchor = html.match(/<a[^>]*href="\/dashboards\/sales"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+    expect(anchor).toContain('aria-label="Sales Dashboard / لوحة المبيعات"');
+    expect(anchor).toMatch(/>Sales<\/span>/);
+    expect(anchor).not.toMatch(/>Sales Dashboard<\/span>/);
   });
 });
