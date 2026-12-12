@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { assertAccountingDatabase } from './accounting-database';
 import { ledgerAccountId } from '../features/accounting/chart-seed';
 import {retrySerializableTransaction} from '../features/financial/infrastructure/transaction';
 
 export const accountingDbEnabled = process.env.RUN_ACCOUNTING_DB_TESTS === '1' || process.env.RUN_TREASURY_DB_TESTS === '1';
 export async function withAccountingFixture(check: (tx: Prisma.TransactionClient, f: { actorId: string; branchId: string; cashUsdId: string; cashLbpId: string }) => Promise<void>, enable = false) {
-  const url = new URL(process.env.DATABASE_URL!);
-  if (url.hostname !== '127.0.0.1' || url.port !== '55432' || url.pathname !== '/homeconnect_ci_phase4_phase5_phase6') throw new Error('Accounting fixtures require the disposable phase4 database');
+  assertAccountingDatabase();
   const db = new PrismaClient();
   const rollback = new Error('rollback accounting fixture');
   try {
