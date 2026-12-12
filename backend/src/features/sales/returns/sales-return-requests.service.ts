@@ -1,3 +1,4 @@
+import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import {
   Prisma,
   Role,
@@ -61,7 +62,8 @@ export class SalesReturnRequestsService {
       throw new AuthorizationError('You do not have permission to return a sale');
     }
     if (input.overrideReturnWindow) throw new AuthorizationError('Only an admin may override the return window');
-    writeBranch(scope);
+    if (input.refundMethod === 'CASH_OUT') treasuryWriteBranch(scope);
+    else writeBranch(scope);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     if (!idempotencyKey) throw new ValidationError('Idempotency key is required');
     const fingerprint = returnFingerprint(salesOrderId, input);
@@ -157,7 +159,7 @@ export class SalesReturnRequestsService {
 
   static async approve(
     id: string,
-    input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod },
+    input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod; treasuryBoxId?: string },
     user: SalesMutationUser,
     context: SalesRequestContext,
     scope: BranchScope
@@ -171,6 +173,7 @@ export class SalesReturnRequestsService {
       const returnInput = returnSalesOrderSchema.parse({
         ...(request.payload as Prisma.JsonObject),
         ...(input.refundMethod ? { refundMethod: input.refundMethod } : {}),
+        ...(input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId } : {}),
         idempotencyKey,
         overrideReturnWindow: Boolean(input.windowOverrideReason),
         windowOverrideReason: input.windowOverrideReason ?? null,

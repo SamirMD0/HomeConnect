@@ -2,6 +2,7 @@ import { formatMoney } from '../../customer-financial/utils/financial-format';
 import type { ReportRow } from '../types/report-rows.types';
 import { columnsFor, rowKey, summariesFor, type ReportColumn, type ReportSummaryItem } from './report-columns';
 import type { ReportSlice } from '../types/report-rows.types';
+import { costReportArabic, isCostOrCurrentDebtView } from './cost-report-labels';
 
 /**
  * The report body: totals first, then the full table.
@@ -11,15 +12,16 @@ import type { ReportSlice } from '../types/report-rows.types';
  * artificial width cap. Wide reports scroll inside their own container so the
  * page itself never scrolls sideways.
  */
-export function ReportTotals({ items }: { items: ReportSummaryItem[] }) {
+export function ReportTotals({ items, bilingual = false }: { items: ReportSummaryItem[]; bilingual?: boolean }) {
   if (items.length === 0) return null;
   return (
     <section aria-label="Report totals" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {items.map((item) => (
         <div key={item.label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{item.label}</p>
+          {bilingual && costReportArabic[item.label] && <p lang="ar" dir="rtl" className="mt-1 text-xs text-slate-600">{costReportArabic[item.label]}</p>}
           <strong className="mt-2 block text-2xl text-slate-900">
-            {item.money ? formatMoney(item.value) : item.value}
+            <bdi>{item.value === '—' ? '—' : item.money ? formatMoney(item.value) : item.value}</bdi>
           </strong>
         </div>
       ))}
@@ -31,13 +33,14 @@ export function ReportDataTable({ slice, rows }: { slice: ReportSlice; rows: Rep
   const columns = columnsFor(slice);
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+      <div className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600" role="region" aria-label="Report rows / صفوف التقرير" tabIndex={0}>
+        <table className="w-full text-start text-sm">
           <thead className="sticky top-0 z-10 bg-slate-100 text-xs text-slate-700 font-semibold">
             <tr>
               {columns.map((column) => (
                 <th key={column.label} scope="col" className={`whitespace-nowrap px-4 py-3.5 font-semibold ${alignment(column)}`}>
                   {column.label}
+                  {isCostOrCurrentDebtView(slice) && costReportArabic[column.label] && <span lang="ar" dir="rtl" className="mt-1 block font-normal">{costReportArabic[column.label]}</span>}
                 </th>
               ))}
             </tr>
@@ -47,7 +50,7 @@ export function ReportDataTable({ slice, rows }: { slice: ReportSlice; rows: Rep
               <tr key={rowKey(row, index)} className="align-top odd:bg-white even:bg-slate-50/40">
                 {columns.map((column) => (
                   <td key={column.label} className={`px-4 py-3.5 text-slate-700 ${alignment(column)}`}>
-                    {column.render(row)}
+                    {column.numeric ? <bdi>{column.render(row)}</bdi> : column.render(row)}
                   </td>
                 ))}
               </tr>
@@ -65,5 +68,5 @@ export function ReportDataTable({ slice, rows }: { slice: ReportSlice; rows: Rep
 export { summariesFor };
 
 function alignment(column: ReportColumn) {
-  return column.numeric ? 'text-right' : 'text-left';
+  return column.numeric ? 'text-end' : 'text-start';
 }

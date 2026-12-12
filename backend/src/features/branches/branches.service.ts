@@ -5,6 +5,7 @@ import { prisma } from '../../lib/prisma';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { multiBranchScopingEnabled } from './branch-config';
 import { BranchesRepository } from './branches.repository';
+import { TreasuryService } from '../treasury/treasury.service';
 import {
   createBranchSchema,
   setUserBranchAccessSchema,
@@ -64,6 +65,7 @@ export class BranchesService {
         isActive: values.isActive ?? true,
         createdById: actor.userId,
       }, tx);
+      await TreasuryService.seedBranchBoxes(tx, branch.id);
       await audit(tx, actor, 'BRANCH_CREATE', 'Branch', branch.id, { after: branch });
       return branch;
     }).catch(mapBranchError);

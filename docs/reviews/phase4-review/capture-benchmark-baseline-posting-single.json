@@ -1,0 +1,135 @@
+{
+  "seeded": {
+    "products": 21200,
+    "customers": 10000,
+    "movements": 51560,
+    "debts": 15000,
+    "payments": 15026,
+    "changes": 48448,
+    "size": 101761024
+  },
+  "final": {
+    "products": 21200,
+    "customers": 10000,
+    "movements": 51760,
+    "debts": 15000,
+    "payments": 15066,
+    "changes": 48978,
+    "size": 102465536
+  },
+  "runsPerAction": 9,
+  "opening": {},
+  "results": {
+    "baseline": {
+      "counterSale": {
+        "ms": [
+          75.3,
+          89.2,
+          79,
+          74.7,
+          76.1,
+          71.8,
+          71.8,
+          72.5,
+          75.4
+        ],
+        "median": 75.3,
+        "changes": 0,
+        "bytes": 0
+      },
+      "payment": {
+        "ms": [
+          84.4,
+          84.9,
+          77.8,
+          83.6,
+          79.3,
+          77.9,
+          78.2,
+          83.1,
+          80.4
+        ],
+        "median": 80.4,
+        "changes": 0,
+        "bytes": 0
+      },
+      "stockTransfer": {
+        "ms": [
+          270.8,
+          269.9,
+          275.3,
+          272.8,
+          272,
+          299.8,
+          302.3,
+          268,
+          281.7
+        ],
+        "median": 272.8,
+        "changes": 0,
+        "bytes": 0
+      }
+    },
+    "posting": {
+      "counterSale": {
+        "ms": [
+          181.1,
+          188.4,
+          169.3,
+          171.6,
+          170.6,
+          167,
+          166.6,
+          164.5,
+          165
+        ],
+        "median": 169.3,
+        "changes": 6,
+        "bytes": 9102
+      },
+      "payment": {
+        "ms": [
+          159.9,
+          162,
+          173.7,
+          166.6,
+          166.4,
+          164.9,
+          160.5,
+          161.6,
+          157.9
+        ],
+        "median": 162,
+        "changes": 6,
+        "bytes": 9102
+      },
+      "stockTransfer": {
+        "ms": [
+          489.2,
+          489,
+          545.2,
+          496.6,
+          562,
+          461.3,
+          498.4,
+          537.2,
+          548.4
+        ],
+        "median": 498.4,
+        "changes": 41,
+        "bytes": 52793
+      }
+    }
+  },
+  "addedMs": {
+    "counterSale": {
+      "posting": 94
+    },
+    "payment": {
+      "posting": 81.6
+    },
+    "stockTransfer": {
+      "posting": 225.6
+    }
+  }
+}

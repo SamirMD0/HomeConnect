@@ -111,6 +111,8 @@ export interface CustomerFinancialRead {
   businessDate?: string;
   customer: CustomerSummary;
   summary: {
+    advanceHeld?: { USD: string; LBP: string };
+    advanceHeldUsd?: string;
     totalOutstanding: string;
     singleDebtOutstanding: string;
     installmentPlanOutstanding: string;

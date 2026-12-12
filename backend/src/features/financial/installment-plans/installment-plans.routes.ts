@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../../middleware/validate.middleware';
-import { requireFinancialAdmin } from '../authorization/financial-policy';
+import { requireFinancialAdmin, requireFinancialPaymentRecorder } from '../authorization/financial-policy';
 import { InstallmentPlansController } from './installment-plans.controller';
 import {
   cancelInstallmentPlanSchema,
@@ -61,7 +61,7 @@ installmentPlansRoutes.post(
 installmentPlansRoutes.post(
   '/:planId/payments',
   validate(installmentPlanParamsSchema, 'params'),
-  requireFinancialAdmin,
+  requireFinancialPaymentRecorder,
   validate(createInstallmentPlanPaymentSchema),
   InstallmentPlansController.recordPlanPayment
 );

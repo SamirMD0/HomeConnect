@@ -19,6 +19,12 @@ export interface AnalysisComparison {
 }
 
 export interface AnalysisData {
+  profit: {
+    current: import('../shared/period-profit').PeriodProfit;
+    previous: import('../shared/period-profit').PeriodProfit;
+    grossProfit: AnalysisComparison;
+    costOfGoods: AnalysisComparison;
+  };
   health: {
     salesTotal: AnalysisComparison;
     orderCount: { current: number; previous: number; change: number };

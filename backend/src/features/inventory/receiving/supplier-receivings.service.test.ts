@@ -4,7 +4,7 @@ import {
 } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const tx = { id: 'tx', productBranchStock: { findUnique: vi.fn() } };
+const tx = { id: 'tx', productBranchStock: { findUnique: vi.fn() }, stockMovement: { findUniqueOrThrow: vi.fn() } };
 const { receivingRepository, inventoryRepository, requireCurrentAdmin } = vi.hoisted(() => ({
   receivingRepository: {
     findSupplier: vi.fn(), create: vi.fn(), createItem: vi.fn(), findById: vi.fn(), findByIdempotencyKey: vi.fn(), findDuplicate: vi.fn(), list: vi.fn(),
@@ -61,6 +61,7 @@ const product = (id: string, quantity = 4) => ({ id, sku: `SKU-${id[0]}`, name: 
 describe('SupplierReceivingsService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    tx.stockMovement.findUniqueOrThrow.mockResolvedValue({costUsd:null,costBasis:null});
     tx.productBranchStock.findUnique.mockImplementation(async ({ where }: any) => {
       const opening = await inventoryRepository.findOpeningBalance(where.productId_branchId.productId, tx);
       const product = await inventoryRepository.findProduct(where.productId_branchId.productId, tx);

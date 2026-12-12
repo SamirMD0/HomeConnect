@@ -1,10 +1,13 @@
+import { allocationFx } from '../domain/fx-settlement';
 import { customerBranch, paymentBranch } from '../../branches/parent-branch';
 import { Currency, PaymentMethod, Prisma } from '@prisma/client';
+import { TreasuryService } from '../../treasury/treasury.service';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
 
 const paymentInclude = {
+  advance: { include: { applications: true, refunds: true } },
   customer: {
     select: {
       id: true,
@@ -28,12 +31,12 @@ const paymentInclude = {
   },
   allocations: {
     include: {
-      debt: { select: { returnAllocations: { select: { id: true } } } },
+      debt: { select: { returnAllocations: { select: { id: true } }, advanceApplications: true } },
       installment: {
         select: {
           id: true,
           installmentPlanId: true,
-          installmentPlan: { select: { installments: { select: { returnAllocations: { select: { id: true } } } } } },
+          installmentPlan: { select: { installments: { select: { returnAllocations: { select: { id: true } }, advanceApplications: true } } } },
         },
       },
     },
@@ -72,7 +75,7 @@ const paymentReceiptInclude = {
           description: true,
           originalAmount: true,
           currency: true,
-          returnAllocations: { select: { amount: true, createdAt: true } },
+          returnAllocations: { select: { amount: true, createdAt: true } }, advanceApplications: true,
           paymentAllocations: receiptAllocationHistory,
         },
       },
@@ -87,7 +90,7 @@ const paymentReceiptInclude = {
               totalAmount: true,
               currency: true,
               installments: {
-                select: { paymentAllocations: receiptAllocationHistory, returnAllocations: { select: { amount: true, createdAt: true } } },
+                select: { paymentAllocations: receiptAllocationHistory, returnAllocations: { select: { amount: true, createdAt: true } }, advanceApplications: true },
               },
             },
           },
@@ -102,6 +105,7 @@ export type PaymentWithDetails = Prisma.PaymentGetPayload<{ include: typeof paym
 export type PaymentReceiptRecord = Prisma.PaymentGetPayload<{ include: typeof paymentReceiptInclude }>;
 
 export interface CreateReplacementPaymentData {
+  treasuryExcludedReason?: string | null;
   customerId: string;
   totalAmount: Decimal;
   currency?: Currency;
@@ -119,7 +123,9 @@ export class PaymentsRepository {
     return tx.payment.findUnique({ where: { idempotencyKey } });
   }
   static async createCounterReceipt(tx: FinancialTransactionClient, data: Omit<Prisma.PaymentUncheckedCreateInput, 'branchId'>) {
-    return tx.payment.create({ data: { ...data, branchId: await paymentBranch(data, tx) } });
+    const payment = await tx.payment.create({ data: { ...data, branchId: await paymentBranch(data, tx) } });
+    await TreasuryService.receivePayment(tx, payment, { enforceStaffDate: false });
+    return payment;
   }
   static async findPaymentReceipt(paymentId: string): Promise<PaymentReceiptRecord | null> {
     return prisma.payment.findUnique({ where: { id: paymentId }, include: paymentReceiptInclude });
@@ -195,12 +201,17 @@ export class PaymentsRepository {
     tx: FinancialTransactionClient,
     paymentId: string,
     data: {
+      treasuryRevision?: number;
       paymentDate: Date;
       paymentMethod: PaymentMethod;
       reference?: string | null;
       notes?: string | null;
     }
   ) {
+    if (data.treasuryRevision !== undefined) {
+      const changed = await tx.payment.updateMany({ where: { id: paymentId, treasuryRevision: data.treasuryRevision - 1 }, data: { treasuryRevision: data.treasuryRevision } });
+      if (changed.count !== 1) throw new Prisma.PrismaClientKnownRequestError('Payment changed concurrently', { code: 'P2034', clientVersion: Prisma.prismaVersion.client });
+    }
     return tx.payment.update({
       where: { id: paymentId },
       data,
@@ -241,6 +252,7 @@ export class PaymentsRepository {
         amount: data.amount,
         paymentAmount: data.paymentAmount ?? data.amount,
         exchangeRate: data.exchangeRate,
+        fxDifferenceUsd: await allocationFx(tx, data),
       },
     });
   }
@@ -256,14 +268,15 @@ export class PaymentsRepository {
     }>
   ) {
     return tx.paymentAllocation.createMany({
-      data: allocations.map((allocation) => ({
+      data: await Promise.all(allocations.map(async (allocation) => ({
         paymentId: allocation.paymentId,
         debtId: null,
         installmentId: allocation.installmentId,
         amount: allocation.amount,
         paymentAmount: allocation.paymentAmount ?? allocation.amount,
         exchangeRate: allocation.exchangeRate,
-      })),
+        fxDifferenceUsd: await allocationFx(tx, allocation),
+      }))),
     });
   }
 
@@ -281,7 +294,7 @@ export class PaymentsRepository {
             cancelledAt: true,
           },
         },
-        returnAllocations: { select: { amount: true } },
+        returnAllocations: { select: { amount: true } }, advanceApplications: true,
         paymentAllocations: {
           include: {
             payment: {

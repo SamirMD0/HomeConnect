@@ -1,3 +1,4 @@
+import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
@@ -90,6 +91,7 @@ export class SalesOrdersService {
     }
     validateOrderDates(input.orderDate, input.deliveryDate);
     const currency = input.currency ?? Currency.USD;
+    if (compareMoney(input.paidAmount, ZERO_MONEY, currency) > 0) treasuryWriteBranch(scope);
     const key = normalizeIdempotencyKey(input.idempotencyKey);
     if (compareMoney(input.paidAmount, ZERO_MONEY, currency) > 0 && !key) throw new ValidationError('Idempotency key is required for a counter receipt');
     const fingerprint = createIdempotencyFingerprint({ input: { ...input, accountPassword: undefined }, userId: user.userId });
@@ -443,7 +445,7 @@ export class SalesOrdersService {
   static async changePayment(id: string, input: ChangeSalesOrderPaymentInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
     const key = normalizeIdempotencyKey(input.idempotencyKey);
     const fingerprint = createIdempotencyFingerprint({ orderId: id, input: { ...input, accountPassword: undefined }, userId: user.userId });
-    writeBranch(scope);
+    treasuryWriteBranch(scope);
     return runFinancialTransaction(async (tx) => {
       if (key) {
         const replay = await PaymentsRepository.findByIdempotencyKey(`counter-change:${key}`, tx);
@@ -848,7 +850,7 @@ async function assessCancellation(order: SalesOrderRecord, tx: Prisma.Transactio
   if (order.debtId) {
     const debt = await SalesOrdersRepository.findDebtMoneyState(order.debtId, tx);
     if (debt) {
-      const moneyReceived = debt._count.paymentAllocations + debt._count.returnAllocations + debt._count.creditApplications > 0;
+      const moneyReceived = debt._count.paymentAllocations + debt._count.returnAllocations + debt._count.creditApplications + (debt._count.advanceApplications ?? 0) > 0;
       linkedFinancial = {
         type: 'DEBT', id: debt.id, amount: moneyToApiString(debt.originalAmount, debt.currency), currency: debt.currency,
         status: debt.status, alreadyCancelled: debt.status === DebtStatus.CANCELLED, moneyReceived,
@@ -858,7 +860,7 @@ async function assessCancellation(order: SalesOrderRecord, tx: Prisma.Transactio
     const plan = await SalesOrdersRepository.findPlanMoneyState(order.installmentPlanId, tx);
     if (plan) {
       const moneyReceived = plan.installments.some((installment) =>
-        installment._count.paymentAllocations + installment._count.returnAllocations + installment._count.creditApplications > 0);
+        installment._count.paymentAllocations + installment._count.returnAllocations + installment._count.creditApplications + (installment._count.advanceApplications ?? 0) > 0);
       linkedFinancial = {
         type: 'INSTALLMENT_PLAN', id: plan.id, amount: moneyToApiString(plan.totalAmount, plan.currency), currency: plan.currency,
         status: plan.status, alreadyCancelled: plan.status === InstallmentPlanStatus.CANCELLED, moneyReceived,

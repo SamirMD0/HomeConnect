@@ -1,9 +1,12 @@
+import { allocationFx } from '../domain/fx-settlement';
 import { customerBranch } from '../../branches/parent-branch';
 import { runFinancialTransaction } from '../infrastructure/transaction';
 import { Currency, DebtKind, DebtStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { FinancialTransactionClient } from '../infrastructure/transaction';
+import { TreasuryService } from '../../treasury/treasury.service';
+import type { ChequeDetails } from '../../treasury/cheque-validation';
 
 const debtInclude = {
   customer: {
@@ -61,7 +64,7 @@ const debtInclude = {
       createdAt: 'asc',
     },
   },
-  returnAllocations: { orderBy: { createdAt: 'asc' } },
+  returnAllocations: { orderBy: { createdAt: 'asc' } }, advanceApplications: true,
 } satisfies Prisma.DebtInclude;
 
 export type DebtWithDetails = Prisma.DebtGetPayload<{ include: typeof debtInclude }>;
@@ -92,6 +95,10 @@ export interface CreateDebtData {
 }
 
 export interface CreateDebtPaymentData {
+  cheque?: ChequeDetails;
+  treasuryBoxId?: string;
+  treasuryExcludedReason?: string | null;
+  idempotencyFingerprint?: string | null;
   customerId: string;
   totalAmount: Decimal;
   currency?: Currency;
@@ -177,9 +184,10 @@ export class DebtsRepository {
   }
 
   static async createPayment(tx: FinancialTransactionClient, data: CreateDebtPaymentData) {
-    return tx.payment.create({
+    const { treasuryBoxId, cheque, ...paymentData } = data;
+    const payment = await tx.payment.create({
       data: {
-        ...data,
+        ...paymentData,
         branchId: await customerBranch(data.customerId, tx),
         baseAmount: data.baseAmount ?? data.totalAmount,
       },
@@ -201,6 +209,8 @@ export class DebtsRepository {
         },
       },
     });
+    await TreasuryService.receivePayment(tx, payment, { boxId: treasuryBoxId, cheque });
+    return payment;
   }
 
   static async createDebtPaymentAllocation(
@@ -221,6 +231,7 @@ export class DebtsRepository {
         amount: data.amount,
         paymentAmount: data.paymentAmount ?? data.amount,
         exchangeRate: data.exchangeRate,
+        fxDifferenceUsd: await allocationFx(tx, data),
       },
     });
   }

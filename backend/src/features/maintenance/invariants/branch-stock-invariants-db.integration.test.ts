@@ -51,8 +51,12 @@ database('branch stock invariants catch planted bad data', () => {
     })).rejects.toBe(rollback);
   });
 
-  it('values only the selected branch, lists unassigned separately in All, and keeps current cost rules', async () => {
-    await db.product.update({ where: { id: productId }, data: { costPrice: '2.00', price: '4.00', lowStockThreshold: 4 } });
+  it('values the selected branch and unassigned at the shared average, without revaluing from last price', async () => {
+    await runFinancialTransaction(async tx => {
+      await BranchStockService.change(tx, {productId, branchId, quantityChange: -3, valuation: {kind: 'AVERAGE'}, movementType: 'MANUAL_REMOVE', userId, reason: 'Replace provisional fixture stock'});
+      await BranchStockService.change(tx, {productId, branchId, quantityChange: 3, valuation: {kind: 'PURCHASE', costUsd: '6'}, movementType: 'PURCHASE_RECEIPT', userId, reason: 'Known-price fixture receipt'});
+    });
+    await db.product.update({ where: { id: productId }, data: { costPrice: '99.00', price: '4.00', lowStockThreshold: 4 } });
     await runFinancialTransaction((tx) => BranchStockService.change(tx, { productId, branchId: null, quantityChange: 2, movementType: 'UNASSIGNED_ADD', userId, reason: 'Old restore' }));
     const { loadErpReport } = await import('../../reports/rows/erp-reports.js');
     const { resolveReportsPeriod } = await import('../../reports/shared/reports-period.js');
@@ -64,6 +68,8 @@ database('branch stock invariants catch planted bad data', () => {
     const rows = all.rows.filter((row: any) => row.productId === productId) as any[];
     expect(rows.map(row => row.onHand).sort()).toEqual([2,3]);
     expect(rows.find(row => row.location === 'UNASSIGNED')?.onHand).toBe(2);
+    expect(rows.find(row => row.location === 'UNASSIGNED')?.stockValue).toBe('4.00');
+    expect((await db.product.findUniqueOrThrow({where: {id: productId}})).inventoryValueUsd.toFixed(6)).toBe('10.000000');
     expect((await checks()).filter(check => check.kind === 'INVARIANT').every(check => check.count === 0)).toBe(true);
   });
   it('detects a received document whose positive receipt has no matching in movement', async () => {

@@ -1,3 +1,4 @@
+import { summaryNative } from '../domain/supplier-ledger';
 import { assertInScope, writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { Prisma, SupplierAuditAction, SupplierAuditRecordType } from '@prisma/client';
 import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
@@ -38,7 +39,7 @@ export class SuppliersService {
     const balances = await SuppliersRepository.balances(result.items.map((item) => item.id));
     let items = result.items.map((item) => {
       const totals = balances.get(item.id) ?? { increase: '0.00', decrease: '0.00' };
-      return serializeSupplier(item, moneyToApiString(subtractMoney(totals.increase, totals.decrease)));
+      return { ...serializeSupplier(item, moneyToApiString(subtractMoney(totals.increase, totals.decrease))), balanceByCurrency: 'balances' in totals ? totals.balances : { USD: '0.00', LBP: '0' } };
     });
     if (query.sortBy === 'balance') {
       items = items
@@ -58,14 +59,15 @@ export class SuppliersService {
     await requiredSupplier(id, scope);
     const rows = await SuppliersRepository.summaryRows(id);
     const base = (row: typeof rows[number]) => row._sum.baseAmount ?? ZERO_MONEY;
-    const increase = rows.filter((r) => r.direction === 'INCREASE_OWED').map(base);
-    const decrease = rows.filter((r) => r.direction === 'DECREASE_OWED').map(base);
+    const increase = rows.filter((r) => r.direction === 'INCREASE_OWED').map(r => r._sum.bookAmount ?? base(r));
+    const decrease = rows.filter((r) => r.direction === 'DECREASE_OWED').map(r => r._sum.bookAmount ?? base(r));
     const paid = rows.filter((r) => r.type === 'SUPPLIER_PAYMENT').map(base);
     const credit = rows.filter((r) => r.type === 'SUPPLIER_CREDIT').map(base);
     return {
       totalOwed: moneyToApiString(sumMoney(increase)), totalPaid: moneyToApiString(sumMoney(paid)),
       totalCredit: moneyToApiString(sumMoney(credit)),
       balance: moneyToApiString(subtractMoney(sumMoney(increase), sumMoney(decrease))),
+      balanceByCurrency: summaryNative(rows), valuationMethod: 'WEIGHTED_OPENING_BOOK_RATE_PER_CURRENCY',
       transactionCount: rows.reduce((total, row) => total + row._count._all, 0), basis: 'lifetime' as const,
     };
   }

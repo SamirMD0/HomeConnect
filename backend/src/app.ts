@@ -2,6 +2,8 @@ import { collectionsRoutes } from './features/financial/collections/collections.
 import { customerImportRoutes } from './features/customers/customer-import.routes';
 import { customerMergeRoutes } from './features/customers/customer-merge.routes';
 import { branchScopeMiddleware } from './middleware/branch-scope.middleware';
+import { treasuryRoutes } from './features/treasury/treasury.routes';
+import { accountingRoutes } from './features/accounting/accounting.routes';
 import { customerParentGuard, supplierParentGuard, recordScopeGuard } from './middleware/branch-parent.middleware';
 import express from 'express';
 import cors from 'cors';
@@ -30,6 +32,7 @@ import { prepaidRoutes } from './features/financial/prepaid/prepaid.routes';
 import { correctionsRoutes, customerCorrectionsRoutes } from './features/financial/corrections/corrections.routes';
 import { paymentsRoutes } from './features/financial/payments/payments.routes';
 import { exchangeRatesRoutes } from './features/financial/exchange-rates/exchange-rates.routes';
+import { taxSettingsRoutes } from './features/tax/tax-settings.routes';
 import { monthlyDebtsRoutes } from './features/reports/monthly-debts/monthly-debts.routes';
 import { monthlyReviewRoutes } from './features/reports/monthly-review/monthly-review.routes';
 import { reportRowsRoutes } from './features/reports/rows/report-rows.routes';
@@ -123,6 +126,7 @@ app.use('/api/v1/debts', requireAuth, branchScopeMiddleware, recordScopeGuard('d
 app.use('/api/v1/installment-plans', requireAuth, branchScopeMiddleware, recordScopeGuard('installmentPlan'), installmentPlansRoutes);
 app.use('/api/v1/payments', requireAuth, branchScopeMiddleware, recordScopeGuard('payment'), paymentsRoutes);
 app.use('/api/v1/admin/exchange-rates', requireAuth, exchangeRatesRoutes);
+app.use('/api/v1/admin/tax-settings', requireAuth, taxSettingsRoutes);
 app.use('/api/v1/financial-ledger', requireAuth, branchScopeMiddleware, financialLedgerRoutes);
 app.use('/api/v1/collections', requireAuth, branchScopeMiddleware, collectionsRoutes);
 app.use('/api/v1/receivables', requireAuth, branchScopeMiddleware, receivablesRoutes);
@@ -157,6 +161,8 @@ app.use('/api/v1/reports', requireAuth, branchScopeMiddleware, reportRowsRoutes)
 app.use('/api/v1/reports', requireAuth, branchScopeMiddleware, analysisRoutes);
 if (process.env.HOSTED_MODE !== 'true') {
   app.use('/api/v1/admin/backups', requireAuth, backupRoutes);
+  // The books live on the shop PC only; the hosted relay never serves them.
+  app.use('/api/v1/accounting', requireAuth, accountingRoutes);
 }
 app.use('/api/v1/admin/diagnostics', requireAuth, diagnosticsRoutes);
 app.use('/api/v1/admin/preflight', requireAuth, preflightRoutes);
@@ -168,4 +174,5 @@ app.use('/api/v1/business-settings', requireAuth, businessSettingsRoutes);
 app.use('/api/v1/dashboard', requireAuth, branchScopeMiddleware, dashboardRoutes);
 
 // Global Error Handler
+app.use('/api/v1/treasury', requireAuth, branchScopeMiddleware, treasuryRoutes);
 app.use(errorHandler);

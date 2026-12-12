@@ -1,3 +1,4 @@
+import { NativeBalances } from '../../treasury/NativeBalances';
 import { useState } from 'react';
 import { BilingualLabel } from '../../../components/ui';
 import { useSupplierStatement } from '../hooks/useCustomerStatement';
@@ -30,19 +31,31 @@ export function SupplierStatementPanel({ supplierId }: { supplierId: string }) {
   const [range, setRange] = useState(() => defaultStatementRange());
   const statement = useSupplierStatement(supplierId, range.from, range.to);
   return (
-    <StatementTable
-      title={<BilingualLabel compact label={{ en: 'Statement of account', ar: 'كشف حساب' }} />}
-      explanation="Credit is what you came to owe this supplier, debit is what you paid or were credited. The balance is what you owe them."
-      from={range.from}
-      to={range.to}
-      onRangeChange={setRange}
-      printHref={`/suppliers/${supplierId}/statement?from=${range.from}&to=${range.to}`}
-      isLoading={statement.isLoading}
-      isError={statement.isError}
-      onRetry={() => statement.refetch()}
-      openingBalance={statement.data?.openingBalance}
-      closingBalance={statement.data?.closingBalance}
-      rows={statement.data ? toSupplierStatementRows(statement.data.entries) : undefined}
-    />
+    <div className="space-y-3">
+      {statement.data && (
+        <div className="flex flex-wrap gap-6 rounded-lg bg-slate-50 p-4">
+          <p>
+            Opening / افتتاحي: <NativeBalances value={statement.data.openingBalanceByCurrency} />
+          </p>
+          <p>
+            Closing / ختامي: <NativeBalances value={statement.data.closingBalanceByCurrency} />
+          </p>
+        </div>
+      )}
+      <StatementTable
+        title={<BilingualLabel compact label={{ en: 'Statement of account', ar: 'كشف حساب' }} />}
+        explanation="Credit is what you came to owe this supplier, debit is what you paid or were credited. The balance is what you owe them."
+        from={range.from}
+        to={range.to}
+        onRangeChange={setRange}
+        printHref={`/suppliers/${supplierId}/statement?from=${range.from}&to=${range.to}`}
+        isLoading={statement.isLoading}
+        isError={statement.isError}
+        onRetry={() => statement.refetch()}
+        openingBalance={statement.data?.openingBalance}
+        closingBalance={statement.data?.closingBalance}
+        rows={statement.data ? toSupplierStatementRows(statement.data.entries) : undefined}
+      />
+    </div>
   );
 }

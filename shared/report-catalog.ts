@@ -1,3 +1,8 @@
+/** Cost reports remain available on the admin desktop, never on phone screens. */
+export function isPhoneCostReport(id: string): boolean {
+  return ['profit', 'inventory-valuation', 'product-cost-changes', 'products-cost-changes'].includes(id);
+}
+
 /** Read-only report metadata mirrored from desktop reports.registry.ts and report-rows.api.ts. */
 export const REPORT_CATALOG = [
   {
@@ -21,7 +26,7 @@ export const REPORT_CATALOG = [
     id: 'sales-by-customer',
     title: 'Sales by Customer',
     description:
-      'Orders, sales, payments and the balance still owed for each customer, with their share of total sales.',
+      'Sales by customer with paid and owed amounts at sale, plus the linked balance owed now.',
     category: 'sales',
     kind: 'rows',
     slice: 'sales-by-customer',
@@ -39,7 +44,7 @@ export const REPORT_CATALOG = [
     id: 'profit',
     title: 'Gross Profit',
     description:
-      "Net sales minus cost of goods for each product, with margin. Uses each product's current cost price.",
+      "Net sales minus cost of goods for each product, with margin. Uses saved sale costs; old sales are marked estimated.",
     category: 'finance',
     kind: 'rows',
     slice: 'profit',

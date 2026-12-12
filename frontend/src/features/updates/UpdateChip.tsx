@@ -35,6 +35,6 @@ export function UpdateChip() {
   const contents = <><Download className="h-4 w-4 shrink-0" aria-hidden="true" /><BilingualLabel label={label} /></>;
 
   return status.state === 'available'
-    ? <Link to="/settings#updates" className={chipClass}>{contents}</Link>
+    ? <Link to="/settings/updates" className={chipClass}>{contents}</Link>
     : <div className={chipClass}>{contents}</div>;
 }

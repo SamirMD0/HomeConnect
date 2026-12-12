@@ -1,6 +1,7 @@
 import type { ErpReportSlice } from './erp-reports';
 
 export type ReportSlice =
+  | 'management-profit-loss'
   | 'collections-follow-up'
   | 'customers-new'
   | 'customers-debts'

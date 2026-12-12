@@ -10,6 +10,7 @@
  * Money is formatted, never summed or derived: every figure is the PC's own.
  */
 import { formatBusinessDate, formatDateTime, formatMoney } from './money-format';
+import { isPhoneCostReport } from './report-catalog';
 
 export type CellTone = 'good' | 'bad' | 'warn' | 'info';
 export interface Cell {
@@ -74,11 +75,16 @@ const supplierMovement = (): ReportColumnSpec[] => [
 
 /** Columns per report slice. `monthly-debts` / `monthly-activity` are the two older monthly reports. */
 export function reportColumns(slice: string): ReportColumnSpec[] {
+  if (isPhoneCostReport(slice)) return [];
+  return allReportColumns(slice).filter(column => !('key' in column) || column.key !== 'estimatedCost');
+}
+
+function allReportColumns(slice: string): ReportColumnSpec[] {
   switch (slice) {
     case 'sales-summary': return [text('Date', 'date'), count('Orders', 'orderCount'), money('Gross sales', 'grossSales'), money('Returns', 'returns'), money('Net sales', 'netSales'), money('Collected', 'collected'), money('Left unpaid', 'leftUnpaid')];
     case 'sales-by-product': return [...product(), count('Units sold', 'unitsSold'), count('Returned', 'unitsReturned'), money('Sales (ex VAT)', 'salesExVat'), money('VAT', 'vat'), money('Returns', 'returns'), money('Net sales', 'netSales'), nullableMoney('Avg price', 'averagePrice')];
     case 'profit': return [...product(), count('Net units', 'netUnits'), money('Net sales (ex VAT)', 'netSales'), nullableMoney('Unit cost', 'unitCost'), nullableMoney('Cost of goods', 'costOfGoods'), nullableMoney('Gross profit', 'grossProfit'), margin()];
-    case 'sales-by-customer': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), count('Orders', 'orderCount'), money('Sales', 'sales'), money('Paid', 'paid'), money('Still owed', 'stillOwed'), { label: 'Share of sales', kind: 'percent', key: 'shareOfSales', numeric: true }, text('Last order', 'lastOrderDate')];
+    case 'sales-by-customer': return [party('Customer', 'customer'), nestedText('Phone', 'customer', 'phone'), count('Orders', 'orderCount'), money('Sales', 'sales'), money('Paid at sale', 'paid'), money('Owed at sale', 'stillOwed'), money('Owed now', 'owedNow'), { label: 'Share of sales', kind: 'percent', key: 'shareOfSales', numeric: true }, text('Last order', 'lastOrderDate')];
     case 'cash-flow': return [text('Date', 'date'), money('From customers', 'customerPayments'), money('To suppliers', 'supplierPayments'), money('Refunds', 'customerRefunds'), money('Money in', 'moneyIn'), money('Money out', 'moneyOut'), signedMoney('Net cash flow', 'netCashFlow'), signedMoney('Running total', 'cumulativeNet')];
     case 'inventory-valuation': return [text('Branch / location', 'branchName'), ...product(), count('On hand', 'onHand'), nullableMoney('Unit cost', 'unitCost'), nullableMoney('Stock value (cost)', 'stockValue'), nullableMoney('Unit price', 'unitPrice'), nullableMoney('Retail value', 'retailValue')];
     case 'inventory-low-stock': return [...product(), count('On hand', 'onHand'), count('Reorder level', 'reorderLevel'), count('Sold in period', 'soldInPeriod'), count('Suggested order', 'suggestedOrder'), nullableMoney('Estimated cost', 'estimatedCost'), { label: 'Status', kind: 'status', key: 'status', bad: ['OUT_OF_STOCK'] }];
@@ -116,7 +122,7 @@ export interface SummarySpec {
 const s = (label: string, key: string, isMoney = false): SummarySpec => ({ label, key, money: isMoney });
 
 /** The headline figures per slice, as the PC's summary cards show them. */
-export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = {
+const allReportSummaries: Record<string, SummarySpec[]> = {
   'collections-follow-up': [s('Customers contacted', 'customersContacted'), s('Promised amount', 'promisedAmount', true), s('Kept amount', 'keptAmount', true), s('Broke a promise', 'brokePromise'), s('Unreachable', 'unreachable')],
   'customers-new': [s('New customers', 'count')],
   'customers-debts': [s('Customers with debt', 'customerCount'), s('Outstanding', 'totalOutstanding', true), s('Due', 'totalAmountDueByCutoff', true), s('Overdue', 'totalOverdueAtCutoff', true)],
@@ -137,7 +143,7 @@ export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = {
   'sales-summary': [s('Orders', 'orderCount'), s('Gross sales', 'grossSales', true), s('Returns', 'returns', true), s('Net sales', 'netSales', true), s('Collected', 'collected', true), s('Left unpaid', 'leftUnpaid', true), s('Average order', 'averageOrder', true)],
   'sales-by-product': [s('Products sold', 'productCount'), s('Units sold', 'unitsSold'), s('Sales (ex VAT)', 'salesExVat', true), s('VAT', 'vat', true), s('Returns', 'returns', true), s('Net sales', 'netSales', true)],
   profit: [s('Net sales (ex VAT)', 'netSales', true), s('Cost of goods', 'costOfGoods', true), s('Gross profit', 'grossProfit', true), s('Margin %', 'marginPercent'), s('Products without a cost', 'productsWithoutCost')],
-  'sales-by-customer': [s('Customers', 'customerCount'), s('Orders', 'orderCount'), s('Sales', 'sales', true), s('Paid', 'paid', true), s('Still owed', 'stillOwed', true)],
+  'sales-by-customer': [s('Customers', 'customerCount'), s('Orders', 'orderCount'), s('Sales', 'sales', true), s('Paid at sale', 'paid', true), s('Owed at sale', 'stillOwed', true), s('Owed now', 'owedNow', true)],
   'cash-flow': [s('Money in', 'moneyIn', true), s('Money out', 'moneyOut', true), s('Net cash flow', 'netCashFlow', true), s('Paid to suppliers', 'supplierPayments', true), s('Refunded to customers', 'customerRefunds', true)],
   'inventory-valuation': [s('Products in stock', 'productCount'), s('Units on hand', 'unitsOnHand'), s('In transit (outside on-hand)', 'inTransitUnits'), s('Stock value (cost)', 'stockValue', true), s('Retail value', 'retailValue', true), s('Potential profit', 'potentialProfit', true), s('Products without a cost', 'productsWithoutCost')],
   'inventory-low-stock': [s('Products to reorder', 'count'), s('Out of stock', 'outOfStock'), s('Suggested units', 'suggestedUnits'), s('Estimated cost', 'estimatedCost', true)],
@@ -147,6 +153,11 @@ export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = {
   'monthly-debts': [s('Customers', 'customerCount'), s('Total outstanding', 'totalOutstanding', true), s('Due by cutoff', 'totalAmountDueByCutoff', true), s('Overdue', 'totalOverdueAtCutoff', true), s('Paid this month', 'totalPaymentsReceivedDuringMonth', true)],
   'monthly-activity': [s('Customers affected', 'customerCountAffected'), s('Net change', 'netFinancialChange', true)],
 };
+
+export const REPORT_SUMMARIES: Record<string, SummarySpec[]> = Object.fromEntries(
+  Object.entries(allReportSummaries).map(([slice, figures]) => [slice,
+    isPhoneCostReport(slice) ? [] : figures.filter(figure => figure.key !== 'estimatedCost')]),
+);
 
 export const AGING_BUCKET_LABELS: Record<string, string> = {
   DAYS_0_7: '0–7 days', DAYS_8_14: '8–14 days', DAYS_15_30: '15–30 days',

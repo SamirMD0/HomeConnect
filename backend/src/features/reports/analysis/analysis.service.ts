@@ -64,6 +64,7 @@ export class AnalysisService {
     const report = await this.get(query, options, scope);
     const { health, cashflow, inventoryPosition } = report.data;
     const comparisons: Array<[string, AnalysisComparison]> = [
+      ['Gross profit (USD)', report.data.profit.grossProfit], ['Cost of goods (USD)', report.data.profit.costOfGoods],
       ['Sales', health.salesTotal], ['Customer debt added', health.customerDebtAdded],
       ['Customer collected', health.customerCollected], ['Supplier debt added', health.supplierDebtAdded],
       ['Supplier paid', health.supplierPaid], ['Customer receivables', health.customerReceivables],
@@ -76,6 +77,10 @@ export class AnalysisService {
         ([
           ...comparisons.map(([label, value]) => [label, value.current, value.previous, value.change, value.changePercent]),
           ['Orders', health.orderCount.current, health.orderCount.previous, health.orderCount.change, null],
+          ['Cost basis', report.data.profit.current.costBasis, report.data.profit.previous.costBasis, null, null],
+          ['Estimated lines', report.data.profit.current.estimatedLineCount, report.data.profit.previous.estimatedLineCount, null, null],
+          ['Estimated sales value (USD)', report.data.profit.current.estimatedSalesValue, report.data.profit.previous.estimatedSalesValue, null, null],
+          ['Losses (USD)', report.data.profit.current.losses.totalLossUsd, report.data.profit.previous.losses.totalLossUsd, null, null],
           ['Inventory received (units)', health.inventoryReceivedUnits.current, health.inventoryReceivedUnits.previous, health.inventoryReceivedUnits.change, null],
           ['Inventory sold (units)', health.inventorySoldUnits.current, health.inventorySoldUnits.previous, health.inventorySoldUnits.change, null],
           ['Unpaid customer amount', cashflow.unpaidCustomerAmount, null, null, null],
@@ -139,6 +144,9 @@ export class AnalysisService {
 
     const salesTotal = new Decimal(now.sales.totalAmount);
     const data: AnalysisEnvelope['data'] = {
+      profit: {current: now.sales.profit, previous: before.sales.profit,
+        grossProfit: compare(now.sales.profit.grossProfit, before.sales.profit.grossProfit),
+        costOfGoods: compare(now.sales.profit.costOfGoods, before.sales.profit.costOfGoods)},
       health,
       cashflow,
       salesVsDebt: {

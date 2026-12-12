@@ -1,3 +1,5 @@
+import { paymentBookRelief } from '../../financial/domain/fx-settlement';
+import { settlementCredits } from '../../financial/domain/settlement-credits';
 import { branchFields } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
 import { Currency, DebtKind, DebtStatus, InstallmentPlanStatus, InstallmentStatus } from '@prisma/client';
@@ -158,7 +160,7 @@ export class CustomerAnalyticsService {
     if (!notCancelledDebt(record)) return [];
     const balance = calculateDebtBalance({
       originalAmount: record.baseOriginalAmount ?? record.originalAmount,
-      credits: (record.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+      credits: settlementCredits(record).map((allocation) => ({ amount: allocation.baseAmount })),
       allocations: record.paymentAllocations.map((allocation) => ({
         amount: allocationBaseAmount(allocation),
         isVoided: isPaymentAllocationVoided(allocation),
@@ -183,7 +185,7 @@ export class CustomerAnalyticsService {
           dueDate: prismaDateToBusinessDate(installment.dueDate),
           amountDue: installment.baseAmountDue ?? installment.amountDue,
           status: installment.status,
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
           allocations: installment.paymentAllocations.map((allocation) => ({
             amount: allocationBaseAmount(allocation),
             isVoided: isPaymentAllocationVoided(allocation),
@@ -196,7 +198,7 @@ export class CustomerAnalyticsService {
       if (installment.status === InstallmentStatus.CANCELLED) return [];
       const balance = calculateInstallmentBalance({
         amountDue: installment.baseAmountDue ?? installment.amountDue,
-        credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.baseAmount })),
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
         allocations: installment.paymentAllocations.map((allocation) => ({
           amount: allocationBaseAmount(allocation),
           isVoided: isPaymentAllocationVoided(allocation),
@@ -265,17 +267,8 @@ function groupOutstanding(items: OpenItem[]) {
   return grouped;
 }
 
-function allocationBaseAmount(allocation: {
-  amount: Decimal;
-  paymentAmount: Decimal;
-  payment: { currency: Currency; exchangeRate: Decimal };
-}): Decimal {
-  return toBaseAmount(
-    allocation.paymentAmount ?? allocation.amount,
-    allocation.payment?.currency ?? Currency.USD,
-    allocation.payment?.exchangeRate ?? new Decimal(1),
-    Decimal.ROUND_HALF_UP
-  );
+function allocationBaseAmount(allocation: Parameters<typeof paymentBookRelief>[0]): Decimal {
+  return paymentBookRelief(allocation);
 }
 
 function bucketKeys(from: string, to: string, granularity: ResolvedDashboardRange['granularity']): string[] {

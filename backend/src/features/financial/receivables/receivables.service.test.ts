@@ -84,7 +84,7 @@ const ahmad = makeCustomer('99999999-9999-4999-8999-999999999998', 'احمد', '
 const mohammad = makeCustomer('99999999-9999-4999-8999-999999999999', 'محمد سالم عمار', '70999999');
 
 function makeCustomer(id: string, name: string, phone: string): ReceivableCustomerRecord {
-  return { branchId: phase3bScope.branchIds[0], id, name, phone, isActive: true };
+  return { branchId: phase3bScope.branchIds[0], id, name, phone, isActive: true, advances: [], customerCredits: [] };
 }
 
 function businessDate(value: string): Date {

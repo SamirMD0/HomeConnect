@@ -14,6 +14,7 @@ import { CustomerFinancialSummaryService } from '../financial/customer-summary/c
 import { customerFinancialSummaryQuerySchema } from '../financial/customer-summary/customer-financial-summary.validator';
 import { resetAdminPasswordAttemptsForTests } from '../../lib/admin-verification';
 import type { CustomerImportDecision } from './customer-import.validator';
+import { deleteTreasuryRowsFor } from '../../test/treasury-cleanup';
 
 const enabled =
   process.env.RUN_FINANCIAL_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL);
@@ -117,6 +118,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
     await db.customerImport.deleteMany({ where: { branchId: { in: branchIds } } });
     await db.customer.deleteMany({ where: { branchId: { in: branchIds } } });
     await db.userBranchAccess.deleteMany({ where: { userId: owner } });
+    await deleteTreasuryRowsFor(db, { branchIds, userIds: [owner] });
     await db.branch.deleteMany({ where: { id: { in: branchIds } } });
     await db.exchangeRate.deleteMany({ where: { createdById: owner } });
     await db.user.delete({ where: { id: owner } });

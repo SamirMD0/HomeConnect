@@ -26,7 +26,7 @@ describe('Reports portal', () => {
 
     expect(html).toContain('Reports');
     for (const definition of reportDefinitions) {
-      expect(html).toContain(definition.title);
+      expect(html).toContain(definition.title.replaceAll('&', '&amp;'));
       expect(html).toContain(`href="/reports/${definition.id}"`);
     }
     expect(html).toContain('View report');

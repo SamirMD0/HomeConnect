@@ -41,6 +41,9 @@ export const salesOrderInclude = {
       },
       stockFulfillments: {
         select: {
+          unitCostUsd: true,
+          costUsd: true,
+          costBasis: true,
           id: true,
           quantity: true,
           status: true,
@@ -111,7 +114,7 @@ export class SalesOrdersRepository {
       where: { id },
       select: {
         id: true, status: true, originalAmount: true, currency: true,
-        _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true } },
+        _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true, advanceApplications: { where: { voidedAt: null } } } },
       },
     });
   }
@@ -121,7 +124,7 @@ export class SalesOrdersRepository {
       where: { id },
       select: {
         id: true, status: true, totalAmount: true, currency: true,
-        installments: { select: { _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true } } } },
+        installments: { select: { _count: { select: { paymentAllocations: { where: { voidedAt: null } }, returnAllocations: true, creditApplications: true, advanceApplications: { where: { voidedAt: null } } } } } },
       },
     });
   }

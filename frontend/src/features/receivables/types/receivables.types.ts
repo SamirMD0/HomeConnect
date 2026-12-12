@@ -1,11 +1,5 @@
 import type { CollectionMetadata, CollectionFilter } from '../../collections/collections.api';
-export type ReceivableTier =
-  | 'NO_ACTIVITY'
-  | 'CURRENT'
-  | 'WATCH'
-  | 'LATE'
-  | 'SEVERE'
-  | 'CRITICAL';
+export type ReceivableTier = 'NO_ACTIVITY' | 'CURRENT' | 'WATCH' | 'LATE' | 'SEVERE' | 'CRITICAL';
 
 export type ReceivableSortBy = 'standing' | 'outstanding' | 'overdue' | 'name' | 'lastPayment';
 export type ReceivableSortOrder = 'asc' | 'desc';
@@ -34,6 +28,9 @@ export interface ReceivableCustomer {
 }
 
 export interface ReceivableItem extends CollectionMetadata {
+  advanceHeld?: { USD: string; LBP: string };
+  advanceHeldUsd?: string;
+  storeCreditHeld?: { USD: string; LBP: string };
   branchId?: string;
   customer: ReceivableCustomer;
   tier: ReceivableTier;

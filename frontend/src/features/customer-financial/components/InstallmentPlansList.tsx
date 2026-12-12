@@ -12,6 +12,7 @@ interface InstallmentPlansListProps {
   plans: InstallmentPlanSummaryItem[];
   onOpenPlan: (planId: string) => void;
   canMutate?: boolean;
+  canRecord?: boolean;
   onRecordPayment?: (plan: InstallmentPlanSummaryItem) => void;
   onCancelPlan?: (plan: InstallmentPlanSummaryItem) => void;
 }
@@ -20,6 +21,7 @@ export const InstallmentPlansList: React.FC<InstallmentPlansListProps> = ({
   plans,
   onOpenPlan,
   canMutate = false,
+  canRecord = canMutate,
   onRecordPayment,
   onCancelPlan,
 }) => {
@@ -82,7 +84,7 @@ export const InstallmentPlansList: React.FC<InstallmentPlansListProps> = ({
                 </td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex flex-wrap justify-end gap-2">
-                    {canMutate &&
+                    {canRecord &&
                       canRecordInstallmentPlanPayment(plan.calculatedStatus) &&
                       onRecordPayment && (
                         <button

@@ -22,7 +22,7 @@ import {
   InstallmentPlanWithDetails,
 } from './installment-plans.repository';
 import { InstallmentPlansService } from './installment-plans.service';
-const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
+const phase3bScope = { mode: 'single' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
 vi.mock('../../branches/parent-branch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../branches/parent-branch')>()),
   assertRecordInScope: vi.fn().mockResolvedValue('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),

@@ -16,7 +16,8 @@ import * as adminVerification from '../../../lib/admin-verification';
 import { PaymentsService } from '../../financial/payments/payments.service';
 import { CustomerAnalyticsService } from '../../dashboard/customer/customer-analytics.service';
 import { resolveDashboardRange } from '../../dashboard/shared/dashboard-range';
-const phase3bScope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(db)] });
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
+const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(db)] });
 
 
 
@@ -56,6 +57,7 @@ describeDb('new counter Payment invariants (INV-09)', () => {
     await db.customer.deleteMany({ where: { id: customerId } });
     await db.taxProfile.deleteMany({ where: { id: taxProfileId } });
     await db.taxRate.deleteMany({ where: { id: taxRateId } });
+    await deleteTreasuryRowsFor(db, { userIds: [userId] });
     await db.user.delete({ where: { id: userId } });
   }, 30_000);
   afterAll(() => db.$disconnect());

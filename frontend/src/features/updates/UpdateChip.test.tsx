@@ -14,7 +14,7 @@ describe('UpdateChip', () => {
     vi.mocked(useUpdater).mockReturnValue({ status: { state: 'available', version: '2.0.3' }, supported: true, busyReasons: [], checkNow: vi.fn(), installNow: vi.fn() });
     const html = renderToStaticMarkup(<MemoryRouter><UpdateChip /></MemoryRouter>);
     expect(html).toContain('Update available: 2.0.3');
-    expect(html).toContain('/settings#updates');
+    expect(html).toContain('href="/settings/updates"');
   });
 
   it('hides the chip from employees', () => {

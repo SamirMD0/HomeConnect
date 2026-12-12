@@ -30,6 +30,7 @@ export const salesOrdersMutationQueryKey = ['sales-orders'] as const;
 // extra bill, a void) leaves the prepaid section showing stale totals.
 const invalidateCustomerSurfaces = (queryClient: ReturnType<typeof useQueryClient>, customerId: string) =>
   Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['treasury'] }),
     queryClient.invalidateQueries({ queryKey: ['customer', customerId] }),
     queryClient.invalidateQueries({ queryKey: customerFinancialSummaryMutationQueryKey(customerId) }),
     queryClient.invalidateQueries({ queryKey: ['customers'] }),

@@ -7,6 +7,9 @@ import { branchScopeMiddleware } from './middleware/branch-scope.middleware';
 import { globalRoutes, globalRouteGroups, scannerGlobalReasons } from './test/branch-global-routes';
 import { buildLanApp } from './features/scanner/lan-listener';
 import { customerParentGuard, supplierParentGuard } from './middleware/branch-parent.middleware';
+import { debtsRoutes } from './features/financial/debts/debts.routes';
+import { installmentPlansRoutes } from './features/financial/installment-plans/installment-plans.routes';
+import { requireFinancialAdmin, requireFinancialPaymentRecorder } from './features/financial/authorization/financial-policy';
 
 interface Layer {
   handle: unknown;
@@ -24,6 +27,24 @@ interface CoveredRoute {
   guarded: boolean;
 }
 
+it('grants staff recording on exactly the two payment POSTs while preserving other financial gates', () => {
+  for (const router of [debtsRoutes, installmentPlansRoutes]) {
+    for (const layer of router.stack as Layer[]) {
+      if (!layer.route) continue;
+      const { path, methods, stack = [] } = layer.route;
+      const handlers = stack.map(item => item.handle);
+      if (methods.get) continue;
+      if (methods.post && String(path).endsWith('/payments')) {
+        expect(handlers).toContain(requireFinancialPaymentRecorder);
+        expect(handlers).not.toContain(requireFinancialAdmin);
+      } else {
+        expect(handlers).toContain(requireFinancialAdmin);
+        expect(handlers).not.toContain(requireFinancialPaymentRecorder);
+      }
+    }
+  }
+});
+
 // Phase 3 final boundary: every registered /api/v1 route must be classified.
 const scopedPrefixes: { prefix: string; parentGuard?: unknown }[] = [
   { prefix: '/api/v1/customers/imports', parentGuard: customerImportBranchGuard },
@@ -35,6 +56,7 @@ const scopedPrefixes: { prefix: string; parentGuard?: unknown }[] = [
   { prefix: '/api/v1/installment-plans' },
   { prefix: '/api/v1/payments' },
   { prefix: '/api/v1/financial-ledger' },
+  { prefix: '/api/v1/treasury' },
   { prefix: '/api/v1/receivables' },
   // Follow-ups are written and voided only inside the caller's branch scope.
   { prefix: '/api/v1/collections' },
@@ -164,6 +186,7 @@ describe('branch-scope route coverage registry (Phase 3D)', () => {
       '/api/v1/installment-plans',
       '/api/v1/payments',
       '/api/v1/financial-ledger',
+      '/api/v1/treasury',
       '/api/v1/receivables',
       '/api/v1/collections',
       '/api/v1/prepaid-purchases',

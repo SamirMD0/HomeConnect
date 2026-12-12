@@ -6,7 +6,7 @@ import {
 import { Decimal } from '@prisma/client/runtime/library';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const tx = { id: 'tx', user: { findUnique: vi.fn() } };
+const tx = { id: 'tx', user: { findUnique: vi.fn() }, branch: { findUnique: vi.fn().mockResolvedValue({ isActive: true }) }, supplierTransaction: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) } };
 
 const { repository, suppliersRepository, auditMock, verifyAdminPasswordMock } = vi.hoisted(() => ({
   repository: {
@@ -33,7 +33,7 @@ vi.mock('./supplier-transactions.repository', () => ({
 }));
 vi.mock('../suppliers/suppliers.repository', () => ({ SuppliersRepository: suppliersRepository }));
 vi.mock('../audit/supplier-audit', () => ({ writeSupplierAudit: auditMock }));
-vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verifyAdminPasswordMock }));
+vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verifyAdminPasswordMock, requireCurrentAdmin: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../financial/infrastructure/transaction', () => ({
   runFinancialTransaction: vi.fn((operation: (client: unknown) => unknown) => operation(tx)),
 }));
@@ -56,6 +56,7 @@ function makeTransaction(overrides: Record<string, unknown> = {}) {
   return {
     id: transactionId,
     supplierId,
+    branchId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', currency: 'USD', exchangeRate: new Decimal('1'), baseAmount: new Decimal('500'), treasuryRevision: 0,
     type: SupplierTransactionType.SUPPLIER_DEBT,
     direction: SupplierTransactionDirection.INCREASE_OWED,
     amount: new Decimal('500.00'),
@@ -92,6 +93,7 @@ describe('supplier transaction summary', () => {
     ]);
 
     await expect(summaryForWhere({ status: 'ACTIVE' })).resolves.toEqual({
+      balanceByCurrency: { USD: '359.75', LBP: '0' }, valuationMethod: 'WEIGHTED_OPENING_BOOK_RATE_PER_CURRENCY',
       totalOwed: '510.00',
       totalPaid: '125.25',
       totalCredit: '25.00',
@@ -104,7 +106,7 @@ describe('supplier transaction summary', () => {
 describe('SupplierTransactionsService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    tx.user.findUnique.mockResolvedValue({ fullName: 'Admin User', username: 'admin' });
+    tx.user.findUnique.mockResolvedValue({ id: admin.userId, role: 'ADMIN', isActive: true, deletedAt: null, fullName: 'Admin User', username: 'admin' });
     verifyAdminPasswordMock.mockResolvedValue(undefined);
     repository.summaryRows.mockResolvedValue([debtRow]);
   });

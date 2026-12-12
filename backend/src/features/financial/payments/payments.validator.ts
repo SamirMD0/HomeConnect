@@ -21,6 +21,7 @@ export const paymentParamsSchema = z.object({
 
 export const voidPaymentSchema = z
   .object({
+    treasuryBoxId: uuidSchema.optional(),
     reason: optionalAdminReasonSchema('Void reason'),
     sourceScreen: z.nativeEnum(FinancialCorrectionSourceScreen).default(FinancialCorrectionSourceScreen.API),
     accountPassword: z.string().optional(),
@@ -29,6 +30,8 @@ export const voidPaymentSchema = z
 
 export const correctPaymentSchema = z
   .object({
+    treasuryBoxId: uuidSchema.optional(),
+    reversalBoxId: uuidSchema.optional(),
     amount: moneyStringSchema.optional(),
     paymentDate: businessDateSchema,
     paymentMethod: z.nativeEnum(PaymentMethod),

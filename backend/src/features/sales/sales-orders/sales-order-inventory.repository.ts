@@ -36,6 +36,9 @@ export class SalesOrderInventoryRepository {
         status: true,
         stockMovementId: true,
         reversalStockMovementId: true,
+        costUsd: true,
+        unitCostUsd: true,
+        costBasis: true,
         returnItems: { select: { id: true }, take: 1 },
       },
     });
@@ -53,6 +56,9 @@ export class SalesOrderInventoryRepository {
         status: true,
         stockMovementId: true,
         reversalStockMovementId: true,
+        costUsd: true,
+        unitCostUsd: true,
+        costBasis: true,
         returnItems: { select: { id: true }, take: 1 },
       },
     });

@@ -40,7 +40,7 @@ export const SupplierLedgerPage: React.FC = () => {
     <SupplierLedgerFilters filters={filters} suppliers={activeSuppliers} onChange={change} onClear={() => setFilters(resetSupplierLedgerFilters())} />
     {ledger.isLoading ? <State text="Loading supplier ledger... / جارٍ تحميل دفتر المورّدين" /> : ledger.isError ? <State error text="Unable to load supplier ledger / تعذر تحميل دفتر المورّدين" /> : ledger.data?.items.length ? <><SupplierTransactionTable items={ledger.data.items} canMutate={canMutate} onEdit={(transaction) => { setSelectedSupplierId(transaction.supplierId); setForm({ open: true, transaction }); }} onRemove={(transaction) => setAction({ kind: 'remove', transaction })} onRestore={(transaction) => setAction({ kind: 'restore', transaction })} /><Pagination currentPage={filters.page ?? 1} totalPages={ledger.data.pagination.totalPages} onPageChange={(page) => change({ page })} /></> : <State text="No supplier transactions match these filters / لا توجد حركات مورّدين مطابقة" />}
     {formSupplier && <SupplierTransactionFormDialog open={form.open} supplier={formSupplier} transaction={form.transaction} onClose={() => setForm({ open: false, transaction: null })} />}
-    <SupplierActionDialog open={Boolean(action)} title={action?.kind === 'remove' ? 'Remove Transaction / حذف الحركة' : 'Restore Transaction / استعادة الحركة'} confirmLabel="Confirm / تأكيد" onClose={() => setAction(null)} onConfirm={runAction} />
+    <SupplierActionDialog transaction={action?.transaction} open={Boolean(action)} title={action?.kind === 'remove' ? 'Remove Transaction / حذف الحركة' : 'Restore Transaction / استعادة الحركة'} confirmLabel="Confirm / تأكيد" onClose={() => setAction(null)} onConfirm={runAction} />
   </div>;
 };
 

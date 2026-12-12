@@ -8,12 +8,7 @@ export type PaymentMethod = 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'CHECK' | 'OTHER
 export type FinancialItemType = 'DEBT' | 'INSTALLMENT';
 export type PaymentAllocationTargetType = FinancialItemType | 'UNKNOWN';
 export type FinancialCorrectionSourceScreen =
-  | 'CUSTOMER_PROFILE'
-  | 'LEDGER'
-  | 'PLAN_DETAILS'
-  | 'REPORTS'
-  | 'PREPAID'
-  | 'API';
+  'CUSTOMER_PROFILE' | 'LEDGER' | 'PLAN_DETAILS' | 'REPORTS' | 'PREPAID' | 'API';
 
 export interface ApiEnvelope<T> {
   success: boolean;
@@ -46,6 +41,10 @@ export interface FinancialSummaryCustomer {
 }
 
 export interface FinancialSummaryTotals {
+  advanceHeld?: { USD: string; LBP: string };
+  advanceHeldUsd?: string;
+  storeCreditHeld?: { USD: string; LBP: string };
+  storeCreditHeldUsd?: string;
   totalOutstanding: string;
   singleDebtOutstanding: string;
   installmentPlanOutstanding: string;
@@ -241,6 +240,9 @@ export interface CreatePrepaidPurchaseRequest {
 }
 
 export interface RecordDebtPaymentRequest {
+  cheque?: import('../../treasury/extras-types').ChequeDetails;
+  keepExtraAsAdvance?: boolean;
+  treasuryBoxId?: string;
   amount: string;
   paymentDate: string;
   paymentMethod: PaymentMethod;
@@ -263,6 +265,8 @@ export interface CancelFinancialRecordRequest {
 }
 
 export interface CorrectPaymentRequest {
+  treasuryBoxId?: string;
+  reversalBoxId?: string;
   amount?: string;
   paymentDate: string;
   paymentMethod: PaymentMethod;
@@ -272,6 +276,7 @@ export interface CorrectPaymentRequest {
 }
 
 export interface VoidPaymentRequest {
+  treasuryBoxId?: string;
   reason: string;
   sourceScreen: FinancialCorrectionSourceScreen;
 }
@@ -308,6 +313,9 @@ export interface UpdateInstallmentPlanRequest {
 }
 
 export interface RecordInstallmentPlanPaymentRequest {
+  cheque?: import('../../treasury/extras-types').ChequeDetails;
+  keepExtraAsAdvance?: boolean;
+  treasuryBoxId?: string;
   amount: string;
   paymentDate: string;
   paymentMethod: PaymentMethod;

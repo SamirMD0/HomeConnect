@@ -17,7 +17,7 @@ const { debtsServiceMock } = vi.hoisted(() => ({
   },
 }));
 
-const { transactionMock } = vi.hoisted(() => ({ transactionMock: { activityLog: { create: vi.fn() } } }));
+const { transactionMock } = vi.hoisted(() => ({ transactionMock: { activityLog: { create: vi.fn() }, $queryRaw: vi.fn().mockResolvedValue([{ id: '1' }]), accountingSourceChange: { findMany: vi.fn().mockResolvedValue([]) } } }));
 
 vi.mock('./debts.service', () => ({
   DebtsService: debtsServiceMock,
@@ -250,7 +250,7 @@ describe('debt routes', () => {
         paymentMethod: 'CASH',
       });
 
-    expect(employeePaymentResponse.status).toBe(403);
+    expect(employeePaymentResponse.status).toBe(201);
 
     const cancelResponse = await request(app)
       .post(`/api/v1/debts/${debtId}/cancel`)

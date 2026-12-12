@@ -231,7 +231,7 @@ export class ProductImportService {
           await BranchStockService.open(tx, { productId: targetId, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           summary.openingCounts += 1;
         } else if (inventoryAction === 'RECONCILE') {
-          const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: importQuantity, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
+          const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: importQuantity, valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
           if (result.changed) summary.reconciled += 1;
         }
 
@@ -264,7 +264,8 @@ export class ProductImportService {
         },
       });
       return committed;
-    });
+      // Bounded bulk write: accounting capture runs in this same transaction.
+    }, { timeoutMs: 120_000 });
     return result;
   }
 }

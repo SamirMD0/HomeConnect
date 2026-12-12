@@ -112,8 +112,6 @@ export function ProductDetailScreen() {
                   ['Including VAT', pricing?.cashPriceIncVat ? formatMoney(pricing.cashPriceIncVat, currency) : null],
                   ['List price', data.price ? formatMoney(data.price, currency) : null],
                   ['Discount', data.discount && Number(data.discount) ? formatMoney(data.discount, currency) : null],
-                  // Sent by the PC to administrators only.
-                  ['Cost', pricing?.costPrice ? formatMoney(pricing.costPrice, currency) : null],
                   ['Currency', currency],
                 ]}
               />

@@ -1,3 +1,4 @@
+import { paymentBookRelief } from '../../financial/domain/fx-settlement';
 import { branchFields } from '../../branches/branch-breakdown';
 import { Currency } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -40,6 +41,7 @@ export function agingBucket(daysUnpaid: number): AgingBucketKey {
 }
 
 export interface AgingDebtRecord {
+  advanceApplications?: Array<{ amount: Decimal; baseUsd: Decimal; fxDifferenceUsd?: Decimal | null; businessDate: Date; appliedAt: Date; voidedAt?: Date | null }>;
   branchId?:string; branch?:{name:string};
   id: string;
   description: string;
@@ -51,7 +53,7 @@ export interface AgingDebtRecord {
   cancelledAt: Date | null;
   customer: { id: string; name: string; phone: string };
   salesOrder: { id: string; orderNumber: string } | null;
-  paymentAllocations: Array<{ amount: Decimal; paymentAmount?: Decimal; voidedAt?: Date | null; payment: { paymentDate: Date; voidedAt: Date | null; currency?: Currency; exchangeRate?: Decimal } }>;
+  paymentAllocations: Array<{ amount: Decimal; paymentAmount?: Decimal; fxDifferenceUsd?: Decimal | null; voidedAt?: Date | null; payment: { paymentDate: Date; voidedAt: Date | null; currency?: Currency; exchangeRate?: Decimal } }>;
 }
 
 export interface AgingRow {
@@ -90,8 +92,8 @@ export function buildAgingRows(debts: AgingDebtRecord[], cutoff: string, nextDay
       && (!allocation.voidedAt || allocation.voidedAt >= nextDayAfterCutoff)
       && (!allocation.payment.voidedAt || allocation.payment.voidedAt >= nextDayAfterCutoff));
 
-    const paid = sumMoney(validAllocations.map((allocation) => toBaseAmount(allocation.paymentAmount ?? allocation.amount, allocation.payment.currency ?? Currency.USD, allocation.payment.exchangeRate ?? new Decimal(1), Decimal.ROUND_HALF_UP)));
-    const credited = sumMoney((debt.returnAllocations ?? []).filter((allocation) => allocation.salesReturn.returnDate < nextDayAfterCutoff).map((allocation) => allocation.baseAmount));
+    const paid = sumMoney(validAllocations.map((allocation) => paymentBookRelief(allocation)));
+    const credited = sumMoney(settlementCredits(debt, nextDayAfterCutoff).map((allocation) => allocation.baseAmount));
     const remaining = nonNegative(subtractMoney(debt.baseOriginalAmount ?? debt.originalAmount, sumMoney([paid, credited])));
     if (!remaining.greaterThan(ZERO_MONEY)) continue;
 
@@ -169,3 +171,4 @@ function resolveStatus(paid: Decimal, dueDate: string, cutoff: string): Receivab
 function nonNegative(value: Decimal): Decimal {
   return value.lessThan(ZERO_MONEY) ? ZERO_MONEY : value;
 }
+import { settlementCredits } from '../../financial/domain/settlement-credits';

@@ -1,4 +1,5 @@
-import { Currency } from '@prisma/client';
+import { chequeDetailsSchema } from '../../treasury/cheque-validation';
+import { Currency, SupplierPaymentMethod } from '@prisma/client';
 import { z } from 'zod';
 import { compareBusinessDates, parseBusinessDate, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { isPositiveMoney } from '../../financial/domain/money';
@@ -57,6 +58,7 @@ const newProductLine = z.object({
 }).strict();
 
 const manualLine = z.object({
+  ledgerAccountId:uuid.optional().nullable(),
   kind: z.literal('MANUAL'),
   description: userTextSchema({ field: 'Description', min: 2, max: 500 }),
   amount: positiveAmount,
@@ -67,6 +69,9 @@ const manualLine = z.object({
 const purchaseLine = z.discriminatedUnion('kind', [existingProductLine, newProductLine, manualLine]);
 
 export const createSupplierPurchaseSchema = z.object({
+  paymentMethod: z.nativeEnum(SupplierPaymentMethod).optional(),
+  cheque: chequeDetailsSchema.optional(),
+  treasuryBoxId: uuid.optional(),
   idempotencyKey: z.string().trim().max(128, 'Idempotency key is too long').optional().nullable(),
   receiptNumber: optionalText('Receipt number', 200),
   transactionDate: purchaseDate,

@@ -5,6 +5,17 @@ const product = { id: 'p', stockQuantity: 16, trackStock: true, lowStockThreshol
   inventory: { product: { stockQuantity: 16 }, onboardingStatus: 'ONBOARDED', recentMovements: [{ id: 'a', branchId: 'A', quantityAfter: 1 }, { id: 'b', branchId: 'B', quantityAfter: 13 }, { id: 'old', branchId: null, quantityAfter: 14 }] },
 };
 describe('device stock projection', () => {
+  it.each(['EMPLOYEE', 'ACCOUNTANT'])('strips new costs from nested and legacy records for %s', role => {
+    const costed = {...product, averageCostUsd: '100', inventoryValueUsd: '1600', valuedQuantity: 16, costBasis: 'ACTUAL',
+      inventory: {...product.inventory, recentMovements: [{id: 'a', branchId: 'A', quantityAfter: 1, unitCostUsd: '100', costUsd: '-100'}]}};
+    const result = deviceStockProjection(costed, ['A'], role);
+    expect(result).not.toHaveProperty('averageCostUsd');
+    expect(result).not.toHaveProperty('inventoryValueUsd');
+    expect(result).not.toHaveProperty('valuedQuantity');
+    expect(result.inventory.recentMovements[0]).toEqual({id: 'a', branchId: 'A', quantityAfter: 1});
+    expect(deviceStockProjection({id: 'old', costUsd: '100', items: [{unitCostUsd: '100'}]}, ['A'], role)).toEqual({id: 'old', items: [{}]});
+    expect(deviceStockProjection(costed, ['A'], 'ADMIN').inventoryValueUsd).toBe('1600');
+  });
   it.each(['EMPLOYEE','ACCOUNTANT'])('sends only permitted branch quantities and history to %s', (role) => {
     const result = deviceStockProjection(product, ['A'], role);
     expect(result.stockQuantity).toBe(1); expect(result.branchQuantities.map(row => row.branchId)).toEqual(['A']);

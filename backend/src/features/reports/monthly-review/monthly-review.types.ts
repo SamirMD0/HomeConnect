@@ -7,6 +7,7 @@ import type { ReportsCustomerMetrics, ReportsSalesPeriodMetrics } from '../metri
 import type { ReportsData, ReportsEnvelope } from '../shared/reports-envelope';
 
 export interface MonthlyReviewSales extends ReportsSalesPeriodMetrics {
+  profit: import('../shared/period-profit').PeriodProfit;
   salesByDay: SalesAnalyticsData['salesByDay'];
   paymentStatusDistribution: SalesAnalyticsData['paymentStatusDistribution'];
   fulfillmentStatusDistribution: SalesAnalyticsData['fulfillmentStatusDistribution'];

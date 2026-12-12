@@ -23,7 +23,7 @@ export const useSalesOrderAudit = (id: string, enabled: boolean) => useQuery({ q
 function useRefresh() {
   const client = useQueryClient();
   return () => Promise.all([
-    salesOrderKeys.all, ['financial-ledger'], ['customers'],
+    salesOrderKeys.all, ['financial-ledger'], ['customers'], ['treasury'],
     ['receivables'], ['reports'], ['dashboard'], ['debts'], ['installment-plans'], ['customer-activity'],
   ].map((queryKey) => client.invalidateQueries({ queryKey })));
 }

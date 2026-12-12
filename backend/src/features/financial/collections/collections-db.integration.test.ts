@@ -13,6 +13,7 @@ import { collectionsRoutes } from './collections.routes';
 import { ReceivablesService } from '../receivables/receivables.service';
 import { receivablesQuerySchema } from '../receivables/receivables.validator';
 import { ReportRowsService } from '../../reports/rows/report-rows.service';
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
 
 // Runs with the other financial database suites in test:ci (RUN_COLLECTIONS_DB_TESTS still works locally).
 const enabled = process.env.RUN_FINANCIAL_DB_TESTS === '1' || process.env.RUN_COLLECTIONS_DB_TESTS === '1';
@@ -51,7 +52,9 @@ describe.skipIf(!enabled)('collections persistence, branch scope and API', () =>
     await prisma.payment.deleteMany({ where: { createdById: userId } });
     await prisma.debt.deleteMany({ where: { createdById: userId } });
     await prisma.customer.deleteMany({ where: { createdBy: userId } });
+    await deleteTreasuryRowsFor(prisma, { branchIds: [...scope.branchIds, foreignBranch], userIds: [userId] });
     await prisma.branch.deleteMany({ where: { id: { in: [...scope.branchIds, foreignBranch] } } });
+    await prisma.adminVerificationLog.deleteMany({ where: { userId } });
     await prisma.user.delete({ where: { id: userId } });
   });
   const logPromise = (amount = '100.10') => CollectionsService.log({ customerId, channel: 'CALL', outcome: 'PROMISED', promise: { amount, date: addDays(today, 7) } }, userId, scope);

@@ -1,7 +1,15 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardPage } from './pages/DashboardPage';
+import {
+  CustomersDashboardPage,
+  InventoryDashboardPage,
+  SalesDashboardPage,
+  ServiceDashboardPage,
+  SuppliersDashboardPage,
+} from './pages/ModuleDashboardPages';
 
 const { hooks } = vi.hoisted(() => ({ hooks: {
   useDashboardOverview: vi.fn(), useCustomerAnalytics: vi.fn(), useSupplierAnalytics: vi.fn(),
@@ -16,7 +24,7 @@ const meta = { businessDate: '2026-08-01', range: { from: '2026-08-01', to: '202
 const result = <T,>(data: T) => ({ data: { meta, data }, isLoading: false, isError: false, isFetching: false, refetch: vi.fn() });
 
 describe('ERP DashboardPage', () => {
-  it('renders the eight KPIs, bilingual sections, quick actions, and analytics', () => {
+  it('renders the eight KPIs and quick actions on the Overview, and the analytics on the module dashboards', () => {
     hooks.useRefreshDashboard.mockReturnValue(vi.fn());
     hooks.useDashboardOverview.mockReturnValue(result({ kpis: ['collectedToday','customersPaidToday','newDebtsToday','outstandingDebt','owedToSuppliers','openServiceJobs','readyForPickup','activeProducts'].map((key, index) => ({ key, value: index % 3 === 0 ? '100.00' : index, valueKind: index % 3 === 0 ? 'money' : 'count', goodDirection: 'neutral', route: '/', sparkline: [] })), moduleCounts: {} }));
     hooks.useCustomerAnalytics.mockReturnValue(result({ totals: { totalCustomers: 0, collected: '0.00', distinctPayers: 0, newDebt: '0.00', outstanding: '0.00', customersWithBalance: 0, overdueCustomers: 0, netMovement: '0.00' }, today: { collected: '0.00', distinctPayers: 0, newDebt: '0.00' }, trend: [{ bucket: '2026-08-01', collected: '10.00', newDebt: '20.00' }], monthlyComparison: [], ageDistribution: [], topDebtors: [] }));
@@ -28,15 +36,24 @@ describe('ERP DashboardPage', () => {
     hooks.useDashboardActivity.mockReturnValue(result({ items: [] }));
     hooks.useMonthEnd.mockReturnValue(result({ month: '2026-08', disclosure: { en: 'Computed', ar: 'محسوبة' }, customers: { opening: '0.00', newAmount: '0.00', collected: '0.00', adjustments: '0.00', closing: '0.00', reconciled: true, withDebt: 0, fullyPaid: 0, overdue: 0 }, suppliers: { opening: '0.00', newAmount: '0.00', collected: '0.00', adjustments: '0.00', closing: '0.00', reconciled: true, withBalance: 0 }, service: { opened: 0, completed: 0, pending: 0, cancelled: 0, netOpen: 0, averageDaysOpen: 0 } }));
 
-    const html = renderToStaticMarkup(<MemoryRouter><DashboardPage /></MemoryRouter>);
+    const renderPage = (Page: React.FC) =>
+      renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Page /></MemoryRouter></QueryClientProvider>);
+    const overviewHtml = renderPage(DashboardPage);
+    // The Overview no longer carries the per-area analytics; they moved to /dashboards/*.
+    expect(overviewHtml).not.toContain('Customer Analytics');
+    expect(overviewHtml).not.toContain('End of Month Status');
+    const html = [
+      overviewHtml,
+      ...[SalesDashboardPage, CustomersDashboardPage, SuppliersDashboardPage, InventoryDashboardPage, ServiceDashboardPage].map(renderPage),
+    ].join('');
     // 1 hero + 7 supporting: every KPI label must render (Collected Today etc.).
     for (const label of ['Collected Today', 'Customers Paid Today', 'New Debts Today', 'Outstanding Debt', 'Owed to Suppliers', 'Open Service Jobs', 'Ready for Pickup', 'Active Products']) {
-      expect(html, `Expected KPI "${label}" to render`).toContain(label);
+      expect(overviewHtml, `Expected KPI "${label}" to render`).toContain(label);
     }
     expect(html).toContain('Customer Analytics');
     expect(html).toContain('تحليلات الزبائن');
     expect(html).toContain('dir="rtl"');
-    expect(html).toContain('Add Service Job');
+    expect(overviewHtml).toContain('Add Service Job');
     expect(html).toContain('Collections vs New Debt');
     expect(html).toContain('Sales Analytics');
     expect(html).toContain('تحليلات المبيعات');

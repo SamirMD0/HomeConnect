@@ -10,6 +10,7 @@ import { useBusinessSettings } from '../../documents/hooks/useBusinessSettings';
 import { salesOrdersApi } from '../api/sales-orders.api';
 import type { SalesOrder, SalesReturnRefundMethod, SalesReturnStockDisposition } from '../types/sales-orders.types';
 import { isReturnWindowExpired, returnLineBlocker, returnSubmitProblem } from '../utils/sales-return-form';
+import { DestinationField } from '../../treasury/DestinationField';
 
 interface LineState {
   quantity: number;
@@ -26,6 +27,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
     order.items.map((item) => [item.id, { quantity: 0, disposition: 'SELLABLE', conditionNote: '' }])
   ));
   const [method, setMethod] = useState<SalesReturnRefundMethod>('NONE');
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
   const [returnDeliveryFee, setReturnDeliveryFee] = useState(false);
   const [reason, setReason] = useState('');
   const [password, setPassword] = useState('');
@@ -52,6 +54,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
       })),
       returnDeliveryFee,
       refundMethod: method,
+      ...(method === 'CASH_OUT' && treasuryBoxId ? { treasuryBoxId } : {}),
       reason,
       overrideReturnWindow: overrideActive,
       windowOverrideReason: overrideActive ? overrideReason : null,
@@ -85,6 +88,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
         <FormField className="sm:col-span-3" label="Condition note / ملاحظة الحالة">{(field) => <Input {...field} userText value={lines[item.id].conditionNote} onChange={(event) => setLines((current) => ({ ...current, [item.id]: { ...current[item.id], conditionNote: event.target.value } }))} />}</FormField>
       </div>)}
       <label className="block text-sm font-medium">Refund destination / وجهة الاسترداد<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={method} onChange={(event) => setMethod(event.target.value as SalesReturnRefundMethod)}><option value="NONE">No payout — apply to outstanding / حسم من الرصيد</option><option value="CASH_OUT">Cash out / استرداد نقدي</option><option value="STORE_CREDIT">Store credit / رصيد للعميل</option></select></label>
+      {method === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={order.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
       <label className="flex gap-2 text-sm"><input type="checkbox" disabled={deliveryAlreadyReturned || order.deliveryFee === '0.00'} checked={returnDeliveryFee} onChange={(event) => setReturnDeliveryFee(event.target.checked)} /> Return original delivery fee / إرجاع رسم التوصيل</label>
       {isAdmin && windowExpired && <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> Return window expired — admin override / انتهت مهلة الإرجاع — تجاوز المسؤول</label>}
       {overrideActive && <FormField label="Override reason / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}

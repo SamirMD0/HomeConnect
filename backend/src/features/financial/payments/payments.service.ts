@@ -1,3 +1,6 @@
+import { settlementCredits } from '../domain/settlement-credits';
+import { TreasuryService } from '../../treasury/treasury.service';
+import { treasuryWriteBranch, treasuryAdmin } from '../../treasury/treasury-policy';
 import { CollectionsService } from '../collections/collections.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
@@ -121,7 +124,7 @@ export class PaymentsService {
         const paidAtReceipt = sumMoney(allocation.debt.paymentAllocations
           .filter((candidate) => this.wasAllocationActiveAt(candidate, cutoff))
           .map((candidate) => candidate.amount));
-        const creditedAtReceipt = sumMoney((allocation.debt.returnAllocations ?? []).filter((credit) => credit.createdAt <= cutoff).map((credit) => credit.amount));
+        const creditedAtReceipt = sumMoney(settlementCredits(allocation.debt).filter((credit) => credit.createdAt <= cutoff).map((credit) => credit.amount));
         remainingBalances.set(`DEBT:${allocation.debt.id}`, {
           obligationType: 'DEBT',
           obligationId: allocation.debt.id,
@@ -201,24 +204,31 @@ export class PaymentsService {
   static async voidPayment(
     paymentId: string,
     input: VoidPaymentInput,
-    user: AuthenticatedUser, scope: BranchScope
+    user: AuthenticatedUser, scope: BranchScope,
+    options: { tx?: FinancialTransactionClient; chequeId?: string } = {}
   ): Promise<PaymentCorrectionResult> {
-    writeBranch(scope);
-    await assertRecordInScope('payment', paymentId, scope);
+    treasuryWriteBranch(scope);
+    await assertRecordInScope('payment', paymentId, scope, options.tx);
     assertFinancialAdmin(user);
 
-    const correctingUser = await PaymentsRepository.findUserIdentity(user.userId);
+    const correctingUser = options.tx ? await options.tx.user.findUnique({ where: { id: user.userId }, select: { id: true, fullName: true, username: true } })
+      : await PaymentsRepository.findUserIdentity(user.userId);
     if (!correctingUser) {
       throw new NotFoundError('Correcting user not found');
     }
 
-    const result = await runFinancialTransaction(async (tx) => {
+    const perform = async (tx: FinancialTransactionClient) => {
       const payment = await PaymentsRepository.findPaymentById(paymentId, tx);
       if (!payment) {
         throw new NotFoundError('Payment not found');
       }
       await assertPaymentReferencesInScope(payment, scope, tx);
-      this.assertPaymentNotUsedForReturn(payment);
+      await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
+      const cheque = await tx.cheque.findUnique({ where: { paymentId: payment.id } });
+      if (options.chequeId) {
+        if (!cheque || cheque.id !== options.chequeId || !['BOUNCED', 'RETURNED_TO_CUSTOMER'].includes(cheque.status)) throw new ValidationError('Use the cheque register to reverse a received cheque');
+      } else if (cheque) throw new ValidationError('Use the cheque register to bounce or return this payment');
+      if (!options.chequeId) this.assertPaymentNotUsedForReturn(payment);
       if (payment.salesOrderId) throw new ValidationError('Counter receipts require an audited sale correction; standalone void is not supported');
 
       assertCanVoidPayment({
@@ -229,7 +239,14 @@ export class PaymentsService {
 
       const beforeValues = this.toPaymentAuditValues(payment);
       const affected = this.getAffectedTargets(payment);
+      if (payment.advance) {
+        const { voidAdvanceApplications } = await import('../../treasury/customer-advances.js');
+        const advanceTargets = await voidAdvanceApplications(tx, payment.id, user.userId, input.reason);
+        affected.debtIds = [...new Set([...affected.debtIds, ...advanceTargets.debtIds])].sort();
+        affected.planIds = [...new Set([...affected.planIds, ...advanceTargets.planIds])].sort();
+      }
       const voidedAt = new Date();
+      await TreasuryService.reverseSource(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision, branchId: payment.branchId, userId: user.userId, reason: input.reason, boxId: input.treasuryBoxId, excluded: Boolean(payment.treasuryExcludedReason) });
       const voidedPayment = await PaymentsRepository.voidPayment(tx, paymentId, {
         voidedAt,
         voidedById: user.userId,
@@ -270,8 +287,9 @@ export class PaymentsService {
         replacementPaymentId: null,
         voidedAt: voidedAt.toISOString(),
       };
-    });
-    await CollectionsService.refreshAfterPayment(scope);
+    };
+    const result = options.tx ? await perform(options.tx) : await runFinancialTransaction(perform);
+    if (!options.tx) await CollectionsService.refreshAfterPayment(scope);
     return result;
   }
 
@@ -280,7 +298,7 @@ export class PaymentsService {
     input: CorrectPaymentInput,
     user: AuthenticatedUser, scope: BranchScope
   ): Promise<PaymentCorrectionResult> {
-    writeBranch(scope);
+    treasuryWriteBranch(scope);
     await assertRecordInScope('payment', paymentId, scope);
     assertFinancialAdmin(user);
 
@@ -298,8 +316,13 @@ export class PaymentsService {
         throw new NotFoundError('Payment not found');
       }
       await assertPaymentReferencesInScope(payment, scope, tx);
+      await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
       if (payment.voidedAt) {
         throw new ValidationError('Voided payments cannot be corrected');
+      }
+      if (payment.advance) throw new ValidationError('Advance receipts are corrected by voiding and recording a new receipt, or by refunding unused money');
+      if (await tx.cheque.findUnique({ where: { paymentId: payment.id } }) || (input.paymentMethod === 'CHECK' && payment.paymentMethod !== 'CHECK')) {
+        throw new ValidationError('Use the cheque register to return or bounce a cheque, then record a new payment');
       }
       this.assertPaymentNotUsedForReturn(payment);
       if (payment.salesOrderId) throw new ValidationError('Counter receipt snapshots cannot be rewritten by a standalone payment correction');
@@ -312,12 +335,15 @@ export class PaymentsService {
       }
 
       const beforeValues = this.toPaymentAuditValues(payment);
+      await TreasuryService.reverseSource(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision, branchId: payment.branchId, userId: user.userId, reason: input.reason, boxId: input.reversalBoxId, excluded: Boolean(payment.treasuryExcludedReason) });
       const updatedPayment = await PaymentsRepository.updatePaymentDetails(tx, paymentId, {
         paymentDate: businessDateToPrisma(paymentDate),
+        treasuryRevision: (payment.treasuryRevision ?? 0) + 1,
         paymentMethod: input.paymentMethod,
         reference: input.reference ?? null,
         notes: input.notes ?? null,
       });
+      await TreasuryService.receivePayment(tx, updatedPayment, { boxId: input.treasuryBoxId, enforceStaffDate: false, correctingUserId: user.userId });
       const paymentDateChanged = prismaDateToBusinessDate(payment.paymentDate) !== paymentDate;
 
       await writeFinancialCorrectionAudit(
@@ -358,7 +384,7 @@ export class PaymentsService {
     input: ReallocatePaymentInput,
     user: AuthenticatedUser, scope: BranchScope
   ): Promise<PaymentCorrectionResult> {
-    writeBranch(scope);
+    treasuryWriteBranch(scope);
     await assertRecordInScope('payment', paymentId, scope);
     for (const allocation of input.allocations) {
       await assertRecordInScope('installment', allocation.installmentId, scope);
@@ -382,9 +408,11 @@ export class PaymentsService {
         throw new NotFoundError('Payment not found');
       }
       await assertPaymentReferencesInScope(payment, scope, tx);
+      await treasuryAdmin(tx, user.userId, 'CORRECT_CUSTOMER_PAYMENT', payment.id);
       if (payment.voidedAt) {
         throw new ValidationError('Voided payments cannot be reallocated');
       }
+      if (payment.advance) throw new ValidationError('A payment with an advance cannot be manually reallocated');
       this.assertPaymentNotUsedForReturn(payment);
       if (payment.salesOrderId) throw new ValidationError('Counter cash is not an allocation against unrelated customer debt');
       if (payment.allocations.some((allocation) =>
@@ -497,6 +525,7 @@ export class PaymentsService {
       voidedById: correctedById,
     });
 
+    await TreasuryService.reverseSource(tx, { sourceType: 'CUSTOMER_PAYMENT', sourceId: payment.id, sourceRevision: payment.treasuryRevision, branchId: payment.branchId, userId: correctedById, reason: input.reason, boxId: input.reversalBoxId, excluded: Boolean(payment.treasuryExcludedReason) });
     await PaymentsRepository.voidPayment(tx, payment.id, {
       voidedAt,
       voidedById: correctedById,
@@ -524,7 +553,11 @@ export class PaymentsService {
       reference: input.reference ?? null,
       notes: input.notes ?? null,
       createdById: correctedById,
+      treasuryExcludedReason: payment.treasuryExcludedReason,
     });
+
+    await TreasuryService.receivePayment(tx, replacement, { boxId: input.treasuryBoxId, enforceStaffDate: false, correctingUserId: correctedById,
+      legacyBankChequeSourceId: payment.paymentMethod === 'CHECK' && input.paymentMethod === 'CHECK' ? payment.id : undefined });
 
     if (affected.debtIds.length === 1 && affected.planIds.length === 0) {
       const debtId = affected.debtIds[0];
@@ -544,7 +577,7 @@ export class PaymentsService {
       });
       const balance = calculateDebtBalance({
         originalAmount: debt.originalAmount,
-        credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
         allocations: debt.paymentAllocations.map((allocation) => ({
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
@@ -584,7 +617,7 @@ export class PaymentsService {
         installments: plan.installments.map((installment) => {
           const balance = calculateInstallmentBalance({
             amountDue: installment.amountDue,
-            credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+            credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
             allocations: installment.paymentAllocations.map((allocation) => ({
               amount: allocation.amount,
               isVoided: isPaymentAllocationVoided(allocation),
@@ -702,7 +735,7 @@ export class PaymentsService {
       }
       const balance = calculateInstallmentBalance({
         amountDue: installment.amountDue,
-        credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
         allocations: installment.paymentAllocations.map((allocation) => ({
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
@@ -714,7 +747,7 @@ export class PaymentsService {
     }
   }
 
-  private static async recomputeAffectedStatuses(
+  static async recomputeAffectedStatuses(
     tx: FinancialTransactionClient,
     affected: { debtIds: string[]; planIds: string[] },
     paidDate: string | null
@@ -725,7 +758,7 @@ export class PaymentsService {
       if (!debt) continue;
       const balance = calculateDebtBalance({
         originalAmount: debt.originalAmount,
-        credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+        credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
         allocations: debt.paymentAllocations.map((allocation) => ({
           amount: allocation.amount,
           isVoided: isPaymentAllocationVoided(allocation),
@@ -750,7 +783,7 @@ export class PaymentsService {
       for (const installment of plan.installments) {
         const balance = calculateInstallmentBalance({
           amountDue: installment.amountDue,
-          credits: (installment.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+          credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.amount })),
           allocations: installment.paymentAllocations.map((allocation) => ({
             amount: allocation.amount,
             isVoided: isPaymentAllocationVoided(allocation),

@@ -18,6 +18,9 @@ export interface ReceivableCustomerView {
 }
 
 export interface ReceivableItemView {
+  advanceHeld?: { USD: string; LBP: string };
+  advanceHeldUsd?: string;
+  storeCreditHeld?: { USD: string; LBP: string };
   followUpLabel?: string;
   followUpReason?: string | null;
   openPromise?: { amount: string; date: string } | null;
@@ -57,6 +60,9 @@ export interface ReceivableItemView {
  * by widening the projection, never by computing a second answer.
  */
 export interface ReceivableCustomerProjection {
+  advanceHeld?: { USD: string; LBP: string };
+  advanceHeldUsd?: string;
+  storeCreditHeld?: { USD: string; LBP: string };
   nextDueAmount?: string;
   customerId: string;
   tier: ReceivableTier;
@@ -75,6 +81,7 @@ export interface ReceivableCustomerProjection {
 }
 
 export interface ReceivablesSummaryView {
+  advanceHeldUsd?: string;
   /** YYYY-MM the collected figures cover: the chosen month, else the current one. */
   collectedMonth: string;
   /** Payments received in collectedMonth (base currency), fully paid customers included. */

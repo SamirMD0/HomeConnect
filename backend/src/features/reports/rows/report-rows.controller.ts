@@ -1,4 +1,5 @@
 import { StockReadService } from '../../inventory/stock-read.service';
+import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import type { NextFunction, Request, Response } from 'express';
 import { ReportRowsService } from './report-rows.service';
 import type { ReportSlice } from './report-rows.types';
@@ -8,6 +9,7 @@ export class ReportRowsController {
   static get(slice: ReportSlice) {
     return async (req: Request, res: Response, next: NextFunction) => {
       try {
+        if (slice === 'management-profit-loss') await requireCurrentAdmin(req.user!.userId, { action: 'READ_MANAGEMENT_PROFIT', domainLabel: 'management profit and loss' });
         const report = await ReportRowsService.get(slice, req.query as unknown as ReportRowsQueryInput, undefined, await reportScope(req, slice));
         res.status(200).json({ success: true, ...report });
       } catch (error) { next(error); }
@@ -17,6 +19,7 @@ export class ReportRowsController {
   static exportCsv(slice: ReportSlice) {
     return async (req: Request, res: Response, next: NextFunction) => {
       try {
+        if (slice === 'management-profit-loss') await requireCurrentAdmin(req.user!.userId, { action: 'EXPORT_MANAGEMENT_PROFIT', domainLabel: 'management profit and loss' });
         const result = await ReportRowsService.exportCsv(slice, req.query as unknown as ReportRowsQueryInput, undefined, await reportScope(req, slice));
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);

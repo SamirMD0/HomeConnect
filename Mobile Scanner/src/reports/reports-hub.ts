@@ -1,4 +1,4 @@
-import { REPORT_CATALOG } from '@shared/report-catalog';
+import { REPORT_CATALOG, isPhoneCostReport } from '@shared/report-catalog';
 import { summaryFor } from '@shared/report-columns';
 
 /**
@@ -85,7 +85,7 @@ export function reportSections(catalog: readonly CatalogReport[] = REPORT_CATALO
   const used = new Set<string>();
   const sections = (Object.keys(sectionTitles) as SectionKey[]).map((key) => ({ key, title: sectionTitles[key], reports: [] as CatalogReport[] }));
   const add = (key: SectionKey, report: CatalogReport | undefined) => {
-    if (!report || used.has(report.id)) return;
+    if (!report || isPhoneCostReport(report.id) || used.has(report.id)) return;
     used.add(report.id);
     sections.find((section) => section.key === key)!.reports.push(report);
   };
@@ -98,7 +98,7 @@ export function reportSections(catalog: readonly CatalogReport[] = REPORT_CATALO
 export function searchReports(term: string, catalog: readonly CatalogReport[] = REPORT_CATALOG) {
   const query = term.trim().toLocaleLowerCase();
   if (!query) return [];
-  return catalog.filter((report) => `${report.title} ${tileTitle(report)} ${report.category} ${report.description}`.toLocaleLowerCase().includes(query));
+  return catalog.filter((report) => !isPhoneCostReport(report.id) && `${report.title} ${tileTitle(report)} ${report.category} ${report.description}`.toLocaleLowerCase().includes(query));
 }
 
 /**

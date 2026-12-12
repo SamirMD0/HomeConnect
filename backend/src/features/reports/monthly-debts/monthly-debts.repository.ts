@@ -21,7 +21,7 @@ const allocationPaymentSelect = {
 
 const debtInclude = {
   customer: { select: customerSelect },
-  returnAllocations: { include: { salesReturn: { select: { returnDate: true } } } },
+  returnAllocations: { include: { salesReturn: { select: { returnDate: true } } } }, advanceApplications: true,
   paymentAllocations: {
     include: {
       payment: { select: allocationPaymentSelect },
@@ -34,7 +34,7 @@ const planInclude = {
   customer: { select: customerSelect },
   installments: {
     include: {
-      returnAllocations: { include: { salesReturn: { select: { returnDate: true } } } },
+      returnAllocations: { include: { salesReturn: { select: { returnDate: true } } } }, advanceApplications: true,
       paymentAllocations: {
         include: {
           payment: { select: allocationPaymentSelect },
@@ -79,6 +79,10 @@ const activityPaymentSelect = {
   reference: true,
 } satisfies Prisma.PaymentSelect;
 
+const advanceInclude = { applications: true, refunds: true, payment: { select: { voidedAt: true } },
+  customer: { select: customerSelect }, branch: { select: { name: true } } } satisfies Prisma.CustomerAdvanceInclude;
+export type MonthlyAdvanceRecord = Prisma.CustomerAdvanceGetPayload<{ include: typeof advanceInclude }>;
+
 export type MonthlyDebtRecord = Prisma.DebtGetPayload<{ include: typeof debtInclude }>;
 export type MonthlyInstallmentPlanRecord = Prisma.InstallmentPlanGetPayload<{ include: typeof planInclude }>;
 export type MonthlyActivityDebtRecord = Prisma.DebtGetPayload<{ select: typeof activityDebtSelect }>;
@@ -87,6 +91,7 @@ export type MonthlyActivityPaymentRecord = Prisma.PaymentGetPayload<{ select: ty
 export type MonthlyPaymentRecord = Prisma.PaymentGetPayload<{ select: typeof activityPaymentSelect }>;
 
 export interface MonthlyDebtSnapshotRecordSet {
+  advances?: MonthlyAdvanceRecord[];
   debts: MonthlyDebtRecord[];
   plans: MonthlyInstallmentPlanRecord[];
   paymentsThroughCutoff: MonthlyPaymentRecord[];
@@ -108,6 +113,8 @@ const activityReturnSelect = {
 } satisfies Prisma.SalesReturnSelect;
 
 export interface MonthlyFinancialActivityRecordSet {
+  advances?: MonthlyAdvanceRecord[];
+  advanceRefundVouchers?: Array<{ baseUsd: Prisma.Decimal }>;
   returns: Prisma.SalesReturnGetPayload<{ select: typeof activityReturnSelect }>[];
   debts: MonthlyActivityDebtRecord[];
   plans: MonthlyActivityPlanRecord[];
@@ -132,7 +139,7 @@ export class MonthlyDebtsRepository {
   ): Promise<MonthlyDebtSnapshotRecordSet> {
     const customerWhere = this.customerWhere(params.search);
 
-    const [debts, plans, paymentsThroughCutoff, monthlyPayments] = await Promise.all([
+    const [debts, plans, paymentsThroughCutoff, monthlyPayments, advances] = await Promise.all([
       prisma.debt.findMany({
         where: { ...scopeWhere(scope),
           ...customerWhere,
@@ -165,9 +172,10 @@ export class MonthlyDebtsRepository {
         select: activityPaymentSelect,
         orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       }),
+      prisma.customerAdvance.findMany({ where: { ...scopeWhere(scope), ...customerWhere, businessDate: { lte: params.cutoffDate } }, include: advanceInclude }),
     ]);
 
-    return { debts, plans, paymentsThroughCutoff, monthlyPayments };
+    return { debts, plans, paymentsThroughCutoff, monthlyPayments, advances };
   }
 
   static async loadActivityRecords(
@@ -177,7 +185,7 @@ export class MonthlyDebtsRepository {
     const createdAtStart = params.startInstantUtc ?? params.startDate;
     const createdAtEndExclusive = params.endInstantExclusiveUtc ?? params.nextDayAfterEnd;
 
-    const [debts, plans, payments, returns] = await Promise.all([
+    const [debts, plans, payments, returns, advances, advanceRefundVouchers] = await Promise.all([
       prisma.debt.findMany({
         where: { ...scopeWhere(scope),
           ...customerIdWhere,
@@ -210,9 +218,18 @@ export class MonthlyDebtsRepository {
         select: activityReturnSelect,
         orderBy: [{ returnDate: 'asc' }, { id: 'asc' }],
       }),
+      prisma.customerAdvance.findMany({ where: { ...scopeWhere(scope), ...customerIdWhere, businessDate: { lte: params.endDate } }, include: advanceInclude }),
+      prisma.$queryRaw<Array<{ baseUsd: Prisma.Decimal }>>(Prisma.sql`
+        SELECT v."baseUsd" FROM treasury_vouchers v
+        JOIN customer_advance_refunds r ON r.id::text = v."sourceId"
+        JOIN customer_advances a ON a.id = r."advanceId"
+        WHERE v."sourceType" = 'CUSTOMER_ADVANCE_REFUND' AND v.type = 'PAYMENT' AND v.status = 'POSTED'
+          AND v."branchId" = ANY(${scope.branchIds}::uuid[]) AND r."branchId" = v."branchId" AND a."branchId" = v."branchId"
+          AND v."businessDate" >= ${params.startDate} AND v."businessDate" <= ${params.endDate}
+          ${params.customerId ? Prisma.sql`AND a."customerId" = ${params.customerId}::uuid` : Prisma.empty}`),
     ]);
 
-    return { debts, plans, payments, returns };
+    return { debts, plans, payments, returns, advances, advanceRefundVouchers };
   }
 
   private static customerWhere(search?: string) {

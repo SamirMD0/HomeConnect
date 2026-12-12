@@ -31,6 +31,7 @@ const routes: Array<[path: string, slice: ReportSlice]> = [
   ['/sales/by-customer', 'sales-by-customer'],
   ['/sales/profit', 'profit'],
   ['/finance/cash-flow', 'cash-flow'],
+  ['/finance/profit-loss', 'management-profit-loss'],
   ['/inventory/valuation', 'inventory-valuation'],
   ['/inventory/low-stock', 'inventory-low-stock'],
   ['/suppliers/paid', 'suppliers-paid'],

@@ -15,7 +15,9 @@ vi.mock('bcrypt', () => ({
 }));
 
 vi.mock('../lib/prisma', () => {
-  const prisma={user:{findFirst:vi.fn(),findUnique:vi.fn(),create:vi.fn(),update:vi.fn()},userBranchAccess:{createMany:vi.fn()},branch:{findMany:vi.fn().mockResolvedValue([]),findFirst:vi.fn().mockResolvedValue(null),create:vi.fn()},$transaction:vi.fn()};
+  const prisma={user:{findFirst:vi.fn(),findUnique:vi.fn(),create:vi.fn(),update:vi.fn()},userBranchAccess:{createMany:vi.fn()},branch:{findMany:vi.fn().mockResolvedValue([]),findFirst:vi.fn().mockResolvedValue(null),create:vi.fn()},$transaction:vi.fn(),
+    // Every financial transaction ends with the accounting capture; this mocked one has no source changes.
+    $queryRaw:vi.fn().mockResolvedValue([{id:'1'}]),accountingSourceChange:{findMany:vi.fn().mockResolvedValue([])}};
   prisma.$transaction.mockImplementation((operation:(tx:unknown)=>Promise<unknown>)=>operation(prisma));
   return {prisma};
 });

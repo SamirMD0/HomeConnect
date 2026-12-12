@@ -9,14 +9,16 @@ import { REPORT_CATALOG } from '../../../../shared/report-catalog';
  * updating the phone's copy.
  */
 describe('mobile report catalog matches the desktop registry', () => {
-  const desktop = reportDefinitions.map(({ id, title, description, category, kind, slice }) => ({
-    id,
-    title,
-    description,
-    category,
-    kind,
-    slice: slice ?? null,
-  }));
+  const desktop = reportDefinitions
+    .filter((report) => !report.desktopOnly)
+    .map(({ id, title, description, category, kind, slice }) => ({
+      id,
+      title,
+      description,
+      category,
+      kind,
+      slice: slice ?? null,
+    }));
   const mobile = REPORT_CATALOG.map((report) => ({
     id: report.id,
     title: report.title,
@@ -28,6 +30,14 @@ describe('mobile report catalog matches the desktop registry', () => {
 
   it('has the same reports in the same order', () => {
     expect(mobile.map((report) => report.id)).toEqual(desktop.map((report) => report.id));
+  });
+  it('keeps management P&L on the PC only', () => {
+    expect(
+      reportDefinitions.find((report) => report.id === 'management-profit-loss')?.desktopOnly
+    ).toBe(true);
+    expect(
+      REPORT_CATALOG.some((report) => report.id === ('management-profit-loss' as string))
+    ).toBe(false);
   });
 
   it('has the same title, category, kind and data slice for each report', () => {

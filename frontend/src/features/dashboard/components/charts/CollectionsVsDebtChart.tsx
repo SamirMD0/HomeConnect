@@ -1,10 +1,79 @@
-import { CartesianGrid, LabelList, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from '../../../../components/shadcn/chart';
 import { formatMoney } from '../../../customer-financial/utils/financial-format';
 import type { CustomerAnalyticsData } from '../../types';
+import { formatAxisDate, formatCompactMoney, formatTooltipMoney } from './chart-format';
 import { ChartFrame } from './ChartFrame';
 
-export function CollectionsVsDebtChart({ data }: { data: CustomerAnalyticsData['trend'] }) {
-  const rows = data.map((row) => ({ ...row, collectedNumber: Number(row.collected), debtNumber: Number(row.newDebt) }));
-  return <ChartFrame title={{ en: 'Collections vs New Debt', ar: 'التحصيل مقابل الديون الجديدة' }} rows={data} columns={[{ key: 'bucket', label: 'Period' }, { key: 'collected', label: 'Collected', format: (value) => formatMoney(String(value)) }, { key: 'newDebt', label: 'New debt', format: (value) => formatMoney(String(value)) }]}><ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{ top: 18, right: 18, left: 0, bottom: 4 }}><CartesianGrid stroke="var(--viz-grid)" vertical={false} /><XAxis dataKey="bucket" tick={{ fontSize: 11 }} /><YAxis tick={{ fontSize: 11 }} width={56} /><Tooltip formatter={(value) => formatMoney(Number(value).toFixed(2))} /><Legend /><Line name="Collections" type="monotone" dataKey="collectedNumber" stroke="var(--viz-blue)" strokeWidth={2} dot={false}><LabelList dataKey="collectedNumber" position="top" fontSize={9} formatter={(value: unknown) => Number(value) > 0 ? Number(value).toFixed(0) : ''} /></Line><Line name="New debt" type="monotone" dataKey="debtNumber" stroke="var(--viz-orange)" strokeWidth={2} dot={false}><LabelList dataKey="debtNumber" position="bottom" fontSize={9} formatter={(value: unknown) => Number(value) > 0 ? Number(value).toFixed(0) : ''} /></Line></LineChart></ResponsiveContainer></ChartFrame>;
-}
+const config = {
+  collected: { label: 'Collections', color: 'var(--viz-blue)' },
+  newDebt: { label: 'New debt', color: 'var(--viz-orange)' },
+} satisfies ChartConfig;
 
+export function CollectionsVsDebtChart({ data }: { data: CustomerAnalyticsData['trend'] }) {
+  const rows = data.map((row) => ({ bucket: row.bucket, collected: Number(row.collected), newDebt: Number(row.newDebt) }));
+  const totalCollected = rows.reduce((sum, row) => sum + row.collected, 0);
+  const totalNewDebt = rows.reduce((sum, row) => sum + row.newDebt, 0);
+  return (
+    <ChartFrame
+      title={{ en: 'Collections vs New Debt', ar: 'التحصيل مقابل الديون الجديدة' }}
+      subtitle="Money collected against new debt in each period"
+      summary={[
+        { label: 'Collected', value: formatCompactMoney(totalCollected), color: 'var(--viz-blue)' },
+        { label: 'New debt', value: formatCompactMoney(totalNewDebt), color: 'var(--viz-orange)' },
+      ]}
+      rows={data}
+      columns={[
+        { key: 'bucket', label: 'Period' },
+        { key: 'collected', label: 'Collected', format: (value) => formatMoney(String(value)) },
+        { key: 'newDebt', label: 'New debt', format: (value) => formatMoney(String(value)) },
+      ]}
+    >
+      <ChartContainer config={config} className="aspect-auto h-full w-full">
+        <LineChart data={rows} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
+          <CartesianGrid vertical={false} strokeDasharray="3 3" />
+          <XAxis
+            dataKey="bucket"
+            tickLine={false}
+            axisLine={false}
+            tickMargin={8}
+            minTickGap={32}
+            tickFormatter={formatAxisDate}
+          />
+          <YAxis tickLine={false} axisLine={false} width={52} tickMargin={4} tickFormatter={formatCompactMoney} />
+          <ChartTooltip
+            cursor={{ strokeDasharray: '4 4' }}
+            content={
+              <ChartTooltipContent
+                indicator="line"
+                labelFormatter={(value) => formatAxisDate(String(value))}
+                valueFormatter={formatTooltipMoney}
+              />
+            }
+          />
+          <Line
+            dataKey="collected"
+            type="monotone"
+            stroke="var(--color-collected)"
+            strokeWidth={2}
+            dot={false}
+            activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff' }}
+          />
+          <Line
+            dataKey="newDebt"
+            type="monotone"
+            stroke="var(--color-newDebt)"
+            strokeWidth={2}
+            dot={false}
+            activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff' }}
+          />
+        </LineChart>
+      </ChartContainer>
+    </ChartFrame>
+  );
+}

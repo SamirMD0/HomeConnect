@@ -1,6 +1,7 @@
 import { Role } from '@prisma/client';
 import { AuthorizationError } from '../../../lib/errors';
 import { requireRole } from '../../../middleware/role.middleware';
+export { projectCostVisibility } from '../../../../../shared/cost-visibility';
 
 export const requireServiceAdmin = requireRole([Role.ADMIN]);
 

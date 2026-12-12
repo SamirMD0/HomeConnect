@@ -33,7 +33,7 @@ export class SalesReturnsRepository {
           include: {
             product: { select: { id: true, trackStock: true, stockQuantity: true } },
             stockFulfillments: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-            returnItems: { select: { quantity: true, discountAmount: true, subtotalExVat: true, vatAmount: true, totalIncVat: true, baseSubtotalExVat: true, baseVatAmount: true, baseTotalIncVat: true } },
+            returnItems: { select: { quantity: true, costUsd: true, salesOrderStockFulfillmentId: true, discountAmount: true, subtotalExVat: true, vatAmount: true, totalIncVat: true, baseSubtotalExVat: true, baseVatAmount: true, baseTotalIncVat: true } },
           },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         },
@@ -44,7 +44,7 @@ export class SalesReturnsRepository {
         debt: {
           include: {
             paymentAllocations: { include: { payment: { select: { voidedAt: true } } } },
-            returnAllocations: true,
+            returnAllocations: true, advanceApplications: true,
           },
         },
         installmentPlan: {
@@ -52,7 +52,7 @@ export class SalesReturnsRepository {
             installments: {
               include: {
                 paymentAllocations: { include: { payment: { select: { voidedAt: true } } } },
-                returnAllocations: true,
+                returnAllocations: true, advanceApplications: true,
               },
               orderBy: [{ dueDate: 'asc' }, { installmentNumber: 'asc' }, { id: 'asc' }],
             },

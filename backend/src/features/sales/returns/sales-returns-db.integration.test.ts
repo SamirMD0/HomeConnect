@@ -22,6 +22,7 @@ import { financialLedgerQuerySchema } from '../../financial/ledger/financial-led
 import { DebtsService } from '../../financial/debts/debts.service';
 import { PaymentsService } from '../../financial/payments/payments.service';
 import { CustomerStatementService } from '../../financial/customer-statement/customer-statement.service';
+import { deleteTreasuryRowsFor, fundTestCustody } from '../../../test/treasury-cleanup';
 const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
 
@@ -299,6 +300,9 @@ async function createFixture(): Promise<Fixture> {
   const branchId = await branchFixture(prisma);
 
   await prisma.user.create({ data: { id: userId, username: `return-${userId}`, password: await bcrypt.hash('correct-password', 4), fullName: 'Return Test Admin', role: 'ADMIN' } });
+  // Phase 3A: cash refunds leave the processing user's custody, so the fixture admin starts with synthetic USD and LBP cash.
+  await fundTestCustody({ branchId, userId, amount: '100000' });
+  await fundTestCustody({ branchId, userId, amount: '10000000000', currency: 'LBP' });
   await prisma.customer.create({ data: { branchId: await branchFixture(prisma), id: customerId, name: 'Return Test Customer', phone: `return-${customerId}`, createdBy: userId } });
   await prisma.product.create({ data: { id: productId, sku: `RET-${productId}`, name: 'Return Test Product', model: 'RET-1', trackStock: true, stockQuantity: 8, createdById: userId } });
   await prisma.productBranchStock.create({ data: { productId, branchId, quantity: 8, openedAt: today, openedById: userId } });
@@ -348,5 +352,6 @@ async function cleanup(fixture: Fixture) {
   await prisma.product.deleteMany({ where: { id: fixture.productId } });
   await prisma.customer.deleteMany({ where: { id: fixture.customerId } });
   await prisma.adminVerificationLog.deleteMany({ where: { userId: fixture.userId } });
+  await deleteTreasuryRowsFor(prisma, { userIds: [fixture.userId] });
   await prisma.user.deleteMany({ where: { id: fixture.userId } });
 }

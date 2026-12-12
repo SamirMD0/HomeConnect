@@ -4,10 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FlatList, Image, RefreshControl, View, useWindowDimensions } from 'react-native';
 import { BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, ScanLine, Tag } from 'lucide-react-native';
 import type { ProductRead } from '@shared/lookup-contracts';
-import { REPORT_CATALOG } from '@shared/report-catalog';
-import { formatMoney } from '@shared/money-format';
 import { countProducts, getBrands, getCategories, listProducts, type ProductSort } from '../../api/catalog-api';
-import { getReport } from '../../api/reports-api';
 import { reportName } from '../../reports/reports-hub';
 import { scanLookup } from '../../api/products-api';
 import { useLookup, useLookupPages } from '../useLookup';
@@ -34,10 +31,9 @@ import {
 import { chipFromParam, shelfPrice, sortOptions, stockChips, stockPill, type StockChip } from '../../stock/stock-model';
 
 const sheetDefaults = { brand: '', category: '', sort: 'name' };
-const valuation = REPORT_CATALOG.find((report) => report.id === 'inventory-valuation')!;
 
 /**
- * Stock hub: Low / Out / Stock value tiles, a search with a scan button,
+ * Stock hub: Low / Out tiles, a search with a scan button,
  * status chips (filtered by the PC), a Brand / Category / Sort sheet, and a
  * list or photo grid. Scan is the main action; Count, Receive and the
  * low-stock report sit in the ⋯ menu.
@@ -70,18 +66,10 @@ export function ProductListScreen() {
   const items = products.data?.pages.flatMap((page) => page.items) ?? [];
   const brands = useQuery({ queryKey: key('brands'), queryFn: () => getBrands(client) });
   const categories = useQuery({ queryKey: key('categories'), queryFn: () => getCategories(client) });
-  // Tiles: the PC's own counts (list totals) and, for admins, the valuation report figure.
+  // Tiles show the PC's stock counts; costs stay on the admin desktop.
   const low = useQuery({ queryKey: key('product-count', { status: 'LOW_STOCK' }), queryFn: () => countProducts(client, 'LOW_STOCK'), enabled: !cloud, staleTime: 60_000 });
   const out = useQuery({ queryKey: key('product-count', { status: 'OUT_OF_STOCK' }), queryFn: () => countProducts(client, 'OUT_OF_STOCK'), enabled: !cloud, staleTime: 60_000 });
-  const value = useQuery({
-    queryKey: key('report', { id: 'inventory-valuation', period: 'thisMonth', hub: true }),
-    queryFn: async () => {
-      const report = await getReport(client, valuation, { period: 'thisMonth' });
-      return report.cloudMissing ? null : ((report.summary ?? {}) as { stockValue?: string });
-    },
-    enabled: session.can('reports.read'),
-    staleTime: 5 * 60_000,
-  });
+
 
   const columns = width >= 600 ? 3 : 2;
   const listWidth = Math.min(width, 760) - 32;
@@ -114,12 +102,7 @@ export function ProductListScreen() {
             tone: 'neutral' as const,
             onPress: () => router.push({ pathname: '/(tabs)/more/report/[id]', params: { id: 'low-stock' } }),
           },
-          {
-            label: reportName('inventory-valuation'),
-            icon: BarChart3,
-            tone: 'neutral' as const,
-            onPress: () => router.push({ pathname: '/(tabs)/more/report/[id]', params: { id: 'inventory-valuation' } }),
-          },
+
         ]
       : []),
   ];
@@ -131,9 +114,7 @@ export function ProductListScreen() {
           { key: 'out', label: 'Out', value: out.data === undefined ? (out.isError ? '—' : undefined) : String(out.data), tone: 'danger' as const, active: chip === 'OUT_OF_STOCK', onPress: () => setChip(chip === 'OUT_OF_STOCK' ? 'all' : 'OUT_OF_STOCK') },
         ]
       : []),
-    ...(session.can('reports.read') && value.data !== null && !value.isError
-      ? [{ key: 'value', label: 'Stock value', value: value.data?.stockValue ? formatMoney(value.data.stockValue) : value.data ? '—' : undefined }]
-      : []),
+
   ];
 
   const header = (

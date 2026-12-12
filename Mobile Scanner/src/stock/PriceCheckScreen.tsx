@@ -108,7 +108,6 @@ export function PriceCheckScreen() {
                 ...(latest.pricing?.monthlyPayment
                   ? [{ label: `${formatMoney(latest.pricing.monthlyPayment, latest.priceCurrency ?? 'USD')}/mo${latest.pricing.installmentMonths ? ` × ${latest.pricing.installmentMonths}` : ''}`, tone: 'brand' as const }]
                   : []),
-                ...(latest.pricing?.costPrice ? [{ label: `Cost ${formatMoney(latest.pricing.costPrice, latest.priceCurrency ?? 'USD')}` }] : []),
               ]}
             />
             <PrimaryButton testID="scan-next" label="Scan next" icon={ScanLine} onPress={() => setShowing(false)} />

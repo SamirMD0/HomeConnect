@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../features/financial/domain/business-date';
 import type { ReturnSalesOrderInput } from '../features/sales/sales-orders/sales-orders.validator';
 import { branchFixture } from './branch-fixture';
+import { deleteTreasuryRowsFor, fundTestCustody } from './treasury-cleanup';
 
 export const FIXTURE_PASSWORD = 'correct-password';
 
@@ -35,6 +36,11 @@ export class ReturnPolicyFixture {
     })) });
     const branchId = await branchFixture(this.db);
     await this.db.userBranchAccess.createMany({ data: [this.accountant, this.employee].map(actor => ({ userId: actor.userId, branchId, grantedById: this.admin.userId })) });
+    // Phase 3A: cash refunds leave the processing user's custody, so each fixture user starts with synthetic cash.
+    for (const actor of [this.admin, this.accountant, this.employee]) {
+      await fundTestCustody({ branchId, userId: actor.userId, amount: '100000' });
+      await fundTestCustody({ branchId, userId: actor.userId, amount: '10000000000', currency: 'LBP' });
+    }
     await this.db.customer.create({ data: { branchId, id: this.customerId, name: 'Policy Customer', phone: `rp-${this.customerId}`, createdBy: this.admin.userId } });
     const settings = { returnWindowDays: 14, accountantReturnMaxUsd: limits.perReturn ?? '200', accountantDailyReturnMaxUsd: limits.daily ?? '500' };
     await this.db.businessSettings.upsert({ where: { id: 'primary' }, create: { id: 'primary', ...settings }, update: settings });
@@ -54,7 +60,8 @@ export class ReturnPolicyFixture {
     const total = quantity * unitPrice;
     const usd = (value: number) => (value / rate).toFixed(2);
     this.orders.push(orderId); this.products.push(productId);
-    await this.db.product.create({ data: { id: productId, sku: `RP-${productId}`, name: 'Policy Product', model: 'RP', trackStock: true, stockQuantity: stockAfterSale, createdById } });
+    // Seed the migrated, unpriced stock state as well as its physical balance.
+    await this.db.product.create({ data: { id: productId, sku: `RP-${productId}`, name: 'Policy Product', model: 'RP', trackStock: true, stockQuantity: stockAfterSale, valuedQuantity: stockAfterSale, averageCostUsd: stockAfterSale ? 0 : null, createdById } });
     const opening = stockAfterSale + quantity;
     await this.db.productBranchStock.create({ data: { productId, branchId, quantity: stockAfterSale, openedAt: daysAgo(40), openedById: createdById } });
     await this.db.stockMovement.create({ data: { productId, branchId, movementType: StockMovementType.OPENING_BALANCE, quantityChange: opening, quantityBefore: 0, quantityAfter: opening, reason: 'Opening', createdById, createdAt: daysAgo(40) } });
@@ -78,7 +85,8 @@ export class ReturnPolicyFixture {
       unitPrice: String(unitPrice), discountAmount: '0', lineTotal: String(total), baseUnitPrice: usd(unitPrice), baseDiscountAmount: '0.00', baseLineTotal: usd(total),
       taxRateSnapshot: '0.000', taxCodeSnapshot: 'ZERO', unitPriceExVat: String(unitPrice), vatAmount: '0', lineTotalIncVat: String(total),
     } });
-    await this.db.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId, quantity, stockMovementId: movementId, createdById } });
+    // This fixture deliberately represents old history with no saved cost.
+    await this.db.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId, quantity, stockMovementId: movementId, createdById, createdAt: new Date('2000-01-01') } });
     return { orderId, itemId, productId, debtId };
   }
 
@@ -119,6 +127,7 @@ export class ReturnPolicyFixture {
     await this.db.customer.deleteMany({ where: { id: this.customerId } });
     await this.db.adminVerificationLog.deleteMany({ where: { userId: { in: users } } });
     await this.db.userBranchAccess.deleteMany({ where: { userId: { in: users } } });
+    await deleteTreasuryRowsFor(this.db, { userIds: users });
     await this.db.user.deleteMany({ where: { id: { in: users } } });
   }
 }

@@ -26,6 +26,7 @@
     "desktop/src",
     "shared",
     "backend/src/features/maintenance/checksum-allowlist.json",
+    "backend/src/features/accounting/chart-source.json",
     "package.json"
   ]
 }

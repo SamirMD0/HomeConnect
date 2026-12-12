@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { Button, FormField, Input, Modal, Textarea } from '../../../components/ui';
 import { salesReturnsApi } from '../api/sales-orders.api';
 import type { SalesReturnRequest } from '../types/sales-orders.types';
+import { DestinationField } from '../../treasury/DestinationField';
 
 export function apiMessage(error: unknown, fallback: string): string {
   return (axios.isAxiosError(error) && error.response?.data?.error?.message) || fallback;
@@ -26,16 +27,19 @@ export function ApproveReturnDialog({ request, onClose }: { request: SalesReturn
   const [override, setOverride] = useState(expired);
   const [overrideReason, setOverrideReason] = useState('');
   const [refundMethod, setRefundMethod] = useState(request.refundMethod);
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
   const approve = useReturnAction(() => salesReturnsApi.approve(request.id, {
     ...(note.trim() ? { reason: note.trim() } : {}),
     ...(override && overrideReason.trim() ? { windowOverrideReason: overrideReason.trim() } : {}),
     ...(refundMethod !== request.refundMethod ? { refundMethod } : {}),
+    ...(refundMethod === 'CASH_OUT' && treasuryBoxId ? { treasuryBoxId } : {}),
   }), 'Return approved and posted / تمت الموافقة وتسجيل المرتجع', onClose);
   const blocked = override && overrideReason.trim().length < 5;
   return <Modal isOpen onClose={onClose} title="Approve return / الموافقة على المرتجع" footer={<><Button variant="secondary" onClick={onClose}>Close</Button><Button disabled={blocked} isLoading={approve.isPending} onClick={() => approve.mutate()}>Approve and post</Button></>}>
     <div className="space-y-4">
       <p className="text-sm text-slate-600">The return is posted now: stock, debt and refund change together.</p>
       <label className="block text-sm font-medium">Refund / الاسترداد<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={refundMethod} onChange={(event) => setRefundMethod(event.target.value as typeof refundMethod)}><option value="NONE">No payout — apply to balance / حسم من الرصيد</option><option value="CASH_OUT">Cash out / استرداد نقدي</option><option value="STORE_CREDIT">Store credit / رصيد للعميل</option></select></label>
+      {refundMethod === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={request.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> The return window is over — allow it anyway / تجاوز مهلة الإرجاع</label>
       {override && <FormField label="Why is it allowed? / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
       <FormField label="Note (optional, 5+ letters) / ملاحظة">{(field) => <Input {...field} userText value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>

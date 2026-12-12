@@ -1,5 +1,6 @@
 import type { DashboardAlert } from '../../dashboard/types';
 import type { InventorySummary } from '../../inventory/types/inventory.types';
+import type { PeriodProfit } from './inventory-cost.types';
 
 export type ReportsPeriodPreset = 'thisMonth' | 'lastMonth' | 'custom' | 'thisWeek' | 'today';
 
@@ -17,6 +18,7 @@ export interface MonthlyReviewMeta {
   preset: ReportsPeriodPreset;
   generatedAt: string;
   currency: 'USD';
+  branchScope?: {mode: string; branchIds: string[]; includeUnassigned?: boolean};
 }
 
 export interface MonthlyReviewMovement {
@@ -32,6 +34,7 @@ export interface MonthlyReviewMovement {
 
 export interface MonthlyReviewData {
   sales: {
+    profit?: PeriodProfit;
     orderCount: number;
     returnsAmount?: string;
     netSalesAmount?: string;

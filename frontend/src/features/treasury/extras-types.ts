@@ -1,0 +1,127 @@
+import type { Currency } from './types';
+export interface ExpenseCategory {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  kind: 'EXPENSE' | 'OWNER_WITHDRAWAL' | 'CAPITAL_IN';
+  isActive: boolean;
+}
+export interface ExpenseRecord {
+  id: string;
+  branchId: string;
+  businessDate: string;
+  categoryId: string;
+  categoryKind: ExpenseCategory['kind'];
+  category: ExpenseCategory;
+  amount: string;
+  currency: Currency;
+  exchangeRate: string;
+  baseUsd: string;
+  payee: string | null;
+  note: string;
+  reference: string | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  createdBy: { fullName: string };
+  branch: { name: string };
+  photo: { id: string; mime: string } | null;
+}
+export interface ChequeDetails {
+  number: string;
+  bankName: string;
+  partyName: string;
+  issueDate: string;
+  dueDate: string;
+  duplicateReason?: string;
+}
+export interface ChequeRecord extends ChequeDetails {
+  id: string;
+  branchId: string;
+  direction: 'IN' | 'OUT';
+  status:
+    | 'ON_HAND'
+    | 'DEPOSITED'
+    | 'CLEARED'
+    | 'BOUNCED'
+    | 'RETURNED_TO_CUSTOMER'
+    | 'ISSUED'
+    | 'CANCELLED';
+  amount: string;
+  currency: Currency;
+  customerId: string | null;
+  supplierId: string | null;
+  bankBoxId: string | null;
+  paymentId: string | null;
+  depositVoucherId: string | null;
+  clearingVoucherId: string | null;
+  branch: { name: string };
+  customer: { name: string } | null;
+  supplier: { name: string } | null;
+  history: Array<{
+    id: string;
+    toStatus: ChequeRecord['status'];
+    businessDate: string;
+    reason: string | null;
+    changedBy: { fullName: string };
+  }>;
+}
+export interface CurrencyExchangeRecord {
+  id: string;
+  branchId: string;
+  businessDate: string;
+  fromCurrency: Currency;
+  toCurrency: Currency;
+  fromAmount: string;
+  toAmount: string;
+  fromBox: { name: string };
+  toBox: { name: string };
+  rateUsed: string;
+  officialRate: string;
+  gainUsd: string;
+  reason: string;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  createdBy: { fullName: string };
+  vouchers: Array<{
+    id: string;
+    number: string;
+    type: string;
+    status: string;
+    sourceDirection: string;
+    amount: string;
+    currency: Currency;
+    businessDate: string;
+  }>;
+}
+export interface AdvanceBalances {
+  held: { USD: string; LBP: string };
+  heldUsd: string;
+  received: { USD: string; LBP: string };
+  applied: { USD: string; LBP: string };
+  refunded: { USD: string; LBP: string };
+  advances: Array<{
+    id: string;
+    currency: Currency;
+    amountReceived: string;
+    heldAmount: string;
+    businessDate: string;
+    canRefund: boolean;
+    payment: { id: string; paymentMethod: string; voidedAt: string | null } | null;
+    applications: Array<{
+      id: string;
+      amount: string;
+      advanceAmount: string;
+      currency: Currency;
+      businessDate: string;
+      voidedAt: string | null;
+    }>;
+    refunds: Array<{ id: string; amount: string; businessDate: string; reason: string }>;
+  }>;
+}
+export interface AdvanceTarget {
+  kind: 'debt' | 'installment' | 'sale';
+  id: string;
+  label: string;
+  currency: Currency;
+  remainingAmount: string;
+}

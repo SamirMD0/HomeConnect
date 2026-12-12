@@ -1,4 +1,8 @@
+import { settlementCredits } from '../../financial/domain/settlement-credits';
+import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { BranchStockService } from '../../inventory/branch-stock.service';
+import { TreasuryService } from '../../treasury/treasury.service';
+import { allocateSavedCost, currentCostShare, unitCostForDisplay, type CostBasis } from '../../inventory/inventory-cost';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import {
@@ -97,7 +101,8 @@ export class SalesReturnsService {
     user: SalesMutationUser,
     context: SalesRequestContext = {}, scope: BranchScope
   ) {
-    writeBranch(scope);
+    if (input.refundMethod === 'CASH_OUT') treasuryWriteBranch(scope);
+    else writeBranch(scope);
     assertSalesAdmin(user);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     if (!idempotencyKey) throw new ValidationError('Idempotency key is required');
@@ -293,12 +298,30 @@ export async function postReturn(
 
   const stockResults = [] as Array<Record<string, unknown>>;
   for (const line of preparedLines) {
+    const original = line.item.stockFulfillments.find(row => row.id === line.fulfillmentId);
+    let costUsd = new Decimal(0);
+    let costBasis: CostBasis = 'ESTIMATED';
+    if (original?.costUsd != null) {
+      const previous = line.item.returnItems.filter(item => item.salesOrderStockFulfillmentId === original.id);
+      // Negative mirror items offset both quantity and cost after a reversal.
+      costUsd = allocateSavedCost(original.costUsd, original.quantity, line.quantity,
+        previous.reduce((sum, item) => sum + item.quantity, 0),
+        previous.reduce((sum, item) => sum.plus(item.costUsd ?? 0), new Decimal(0)));
+      costBasis = original.costBasis as CostBasis ?? 'ESTIMATED';
+    } else if (line.item.productId) {
+      const product = await tx.product.findUniqueOrThrow({where: {id: line.item.productId}});
+      costUsd = currentCostShare({...product, costBasis: product.costBasis as CostBasis}, line.quantity);
+    }
     const returnItem = await SalesReturnsRepository.createItem({
       salesReturnId: header.id,
       salesOrderItemId: line.item.id,
       salesOrderStockFulfillmentId: line.fulfillmentId,
       productId: line.item.productId,
       quantity: line.quantity,
+      costUsd,
+      unitCostUsd: unitCostForDisplay(costUsd, line.quantity),
+      costBasis,
+      damagedLossUsd: line.disposition === SalesReturnStockDisposition.SELLABLE ? 0 : costUsd,
       productNameSnapshot: line.item.productNameSnapshot,
       productModelSnapshot: line.item.productModelSnapshot,
       skuSnapshot: line.item.skuSnapshot,
@@ -324,11 +347,11 @@ export async function postReturn(
       if (!product) throw new NotFoundError('Product not found');
       const handlingBranchId = BranchStockService.writeBranch(prepared.scope);
       if (handlingBranchId !== order.branchId) throw new NotFoundError('Select the order branch to handle this return');
-      const original = line.item.stockFulfillments.find(row => row.id === line.fulfillmentId);
       if (!original) throw new NotFoundError('Original stock deduction not found');
       const result = await BranchStockService.change(tx, {
         productId: product.id, branchId: handlingBranchId, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
         movementType: StockMovementType.SALE_RETURN_SELLABLE, userId: user.userId,
+        valuation: {kind: 'SAVED', costUsd, costBasis},
         reason: `Sellable return ${header.returnNumber} / مرتجع صالح للبيع ${header.returnNumber}`,
         note: line.conditionNote, referenceType: 'SALES_RETURN_ITEM', referenceId: returnItem.id,
       });
@@ -345,9 +368,13 @@ export async function postReturn(
   }
 
   for (const allocation of allocations) {
+    const target = allocation.debtId ? await tx.debt.findUniqueOrThrow({ where: { id: allocation.debtId } })
+      : (await tx.installment.findUniqueOrThrow({ where: { id: allocation.installmentId! }, include: { installmentPlan: true } })).installmentPlan;
+    const fxDifferenceUsd = target.currency === 'USD' ? null : allocation.baseAmount.minus(toBaseAmount(allocation.amount, target.currency, target.exchangeRate, Decimal.ROUND_HALF_UP));
     await tx.salesReturnReceivableAllocation.create({
       data: {
         salesReturnId: header.id,
+        fxDifferenceUsd,
         debtId: allocation.debtId,
         installmentId: allocation.installmentId,
         amount: allocation.amount,
@@ -376,6 +403,7 @@ export async function postReturn(
       reason: input.reason,
     } });
     settlementReference = cashRefund.id;
+    await TreasuryService.refund(tx, cashRefund, returnDate, input.treasuryBoxId);
   } else if (input.refundMethod === SalesReturnRefundMethod.STORE_CREDIT) {
     const credit = await tx.customerCredit.create({ data: {
       branchId: header.branchId,
@@ -557,7 +585,7 @@ function deriveObligations(order: LoadedOrder) {
       throw new SalesConflictError('The linked debt does not safely belong to this order');
     }
     const paid = sumMoney(order.debt.paymentAllocations.filter((allocation) => !allocation.voidedAt && !allocation.payment.voidedAt).map((allocation) => allocation.amount), order.currency);
-    const returned = sumMoney(order.debt.returnAllocations.map((allocation) => allocation.amount), order.currency);
+    const returned = sumMoney(settlementCredits(order.debt).map((allocation) => allocation.amount), order.currency);
     return [{
       debtId: order.debt.id,
       installmentId: null,
@@ -571,7 +599,7 @@ function deriveObligations(order: LoadedOrder) {
     return order.installmentPlan.installments.map((installment) => {
       if (installment.status === InstallmentStatus.CANCELLED) throw new SalesConflictError('A linked installment is cancelled');
       const paid = sumMoney(installment.paymentAllocations.filter((allocation) => !allocation.voidedAt && !allocation.payment.voidedAt).map((allocation) => allocation.amount), order.currency);
-      const returned = sumMoney(installment.returnAllocations.map((allocation) => allocation.amount), order.currency);
+      const returned = sumMoney(settlementCredits(installment).map((allocation) => allocation.amount), order.currency);
       return {
         debtId: null,
         installmentId: installment.id,
@@ -619,7 +647,7 @@ export async function updateFinancialStatuses(
   if (order.debt) {
     const added = sumMoney(allocations.filter((item) => item.debtId === order.debt!.id).map((item) => item.amount), order.currency);
     const paid = sumMoney(order.debt.paymentAllocations.filter((item) => !item.voidedAt && !item.payment.voidedAt).map((item) => item.amount), order.currency);
-    const credited = sumMoney(order.debt.returnAllocations.map((item) => item.amount), order.currency);
+    const credited = sumMoney(settlementCredits(order.debt).map((item) => item.amount), order.currency);
     const totalSettled = sumMoney([paid, credited, added], order.currency);
     const remainingBalance = nonNegativeRemaining(order.debt.originalAmount, totalSettled, order.currency);
     await tx.debt.update({ where: { id: order.debt.id }, data: { status: determineDebtStatus({
@@ -632,7 +660,7 @@ export async function updateFinancialStatuses(
     for (const installment of order.installmentPlan.installments) {
       const added = sumMoney(allocations.filter((item) => item.installmentId === installment.id).map((item) => item.amount), order.currency);
       const paid = sumMoney(installment.paymentAllocations.filter((item) => !item.voidedAt && !item.payment.voidedAt).map((item) => item.amount), order.currency);
-      const credited = sumMoney(installment.returnAllocations.map((item) => item.amount), order.currency);
+      const credited = sumMoney(settlementCredits(installment).map((item) => item.amount), order.currency);
       const totalSettled = sumMoney([paid, credited, added], order.currency);
       const remainingBalance = nonNegativeRemaining(installment.amountDue, totalSettled, order.currency);
       const status = determineInstallmentStatus({
@@ -698,6 +726,7 @@ export function returnFingerprint(salesOrderId: string, input: ReturnSalesOrderI
     returnDeliveryFee: input.returnDeliveryFee,
     refundMethod: input.refundMethod,
     reason: input.reason.trim(),
+    ...(input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId } : {}),
     overrideReturnWindow: input.overrideReturnWindow,
     windowOverrideReason: input.windowOverrideReason?.trim() || null,
   });

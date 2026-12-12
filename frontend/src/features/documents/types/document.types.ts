@@ -14,7 +14,15 @@ export interface BusinessSettings {
 
 export type UpdateBusinessSettingsInput = Pick<
   BusinessSettings,
-  'shopName' | 'address' | 'phone' | 'taxNumber' | 'logoUrl' | 'email' | 'returnWindowDays' | 'accountantReturnMaxUsd' | 'accountantDailyReturnMaxUsd'
+  | 'shopName'
+  | 'address'
+  | 'phone'
+  | 'taxNumber'
+  | 'logoUrl'
+  | 'email'
+  | 'returnWindowDays'
+  | 'accountantReturnMaxUsd'
+  | 'accountantDailyReturnMaxUsd'
 >;
 
 export interface DocumentPdfOptions {
@@ -74,6 +82,8 @@ export interface PaymentReceipt extends DocumentBranchData {
 }
 
 export interface SupplierStatement extends DocumentBranchData {
+  openingBalanceByCurrency?: { USD: string; LBP: string };
+  closingBalanceByCurrency?: { USD: string; LBP: string };
   businessDate: string;
   currency: 'USD';
   supplier: { id: string; name: string; phone: string; companyName: string | null };
@@ -101,6 +111,9 @@ export interface SupplierStatement extends DocumentBranchData {
 export type CustomerStatementEntryStatus = 'POSTED' | 'VOIDED' | 'CANCELLED';
 
 export interface CustomerStatement extends DocumentBranchData {
+  advanceHeld?: { USD: string; LBP: string };
+  advanceHeldUsd?: string;
+  storeCreditHeld?: { USD: string; LBP: string };
   businessDate: string;
   currency: 'USD';
   customer: { id: string; name: string; phone: string; address: string | null };
@@ -108,7 +121,7 @@ export interface CustomerStatement extends DocumentBranchData {
   openingBalance: string;
   entries: Array<{
     id: string;
-    type: 'DEBT' | 'INSTALLMENT' | 'PAYMENT' | 'RETURN';
+    type: 'DEBT' | 'INSTALLMENT' | 'PAYMENT' | 'RETURN' | 'ADVANCE_APPLICATION';
     date: string;
     description: string;
     reference: string | null;

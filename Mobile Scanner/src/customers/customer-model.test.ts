@@ -9,6 +9,7 @@ import {
   customerRow,
   debtActivity,
   depositHeld,
+  advanceHeldText,
   dueSoon,
   hubChips,
   monthsBack,
@@ -106,6 +107,13 @@ const summary: CustomerFinancialRead['summary'] = {
 };
 
 describe('profile', () => {
+  it('shows advances as their own native figures without changing the amount owed', () => {
+    const data = { ...summary, advanceHeld: { USD: '30.00', LBP: '900000' }, advanceHeldUsd: '40.00' };
+    expect(advanceHeldText(data)).toBe('$30.00 · 900,000 LBP');
+    expect(profileChips(data).some(chip => chip.label.startsWith('Advance held '))).toBe(true);
+    expect(data.totalOutstanding).toBe('1250');
+    expect(advanceHeldText(summary)).toBeUndefined();
+  });
   it('shows at most 3 chips: late, next due, deposit', () => {
     expect(profileChips(summary).map((chip) => chip.label)).toEqual(['Late $400.00', 'Next 30 Nov $150.00', 'Deposit $300.00']);
   });

@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { AuthenticationError } from '../lib/errors';
 import { requireSecretEnv } from '../lib/env';
 import { requireActiveUserSession } from '../lib/user-session-status';
+import { projectCostVisibility } from '../features/service/authorization/service-policy';
 
 const JWT_SECRET = requireSecretEnv('JWT_SECRET');
 
@@ -53,8 +54,13 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
   }
 
   try {
-    const current = await requireActiveUserSession(decoded.userId);
+    const current = await requireActiveUserSession(decoded.userId, {fresh: decoded.role === 'ADMIN'});
     req.user = { ...decoded, role: lowerRole(decoded.role, current.role) };
+    if (!res.locals.costVisibilityApplied) {
+      res.locals.costVisibilityApplied = true;
+      const json = res.json;
+      res.json = function (body) { return json.call(this, projectCostVisibility(body, req.user?.role)); };
+    }
     return next();
   } catch (error) {
     return next(error);

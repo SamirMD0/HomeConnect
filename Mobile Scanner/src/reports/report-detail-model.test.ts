@@ -46,6 +46,7 @@ describe('report charts', () => {
   });
 
   it('has no chart for list reports or empty answers', () => {
+    expect(chartFor('inventory-valuation', [{product: {id: 'p', name: 'Made-up fridge'}, stockValue: '1000'}], {})).toBeNull();
     expect(chartFor('customers-payments', [{ amount: '5' }], {})).toBeNull();
     expect(chartFor('sales-summary', [], {})).toBeNull();
     expect(chartFor('customers-aging', [], {})).toBeNull();
@@ -91,7 +92,7 @@ describe('phone column order', () => {
     expect(labels('sales-by-product').at(-1)).toBe('SKU');
     expect(labels('customers-payments').slice(0, 2)).toEqual(['Customer', 'Amount']);
     expect(labels('customers-payments').slice(-2)).toEqual(['Currency', 'Reference']);
-    expect(labels('inventory-valuation').slice(0, 2)).toEqual(['Product', 'Stock value (cost)']);
+    expect(labels('inventory-valuation')).toEqual([]);
     expect(labels('customers-aging').slice(0, 2)).toEqual(['Customer', 'Remaining']);
   });
   it('keeps every column, only reordered', () => {

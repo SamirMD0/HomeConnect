@@ -11,7 +11,8 @@ import {
   PaymentIdempotencyConflictError,
 } from '../domain/financial-errors';
 import { DebtsService } from './debts.service';
-const phase3bScope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(prisma)] });
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
+const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
 
 const runDebtDbTests = process.env.RUN_PHASE4_DEBT_DB_TESTS === '1';
@@ -237,6 +238,7 @@ describeDebtDb('single debt database flow', () => {
       });
       await prisma.debt.deleteMany({ where: { id: { in: flowDebtIds } } });
       await prisma.customer.deleteMany({ where: { id: customerId } });
+      await deleteTreasuryRowsFor(prisma, { userIds: [adminId] });
       await prisma.user.deleteMany({ where: { id: adminId } });
       await prisma.$disconnect();
     }

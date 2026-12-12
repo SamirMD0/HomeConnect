@@ -1,4 +1,6 @@
+import { paymentBookRelief } from '../../financial/domain/fx-settlement';
 import { branchFields } from '../../branches/branch-breakdown';
+import { settlementCredits, summarizeAdvances } from '../../financial/domain/settlement-credits';
 import { withBranchBreakdown, } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -15,6 +17,7 @@ import {
   sumMoney,
   toBaseAmount,
   ZERO_MONEY,
+  getBusinessTimezone, timestampToBusinessDate,
 } from '../../financial';
 import {
   MonthlyActivityDebtRecord,
@@ -156,7 +159,31 @@ export class MonthlyDebtsService {
     const returnCredits = sumMoney(returns.map((record) => record.baseReceivableReliefAmount));
     const cashRefunds = sumMoney(returns.filter((record) => record.refundMethod === 'CASH_OUT').map((record) => record.baseRefundableAmount));
     const storeCreditIssued = sumMoney(returns.filter((record) => record.refundMethod === 'STORE_CREDIT').map((record) => record.baseRefundableAmount));
+    const advanceItems: MonthlyFinancialActivityItem[] = [];
+    const inPeriod = (date: string) => date >= boundaries.startDate && date <= boundaries.endDate;
+    for (const advance of records.advances ?? []) {
+      const receiptDate = prismaDateToBusinessDate(advance.businessDate);
+      if (inPeriod(receiptDate) && (!advance.payment?.voidedAt || advance.payment.voidedAt >= boundaries.nextDayAfterEnd)) {
+        advanceItems.push({ ...branchFields(advance), id: `${advance.id}:received`, customer: advance.customer, type: 'ADVANCE_RECEIVED',
+          date: receiptDate, description: 'Customer advance received', amount: moneyToApiString(advance.baseUsd) });
+      }
+      for (const application of advance.applications) {
+        const date = prismaDateToBusinessDate(application.businessDate), book = application.baseUsd.minus(application.fxDifferenceUsd ?? 0);
+        if (inPeriod(date)) advanceItems.push({ ...branchFields(advance), id: application.id, customer: advance.customer, type: 'ADVANCE_APPLIED', date,
+          description: 'Customer advance applied', amount: moneyToApiString(book) });
+        if (application.voidedAt) {
+          const voidDate = timestampToBusinessDate(getBusinessTimezone(), application.voidedAt);
+          if (inPeriod(voidDate)) advanceItems.push({ ...branchFields(advance), id: `${application.id}:void`, customer: advance.customer,
+            type: 'ADVANCE_APPLIED', date: voidDate, description: 'Advance application reversed', amount: moneyToApiString(book.negated()) });
+        }
+      }
+    }
+    const advanceReceived = sumMoney(advanceItems.filter(item => item.type === 'ADVANCE_RECEIVED').map(item => item.amount));
+    const advancesApplied = sumMoney(advanceItems.filter(item => item.type === 'ADVANCE_APPLIED').map(item => item.amount));
+    const advanceRefunds = sumMoney((records.advanceRefundVouchers ?? []).map(row => row.baseUsd));
+    const advanceHeld = summarizeAdvances(records.advances ?? [], boundaries.nextDayAfterEnd).held;
     const items = [
+      ...advanceItems,
       ...returns.map((record): MonthlyFinancialActivityItem => ({
         ...branchFields(record), id: record.id, customer: record.customer, type: 'SALES_RETURN',
         date: prismaDateToBusinessDate(record.returnDate), description: record.returnNumber,
@@ -177,15 +204,16 @@ export class MonthlyDebtsService {
     const newInstallmentPlanAmount = sumMoney(records.plans.map((plan) => plan.baseTotalAmount ?? plan.totalAmount));
     const paymentsReceived = sumMoney(validPayments.map((payment) => payment.baseAmount ?? payment.totalAmount));
     const counterReceipts = sumMoney(validPayments.filter((payment) => payment.salesOrderId).map((payment) => payment.baseAmount ?? payment.totalAmount));
-    const netFinancialChange = subtractMoney(
+    const netFinancialChange = sumMoney([subtractMoney(
       sumMoney([newSingleDebtAmount, newInstallmentPlanAmount]),
       sumMoney([subtractMoney(paymentsReceived, counterReceipts), returnCredits])
-    );
+    ), advanceReceived, advancesApplied.negated()]);
     const affectedCustomerIds = new Set<string>([
       ...returns.flatMap((record) => record.customer ? [record.customer.id] : []),
       ...standardDebts.map((debt) => debt.customer.id),
       ...records.plans.map((plan) => plan.customer.id),
       ...validPayments.flatMap((payment) => payment.customer ? [payment.customer.id] : []),
+      ...advanceItems.flatMap(item => item.customer ? [item.customer.id] : []),
     ]);
 
     const page = query.page;
@@ -206,7 +234,9 @@ export class MonthlyDebtsService {
         returnCredits: moneyToApiString(returnCredits),
         cashRefunds: moneyToApiString(cashRefunds),
         storeCreditIssued: moneyToApiString(storeCreditIssued),
-        netCashCollected: moneyToApiString(subtractMoney(paymentsReceived, cashRefunds)),
+        advanceReceived: moneyToApiString(advanceReceived), advancesApplied: moneyToApiString(advancesApplied), advanceHeld,
+        advanceRefunds: moneyToApiString(advanceRefunds),
+        netCashCollected: moneyToApiString(paymentsReceived.minus(cashRefunds).minus(advanceRefunds)),
         netFinancialChange: moneyToApiString(netFinancialChange),
         debtsCreated: standardDebts.length,
         plansCreated: records.plans.length,
@@ -249,8 +279,15 @@ export class MonthlyDebtsService {
       this.applyPlanToBuckets(buckets, plan, boundaries, query.includeCancelled);
     }
 
+    const advances = records.advances ?? [], advanceByCustomer = new Map<string, typeof advances>();
+    for (const advance of advances) {
+      this.getBucket(buckets, advance.customer);
+      advanceByCustomer.set(advance.customerId, [...advanceByCustomer.get(advance.customerId) ?? [], advance]);
+    }
+    const advanceTotals = summarizeAdvances(advances, boundaries.nextDayAfterEnd);
     const rows = Array.from(buckets.values())
-      .map((bucket) => this.bucketToRow(bucket))
+      .map((bucket) => { const held = summarizeAdvances(advanceByCustomer.get(bucket.customer.id) ?? [], boundaries.nextDayAfterEnd);
+        return { ...this.bucketToRow(bucket), advanceHeld: held.held, advanceHeldUsd: held.heldUsd }; })
       .filter((row) => query.includeZero || new Decimal(row.totalOutstanding).greaterThan(ZERO_MONEY))
       .filter(
         (row) => !query.overdueOnly || new Decimal(row.overdueAmountAtCutoff).greaterThan(ZERO_MONEY)
@@ -273,6 +310,7 @@ export class MonthlyDebtsService {
       summary: {
         month: boundaries.month,
         cutoffDate: boundaries.endDate,
+        advanceHeld: advanceTotals.held, advanceHeldUsd: advanceTotals.heldUsd,
         customerCount: summaryRows.length,
         totalOutstanding: moneyToApiString(
           sumMoney(summaryRows.map((row) => row.totalOutstanding))
@@ -324,9 +362,7 @@ export class MonthlyDebtsService {
       boundaries.endDate,
       boundaries.nextDayAfterEnd
     );
-    const returnCredits = sumMoney((debt.returnAllocations ?? [])
-      .filter((allocation) => allocation.salesReturn.returnDate < boundaries.nextDayAfterEnd)
-      .map((allocation) => allocation.baseAmount));
+    const returnCredits = sumMoney(settlementCredits(debt, boundaries.nextDayAfterEnd).map((allocation) => allocation.baseAmount));
     const remaining = this.nonNegative(subtractMoney(debt.baseOriginalAmount ?? debt.originalAmount, sumMoney([totalPaidAtCutoff, returnCredits])));
     if (!remaining.greaterThan(ZERO_MONEY)) return;
 
@@ -368,9 +404,7 @@ export class MonthlyDebtsService {
       )
     );
     const returnedAtCutoff = (installment: MonthlyInstallmentPlanRecord['installments'][number]) => sumMoney(
-      (installment.returnAllocations ?? [])
-        .filter((allocation) => allocation.salesReturn.returnDate < boundaries.nextDayAfterEnd)
-        .map((allocation) => allocation.baseAmount)
+      settlementCredits(installment, boundaries.nextDayAfterEnd).map((allocation) => allocation.baseAmount)
     );
     const returnCredits = sumMoney(plan.installments.map(returnedAtCutoff));
     const remainingPlanBalance = this.nonNegative(subtractMoney(plan.baseTotalAmount ?? plan.totalAmount, sumMoney([totalPaidAtCutoff, returnCredits])));
@@ -423,12 +457,7 @@ export class MonthlyDebtsService {
             this.paymentValidAtCutoff(allocation.payment, nextDayAfterCutoff)
           );
         })
-        .map((allocation) => toBaseAmount(
-          allocation.paymentAmount ?? allocation.amount,
-          allocation.payment.currency ?? Currency.USD,
-          allocation.payment.exchangeRate ?? new Decimal(1),
-          Decimal.ROUND_HALF_UP
-        ))
+        .map((allocation) => paymentBookRelief(allocation))
     );
   }
 

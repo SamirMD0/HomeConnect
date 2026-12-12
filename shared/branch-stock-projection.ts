@@ -1,3 +1,54 @@
+/** One read policy for PC responses and relay projections. Derived costs never
+ * become authority for selling prices or the existing label-secret workflow. */
+const hiddenCostFields = new Set([
+  'costPrice', 'averageCostUsd', 'inventoryValueUsd', 'valuedQuantity', 'costBasis',
+  'unitCostUsd', 'costUsd', 'costStartingValueUsd', 'costBackfilledAt', 'damagedLossUsd',
+  'inventoryCostAdjustments', 'costAdjustments', 'profit', 'losses', 'totalLossUsd',
+  'unitCost', 'costOfGoods', 'grossProfit', 'marginPercent', 'stockValue', 'retailValue',
+  'potentialProfit', 'inTransitValue', 'totalInventoryValue', 'estimatedSalesValue',
+  'estimatedLineCount', 'missingCostProducts', 'productsWithoutCost', 'estimatedCost',
+  'fxDifferenceUsd', 'fxOpeningRate', 'gainUsd', 'exchangeDifferences', 'netProfit',
+  ...accountingFieldNames(),
+]);
+
+/** Every field the accounting layer (Phase 4) adds: ids, settings, accounts,
+ * rules, entries, lines, totals, source snapshots and revision metadata. Staff
+ * never see them, and sync never carries them for any role. */
+function accountingFieldNames(): readonly string[] {
+  return [
+    'accountingLocationCostUsd', 'accountingGroupId', 'ledgerAccountId', 'counterAccountId', 'accountSystemKey',
+    'exactInventoryUsd', 'postedUsd', 'exactUsd', 'openingEntryId', 'captureLiveAt', 'homeBranchId', 'reportCurrency', 'sourceEvent',
+    'accountingSettings', 'ledgerAccount', 'ledgerAccounts', 'postingRule', 'postingRules', 'journalEntry', 'journalEntries',
+    'journalLine', 'journalLines', 'accountingEvent', 'accountingEvents', 'accountingEventChanges', 'accountingSourceChanges',
+    'accountingSourceState', 'accountingSourceStates', 'accountingPeriod', 'accountingPeriods', 'accountingPeriodEvents',
+    'accountingValuationPool', 'accountingValuationPools', 'accountingInventoryPosition', 'accountingInventoryPositions',
+  ];
+}
+const accountingFields = new Set(accountingFieldNames());
+
+/** Removes accounting fields at every depth, whatever the role. Used at the sync
+ * boundary: the books stay on the shop PC, admin phones included. */
+export function withoutAccountingFields<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(withoutAccountingFields) as T;
+  if (!value || typeof value !== 'object') return value;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !accountingFields.has(key))
+    .map(([key, child]) => [key, withoutAccountingFields(child)])) as T;
+}
+
+export function projectCostVisibility<T>(value: T, role?: string): T {
+  if (role === 'ADMIN') return value;
+  if (Array.isArray(value)) return value.map(item => projectCostVisibility(item, role)) as T;
+  if (!value || typeof value !== 'object') return value;
+  // Keep Date/Decimal serialization intact. API records and JSON snapshots are
+  // plain objects; their nested records and arrays are visited recursively.
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !hiddenCostFields.has(key))
+    .map(([key, child]) => [key, projectCostVisibility(child, role)])) as T;
+}
+
 export interface BranchQuantity { branchId: string; quantity: number; openedAt?: string | null; name?: string }
 type Data = Record<string, any>;
 const status = (product: Data, quantity: number) => !product.trackStock ? 'NOT_TRACKED' : quantity === 0 ? 'OUT_OF_STOCK' : product.lowStockThreshold != null && quantity <= product.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK';
@@ -22,6 +73,7 @@ export function legacyStockProjection(value: unknown): unknown {
 /** The relay retains the PC's total. Per-device projection removes balances and
  * history outside that device's grants, including for ACCOUNTANT. */
 export function deviceStockProjection<T>(value: T, branchIds: readonly string[], role: string): T {
+  value = projectCostVisibility(value, role);
   if (!value || typeof value !== 'object' || !Array.isArray((value as Data).branchQuantities)) return value;
   const source = value as Data;
   const branches = (source.branchQuantities as BranchQuantity[]).filter((row) => branchIds.includes(row.branchId));

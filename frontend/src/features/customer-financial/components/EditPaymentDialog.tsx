@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { DestinationField } from '../../treasury/DestinationField';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { useCorrectPayment } from '../hooks/useFinancialMutations';
@@ -17,7 +18,7 @@ interface EditPaymentDialogProps {
   customerId: string;
   payment: Pick<
     RecentFinancialPayment,
-    'id' | 'totalAmount' | 'paymentDate' | 'paymentMethod' | 'reference' | 'notes'
+    'id' | 'totalAmount' | 'paymentDate' | 'paymentMethod' | 'reference' | 'notes' | 'currency'
   >;
   sourceScreen: FinancialCorrectionSourceScreen;
   onSuccess: () => void;
@@ -55,6 +56,10 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
     },
   });
   const amount = watch('amount');
+  const method = watch('paymentMethod');
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
+  const [reversalBoxId, setReversalBoxId] = useState<string>();
+  useEffect(() => setTreasuryBoxId(undefined), [method]);
 
   const onSubmit = async (values: EditPaymentFormValues) => {
     setServerError(null);
@@ -66,6 +71,8 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
         reference: values.reference?.trim() || null,
         notes: values.notes?.trim() || null,
         sourceScreen,
+        ...(treasuryBoxId ? { treasuryBoxId } : {}),
+        ...(reversalBoxId ? { reversalBoxId } : {}),
       });
       onSuccess();
     } catch (error) {
@@ -102,6 +109,8 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
           {Object.entries(paymentMethodLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </TextField>
+      <section className="space-y-2"><h3 className="text-sm font-semibold">Reverse original receipt / عكس الإيصال الأصلي</h3><p className="text-sm text-slate-600">Blank uses the original box / الاختيار الفارغ يستخدم الصندوق الأصلي</p><DestinationField method="CASH" direction="reversal" currency={payment.currency ?? 'USD'} value={reversalBoxId} onChange={setReversalBoxId} /></section>
+      <section className="space-y-2"><h3 className="text-sm font-semibold">Replacement receipt / الإيصال البديل</h3><DestinationField method={method} currency={payment.currency ?? 'USD'} value={treasuryBoxId} onChange={setTreasuryBoxId} /></section>
       <TextField label={englishLabel(businessLabels.financial.reference)} error={errors.reference?.message}>
         <input {...register('reference')} dir="auto" className={inputClass(Boolean(errors.reference))} placeholder="Optional" />
       </TextField>

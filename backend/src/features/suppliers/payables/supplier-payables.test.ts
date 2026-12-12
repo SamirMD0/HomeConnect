@@ -67,10 +67,10 @@ describe('derived supplier payable FIFO', () => {
     expect(buildSupplierPayables([...records].reverse(), '2026-09-14')).toEqual(first);
   });
 
-  it('uses original stored base amounts for mixed currencies, not current exchange rates', () => {
+  it('keeps mixed currency debt and credits separate at saved book rates', () => {
     const lbp = { ...row('lbp', '1.11', '2026-09-01'), currency: 'LBP', amount: new Decimal('99345') };
     const result = buildSupplierPayables([lbp, row('p', '0.50', null, 'DECREASE_OWED')], '2026-09-14');
-    expect(result.rows[0].remainingAmount).toBe('0.61');
+    expect(result.rows[0].remainingAmount).toBe('1.11');
     expect(result.rows[0].transactionAmount).toBe('99345');
     expect(result.summary.ledgerBalance).toBe('0.61');
   });

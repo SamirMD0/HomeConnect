@@ -8,6 +8,8 @@ const userSelect = {
 } satisfies Prisma.UserSelect;
 
 const customerSelect = {
+  advances: { include: { applications: true, refunds: true, payment: { select: { voidedAt: true } } } },
+  customerCredits: { where: { cancelledAt: null }, include: { applications: { select: { amount: true } } } },
   id: true,
   name: true,
   phone: true,
@@ -46,7 +48,7 @@ const debtInclude = {
       createdAt: 'asc',
     },
   },
-  returnAllocations: { orderBy: { createdAt: 'asc' } },
+  returnAllocations: { orderBy: { createdAt: 'asc' } }, advanceApplications: true,
 } satisfies Prisma.DebtInclude;
 
 const installmentPlanInclude = {
@@ -73,7 +75,7 @@ const installmentPlanInclude = {
           createdAt: 'asc',
         },
       },
-      returnAllocations: { orderBy: { createdAt: 'asc' } },
+      returnAllocations: { orderBy: { createdAt: 'asc' } }, advanceApplications: true,
     },
     orderBy: {
       installmentNumber: 'asc',

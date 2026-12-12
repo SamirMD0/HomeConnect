@@ -91,7 +91,15 @@ export interface DashboardEnvelope<T> {
 }
 
 export interface DashboardKpi {
-  key: 'collectedToday' | 'customersPaidToday' | 'newDebtsToday' | 'outstandingDebt' | 'owedToSuppliers' | 'openServiceJobs' | 'readyForPickup' | 'activeProducts';
+  key:
+    | 'collectedToday'
+    | 'customersPaidToday'
+    | 'newDebtsToday'
+    | 'outstandingDebt'
+    | 'owedToSuppliers'
+    | 'openServiceJobs'
+    | 'readyForPickup'
+    | 'activeProducts';
   value: string | number;
   valueKind: 'money' | 'count';
   goodDirection: 'up' | 'down' | 'neutral';
@@ -101,28 +109,60 @@ export interface DashboardKpi {
   breakdown?: Array<{ key: 'debts' | 'customerCredit' | 'prepaidHeld'; value: string }>;
 }
 
-export interface DashboardOverviewData { kpis: DashboardKpi[]; moduleCounts: Record<string, number> }
+export interface DashboardOverviewData {
+  kpis: DashboardKpi[];
+  moduleCounts: Record<string, number>;
+}
 
 export interface CustomerAnalyticsData {
-  totals: { totalCustomers: number; collected: string; distinctPayers: number; newDebt: string; outstanding: string; debts?: string; customerCredit?: string; prepaidHeld?: string; customersWithBalance: number; overdueCustomers: number; netMovement: string };
+  totals: {
+    totalCustomers: number;
+    collected: string;
+    distinctPayers: number;
+    newDebt: string;
+    outstanding: string;
+    debts?: string;
+    customerCredit?: string;
+    prepaidHeld?: string;
+    customersWithBalance: number;
+    overdueCustomers: number;
+    netMovement: string;
+  };
   today: { collected: string; distinctPayers: number; newDebt: string };
   trend: Array<{ bucket: string; collected: string; newDebt: string }>;
   monthlyComparison: Array<{ month: string; collected: string; newDebt: string }>;
   ageDistribution: Array<{ key: string; label: string; amount: string; count: number }>;
-  topDebtors?: Array<{ customerId: string; customerName: string; phone: string; outstanding: string }>;
+  topDebtors?: Array<{
+    customerId: string;
+    customerName: string;
+    phone: string;
+    outstanding: string;
+  }>;
 }
 
 export interface SupplierAnalyticsData {
   totals: { owed: string; paid: string; paidToday: string; suppliersWithBalance: number };
   trend: Array<{ bucket: string; paid: string }>;
-  topBalances: Array<{ supplierId: string; supplierName: string; companyName: string | null; balance: string }>;
+  topBalances: Array<{
+    supplierId: string;
+    supplierName: string;
+    companyName: string | null;
+    balanceByCurrency?: { USD: string; LBP: string };
+    balance: string;
+  }>;
 }
 
 export interface ServiceAnalyticsData {
   totals: { all: number; open: number; readyForPickup: number; completed: number; aging: number };
   statusDistribution: Array<{ status: string; label: string; count: number }>;
   throughput: Array<{ bucket: string; opened: number; completed: number }>;
-  agingJobs: Array<{ id: string; jobNumber: string; customerName: string; status: string; ageDays: number }>;
+  agingJobs: Array<{
+    id: string;
+    jobNumber: string;
+    customerName: string;
+    status: string;
+    ageDays: number;
+  }>;
 }
 
 export interface SalesAnalyticsData {
@@ -142,7 +182,15 @@ export interface SalesAnalyticsData {
 }
 
 export interface ProductAnalyticsData {
-  totals: { active: number; archived: number; missingBarcode: number; missingCost: number; missingPricing: number; ready: number; readinessPercent: number };
+  totals: {
+    active: number;
+    archived: number;
+    missingBarcode: number;
+    missingCost: number;
+    missingPricing: number;
+    ready: number;
+    readinessPercent: number;
+  };
   presetUsage: Array<{ presetId: string; presetName: string; productCount: number }>;
 }
 
@@ -155,15 +203,47 @@ export interface DashboardAlert {
   route: string;
   offenders: Array<{ id: string; label: string; amount?: string; route: string }>;
 }
-export interface DashboardAlertsData { alerts: DashboardAlert[]; total: number }
+export interface DashboardAlertsData {
+  alerts: DashboardAlert[];
+  total: number;
+}
 
-export interface MonthEndMovement { opening: string; newAmount: string; collected: string; nonReceivableCollected?: string; adjustments: string; closing: string; reconciled: boolean }
+export interface MonthEndMovement {
+  advanceReceived?: string;
+  advancesApplied?: string;
+  returnCredits?: string;
+  opening: string;
+  newAmount: string;
+  collected: string;
+  nonReceivableCollected?: string;
+  adjustments: string;
+  closing: string;
+  reconciled: boolean;
+}
 export interface MonthEndData {
+  advances?: {
+    opening: { USD: string; LBP: string };
+    received: { USD: string; LBP: string };
+    applied: { USD: string; LBP: string };
+    refunded: { USD: string; LBP: string };
+    reversed: { USD: string; LBP: string };
+    closing: { USD: string; LBP: string };
+    openingUsd: string;
+    closingUsd: string;
+    reconciled: boolean;
+  };
   month: string;
   disclosure: { en: string; ar: string };
   customers: MonthEndMovement & { withDebt: number; fullyPaid: number; overdue: number };
   suppliers: MonthEndMovement & { withBalance: number };
-  service: { opened: number; completed: number; pending: number; cancelled: number; netOpen: number; averageDaysOpen: number };
+  service: {
+    opened: number;
+    completed: number;
+    pending: number;
+    cancelled: number;
+    netOpen: number;
+    averageDaysOpen: number;
+  };
 }
 
 export interface DashboardActivityItem {
@@ -177,4 +257,6 @@ export interface DashboardActivityItem {
   actor: string;
   route: string;
 }
-export interface DashboardActivityData { items: DashboardActivityItem[] }
+export interface DashboardActivityData {
+  items: DashboardActivityItem[];
+}

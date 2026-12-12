@@ -74,6 +74,7 @@ export interface SalesOrderSummary {
   pendingDelivery: number; unpaidOrders: number; partialPayments: number;
 }
 export interface ReturnSalesOrderInput {
+  treasuryBoxId?: string;
   idempotencyKey: string;
   items: Array<{ salesOrderItemId: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote?: string | null }>;
   returnDeliveryFee: boolean;
@@ -86,6 +87,7 @@ export interface ReturnSalesOrderInput {
 }
 
 export interface SalesReturn extends DocumentBranchData {
+  branchId?: string;
   id: string; returnNumber: string; salesOrderId: string; customerId: string | null;
   salesOrder: { id: string; orderNumber: string; orderDate: string };
   customer: { id: string; name: string; phone: string; address: string | null } | null;
@@ -96,7 +98,7 @@ export interface SalesReturn extends DocumentBranchData {
   cashRefundRecovered?: boolean | null; cashRefundNote?: string | null; deliveryTaxTreatment: DeliveryTaxTreatment | null; deliveryTaxRateSnapshot: string | null;
   deliveryFeeExVat: string | null; deliveryVatAmount: string | null; deliveryFeeIncVat: string | null;
   processedByName: string; processedByUsername: string; documentRoute: string;
-  items: Array<{ id: string; productNameSnapshot: string; productModelSnapshot: string | null; skuSnapshot: string | null; quantity: number; unitPriceSnapshot: string; discountAmount: string; subtotalExVat: string; vatAmount: string; totalIncVat: string; taxRateSnapshot: string; taxCodeSnapshot: string | null; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null }>;
+  items: Array<{ id: string; productId?: string | null; salesOrderStockFulfillmentId?: string | null; recoveredAt?: string | null; recoveryReason?: string | null; productNameSnapshot: string; productModelSnapshot: string | null; skuSnapshot: string | null; quantity: number; unitPriceSnapshot: string; discountAmount: string; subtotalExVat: string; vatAmount: string; totalIncVat: string; taxRateSnapshot: string; taxCodeSnapshot: string | null; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null }>;
   cashRefund: { id: string; amount: string } | null;
   customerCredit: { id: string; issuedAmount: string } | null;
 }

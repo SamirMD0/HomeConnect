@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { DestinationField } from '../../treasury/DestinationField';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { useVoidPayment } from '../hooks/useFinancialMutations';
@@ -17,7 +18,7 @@ interface VoidPaymentDialogProps {
   customerId: string;
   payment: Pick<
     RecentFinancialPayment,
-    'id' | 'totalAmount' | 'paymentDate' | 'paymentMethod' | 'reference'
+    'id' | 'totalAmount' | 'paymentDate' | 'paymentMethod' | 'reference' | 'currency'
   >;
   sourceScreen: FinancialCorrectionSourceScreen;
   onSuccess: () => void;
@@ -30,6 +31,7 @@ export const VoidPaymentDialog: React.FC<VoidPaymentDialogProps> = ({
   onSuccess,
 }) => {
   const voidPayment = useVoidPayment(customerId, payment.id);
+  const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
   const [serverError, setServerError] = useState<string | null>(null);
   const {
     register,
@@ -49,6 +51,7 @@ export const VoidPaymentDialog: React.FC<VoidPaymentDialogProps> = ({
       await voidPayment.mutateAsync({
         reason: values.reason.trim(),
         sourceScreen,
+        ...(treasuryBoxId ? { treasuryBoxId } : {}),
       });
       onSuccess();
     } catch (error) {
@@ -77,6 +80,8 @@ export const VoidPaymentDialog: React.FC<VoidPaymentDialogProps> = ({
         </div>
       )}
 
+      <p className="text-sm text-slate-600">Leave the choice blank to reverse from the original box. Choose another box if the money was handed over. / اترك الاختيار فارغاً للعكس من الصندوق الأصلي. اختر صندوقاً آخر إذا سُلّم المال.</p>
+      <DestinationField method="CASH" direction="reversal" currency={payment.currency ?? 'USD'} value={treasuryBoxId} onChange={setTreasuryBoxId} />
       <TextField label="Void reason (optional)" error={errors.reason?.message}>
         <textarea
           {...register('reason')}

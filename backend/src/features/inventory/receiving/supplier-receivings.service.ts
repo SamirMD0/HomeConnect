@@ -1,5 +1,6 @@
 import { businessDateStartInstant } from '../../financial/domain/business-date';
 import { BranchStockService } from '../branch-stock.service';
+import type { CostBasis, CostValuation } from '../inventory-cost';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { randomUUID } from 'node:crypto';
@@ -46,7 +47,7 @@ export interface PostReceivingInput {
   note: string | null;
   /** Business date, already validated as not in the future. */
   receivedOn: string;
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{ productId: string; quantity: number; valuation?: CostValuation }>;
   userId: string;
 }
 
@@ -95,6 +96,7 @@ export async function postSupplierReceiving(
     const result = await BranchStockService.change(tx, {
       productId: product.id, branchId: receiving.branchId, quantityChange: line.quantity, arrivedAt: businessDateStartInstant(input.receivedOn),
       movementType: StockMovementType.PURCHASE_RECEIPT, userId: input.userId, reason, note: input.note,
+      valuation:line.valuation ?? {kind:'AVERAGE'},
       referenceType: 'SUPPLIER_RECEIVING_ITEM', referenceId: itemId,
     });
     const movement = result.movement!;
@@ -309,9 +311,11 @@ export class SupplierReceivingsService {
       for (const item of items) {
         const product = await InventoryRepository.findProduct(item.productId, tx);
         if (!product || !product.trackStock) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
+        const originalCost = await tx.stockMovement.findUniqueOrThrow({where:{id:item.stockMovementId},select:{costUsd:true,costBasis:true}});
         const result = await BranchStockService.change(tx, {
           productId: product.id, originalMovementId: item.stockMovementId, quantityChange: -item.quantity,
           movementType: StockMovementType.PURCHASE_RECEIPT_REVERSAL, userId: user.userId,
+          valuation:{kind:'SAVED',costUsd:originalCost.costUsd,costBasis:originalCost.costBasis as CostBasis|null},
           reason: reversalReason, referenceType: 'SUPPLIER_RECEIVING_ITEM', referenceId: item.id,
         });
         const quantityBefore = result.quantityBefore, quantityAfter = result.quantityAfter, movement = result.movement!;

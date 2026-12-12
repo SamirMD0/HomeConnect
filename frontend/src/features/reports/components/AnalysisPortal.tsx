@@ -8,6 +8,8 @@ import type {
 import type { MonthlyReviewQuery } from '../types/monthly-review.types';
 import { ReportErrorState, ReportLoadingState } from './ReportStates';
 import { BranchBreakdownTable, type WithBranchBreakdown } from '../../branches/scope/BranchBreakdownTable';
+import { PeriodProfitSection } from './CostReportNotes';
+import { CostReportMetadata } from './CostReportMetadata';
 
 /**
  * The analysis portal: one period read against the one before it.
@@ -25,8 +27,8 @@ export function AnalysisPortal({ period }: { period: MonthlyReviewQuery }) {
       Select both dates to load the analysis
     </div>;
   }
-  if (analysis.isLoading && !analysis.data) return <ReportLoadingState />;
-  if (analysis.isError || !analysis.data) return <ReportErrorState onRetry={() => void analysis.refetch()} />;
+  if (analysis.isLoading && !analysis.data) return <ReportLoadingState bilingual />;
+  if (analysis.isError || !analysis.data) return <ReportErrorState bilingual onRetry={() => void analysis.refetch()} />;
 
   const { data, meta } = analysis.data;
   return <div className="space-y-6">
@@ -36,6 +38,14 @@ export function AnalysisPortal({ period }: { period: MonthlyReviewQuery }) {
     </div>
 
     <FindingsSection findings={data.findings} />
+
+    {data.profit && <>
+      <CostReportMetadata from={meta.from} to={meta.to} scope={meta.branchScope} basis={data.profit.current.costBasis} />
+      <PeriodProfitSection profit={data.profit.current} />
+      <Section title="Profit compared with previous period / مقارنة الربح بالفترة السابقة">
+        <div className="grid gap-4 sm:grid-cols-2"><MoneyCompare label="Gross profit / الربح الإجمالي" value={data.profit.grossProfit} /><MoneyCompare label="Cost of goods / تكلفة البضاعة" value={data.profit.costOfGoods} invert /></div>
+      </Section>
+    </>}
 
     <Section title="Business health">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">

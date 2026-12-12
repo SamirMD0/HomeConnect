@@ -1,4 +1,5 @@
 import type { MonthlyReviewMeta } from './monthly-review.types';
+import type { PeriodProfit } from './inventory-cost.types';
 
 export type AnalysisSeverity = 'info' | 'warning' | 'serious';
 
@@ -23,6 +24,7 @@ export interface AnalysisCountComparison {
 }
 
 export interface AnalysisData {
+  profit?: {current: PeriodProfit; previous: PeriodProfit; grossProfit: AnalysisComparison; costOfGoods: AnalysisComparison};
   health: {
     salesTotal: AnalysisComparison;
     orderCount: AnalysisCountComparison;

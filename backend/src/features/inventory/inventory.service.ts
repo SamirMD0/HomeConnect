@@ -48,7 +48,8 @@ export class InventoryService {
       const positions = new Map(input.items.map((item, index) => [item.productId, index]));
       written.sort((a,b) => positions.get(a.productId)! - positions.get(b.productId)!);
       return { dryRun: false, batchId, written, skipped, counts: { written: written.length, skipped: skipped.length } };
-    });
+      // Up to 100 rows plus their accounting capture in one transaction.
+    }, { timeoutMs: 120_000 });
   }
 
   static async verifyOpeningCount(productId: string, input: VerifyOpeningCountInput, user: InventoryUser, context: InventoryRequestContext = {}) {
@@ -179,6 +180,7 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
       }
       const result = await BranchStockService.change(tx, {
         productId, branchId, userId: user.userId, reason, note: input.note, movementType,
+        valuation:{kind:'AVERAGE'},
         auditIpAddress: user.pinConfirmed === true ? 'paired-phone' : context.ipAddress,
         ...(direction === 'COUNT' ? { targetQuantity: input.quantity } : { quantityChange: direction === 'ADD' ? input.quantity : -input.quantity, requireOpened: true }),
         // Queued legacy cloud deltas carry the old master expectation; their

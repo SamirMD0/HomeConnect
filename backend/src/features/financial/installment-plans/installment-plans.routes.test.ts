@@ -240,7 +240,7 @@ describe('installment plan routes', () => {
         paymentMethod: 'CASH',
       });
 
-    expect(employeePaymentResponse.status).toBe(403);
+    expect(employeePaymentResponse.status).toBe(201);
 
     const cancelResponse = await request(app)
       .post(`/api/v1/installment-plans/${planId}/cancel`)

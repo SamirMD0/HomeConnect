@@ -12,6 +12,7 @@ import { ReallocatePaymentDialog } from './ReallocatePaymentDialog';
 interface InstallmentPlanDetailsProps {
   planId: string | null;
   canMutate?: boolean;
+  canRecord?: boolean;
   onEditPlan?: (plan: InstallmentPlanDetail) => void;
   onRecordPayment?: (plan: InstallmentPlanDetail) => void;
   onCancelPlan?: (plan: InstallmentPlanDetail) => void;
@@ -22,6 +23,7 @@ interface InstallmentPlanDetailsProps {
 export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
   planId,
   canMutate = false,
+  canRecord = canMutate,
   onEditPlan,
   onRecordPayment,
   onCancelPlan,
@@ -56,9 +58,9 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
           <FinancialStatusBadge type="plan" status={plan.calculatedStatus} />
         </div>
         <p className="text-sm text-slate-500">Created {formatDateTime(plan.createdAt)} by {plan.createdBy.name}</p>
-        {canMutate && (
+        {(canMutate || canRecord) && (
           <div className="mt-4 flex flex-wrap gap-2">
-            {onEditPlan && (
+            {canMutate && onEditPlan && (
               <button
                 type="button"
                 onClick={() => onEditPlan(plan)}
@@ -67,7 +69,7 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
                 Edit
               </button>
             )}
-            {canRecordPayment && (
+            {canRecord && canRecordPayment && (
               <button
                 type="button"
                 onClick={() => onRecordPayment(plan)}
@@ -76,7 +78,7 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
                 Record payment
               </button>
             )}
-            {onCancelPlan && (
+            {canMutate && onCancelPlan && (
               <button
                 type="button"
                 onClick={() => onCancelPlan(plan)}

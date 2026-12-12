@@ -1,3 +1,7 @@
+import { settlementCredits } from '../domain/settlement-credits';
+import { splitAdvanceOverpayment } from '../domain/advance-overpayment';
+import { advanceFromPayment } from '../../treasury/customer-advances';
+import { staffPaymentDate, treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { CollectionsService } from '../collections/collections.service';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
@@ -147,8 +151,9 @@ export class DebtsService {
   static async createPrepaidPurchase(
     customerId: string,
     input: CreatePrepaidPurchaseInput,
-    user: AuthenticatedUser
+    user: AuthenticatedUser, scope?: BranchScope
   ): Promise<DebtView> {
+    if (scope) treasuryWriteBranch(scope);
     const customer = await DebtsRepository.findActiveCustomerById(customerId);
     if (!customer) {
       throw new NotFoundError('Customer not found');
@@ -352,6 +357,7 @@ export class DebtsService {
         throw new NotFoundError('Debt not found');
       }
       if ((debt.returnAllocations?.length ?? 0) > 0) throw new ValidationError('An obligation credited by a sales return cannot be corrected or cancelled independently');
+      if ((debt.advanceApplications ?? []).some(row => !row.voidedAt)) throw new ValidationError('An obligation settled by an advance cannot be corrected or cancelled independently');
 
       const correctedAmount = correctedAmountInput
         ? assertPositiveMoney(correctedAmountInput, debt.currency ?? Currency.USD)
@@ -372,7 +378,7 @@ export class DebtsService {
             amount: allocation.amount,
             isVoided: isPaymentAllocationVoided(allocation),
           })),
-          credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+          credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
         }),
         overdueEligible: debt.kind !== DebtKind.PREPAID_PURCHASE,
       });
@@ -437,12 +443,15 @@ export class DebtsService {
     tx: FinancialTransactionClient,
     debtId: string,
     input: CreateDebtPaymentInput,
-    user: AuthenticatedUser, scope: BranchScope
+    user: AuthenticatedUser, scope: BranchScope,
+    options: { treasuryExcludedReason?: 'CUSTOMER_IMPORT' } = {}
   ): Promise<DebtView> {
+    treasuryWriteBranch(scope);
     const paymentCurrency = input.currency ?? Currency.USD;
     const paymentAmount = assertPositiveMoney(input.amount, paymentCurrency);
     const paymentMethod = input.paymentMethod ?? PaymentMethod.CASH;
     const paymentDate = parseBusinessDate(input.paymentDate);
+    staffPaymentDate(user, paymentDate);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
 
     const debt = await DebtsRepository.findDebtById(debtId, tx);
@@ -471,7 +480,7 @@ export class DebtsService {
         const debtAllocation = existingPayment.allocations.find(
           (allocation) => allocation.debtId === debtId && allocation.installmentId === null
         );
-        const existingFingerprint = createIdempotencyFingerprint({
+        const existingFingerprint = existingPayment.idempotencyFingerprint ?? createIdempotencyFingerprint({
           debtId: debtAllocation?.debtId ?? null,
           amount: moneyToApiString(existingPayment.totalAmount, existingPayment.currency),
           currency: existingPayment.currency ?? Currency.USD,
@@ -488,6 +497,9 @@ export class DebtsService {
           paymentMethod,
           idempotencyKey,
           createdById: user.userId,
+          ...(existingPayment.idempotencyFingerprint || input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId ?? null } : {}),
+          ...(input.cheque ? { cheque: input.cheque } : {}),
+          ...(input.keepExtraAsAdvance ? { keepExtraAsAdvance: true } : {}),
         });
 
         assertIdempotentReplay({ existingFingerprint, incomingFingerprint });
@@ -504,16 +516,18 @@ export class DebtsService {
     }
 
     const balance = this.calculateBalance(debt);
-    if (balance.isFullyPaid) {
+    if (balance.isFullyPaid && !input.keepExtraAsAdvance) {
       throw new FinancialRecordAlreadyPaidError('Debt is already fully paid');
     }
 
-    const allocationPlan = planDebtPaymentAllocation({
+    const split = splitAdvanceOverpayment({ paymentAmount, convertedAmount: convertedAllocation.amount, remaining: balance.remainingBalance,
+      paymentCurrency, obligationCurrency: debtCurrency, rate: allocationExchangeRate, keepExtra: input.keepExtraAsAdvance });
+    const allocationPlan = split.obligationAmount.gt(0) ? planDebtPaymentAllocation({
       debtId,
-      paymentAmount: convertedAllocation.amount,
+      paymentAmount: split.obligationAmount,
       remainingBalance: balance.remainingBalance,
       status: debt.status,
-    });
+    }) : null;
 
     const payment = await DebtsRepository.createPayment(tx, {
       customerId: debt.customerId,
@@ -531,16 +545,21 @@ export class DebtsService {
       reference: input.reference ?? null,
       notes: input.notes ?? null,
       idempotencyKey,
+      treasuryBoxId: input.treasuryBoxId,
+      cheque: input.cheque,
+      treasuryExcludedReason: options.treasuryExcludedReason ?? null,
+      idempotencyFingerprint: createIdempotencyFingerprint({ debtId, amount: moneyToApiString(paymentAmount, paymentCurrency), currency: paymentCurrency, paymentDate, paymentMethod, idempotencyKey, createdById: user.userId, treasuryBoxId: input.treasuryBoxId ?? null, ...(input.cheque ? { cheque: input.cheque } : {}), ...(input.keepExtraAsAdvance ? { keepExtraAsAdvance: true } : {}) }),
       createdById: user.userId,
     });
 
-    await DebtsRepository.createDebtPaymentAllocation(tx, {
+    if (allocationPlan) await DebtsRepository.createDebtPaymentAllocation(tx, {
       paymentId: payment.id,
       debtId,
       amount: allocationPlan.amount,
-      paymentAmount: convertedAllocation.paymentAmount,
+      paymentAmount: split.paymentAllocated,
       exchangeRate: convertedAllocation.exchangeRate,
     });
+    if (split.advanceAmount.gt(0)) await advanceFromPayment(tx, payment, split.advanceAmount);
 
     const refreshedDebt = await DebtsRepository.findDebtById(debtId, tx);
     if (!refreshedDebt) {
@@ -573,6 +592,7 @@ export class DebtsService {
         throw new NotFoundError('Debt not found');
       }
       if ((debt.returnAllocations?.length ?? 0) > 0) throw new ValidationError('An obligation credited by a sales return cannot be corrected or cancelled independently');
+      if ((debt.advanceApplications ?? []).some(row => !row.voidedAt)) throw new ValidationError('An obligation settled by an advance cannot be corrected or cancelled independently');
 
       const balance = this.calculateBalance(debt);
 
@@ -725,7 +745,7 @@ export class DebtsService {
         amount: allocation.amount,
         isVoided: isPaymentAllocationVoided(allocation),
       })),
-      credits: (debt.returnAllocations ?? []).map((allocation) => ({ amount: allocation.amount })),
+      credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.amount })),
     });
   }
 

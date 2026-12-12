@@ -12,7 +12,8 @@ import {
 } from '../domain/financial-errors';
 import { addMonthsToBusinessDate, todayInBusinessTimezone } from '../domain/business-date';
 import { InstallmentPlansService } from './installment-plans.service';
-const phase3bScope = async () => ({ mode: 'all' as const, branchIds: [await branchFixture(prisma)] });
+import { deleteTreasuryRowsFor } from '../../../test/treasury-cleanup';
+const phase3bScope = async () => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
 
 const runPlanDbTests = process.env.RUN_PHASE5_INSTALLMENT_DB_TESTS === '1';
@@ -233,6 +234,7 @@ describePlanDb('installment plan database flow', () => {
         },
       });
       await prisma.customer.deleteMany({ where: { id: customerId } });
+      await deleteTreasuryRowsFor(prisma, { userIds: [adminId] });
       await prisma.user.deleteMany({ where: { id: adminId } });
       await prisma.$disconnect();
     }

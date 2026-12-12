@@ -128,10 +128,20 @@ export const depositHeld = (summary: Summary) =>
     ? summary.totalPrepaidAdminDebt.replace(/^-/, '')
     : undefined;
 
+/** Display saved native figures separately from the customer's debt. */
+export function advanceHeldText(summary: Summary): string | undefined {
+  const held = summary.advanceHeld;
+  if (!held) return undefined;
+  const values = (['USD', 'LBP'] as const).filter(currency => positive(held[currency])).map(currency => formatMoney(held[currency], currency));
+  return values.length ? values.join(' · ') : undefined;
+}
+
 /** Up to 3 facts under the hero: late, next due, deposit or last payment. */
 export function profileChips(summary: Summary): { label: string; tone?: KitTone }[] {
   const chips: { label: string; tone?: KitTone }[] = [];
   if (positive(summary.overdueAmount)) chips.push({ label: `Late ${formatMoney(summary.overdueAmount!)}`, tone: 'danger' });
+  const advance = advanceHeldText(summary);
+  if (advance) chips.push({ label: `Advance held ${advance}`, tone: 'success' });
   if (summary.nextDueDate)
     chips.push({ label: `Next ${shortDate(summary.nextDueDate)} ${formatMoney(summary.nextDueAmount)}`, tone: 'brand' });
   const deposit = depositHeld(summary);

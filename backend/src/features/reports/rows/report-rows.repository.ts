@@ -160,8 +160,8 @@ export class ReportRowsRepository {
         id: true, orderNumber: true, orderDate: true, paymentStatus: true,
         fulfillmentStatus: true, totalAmount: true, paidAmount: true, remainingAmount: true,
         baseTotalAmount: true, basePaidAmount: true, baseRemainingAmount: true,
-        debt: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true } },
-        installmentPlan: { include: { installments: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true } } } },
+        debt: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true, advanceApplications: true } },
+        installmentPlan: { include: { installments: { include: { paymentAllocations: { include: { payment: true } }, returnAllocations: true, advanceApplications: true } } } },
         returns: { select: { baseReceivableReliefAmount: true } },
         customer: { select: { id: true, name: true, phone: true } },
       },
@@ -206,11 +206,11 @@ export class ReportRowsRepository {
         status: true, createdAt: true, cancelledAt: true,
         customer: { select: { id: true, name: true, phone: true } },
         salesOrder: { select: { id: true, orderNumber: true } },
-        returnAllocations: { select: { amount: true, baseAmount: true, salesReturn: { select: { returnDate: true } } } },
+        returnAllocations: { select: { amount: true, baseAmount: true, salesReturn: { select: { returnDate: true } } } }, advanceApplications: true,
         paymentAllocations: {
           select: {
             amount: true,
-            paymentAmount: true, voidedAt: true,
+            paymentAmount: true, fxDifferenceUsd: true, voidedAt: true,
             payment: { select: { paymentDate: true, voidedAt: true, currency: true, exchangeRate: true } },
           },
           orderBy: { createdAt: 'asc' },
@@ -390,7 +390,7 @@ export class ReportRowsRepository {
           CASE WHEN payment."currency" = 'USD'
             THEN a."paymentAmount"
             ELSE a."paymentAmount" / payment."exchangeRate"
-          END AS amount
+          END - COALESCE(a."fxDifferenceUsd", 0) AS amount
         FROM "payment_allocations" a
         JOIN "payments" payment ON payment."id" = a."paymentId"
         JOIN "debts" d ON d."id" = a."debtId"
@@ -404,7 +404,7 @@ export class ReportRowsRepository {
           CASE WHEN payment."currency" = 'USD'
             THEN a."paymentAmount"
             ELSE a."paymentAmount" / payment."exchangeRate"
-          END AS amount
+          END - COALESCE(a."fxDifferenceUsd", 0) AS amount
         FROM "payment_allocations" a
         JOIN "payments" payment ON payment."id" = a."paymentId"
         JOIN "installments" i ON i."id" = a."installmentId"
@@ -415,14 +415,14 @@ export class ReportRowsRepository {
           AND p."cancelledAt" IS NULL AND p."branchId" = ANY(${scope.branchIds}::uuid[])
           AND i."status" <> 'CANCELLED'
         UNION ALL
-        SELECT d."customerId", a."baseAmount" AS amount
+        SELECT d."customerId", a."baseAmount" - COALESCE(a."fxDifferenceUsd", 0) AS amount
         FROM "sales_return_receivable_allocations" a
         JOIN "debts" d ON d."id" = a."debtId"
         WHERE d."kind" <> 'PREPAID_PURCHASE'
           AND d."status" <> 'CANCELLED'
           AND d."cancelledAt" IS NULL AND d."branchId" = ANY(${scope.branchIds}::uuid[])
         UNION ALL
-        SELECT p."customerId", a."baseAmount" AS amount
+        SELECT p."customerId", a."baseAmount" - COALESCE(a."fxDifferenceUsd", 0) AS amount
         FROM "sales_return_receivable_allocations" a
         JOIN "installments" i ON i."id" = a."installmentId"
         JOIN "installment_plans" p ON p."id" = i."installmentPlanId"
@@ -430,9 +430,24 @@ export class ReportRowsRepository {
           AND p."cancelledAt" IS NULL AND p."branchId" = ANY(${scope.branchIds}::uuid[])
           AND i."status" <> 'CANCELLED'
       ),
+      advance_allocation_rows AS (
+        SELECT a."customerId", a."baseUsd" - COALESCE(a."fxDifferenceUsd", 0) AS amount
+        FROM customer_advance_applications a JOIN customer_advances ca ON ca.id = a."advanceId"
+        LEFT JOIN payments source ON source.id = ca."paymentId"
+        JOIN debts d ON d.id = a."debtId"
+        WHERE a."voidedAt" IS NULL AND source."voidedAt" IS NULL AND d.kind = 'STANDARD' AND d.status <> 'CANCELLED' AND d."cancelledAt" IS NULL
+          AND a."branchId" = ANY(${scope.branchIds}::uuid[]) AND d."branchId" = a."branchId" AND d."customerId" = a."customerId"
+        UNION ALL
+        SELECT a."customerId", a."baseUsd" - COALESCE(a."fxDifferenceUsd", 0)
+        FROM customer_advance_applications a JOIN customer_advances ca ON ca.id = a."advanceId"
+        LEFT JOIN payments source ON source.id = ca."paymentId"
+        JOIN installments i ON i.id = a."installmentId" JOIN installment_plans p ON p.id = i."installmentPlanId"
+        WHERE a."voidedAt" IS NULL AND source."voidedAt" IS NULL AND p.status <> 'CANCELLED' AND p."cancelledAt" IS NULL AND i.status <> 'CANCELLED'
+          AND a."branchId" = ANY(${scope.branchIds}::uuid[]) AND p."branchId" = a."branchId" AND p."customerId" = a."customerId"
+      ),
       allocation_totals AS (
         SELECT "customerId", SUM(amount) AS amount, COUNT(*)::integer AS count
-        FROM allocation_rows
+        FROM (SELECT * FROM allocation_rows UNION ALL SELECT * FROM advance_allocation_rows) all_allocations
         GROUP BY "customerId"
       )
       SELECT
@@ -454,19 +469,30 @@ export class ReportRowsRepository {
   /** Independent direction-and-status aggregation for every supplier. */
   static supplierFinancialIntegrity(scope: BranchScope) {
     return prisma.$queryRaw<SupplierFinancialIntegrityEvidence[]>(Prisma.sql`
-      WITH transaction_totals AS (
-        SELECT
-          st."supplierId",
-          COALESCE(SUM(st."baseAmount") FILTER (
-            WHERE st."status" = 'ACTIVE' AND st."direction" = 'INCREASE_OWED'
-          ), 0) AS increases,
-          COALESCE(SUM(st."baseAmount") FILTER (
-            WHERE st."status" = 'ACTIVE' AND st."direction" = 'DECREASE_OWED'
-          ), 0) AS decreases,
-          COUNT(*) FILTER (WHERE st."status" = 'ACTIVE')::integer AS count
-        FROM "supplier_transactions" st
-        WHERE st."branchId" = ANY(${scope.branchIds}::uuid[])
-        GROUP BY st."supplierId"
+      WITH RECURSIVE ordered AS (
+        SELECT st.*, ROW_NUMBER() OVER (PARTITION BY st."supplierId", st.currency ORDER BY st."transactionDate", st."createdAt", st.id) AS n,
+          CASE WHEN st.direction = 'INCREASE_OWED' THEN st.amount ELSE -st.amount END AS signed
+        FROM supplier_transactions st WHERE st.status = 'ACTIVE' AND st."branchId" = ANY(${scope.branchIds}::uuid[])
+      ), ledger AS (
+        SELECT o."supplierId", o.currency, o.n, o.signed AS native, CASE WHEN o.signed > 0 THEN o."baseAmount" ELSE -o."baseAmount" END AS book,
+          CASE WHEN o.signed > 0 THEN o."baseAmount" ELSE 0 END AS increases,
+          CASE WHEN o.signed < 0 THEN o."baseAmount" ELSE 0 END AS decreases
+        FROM ordered o WHERE o.n = 1
+        UNION ALL
+        SELECT o."supplierId", o.currency, o.n, l.native + o.signed,
+          v.book, l.increases + GREATEST(v.book - l.book, 0), l.decreases + GREATEST(l.book - v.book, 0)
+        FROM ledger l JOIN ordered o ON o."supplierId" = l."supplierId" AND o.currency = l.currency AND o.n = l.n + 1
+        CROSS JOIN LATERAL (SELECT CASE
+          WHEN l.native + o.signed = 0 THEN 0
+          WHEN l.native = 0 OR SIGN(l.native) = SIGN(o.signed) THEN l.book + SIGN(o.signed) * o."baseAmount"
+          WHEN ABS(o.signed) < ABS(l.native) THEN l.book - ROUND(l.book * ABS(o.signed) / ABS(l.native), 2)
+          ELSE ROUND(SIGN(o.signed) * o."baseAmount" * (ABS(o.signed) - ABS(l.native)) / o.amount, 2)
+          END AS book) v
+      ), last_rows AS (
+        SELECT DISTINCT ON ("supplierId", currency) * FROM ledger ORDER BY "supplierId", currency, n DESC
+      ), transaction_totals AS (
+        SELECT "supplierId", SUM(increases) AS increases, SUM(decreases) AS decreases, SUM(n)::integer AS count
+        FROM last_rows GROUP BY "supplierId"
       )
       SELECT
         supplier."id" AS "supplierId", supplier."branchId" AS "branchId", branch."name" AS "branchName",

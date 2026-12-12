@@ -1,3 +1,4 @@
+import { NativeBalances } from '../../treasury/NativeBalances';
 import React from 'react';
 import { CreditCard, HandCoins, Landmark, ReceiptText } from 'lucide-react';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
@@ -18,12 +19,58 @@ export const SupplierSummaryCards: React.FC<{ summary: SupplierSummary }> = ({ s
       icon: Landmark,
       strong: true,
     },
-    { label: 'Total billed', value: summary.totalOwed, detail: basis, icon: ReceiptText, strong: false },
-    { label: 'Payments made', value: summary.totalPaid, detail: basis, icon: CreditCard, strong: false },
-    { label: 'Credits received', value: summary.totalCredit, detail: basis, icon: HandCoins, strong: false },
+    {
+      label: 'Total billed',
+      value: summary.totalOwed,
+      detail: basis,
+      icon: ReceiptText,
+      strong: false,
+    },
+    {
+      label: 'Payments made',
+      value: summary.totalPaid,
+      detail: basis,
+      icon: CreditCard,
+      strong: false,
+    },
+    {
+      label: 'Credits received',
+      value: summary.totalCredit,
+      detail: basis,
+      icon: HandCoins,
+      strong: false,
+    },
   ];
 
-  return <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{cards.map((card) => <div key={card.label} className={`rounded-lg border bg-white p-4 shadow-sm ${card.strong ? 'border-brand-200' : 'border-slate-200'}`}>
-    <div className="flex justify-between gap-2"><div className="min-w-0"><p className="text-xs font-semibold text-slate-500">{card.label}</p><p className={`mt-2 font-bold tabular-nums ${card.strong ? 'text-2xl' : 'text-xl'} ${card.strong && !inOurFavour && Number(card.value) > 0 ? 'text-red-700' : 'text-slate-900'}`}>{formatMoney(card.value)}</p><p className="mt-1 text-[11px] text-slate-500">{card.detail}</p></div><card.icon className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /></div>
-  </div>)}</div>;
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {cards.map((card) => (
+        <div
+          key={card.label}
+          className={`rounded-lg border bg-white p-4 shadow-sm ${card.strong ? 'border-brand-200' : 'border-slate-200'}`}
+        >
+          <div className="flex justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-500">{card.label}</p>
+              <p
+                className={`mt-2 font-bold tabular-nums ${card.strong ? 'text-2xl' : 'text-xl'} ${card.strong && !inOurFavour && Number(card.value) > 0 ? 'text-red-700' : 'text-slate-900'}`}
+              >
+                {formatMoney(card.value)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">{card.detail}</p>
+              {card.strong && (
+                <div className="mt-2">
+                  <NativeBalances value={summary.balanceByCurrency} />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    USD book total / الإجمالي الدفتري بالدولار
+                  </p>
+                </div>
+              )}
+            </div>
+            <card.icon className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 };

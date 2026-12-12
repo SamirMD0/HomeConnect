@@ -10,10 +10,16 @@ export interface ChartTableColumn<T> {
   format?: (value: T[keyof T]) => ReactNode;
 }
 
+export interface ChartSummaryItem {
+  label: string;
+  value: string;
+  /** Series color: a small swatch ties the number to its line or bar. */
+  color?: string;
+}
+
 /**
- * Consistent wrapper around every dashboard chart. It sits directly on its
- * chapter's band with no box of its own. Header keeps the bilingual title +
- * optional subtitle and swaps to a scrollable table view on demand for
+ * Consistent card around every dashboard chart: bilingual title, optional
+ * subtitle and headline numbers, and a switch to a scrollable table view for
  * accessibility and copy/paste.
  */
 export function ChartFrame<T extends object>({
@@ -23,23 +29,41 @@ export function ChartFrame<T extends object>({
   rows,
   columns,
   height = 280,
+  summary,
 }: {
   title: BilingualText;
   subtitle?: string;
   children: ReactNode;
   rows: T[];
   columns: Array<ChartTableColumn<T>>;
-  height?: number;
+  /** Fixed plot height for Recharts; 'auto' lets plain-HTML content size itself. */
+  height?: number | 'auto';
+  summary?: ChartSummaryItem[];
 }) {
   const [view, setView] = useState<'chart' | 'table'>('chart');
   return (
-    <div className="viz-root flex min-w-0 flex-col">
-      <div className="mb-3 flex items-start justify-between gap-3">
+    <div className="viz-root flex min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm lg:p-5">
+      <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-bold tracking-tight text-slate-900">
             <BilingualLabel label={title} compact />
           </h3>
           {subtitle && <p className="mt-0.5 truncate text-xs text-slate-500">{subtitle}</p>}
+          {summary && summary.length > 0 && (
+            <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+              {summary.map((item) => (
+                <div key={item.label} className="min-w-0">
+                  <dt className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                    {item.color && (
+                      <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-[2px]" style={{ backgroundColor: item.color }} />
+                    )}
+                    {item.label}
+                  </dt>
+                  <dd className="text-lg font-bold tabular-nums tracking-tight text-slate-900">{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
         <button
           type="button"
@@ -52,9 +76,13 @@ export function ChartFrame<T extends object>({
         </button>
       </div>
       {view === 'chart' ? (
-        <div style={{ height }} className="min-w-0">
-          <ChartViewport>{children}</ChartViewport>
-        </div>
+        height === 'auto' ? (
+          <div className="min-w-0">{children}</div>
+        ) : (
+          <div style={{ height }} className="min-w-0">
+            <ChartViewport>{children}</ChartViewport>
+          </div>
+        )
       ) : (
         <div className="max-h-[280px] overflow-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-left text-xs">

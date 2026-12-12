@@ -105,6 +105,7 @@ export const CreatePrepaidPurchaseForm: React.FC<CreatePrepaidPurchaseFormProps>
         </TextField>
       </div>
 
+      <p className="rounded-lg border border-brand-100 bg-brand-50 p-3 text-sm text-slate-700">Initial cash goes to the recording user’s USD custody until a handover is confirmed. / تدخل الدفعة النقدية الأولى في عهدة مسجّلها بالدولار حتى تأكيد التسليم.</p>
       <TextField label="Admin debt after payment">
         <output className="block w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold tabular-nums text-red-700">
           {remainingAmount === null ? '—' : formatMoney(negativeMoneyInput(remainingAmount))}
