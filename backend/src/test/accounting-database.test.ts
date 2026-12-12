@@ -20,8 +20,9 @@ describe('accounting fixture target guard', () => {
     expect(() => assertAccountingDatabase('postgresql://u:p@' + target)).toThrow('disposable accounting test database');
   });
 
-  it('refuses a missing or malformed URL', () => {
-    expect(() => assertAccountingDatabase(undefined)).toThrow('disposable accounting test database');
+  it('refuses an empty or malformed URL', () => {
+    // An empty string, not undefined: undefined falls back to DATABASE_URL, which CI sets to the valid target.
+    expect(() => assertAccountingDatabase('')).toThrow('disposable accounting test database');
     expect(() => assertAccountingDatabase('not a url')).toThrow('disposable accounting test database');
   });
 });
