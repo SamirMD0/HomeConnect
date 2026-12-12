@@ -1,12 +1,28 @@
-import { Cell, Label, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { SalesAnalyticsData } from '../../types';
 import { PAYMENT_STATUS_LABELS } from '../../../sales-orders/utils/sales-order-labels';
 import { ChartFrame } from './ChartFrame';
+import { StatusDonut } from './StatusDonut';
 
-const colors = ['var(--viz-orange)', 'var(--viz-yellow)', 'var(--viz-aqua)'];
+// Colour follows the status, not its position in the response.
+const STATUS_COLORS: Record<string, string> = {
+  UNPAID: 'var(--viz-orange)',
+  PARTIALLY_PAID: 'var(--viz-yellow)',
+  PAID: 'var(--viz-aqua)',
+};
 
 export function SalesPaymentStatusDonut({ data }: { data: SalesAnalyticsData['paymentStatusDistribution'] }) {
   const rows = data.map((row) => ({ ...row, label: PAYMENT_STATUS_LABELS[row.status as keyof typeof PAYMENT_STATUS_LABELS] ?? row.status }));
-  const total = rows.reduce((sum, row) => sum + row.count, 0);
-  return <ChartFrame title={{ en: 'Payment Status', ar: 'حالة الدفع' }} rows={rows} columns={[{ key: 'label', label: 'Status' }, { key: 'count', label: 'Orders' }]}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={rows} dataKey="count" nameKey="label" innerRadius="48%" outerRadius="72%" paddingAngle={1}>{rows.map((row, index) => <Cell key={row.status} fill={colors[index % colors.length]} />)}<Label value={`${total} orders`} position="center" fontSize={16} fontWeight={700} /></Pie><Tooltip /></PieChart></ResponsiveContainer></ChartFrame>;
+  return (
+    <ChartFrame
+      title={{ en: 'Payment Status', ar: 'حالة الدفع' }}
+      rows={rows}
+      columns={[{ key: 'label', label: 'Status' }, { key: 'count', label: 'Orders' }]}
+      height={220}
+    >
+      <StatusDonut
+        unit="orders"
+        rows={rows.map((row) => ({ key: row.status, label: row.label, count: row.count, color: STATUS_COLORS[row.status] ?? 'var(--viz-magenta)' }))}
+      />
+    </ChartFrame>
+  );
 }
