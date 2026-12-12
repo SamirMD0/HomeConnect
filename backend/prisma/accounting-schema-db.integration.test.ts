@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient, type Prisma } from '@prisma/client';
+import { assertAccountingDatabase } from '../src/test/accounting-database';
 import { describe, expect, it } from 'vitest';
 import { ledgerAccountId } from '../src/features/accounting/chart-seed';
 
 const enabled = process.env.RUN_ACCOUNTING_DB_TESTS === '1' || process.env.RUN_TREASURY_DB_TESTS === '1';
 type Tx = Prisma.TransactionClient;
 async function fixture(check: (tx: Tx, actor: string, branch: string) => Promise<void>) {
-  const url = new URL(process.env.DATABASE_URL!);
-  if (url.hostname !== '127.0.0.1' || url.port !== '55432' || url.pathname !== '/homeconnect_ci_phase4_phase5_phase6') throw new Error('Accounting tests require their disposable loopback database');
+  assertAccountingDatabase();
   const db = new PrismaClient();
   const rollback = new Error('rollback accounting fixture');
   try {
