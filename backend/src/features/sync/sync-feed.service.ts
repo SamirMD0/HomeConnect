@@ -22,6 +22,7 @@ import { InventoryService } from '../inventory/inventory.service';
 import { isUserScopedEntity } from '../../../../shared/user-scoped-records';
 import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
 import { loadServiceJob } from './service-job-records';
+import { loadStockTransfer } from './stock-transfer-records';
 
 /** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
 export type SyncRecord =
@@ -109,6 +110,14 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
       return loadCheque(id, scope);
     case 'service_job':
       return loadServiceJob(id, scope);
+    // One transfer reaches both branches as one record per side: the relay scopes a record to one branch.
+    case 'stock_transfer_out':
+      return loadStockTransfer(id, 'from', scope);
+    case 'stock_transfer_in':
+      return loadStockTransfer(id, 'to', scope);
+    // Branch names for the transfer destination picker, like GET /inventory/transfers/branches.
+    case 'transfer_branch':
+      return prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } });
     case 'user':
       return prisma.user.findUnique({
         where: { id, deletedAt: null },
@@ -135,7 +144,7 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
     const data = await loadRecord(change, scope);
     if (data === null) return null;
     const ownBranch = (data as { branchId?: string }).branchId;
-    const branchId = ['product', 'category', 'user', 'expense_category'].includes(change.entity) ? null :
+    const branchId = ['product', 'category', 'user', 'expense_category', 'transfer_branch'].includes(change.entity) ? null :
       change.entity === 'branch' ? change.entityId : ownBranch ?? change.branchId;
     // Owner withdrawals and capital are admin-only categories. The PC shows its
     // cheque register (amounts, parties, banks) to administrators only.

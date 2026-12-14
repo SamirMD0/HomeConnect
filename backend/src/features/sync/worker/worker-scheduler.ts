@@ -11,11 +11,13 @@ import { readChanges } from '../sync-feed.service';
 import { pushFigures } from './worker-figures';
 import { expireVouchers } from './voucher-expiry';
 import { expireServiceJobs } from './service-job-expiry';
+import { expireStockTransfers } from './stock-transfer-expiry';
 
 /** The daily expiry sweeps: vouchers past 30 days, service jobs closed more than 90 days ago. */
 async function expireRecords(state: SyncWorkerState, relay: Pick<WorkerRelay, 'request'>, deadline: number) {
   await expireVouchers(state, relay, deadline);
   await expireServiceJobs(state, relay, deadline);
+  await expireStockTransfers(state, relay, deadline);
 }
 
 let lockClient: PrismaClient | undefined;

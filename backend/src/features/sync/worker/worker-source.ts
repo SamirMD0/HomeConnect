@@ -4,9 +4,11 @@ import { buildSyncRecord } from '../sync-feed.service';
 import type { BranchScope } from '../../branches/branch-scope';
 import { chequeSnapshotWhere, voucherCutoff } from '../treasury-records';
 import { serviceJobSnapshotWhere } from '../service-job-records';
+import { stockTransferSnapshotWhere } from '../stock-transfer-records';
 
 export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order',
-  'treasury_box', 'expense_category', 'treasury_voucher', 'cheque', 'service_job'] as const;
+  'treasury_box', 'expense_category', 'treasury_voucher', 'cheque', 'service_job',
+  'transfer_branch', 'stock_transfer_out', 'stock_transfer_in'] as const;
 /** User-scoped vouchers go only to a relay that keeps them to their user. */
 export const snapshotEntitiesFor = (userRecords: boolean) =>
   snapshotEntities.filter(entity => userRecords || entity !== 'treasury_voucher');
@@ -48,6 +50,11 @@ export async function sourcePage(entity: string, after: string, cutoff: string, 
     case 'cheque': rows = await prisma.cheque.findMany({ ...base, where: { ...base.where, ...chequeSnapshotWhere() }, select: selected }); break;
     case 'service_job': rows = await prisma.serviceJob.findMany({ ...base, where: { ...base.where, ...serviceJobSnapshotWhere() }, select: selected }); break;
     case 'sales_order': rows = await prisma.salesOrder.findMany({ ...base, where: { ...base.where, orderDate: { gte: new Date(cutoff) } }, select: selected }); break;
+    case 'transfer_branch': rows = await prisma.branch.findMany({ ...base, select: { id: true } }); break;
+    case 'stock_transfer_out': rows = (await prisma.stockTransfer.findMany({ ...base, where: { ...base.where, ...stockTransferSnapshotWhere() },
+      select: { id: true, fromBranchId: true } })).map(row => ({ id: row.id, branchId: row.fromBranchId })); break;
+    case 'stock_transfer_in': rows = (await prisma.stockTransfer.findMany({ ...base, where: { ...base.where, ...stockTransferSnapshotWhere() },
+      select: { id: true, toBranchId: true } })).map(row => ({ id: row.id, branchId: row.toBranchId })); break;
     default: throw new Error('Unsupported snapshot entity');
   }
   const records = [];
