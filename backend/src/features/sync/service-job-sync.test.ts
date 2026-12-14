@@ -108,7 +108,7 @@ describe('service job records', () => {
     const where = serviceJobSnapshotWhere(now);
     expect(where.OR?.[0]).toEqual({ status: { notIn: ['DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'CANCELLED', 'NOT_REPAIRABLE'] } });
     const from = new Date(now.getTime() - 90 * DAY);
-    expect(where.OR?.[1]).toEqual(closedBetween(from, new Date(8.64e15)));
+    expect(where.OR?.[1]).toEqual(closedBetween(from));
     expect(closedBetween(from, now).OR).toEqual([
       { completedAt: { gte: from, lt: now } },
       { completedAt: null, cancelledAt: { gte: from, lt: now } },

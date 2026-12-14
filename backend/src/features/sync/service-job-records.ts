@@ -19,8 +19,9 @@ export const serviceJobClosedAt = (job: { completedAt: Date | null; cancelledAt:
   job.completedAt ?? job.cancelledAt ?? job.updatedAt;
 
 /** Closed jobs whose closing time falls in [from, to): the same COALESCE, spelled for Prisma. */
-export function closedBetween(from: Date, to: Date): Prisma.ServiceJobWhereInput {
-  const range = { gte: from, lt: to };
+/** Closed jobs from `from` (and before `to`, when given: Postgres refuses a far-future sentinel date). */
+export function closedBetween(from: Date, to?: Date): Prisma.ServiceJobWhereInput {
+  const range = to ? { gte: from, lt: to } : { gte: from };
   return { status: { in: [...TERMINAL_SERVICE_STATUSES] }, OR: [
     { completedAt: range },
     { completedAt: null, cancelledAt: range },
@@ -31,7 +32,7 @@ export function closedBetween(from: Date, to: Date): Prisma.ServiceJobWhereInput
 /** Which jobs a snapshot copies: every open job, and jobs closed since the cutoff. The live feed sends every change. */
 export const serviceJobSnapshotWhere = (now = new Date()): Prisma.ServiceJobWhereInput => ({ OR: [
   { status: { notIn: [...TERMINAL_SERVICE_STATUSES] } },
-  closedBetween(serviceJobCutoff(now), new Date(8.64e15)),
+  closedBetween(serviceJobCutoff(now)),
 ] });
 
 const STATUS_ACTIONS = [ServiceAuditAction.CREATE, ServiceAuditAction.CHANGE_STATUS, ServiceAuditAction.CANCEL, ServiceAuditAction.REOPEN];
