@@ -20,6 +20,8 @@ const defaults = {
   fetch: globalThis.fetch,
   user: (id: string) => prisma.user.findUnique({ where: { id } }),
   previous: (id: string) => prisma.syncAppliedAction.findUnique({ where: { actionId: id } }),
+  /** The cheque the PC recorded with a customer payment (to attach its photos). */
+  chequeFor: (paymentId: string) => prisma.cheque.findUnique({ where: { paymentId }, select: { id: true } }),
   remember: (action: ClaimedAction, outcome: Outcome) => prisma.$transaction(tx => tx.syncAppliedAction.upsert({
     where: { actionId: action.id }, create: { actionId: action.id, type: action.type, ...outcome }, update: {},
   })),
@@ -28,7 +30,8 @@ export type ActionDependencies = typeof defaults;
 const supported = new Set(['customer_payment.create', 'sales_order.create', 'supplier_payment.create', 'supplier_bill.upload','report.request',
   'stock_movement.create', 'stock_receiving.create', 'supplier_purchase.create', 'prepaid.create',
   'supplier_bill.link', 'supplier_bill.delete', 'supplier_bill.replace',
-  'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo']);
+  'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo',
+  'cheque.receive', 'cheque.photo', 'cheque.deposit', 'cheque.clear', 'cheque.bounce']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -43,6 +46,27 @@ const expenseCreate = z.object({ categoryId: id, boxId: id, amount: money, curre
   payee: text(160).optional(), reference: text(160).optional() }).strict();
 /** A follow-up: the receipt photo of an expense queued earlier by its action id. */
 const expensePhoto = z.object({ expenseActionId: id }).strict();
+// Cheques (M2). A customer cheque goes in through the same routes the desktop
+// uses for a cheque payment: a debt or plan payment, or a customer advance.
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const chequeDetails = z.object({ number: text(100), bankName: text(160), partyName: text(160), issueDate: day, dueDate: day }).strict();
+const chequeReceive = z.discriminatedUnion('target', [
+  z.object({ target: z.enum(['DEBT', 'INSTALLMENT_PLAN']), targetId: id, customerId: id, amount: money, currency: z.enum(['USD', 'LBP']),
+    cheque: chequeDetails, note: text(1000).optional() }).strict(),
+  z.object({ target: z.literal('ADVANCE'), customerId: id, amount: money, currency: z.enum(['USD', 'LBP']),
+    cheque: chequeDetails, note: text(1000).optional() }).strict(),
+]);
+/** A follow-up: one side's photo of a cheque taken earlier, by the cheque.receive action id. */
+const chequePhoto = z.object({ chequeActionId: id, side: z.enum(['front', 'back']) }).strict();
+const chequeDeposit = z.object({ chequeId: id, bankBoxId: id }).strict();
+const chequeClear = z.object({ chequeId: id }).strict();
+const chequeBounce = z.object({ chequeId: id, reason: text(1000) }).strict();
+/** Photo follow-ups: the payload field naming the parent action, and the parent's type. */
+const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
+  'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
+  'cheque.photo': { parentField: 'chequeActionId', parentType: 'cheque.receive', parent: 'cheque', photo: 'cheque', exists: 'CHEQUE_PHOTO_EXISTS' },
+};
+const isFollowUp = (type: string) => type in FOLLOW_UPS;
 /** Claims a follow-up may wait for its parent before it is refused (about 20 relay leases). */
 /**
  * How long a receipt photo waits for its expense. Time, not claims: an expense the PC
@@ -65,7 +89,7 @@ type PcRequest = {
   linkBillId?: string;
 };
 /** Money moves that carry the day the staff recorded them, not the day the PC applies them. */
-const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create']);
+const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create', 'cheque.receive', 'cheque.deposit', 'cheque.clear', 'cheque.bounce']);
 /** The business day the phone recorded the action on; today if unknown, and never a future day. */
 export function recordedBusinessDate(action: Pick<ClaimedAction, 'createdAt'>, today = todayInBusinessTimezone()) {
   const at = action.createdAt ? new Date(action.createdAt) : null;
@@ -91,6 +115,31 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
     case 'expense.photo': {
       expensePhoto.parse(action.payload);
       return { path: `/treasury/expenses/${id.parse(parentResult?.id)}/photo`, bill: { upload: false }, body: undefined };
+    }
+    case 'cheque.receive': {
+      const input = chequeReceive.parse(action.payload);
+      const date = businessDate ?? todayInBusinessTimezone();
+      if (input.target === 'ADVANCE') {
+        return { path: `/treasury/customers/${input.customerId}/advances`, body: { amount: input.amount, currency: input.currency,
+          businessDate: date, paymentMethod: 'CHECK', cheque: input.cheque, ...(input.note ? { note: input.note } : {}), requestId: action.id } };
+      }
+      return { path: `/${input.target === 'DEBT' ? 'debts' : 'installment-plans'}/${input.targetId}/payments`, body: { amount: input.amount,
+        currency: input.currency, paymentDate: date, paymentMethod: 'CHECK', cheque: input.cheque, ...(input.note ? { notes: input.note } : {}),
+        idempotencyKey: action.id } };
+    }
+    case 'cheque.photo': {
+      const photo = chequePhoto.parse(action.payload);
+      return { path: `/treasury/cheques/${id.parse(parentResult?.chequeId)}/photo?side=${photo.side}`, bill: { upload: false }, body: undefined };
+    }
+    case 'cheque.deposit': {
+      const deposit = chequeDeposit.parse(action.payload);
+      return { path: `/treasury/cheques/${deposit.chequeId}/deposit`, body: { bankBoxId: deposit.bankBoxId, ...dated } };
+    }
+    case 'cheque.clear':
+      return { path: `/treasury/cheques/${chequeClear.parse(action.payload).chequeId}/clear`, body: { ...dated } };
+    case 'cheque.bounce': {
+      const bounce = chequeBounce.parse(action.payload);
+      return { path: `/treasury/cheques/${bounce.chequeId}/bounce`, body: { reason: bounce.reason, ...dated } };
     }
   }
   const payload = object.parse(action.payload);
@@ -195,17 +244,18 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     return;
   }
   let parentResult: Record<string, unknown> | undefined;
-  if (action.type === 'expense.photo') {
-    const parent = expensePhoto.safeParse(action.payload);
-    const previous = parent.success ? await deps.previous(parent.data.expenseActionId) : null;
-    if (parent.success && !previous) {
-      // The expense has not been applied yet (not sent, waiting or failing for now):
+  const followUp = FOLLOW_UPS[action.type];
+  if (followUp) {
+    const parentId = z.object({ [followUp.parentField]: id }).safeParse(action.payload);
+    const previous = parentId.success ? await deps.previous(parentId.data[followUp.parentField] as string) : null;
+    if (parentId.success && !previous) {
+      // The parent has not been applied yet (not sent, waiting or failing for now):
       // leave the photo for a later claim.
       if (waitedMs(action) < PARENT_WAIT_MS) return;
-      await remember({ status: 'refused', result: { code: 'PARENT_NOT_APPLIED', message: 'The expense for this receipt photo never reached the shop PC.' } }); return;
+      await remember({ status: 'refused', result: { code: 'PARENT_NOT_APPLIED', message: `The ${followUp.parent} for this ${followUp.photo} photo never reached the shop PC.` } }); return;
     }
-    if (previous && (previous.type !== 'expense.create' || previous.status !== 'applied')) {
-      await remember({ status: 'refused', result: { code: 'PARENT_REFUSED', message: 'The shop PC refused the expense, so its receipt photo was not attached.' } }); return;
+    if (previous && (previous.type !== followUp.parentType || previous.status !== 'applied')) {
+      await remember({ status: 'refused', result: { code: 'PARENT_REFUSED', message: `The shop PC refused the ${followUp.parent}, so its ${followUp.photo} photo was not attached.` } }); return;
     }
     parentResult = previous?.result as Record<string, unknown> | undefined;
   }
@@ -228,7 +278,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     // Relay errors leave the lease retryable, including errors retrieving a photo.
     const blob = await relay.request(`/outbox/${action.id}/blob`, undefined, true);
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(blob.mime) || blob.bytes.byteLength > 2 * 1024 * 1024) {
-      await remember({ status: 'refused', result: { code: 'INVALID_PHOTO', message: `The ${action.type === 'expense.photo' ? 'receipt' : 'bill'} photo format or size is invalid.` } }); return;
+      await remember({ status: 'refused', result: { code: 'INVALID_PHOTO', message: `The ${followUp?.photo ?? 'bill'} photo format or size is invalid.` } }); return;
     }
     headers['Content-Type'] = blob.mime;
     if (request.bill.upload) headers['X-Receipt-Id'] = action.id;
@@ -282,10 +332,17 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
         result.receipt=JSON.parse(JSON.stringify({payment,business,updatedAt:new Date().toISOString()}));
       }catch(error){if(error instanceof CycleExpired)throw error;if(action.attempts>=5)await report({status:'failed',result:{reason:'PC_ERROR'}});return;}
     }
+    if (action.type === 'cheque.receive') {
+      // The photos that follow need the cheque the PC recorded with this payment.
+      const paymentId = typeof data.data?.paymentId === 'string' ? data.data.paymentId : result.id;
+      const cheque = typeof paymentId === 'string' ? await deps.chequeFor(paymentId) : null;
+      result.paymentId = typeof paymentId === 'string' ? paymentId : null;
+      result.chequeId = cheque?.id ?? null;
+    }
     await remember({ status: 'applied', result });
   }
-  else if (action.type === 'expense.photo' && data.error?.code === 'EXPENSE_PHOTO_EXISTS') {
-    // Only this follow-up attaches a phone receipt: a repeat after a lost answer is done.
+  else if (followUp && data.error?.code === followUp.exists) {
+    // Only this follow-up attaches the phone's photo: a repeat after a lost answer is done.
     await remember({ status: 'applied', result: { alreadyAttached: true } });
   }
   else if (response.status >= 400 && response.status < 500) {
@@ -300,7 +357,7 @@ export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, d
   const claimed: ClaimedAction[] = await relay.request('/outbox/claim', { limit: 20 });
   // A follow-up and its parent can reach the relay in either order (same-millisecond
   // phone rows), so follow-ups go last and find their parent already applied.
-  const actions = [...claimed.filter((a) => a.type !== 'expense.photo'), ...claimed.filter((a) => a.type === 'expense.photo')];
+  const actions = [...claimed.filter((a) => !isFollowUp(a.type)), ...claimed.filter((a) => isFollowUp(a.type))];
   for (const action of actions) {
     if (Date.now() >= deadline) break;
     await applyAction(action, relay, deadline, deps);

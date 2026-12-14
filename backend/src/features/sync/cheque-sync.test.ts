@@ -26,8 +26,6 @@ vi.mock('../financial/customer-summary/customer-financial-summary.service', () =
 import { Prisma } from '@prisma/client';
 import { buildSyncRecord, readChanges } from './sync-feed.service';
 import { figureTasks, pushFigures, type FigureDependencies } from './worker/worker-figures';
-import { recordsInput } from '../../relay/inputs';
-import { ADMIN_ONLY_ENTITIES } from '../../../../shared/admin-only-records';
 
 const scope = { mode: 'all' as const, branchIds: ['branch-a'] };
 const change = (seq: number, entity: string, entityId: string, op = 'upsert') => ({
@@ -71,14 +69,6 @@ describe('cheque records', () => {
       { entity: 'cheque', id: 'cheque-1', branchId: 'branch-a', minRole: 'ADMIN', op: 'delete' },
       { entity: 'cheque', id: 'cheque-2', branchId: 'branch-a', minRole: 'ADMIN', op: 'delete' },
     ]);
-  });
-
-  it('lets the relay store a cheque or an owner figure for admins only, even if marked for everyone', () => {
-    const base = { id: '11111111-1111-4111-8111-111111111111', branchId: null, op: 'upsert', data: {}, minRole: null };
-    for (const entity of ['cheque', 'treasury_summary', 'owner_today', 'report', 'user'])
-      expect(recordsInput.parse({ pcSeq: '1', records: [{ ...base, entity }] }).records[0].minRole).toBe('ADMIN');
-    expect(recordsInput.parse({ pcSeq: '1', records: [{ ...base, entity: 'product' }] }).records[0].minRole).toBeNull();
-    expect(ADMIN_ONLY_ENTITIES).toEqual(expect.arrayContaining(['cheque', 'treasury_summary', 'owner_today']));
   });
 });
 

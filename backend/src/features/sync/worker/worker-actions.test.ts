@@ -9,7 +9,7 @@ const deps = { user: vi.fn(), previous: vi.fn(), remember: vi.fn(), fetch: vi.fn
 const request = vi.fn();
 let action: ClaimedAction;
 const response = (status: number, data: unknown) => new Response(JSON.stringify(data), { status });
-const run = () => applyAction(action, { request }, Date.now() + 10000, deps as ActionDependencies);
+const run = () => applyAction(action, { request }, Date.now() + 10000, deps as unknown as ActionDependencies);
 describe('apply phone actions through the PC API', () => {
   it('requests reports through the real user route and retains the PC refusal for staff',async()=>{
     action.type='report.request';action.payload={reportId:'sales-summary',filters:{period:'lastMonth'}};
