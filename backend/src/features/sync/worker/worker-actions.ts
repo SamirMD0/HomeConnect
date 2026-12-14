@@ -103,6 +103,23 @@ export function recordedBusinessDate(action: Pick<ClaimedAction, 'createdAt'>, t
   const day = timestampToBusinessDate(getBusinessTimezone(), at);
   return day > today ? today : day;
 }
+/** Customer payments: the PC refuses staff payments dated other than today. */
+const STAFF_TODAY_ACTIONS = new Set(['cheque.receive', 'customer_payment.create']);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * The business date the worker sends. A staff payment that syncs the next
+ * morning is posted on the day it reaches the PC, the only day the PC accepts
+ * from staff. Admins keep the day they recorded (a customer payment: the date
+ * chosen on the phone), moved to today only if that day is closed.
+ */
+export function actionBusinessDate(action: Pick<ClaimedAction, 'type' | 'createdAt' | 'payload'>, role: string, today = todayInBusinessTimezone()) {
+  if (STAFF_TODAY_ACTIONS.has(action.type) && role !== 'ADMIN') return today;
+  if (action.type === 'customer_payment.create') {
+    const chosen = (action.payload as { paymentDate?: unknown } | null)?.paymentDate;
+    return typeof chosen === 'string' && DAY.test(chosen) ? chosen : undefined;
+  }
+  return DATED_ACTIONS.has(action.type) ? recordedBusinessDate(action, today) : undefined;
+}
 function actionRequest(action: ClaimedAction, parentResult?: Record<string, unknown>, businessDate?: string): PcRequest {
   const dated = businessDate ? { businessDate } : {};
   switch (action.type) {
@@ -155,6 +172,8 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
     case 'customer_payment.create': {
       const { targetType, targetId, ...payment } = body;
       const target = id.parse(targetId);
+      // The worker decides the date (see paymentDateFor); the phone's own is only the admin's choice.
+      if (businessDate) payment.paymentDate = businessDate;
       const route = z.enum(['DEBT', 'INSTALLMENT_PLAN']).parse(targetType) === 'DEBT' ? 'debts' : 'installment-plans';
       return { path: `/${route}/${target}/payments`, body: payment };
     }
@@ -269,10 +288,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     await remember({ status: 'refused', result: { code: 'CHEQUE_NOT_FOUND', message: 'The shop PC has no cheque for this photo.' } }); return;
   }
   const today = todayInBusinessTimezone();
-  // The PC accepts staff payments dated today only: a staff cheque that syncs
-  // the next morning is posted on the day it reaches the PC.
-  const staffToday = action.type === 'cheque.receive' && user.role !== 'ADMIN';
-  const businessDate = DATED_ACTIONS.has(action.type) ? (staffToday ? today : recordedBusinessDate(action, today)) : undefined;
+  const businessDate = actionBusinessDate(action, user.role, today);
   let request: PcRequest;
   try { request = actionRequest(action, parentResult, businessDate); }
   catch {
