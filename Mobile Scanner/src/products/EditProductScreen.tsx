@@ -53,7 +53,8 @@ function Edit({ product }: { product: ProductRead }) {
   const [queued, setQueued] = useState<string[]>([]);
   const submission = useRef<Submission | null>(null);
   const currency = product.priceCurrency ?? 'USD';
-  const currentCost = product.pricing?.costPrice;
+  // The synced record carries the average cost (admins only), not the cost price itself.
+  const averageCost = (product as ProductRead & { averageCostUsd?: string | null }).averageCostUsd;
 
   const queue = async (at: Section, build: () => unknown, run: (key: string, value: any) => Promise<{ id: string }>) => {
     if (saving) return;
@@ -100,7 +101,7 @@ function Edit({ product }: { product: ProductRead }) {
 
         <SectionHeader title="Price" />
         <View className="gap-3">
-          <Text className="text-sm text-muted-foreground">{currentCost ? `Cost price now ${formatMoney(currentCost, currency)}` : 'No cost price yet'}</Text>
+          {averageCost ? <Text className="text-sm text-muted-foreground">{`Average cost ${formatMoney(Number(averageCost).toFixed(2), 'USD')}`}</Text> : null}
           <AppInput label={`Cost price (${currency})`} testID="product-cost" keyboardType="decimal-pad" value={cost} onChangeText={setCost} />
           <AppInput label="Reason" testID="product-cost-reason" value={reason} onChangeText={setReason} />
           {errorAt('price')}

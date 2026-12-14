@@ -1092,6 +1092,102 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
           lastChange: { status: 'DELIVERED_TO_CUSTOMER', byName: 'Cloud staff' },
         });
     });
+    scenario('4e stock across branches: staff send 3 to another branch, its staff receive them; the admin adds a scanned product and prices it', async () => {
+      const settle = async (device: any, actions: any[]) => {
+        await device.sync();
+        await cycle();
+        await cycle();
+        await device.sync();
+        const rows = await device.rows();
+        for (const action of actions) {
+          const done = rows.find((r: any) => r.id === action.id);
+          expect(done.local_status, JSON.stringify({ type: done.type, result: done.result })).toBe('applied');
+        }
+      };
+      const data = async (device: any, entity: string, id: string) => JSON.parse((await row(device, entity, id)).data);
+      // A second branch with its own staff member, and a product with 10 units in the first one.
+      const other = await pc.branch.create({ data: { code: 'E2E2', name: 'Second shop', createdById: userId } });
+      const otherStaffId = randomUUID();
+      await pc.user.create({ data: { id: otherStaffId, username: 'e2e-staff-2', fullName: 'Second staff', password: 'unused', role: 'EMPLOYEE' } });
+      await pc.userBranchAccess.create({ data: { userId: otherStaffId, branchId: other.id, grantedById: userId } });
+      const heater = await pc.product.create({ data: { sku: 'E2E-HEATER', model: 'H-1', name: 'Cloud heater', barcode: 'E2EHEATER1',
+        price: '40.00', trackStock: true, stockQuantity: 10, createdById: userId } });
+      await pc.productBranchStock.create({ data: { productId: heater.id, branchId, quantity: 10, openedAt: new Date(), openedById: userId } });
+      await cycle();
+      const otherPair = await pcRequest('/sync/worker/devices', { userId: otherStaffId, name: 'Second staff phone', branchIds: [other.id] });
+      const otherPhone = await phoneModule.createCloudPhone(otherPair, transport);
+      await otherPhone.sync();
+      await staffPhone.sync();
+      expect((await data(staffPhone, 'transfer_branch', other.id)).name).toBe('Second shop');
+
+      // Staff in the first branch create and send a transfer of 3 units.
+      const create = await staffPhone.queue({
+        branchId, submissionKey: randomUUID(), summary: 'New transfer', type: 'stock_transfer.create',
+        payload: { fromBranchId: branchId, toBranchId: other.id, items: [{ productId: heater.id, quantity: 3 }] },
+      });
+      const send = await staffPhone.queue({
+        branchId, submissionKey: randomUUID(), summary: 'Send transfer', type: 'stock_transfer.send', payload: { transferActionId: create.id },
+      });
+      await settle(staffPhone, [create, send]);
+      const transfer = await pc.stockTransfer.findFirstOrThrow({ where: { toBranchId: other.id }, include: { items: true } });
+      expect(transfer.status).toBe('SENT');
+      await cycle();
+      await staffPhone.sync();
+      await otherPhone.sync();
+      // Each branch holds its own side only, and no cost reaches staff.
+      expect(await data(staffPhone, 'stock_transfer_out', transfer.id)).toMatchObject({ status: 'SENT', number: transfer.number });
+      expect(await row(staffPhone, 'stock_transfer_in', transfer.id)).toBeUndefined();
+      expect(await data(otherPhone, 'stock_transfer_in', transfer.id)).toMatchObject({
+        status: 'SENT', fromBranch: { name: 'Cloud shop' }, lines: [{ productId: heater.id, quantity: 3, barcode: 'E2EHEATER1' }] });
+      expect(await row(otherPhone, 'stock_transfer_out', transfer.id)).toBeUndefined();
+      for (const device of [staffPhone, otherPhone])
+        expect(JSON.stringify(await device.db.query("SELECT data FROM records WHERE entity LIKE 'stock_transfer%'"))).not.toMatch(/cost/i);
+
+      // Staff in the second branch receive all 3.
+      const receive = await otherPhone.queue({
+        branchId: other.id, submissionKey: randomUUID(), summary: 'Receive transfer', type: 'stock_transfer.receive',
+        payload: { transferId: transfer.id, items: [{ lineId: transfer.items[0]!.id, receivedQuantity: 3, shortQuantity: 0 }] },
+      });
+      await settle(otherPhone, [receive]);
+      expect((await pc.stockTransfer.findUniqueOrThrow({ where: { id: transfer.id } })).status).toBe('RECEIVED');
+      await cycle();
+      await staffPhone.sync();
+      await otherPhone.sync();
+      for (const [device, branch, quantity] of [[staffPhone, branchId, 7], [otherPhone, other.id, 3]] as const) {
+        expect((await data(device, 'product', heater.id)).branchQuantities).toEqual([expect.objectContaining({ branchId: branch, quantity })]);
+        expect((await data(device, device === staffPhone ? 'stock_transfer_out' : 'stock_transfer_in', transfer.id)).status).toBe('RECEIVED');
+      }
+
+      // The admin scans a barcode the shop does not know, adds the product with a photo, then sets its prices.
+      const barcode = 'E2EKETTLE1';
+      expect(await pc.product.findFirst({ where: { barcode } })).toBeNull();
+      phone.photos.set('kettle', new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')));
+      const added = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'New product', type: 'product.create',
+        payload: { name: 'Scanned kettle', model: 'K-1', barcode } });
+      const picture = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Product photo', type: 'product.image',
+        payload: { productActionId: added.id }, photo: { uri: 'kettle', mime: 'image/png' } });
+      await settle(phone, [added, picture]);
+      const kettle = await pc.product.findFirstOrThrow({ where: { barcode }, include: { image: true } });
+      expect([kettle.idempotencyKey, kettle.createdById, kettle.image?.mimeType]).toEqual([added.id, userId, 'image/png']);
+      const priced = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Edit product', type: 'product.update',
+        payload: { productId: kettle.id, price: '30.00' } });
+      const costed = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Cost price', type: 'product.pricing',
+        payload: { productId: kettle.id, costPrice: '18.00', reason: 'Set from the phone' } });
+      await settle(phone, [priced, costed]);
+      const saved = await pc.product.findUniqueOrThrow({ where: { id: kettle.id } });
+      expect([saved.price?.toFixed(2), saved.costPrice?.toFixed(2)]).toEqual(['30.00', '18.00']);
+      await cycle();
+      await phone.sync();
+      await staffPhone.sync();
+      expect(await data(phone, 'product', kettle.id)).toMatchObject({ price: '30.00', barcode });
+      const staffCopy = await data(staffPhone, 'product', kettle.id);
+      expect(staffCopy).toMatchObject({ price: '30.00', barcode });
+      expect(staffCopy).not.toHaveProperty('costPrice');
+      expect(staffCopy).not.toHaveProperty('averageCostUsd');
+      expect(JSON.stringify(staffCopy)).not.toContain('18.00');
+      expect(staffPhone.engine.getStatus().error).toBeNull();
+      expect(otherPhone.engine.getStatus().error).toBeNull();
+    });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(
         staffWire.filter(
