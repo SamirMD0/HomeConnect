@@ -8,7 +8,7 @@ import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
 import { ProductResult } from '../components/ProductResult';
 import { StatusBanner } from '../components/StatusBanner';
-import { ConnectionSettings, ScanResult } from '../types/scanner.types';
+import { ConnectionSettings, ScannerProduct, ScanResult } from '../types/scanner.types';
 import {
   recentSubmission,
   RecentSubmission,
@@ -24,6 +24,8 @@ interface ScannerScreenProps {
   onDone?: () => void;
   onProductDetail?: (id: string) => void;
   onAddToOrder?: (id: string) => void;
+  /** A screen that opened the scanner to pick a product (repairs, warranty). */
+  onUseProduct?: { label: string; use: (product: ScannerProduct) => void };
   onSessionInvalid: () => Promise<void>;
 }
 
@@ -48,6 +50,7 @@ export function ScannerScreen({
   onDone,
   onProductDetail,
   onAddToOrder,
+  onUseProduct,
 }: ScannerScreenProps) {
   const client = useMemo(() => clientFrom(connection, token), [connection, token]);
   const [permission, requestPermission] = useCameraPermissions();
@@ -260,13 +263,16 @@ export function ScannerScreen({
       {result && (
         <View style={styles.resultSection}>
           <ProductResult result={result} />
-          {result.product && onProductDetail && (
+          {result.product && onUseProduct && (
+            <AppButton label={onUseProduct.label} onPress={() => onUseProduct.use(result.product!)} />
+          )}
+          {result.product && onProductDetail && !onUseProduct && (
             <AppButton
               label="View product details"
               onPress={() => onProductDetail(result.product!.id)}
             />
           )}
-          {result.product && onAddToOrder && (
+          {result.product && onAddToOrder && !onUseProduct && (
             <AppButton label="Add to order" onPress={() => onAddToOrder(result.product!.id)} />
           )}
           <AppButton

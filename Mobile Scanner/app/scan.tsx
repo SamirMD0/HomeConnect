@@ -1,10 +1,12 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { randomUUID } from 'expo-crypto';
 import { ScannerScreen } from '../src/screens/ScannerScreen';
 import { useSession } from '../src/session/SessionProvider';
+import { handBack, isScanPurpose } from '../src/repairs/scan-handoff';
 export default function Scan() {
   const session = useSession(),
     router = useRouter();
+  const { purpose } = useLocalSearchParams<{ purpose?: string }>();
   if (!session.connection || !session.token) return null;
   return (
     <ScannerScreen
@@ -16,6 +18,17 @@ export default function Scan() {
       onDone={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home'))}
       onProductDetail={(id) =>
         router.replace({ pathname: '/(tabs)/stock/product/[id]', params: { id } })
+      }
+      onUseProduct={
+        isScanPurpose(purpose)
+          ? {
+              label: purpose === 'repair' ? 'Use for this repair' : 'Check this product',
+              use: (product) => {
+                handBack(purpose, { id: product.id, name: product.name, model: product.model || null, brand: product.brand, barcode: product.barcode });
+                router.back();
+              },
+            }
+          : undefined
       }
       onAddToOrder={
         session.mode !== 'cloud' && session.can('orders.create')

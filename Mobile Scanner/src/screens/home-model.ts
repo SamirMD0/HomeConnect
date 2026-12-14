@@ -129,9 +129,16 @@ export const numberMeta: Record<string, { label: string; tone?: 'success' | 'war
 export type NumberTile = { key: string; label: string; value: string; tone?: 'success' | 'warning' | 'danger'; href?: string };
 
 /** The period's dashboard figures as KPI tiles, in rows of three (never a lone tile). */
+/** Repairs live on cloud-paired phones: there the job counts open the repairs list. */
+export const repairHrefs: Record<string, string> = {
+  openServiceJobs: '/(tabs)/home/repairs',
+  readyForPickup: '/(tabs)/home/repairs?filter=ready',
+};
+
 export function numberRows(
   kpis: { key: string; value: string | number; valueKind: 'money' | 'count' }[],
-  hidden: boolean
+  hidden: boolean,
+  cloud = false
 ): NumberTile[][] {
   const tiles = kpis
     .filter((kpi) => kpi.key !== 'outstandingDebt')
@@ -142,7 +149,7 @@ export function numberRows(
         key: kpi.key,
         label: meta.label,
         tone: meta.tone,
-        href: meta.href,
+        href: meta.href ?? (cloud ? repairHrefs[kpi.key] : undefined),
         // Same as before the redesign: the eye hides every dashboard figure.
         value: hidden ? hiddenDashboardValue : formatted,
       };

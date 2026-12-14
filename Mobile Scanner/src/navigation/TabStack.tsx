@@ -18,6 +18,10 @@ const titles: Record<string, string> = {
   cheque: 'Take a cheque',
   cheques: 'Cheques',
   owner: 'Owner view',
+  repairs: 'Repairs',
+  'repair-new': 'New repair',
+  'repair/[id]': 'Repair',
+  warranty: 'Warranty check',
 };
 export function TabStack() {
   const colors = useColors();
