@@ -9,6 +9,8 @@ import { readReport,reportDefinition,REPORT_LIMIT } from './report-read';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
+  /** When the relay received it (claim returns it). */
+  receivedAt?: string | Date;
 }
 type Outcome = { status: 'applied' | 'refused'; result: Prisma.InputJsonObject };
 const defaults = {
@@ -39,7 +41,18 @@ const expenseCreate = z.object({ categoryId: id, boxId: id, amount: money, curre
 /** A follow-up: the receipt photo of an expense queued earlier by its action id. */
 const expensePhoto = z.object({ expenseActionId: id }).strict();
 /** Claims a follow-up may wait for its parent before it is refused (about 20 relay leases). */
-export const PARENT_WAIT_ATTEMPTS = 20;
+/**
+ * How long a receipt photo waits for its expense. Time, not claims: an expense the PC
+ * keeps failing on (busy, 5xx, out of time) must not use up its photo's chances.
+ * Seven days matches the relay's limit for a photo that never arrives.
+ */
+export const PARENT_WAIT_MS = 7 * 86400000;
+const LEASE_MS = 5 * 60000;
+const waitedMs = (action: ClaimedAction) => {
+  const received = action.receivedAt ? new Date(action.receivedAt).getTime() : NaN;
+  // An older relay without receivedAt: each further claim is one lease later.
+  return Number.isFinite(received) ? Date.now() - received : Math.max(0, action.attempts - 1) * LEASE_MS;
+};
 
 type PcRequest = {
   path: string; body: unknown; method?: 'POST' | 'PATCH' | 'DELETE';
@@ -173,8 +186,9 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     const parent = expensePhoto.safeParse(action.payload);
     const previous = parent.success ? await deps.previous(parent.data.expenseActionId) : null;
     if (parent.success && !previous) {
-      // The expense has not reached the PC yet: leave the photo for a later claim.
-      if (action.attempts < PARENT_WAIT_ATTEMPTS) return;
+      // The expense has not been applied yet (not sent, waiting or failing for now):
+      // leave the photo for a later claim.
+      if (waitedMs(action) < PARENT_WAIT_MS) return;
       await remember({ status: 'refused', result: { code: 'PARENT_NOT_APPLIED', message: 'The expense for this receipt photo never reached the shop PC.' } }); return;
     }
     if (previous && (previous.type !== 'expense.create' || previous.status !== 'applied')) {

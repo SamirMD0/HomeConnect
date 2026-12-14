@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyAction, applyClaimedActions, PARENT_WAIT_ATTEMPTS, type ActionDependencies, type ClaimedAction } from './worker-actions';
+import { applyAction, applyClaimedActions, PARENT_WAIT_MS, type ActionDependencies, type ClaimedAction } from './worker-actions';
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const actionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -118,8 +118,15 @@ describe('expense receipt photo follow-up', () => {
     expect(final()).toBeUndefined();
   });
 
+  it('keeps waiting however often it is claimed while the expense is not applied', async () => {
+    action = { ...action, attempts: 500, receivedAt: new Date(Date.now() - PARENT_WAIT_MS + 60000).toISOString() };
+    await run();
+    expect(deps.fetch).not.toHaveBeenCalled();
+    expect(final()).toBeUndefined();
+  });
+
   it('gives up with a clear reason after waiting long enough', async () => {
-    action.attempts = PARENT_WAIT_ATTEMPTS;
+    action = { ...action, receivedAt: new Date(Date.now() - PARENT_WAIT_MS - 1000).toISOString() };
     await run();
     expect(deps.fetch).not.toHaveBeenCalled();
     expect(final()).toEqual({ status: 'refused', result: { code: 'PARENT_NOT_APPLIED', message: expect.stringMatching(/never reached/) } });
@@ -191,5 +198,37 @@ describe('a claimed batch', () => {
       '/treasury/expenses', `/treasury/expenses/${expenseId}/photo`,
     ]);
     expect([applied[parentId]?.status, applied[actionId]?.status]).toEqual(['applied', 'applied']);
+  });
+});
+
+describe('an expense that fails for a while', () => {
+  it('keeps its photo waiting, then both apply', async () => {
+    const photoAction: ClaimedAction = { id: actionId, userId, branchId, type: 'expense.photo', attempts: 0, hasBlob: true,
+      payload: { expenseActionId: parentId }, receivedAt: new Date().toISOString() };
+    const expenseAction: ClaimedAction = { id: parentId, userId, branchId, type: 'expense.create', attempts: 0, hasBlob: false,
+      payload: { categoryId, boxId: custody, amount: '12.50', currency: 'USD', note: 'Fuel' } };
+    let pcDown = true;
+    request.mockImplementation(async (path: string) => {
+      if (path === '/outbox/claim') {
+        photoAction.attempts += 1; expenseAction.attempts += 1;
+        return [photoAction, expenseAction].filter((item) => !applied[item.id]);
+      }
+      if (String(path).endsWith('/blob')) return { mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) };
+      return undefined;
+    });
+    deps.remember.mockImplementation(async (claimed: ClaimedAction, outcome: { status: string; result: unknown }) => {
+      applied[claimed.id] = { type: claimed.type, ...outcome };
+      return outcome;
+    });
+    deps.fetch.mockImplementation(async (url: string) => String(url).endsWith('/photo')
+      ? response(201, { data: { id: 'photo-id', expenseId } })
+      : pcDown ? response(503, { error: { code: 'BUSY' } }) : response(201, { data: { id: expenseId } }));
+    for (let i = 0; i < 4; i++) await applyClaimedActions({ request }, Date.now() + 10000, deps as unknown as ActionDependencies);
+    expect(applied).toEqual({});
+    expect(request.mock.calls.filter(([path]) => String(path).endsWith('/result'))).toEqual([]);
+    pcDown = false;
+    await applyClaimedActions({ request }, Date.now() + 10000, deps as unknown as ActionDependencies);
+    expect([applied[parentId]?.status, applied[actionId]?.status]).toEqual(['applied', 'applied']);
+    expect(deps.fetch.mock.calls.at(-1)?.[0]).toMatch(new RegExp(`/treasury/expenses/${expenseId}/photo$`));
   });
 });
