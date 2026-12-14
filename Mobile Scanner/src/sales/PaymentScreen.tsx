@@ -33,7 +33,8 @@ import {
   StatusPill,
   displayDate,
 } from '../kit';
-import { allocationRule, methodLabels, openObligations, takeChequeRoute } from './payment-model';
+import { allocationRule, canChoosePaymentDate, datedPaymentForm, methodLabels, openObligations, takeChequeRoute } from './payment-model';
+import { localDate } from '../lookup/filters';
 import { cleanDescription } from '../customers/customer-model';
 
 /**
@@ -52,6 +53,8 @@ export function PaymentScreen() {
     [reviewError, setReviewError] = useState(''),
     [more, setMore] = useState(false),
     [reviewAmount, setReviewAmount] = useState('');
+  const role = draft.session.user?.role,
+    chooseDate = canChoosePaymentDate(role);
   const permitted = draft.session.can('payments.create'),
     locked = draft.record?.phase === 'submitted' || draft.mutation.isPending;
   const targets = useQuery({
@@ -71,7 +74,7 @@ export function PaymentScreen() {
   };
   const submit = () =>
     draft.mutation.mutate({
-      build: buildPaymentPayload,
+      build: (values, key) => buildPaymentPayload(datedPaymentForm(values, role, localDate()), key),
       send: async (payload, original) => {
         if (draft.session.mode === 'cloud') {
           const action = await enqueueCloudAction({
@@ -255,9 +258,13 @@ export function PaymentScreen() {
                   ) : (
                     <Text className="text-[13px] text-muted-foreground">Cheques are recorded on the shop PC.</Text>
                   )}
-                  <View className="flex-row">
-                    <DateField testID="payment-date" label="Date" value={form.paymentDate} disabled={locked} onChange={(value) => change('paymentDate', value)} />
-                  </View>
+                  {chooseDate ? (
+                    <View className="flex-row">
+                      <DateField testID="payment-date" label="Date" value={form.paymentDate} disabled={locked} onChange={(value) => change('paymentDate', value)} />
+                    </View>
+                  ) : (
+                    <Text testID="payment-date-today" className="text-[13px] text-muted-foreground">Dated today on the shop PC</Text>
+                  )}
                   {more || form.reference || form.notes ? (
                     <>
                       <AppInput label="Reference" value={form.reference} maxLength={100} editable={!locked} onChangeText={(value) => change('reference', value)} />
@@ -316,7 +323,7 @@ export function PaymentScreen() {
                 ['Customer', name],
                 ['Paying for', cleanDescription(form.targetDescription)],
                 ['Method', methodLabels.find(([value]) => value === form.paymentMethod)?.[1]],
-                ['Date', displayDate(form.paymentDate)],
+                ['Date', chooseDate ? displayDate(form.paymentDate) : 'Today (shop PC)'],
                 ['Reference', form.reference.trim() || null],
               ]}
             />

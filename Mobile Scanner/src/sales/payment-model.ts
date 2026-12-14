@@ -45,6 +45,16 @@ export function takeChequeRoute(customerId: string, form: Pick<PaymentForm, 'tar
   };
 }
 
+/**
+ * Only an admin chooses a payment's date: the PC accepts staff payments dated
+ * today only, and the shop PC dates a staff payment on the day it arrives.
+ */
+export const canChoosePaymentDate = (role: string | undefined) => role === 'ADMIN';
+/** The form as sent: a staff payment is always today's, even from an older draft. */
+export function datedPaymentForm(form: PaymentForm, role: string | undefined, today: string): PaymentForm {
+  return canChoosePaymentDate(role) ? form : { ...form, paymentDate: today };
+}
+
 const METHOD_NAMES: Record<string, string> = { CASH: 'Cash', CARD: 'Card', BANK_TRANSFER: 'Bank transfer', CHECK: 'Check', OTHER: 'Other' };
 /** Receipt method in words ("BANK_TRANSFER" → "Bank transfer"). */
 export function methodName(method: string) {
