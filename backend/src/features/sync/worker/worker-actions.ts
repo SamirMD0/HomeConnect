@@ -22,10 +22,24 @@ const defaults = {
 export type ActionDependencies = typeof defaults;
 const supported = new Set(['customer_payment.create', 'sales_order.create', 'supplier_payment.create', 'supplier_bill.upload','report.request',
   'stock_movement.create', 'stock_receiving.create', 'supplier_purchase.create', 'prepaid.create',
-  'supplier_bill.link', 'supplier_bill.delete', 'supplier_bill.replace']);
+  'supplier_bill.link', 'supplier_bill.delete', 'supplier_bill.replace',
+  'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
+// Funds box (M1). The PC's treasury routes keep every rule; these only shape the request.
+// The action id is the PC's requestId, so a repeated action never moves money twice.
+const money = z.string().trim().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/);
+const text = (max: number) => z.string().trim().min(1).max(max);
+const handoverCreate = z.object({ fromBoxId: id, toBoxId: id, amount: money, reason: text(1000).optional() }).strict();
+const handoverDecision = z.object({ voucherId: id }).strict();
+const handoverReject = z.object({ voucherId: id, reason: text(1000) }).strict();
+const expenseCreate = z.object({ categoryId: id, boxId: id, amount: money, currency: z.enum(['USD', 'LBP']), note: text(1000),
+  payee: text(160).optional(), reference: text(160).optional() }).strict();
+/** A follow-up: the receipt photo of an expense queued earlier by its action id. */
+const expensePhoto = z.object({ expenseActionId: id }).strict();
+/** Claims a follow-up may wait for its parent before it is refused (about 20 relay leases). */
+export const PARENT_WAIT_ATTEMPTS = 20;
 
 type PcRequest = {
   path: string; body: unknown; method?: 'POST' | 'PATCH' | 'DELETE';
@@ -34,7 +48,25 @@ type PcRequest = {
   /** After a purchase from a bill: attach that bill to the new purchase. */
   linkBillId?: string;
 };
-function actionRequest(action: ClaimedAction): PcRequest {
+function actionRequest(action: ClaimedAction, parentResult?: Record<string, unknown>): PcRequest {
+  switch (action.type) {
+    case 'treasury_handover.create': {
+      const handover = handoverCreate.parse(action.payload);
+      return { path: '/treasury/handovers', body: { ...handover, requestId: action.id } };
+    }
+    case 'treasury_handover.confirm':
+      return { path: `/treasury/handovers/${handoverDecision.parse(action.payload).voucherId}/confirm`, body: {} };
+    case 'treasury_handover.reject': {
+      const decision = handoverReject.parse(action.payload);
+      return { path: `/treasury/handovers/${decision.voucherId}/reject`, body: { reason: decision.reason } };
+    }
+    case 'expense.create':
+      return { path: '/treasury/expenses', body: { ...expenseCreate.parse(action.payload), requestId: action.id } };
+    case 'expense.photo': {
+      expensePhoto.parse(action.payload);
+      return { path: `/treasury/expenses/${id.parse(parentResult?.id)}/photo`, bill: { upload: false }, body: undefined };
+    }
+  }
   const payload = object.parse(action.payload);
   const body: Record<string, unknown> = { ...payload, idempotencyKey: action.id };
   switch (action.type) {
@@ -90,7 +122,7 @@ function actionRequest(action: ClaimedAction): PcRequest {
 
 function keyFields(data: Record<string, any>, actionId: string): Prisma.InputJsonObject {
   const result: Record<string, Prisma.InputJsonValue> = {};
-  for (const key of ['id', 'orderNumber', 'referenceNumber', 'supplierId', 'customerId', 'currency', 'totalAmount', 'amount', 'transactionDate', 'status', 'billGroupId']) {
+  for (const key of ['id', 'number', 'orderNumber', 'referenceNumber', 'supplierId', 'customerId', 'currency', 'totalAmount', 'amount', 'transactionDate', 'status', 'billGroupId']) {
     if (typeof data[key] === 'string' || typeof data[key] === 'number') result[key] = data[key];
   }
   // Stock moves answer { changed, message, product, movement }.
@@ -136,8 +168,22 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }
     return;
   }
+  let parentResult: Record<string, unknown> | undefined;
+  if (action.type === 'expense.photo') {
+    const parent = expensePhoto.safeParse(action.payload);
+    const previous = parent.success ? await deps.previous(parent.data.expenseActionId) : null;
+    if (parent.success && !previous) {
+      // The expense has not reached the PC yet: leave the photo for a later claim.
+      if (action.attempts < PARENT_WAIT_ATTEMPTS) return;
+      await remember({ status: 'refused', result: { code: 'PARENT_NOT_APPLIED', message: 'The expense for this receipt photo never reached the shop PC.' } }); return;
+    }
+    if (previous && (previous.type !== 'expense.create' || previous.status !== 'applied')) {
+      await remember({ status: 'refused', result: { code: 'PARENT_REFUSED', message: 'The shop PC refused the expense, so its receipt photo was not attached.' } }); return;
+    }
+    parentResult = previous?.result as Record<string, unknown> | undefined;
+  }
   let request: PcRequest;
-  try { request = actionRequest(action); }
+  try { request = actionRequest(action, parentResult); }
   catch {
     await remember({ status: 'refused', result: { code: 'VALIDATION_ERROR', message: 'The queued action has invalid fields or is missing its target.' } }); return;
   }
@@ -153,7 +199,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     // Relay errors leave the lease retryable, including errors retrieving a photo.
     const blob = await relay.request(`/outbox/${action.id}/blob`, undefined, true);
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(blob.mime) || blob.bytes.byteLength > 2 * 1024 * 1024) {
-      await remember({ status: 'refused', result: { code: 'INVALID_PHOTO', message: 'The bill photo format or size is invalid.' } }); return;
+      await remember({ status: 'refused', result: { code: 'INVALID_PHOTO', message: `The ${action.type === 'expense.photo' ? 'receipt' : 'bill'} photo format or size is invalid.` } }); return;
     }
     headers['Content-Type'] = blob.mime;
     if (request.bill.upload) headers['X-Receipt-Id'] = action.id;
@@ -198,6 +244,10 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
       }catch(error){if(error instanceof CycleExpired)throw error;if(action.attempts>=5)await report({status:'failed',result:{reason:'PC_ERROR'}});return;}
     }
     await remember({ status: 'applied', result });
+  }
+  else if (action.type === 'expense.photo' && data.error?.code === 'EXPENSE_PHOTO_EXISTS') {
+    // Only this follow-up attaches a phone receipt: a repeat after a lost answer is done.
+    await remember({ status: 'applied', result: { alreadyAttached: true } });
   }
   else if (response.status >= 400 && response.status < 500) {
     await remember({ status: 'refused', result: {
