@@ -7,6 +7,8 @@ import { WorkerRelay, CycleExpired } from './relay-client';
 import { pcRead,PcReadError } from './pc-read';
 import { readReport,reportDefinition,REPORT_LIMIT } from './report-read';
 import { getBusinessTimezone, timestampToBusinessDate, todayInBusinessTimezone } from '../../financial/domain/business-date';
+import { isTerminalServiceStatus, requiredDateForTransition } from '../../service/domain/service-status';
+import type { ServiceJobStatus } from '@prisma/client';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
@@ -37,7 +39,9 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sup
   'stock_movement.create', 'stock_receiving.create', 'supplier_purchase.create', 'prepaid.create',
   'supplier_bill.link', 'supplier_bill.delete', 'supplier_bill.replace',
   'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo',
-  'cheque.receive', 'cheque.photo', 'cheque.deposit', 'cheque.clear', 'cheque.bounce']);
+  'cheque.receive', 'cheque.photo', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
+  'service_job.create', 'service_job.status', 'service_job.update', 'service_job.cancel', 'service_job.reopen', 'service_job.photo',
+  'warranty.lookup']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -67,10 +71,41 @@ const chequePhoto = z.object({ chequeActionId: id, side: z.enum(['front', 'back'
 const chequeDeposit = z.object({ chequeId: id, bankBoxId: id }).strict();
 const chequeClear = z.object({ chequeId: id }).strict();
 const chequeBounce = z.object({ chequeId: id, reason: text(1000) }).strict();
+// Repairs (M3). Every rule (who may move a job where, edit the estimate, cancel or
+// reopen) stays in the PC's service routes; these only shape the request.
+const OPEN_STATUSES = ['RECEIVED', 'INSPECTION_PENDING', 'IN_WORKSHOP_REPAIR', 'SENT_TO_COMPANY', 'COMPANY_HOME_MAINTENANCE',
+  'WAITING_FOR_PART', 'WAITING_CUSTOMER_APPROVAL', 'READY_FOR_PICKUP'] as const;
+const optionalText = (max: number) => text(max).optional();
+const serviceJobCreate = z.object({
+  customerId: id, productId: id.optional(), manualProductName: optionalText(200), manualProductModel: optionalText(120), manualProductBrand: optionalText(120),
+  serialNumber: optionalText(120), issueDescription: z.string().trim().min(3).max(2000), accessoriesReceived: optionalText(1000),
+  requestType: z.enum(['ON_CALL', 'WORKSHOP_DROP_OFF', 'PART_REPLACEMENT']), requestedPartName: optionalText(200),
+  warrantyStatus: z.enum(['UNDER_WARRANTY', 'NO_WARRANTY', 'UNKNOWN']).optional(), estimatedPrice: money.optional(), notes: optionalText(2000),
+}).strict().refine((job) => Boolean(job.productId) !== Boolean(job.manualProductName), 'Choose a product or name the device');
+/** `fromStatus`: the status the phone saw. A job that moved on since is refused, not moved twice. */
+const serviceJobStatus = z.object({ serviceJobId: id, fromStatus: z.enum([...OPEN_STATUSES]),
+  status: z.enum([...OPEN_STATUSES, 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE']) }).strict();
+const serviceJobUpdate = z.object({ serviceJobId: id, notes: z.string().trim().max(2000).nullable().optional(),
+  estimatedPrice: money.nullable().optional(), serialNumber: z.string().trim().max(120).nullable().optional(),
+  accessoriesReceived: z.string().trim().max(1000).nullable().optional() }).strict()
+  .refine((input) => Object.keys(input).length > 1, 'Change at least one field');
+const serviceJobCancel = z.object({ serviceJobId: id, reason: optionalText(1000) }).strict();
+const serviceJobReopen = z.object({ serviceJobId: id, status: z.enum([...OPEN_STATUSES]), reason: optionalText(1000) }).strict();
+/** A follow-up: a job photo, naming its job's create action, or a job the PC already has. */
+const serviceJobPhoto = z.union([
+  z.object({ jobActionId: id, stage: z.enum(['intake', 'delivery']) }).strict(),
+  z.object({ serviceJobId: id, stage: z.enum(['intake', 'delivery']) }).strict(),
+]);
+/** On-demand warranty read: the PC's warranty decisions on earlier jobs, and the customer's purchases of the product. */
+const warrantyLookup = z.object({ productId: id.optional(), serialNumber: text(120).optional(), customerId: id.optional() }).strict()
+  .refine((input) => Boolean(input.productId || input.serialNumber), 'Scan a product or enter a serial number');
 /** Photo follow-ups: the payload field naming the parent action, and the parent's type. */
 const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
   'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
   'cheque.photo': { parentField: 'chequeActionId', parentType: 'cheque.receive', parent: 'cheque', photo: 'cheque', exists: 'CHEQUE_PHOTO_EXISTS' },
+  // A photo of a job the PC already has names serviceJobId instead and waits for nothing.
+  // The PC answers a repeated X-Photo-Key with the first photo, so there is no "exists" refusal.
+  'service_job.photo': { parentField: 'jobActionId', parentType: 'service_job.create', parent: 'service job', photo: 'repair', exists: 'SERVICE_JOB_PHOTO_EXISTS' },
 };
 const isFollowUp = (type: string) => type in FOLLOW_UPS;
 /** Claims a follow-up may wait for its parent before it is refused (about 20 relay leases). */
@@ -93,9 +128,14 @@ type PcRequest = {
   bill?: { billGroupId?: string; upload: boolean };
   /** After a purchase from a bill: attach that bill to the new purchase. */
   linkBillId?: string;
+  /** A service job photo: the action id goes as X-Photo-Key, so a repeat returns the first photo. */
+  photoKey?: boolean;
+  /** A job status move: read the job first (see serviceJobPrecheck). */
+  job?: { id: string; target: ServiceJobStatus; from?: ServiceJobStatus };
 };
 /** Money moves that carry the day the staff recorded them, not the day the PC applies them. */
-const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create', 'cheque.receive', 'cheque.deposit', 'cheque.clear', 'cheque.bounce']);
+const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create', 'cheque.receive', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
+  'service_job.create', 'service_job.status']);
 /** The business day the phone recorded the action on; today if unknown, and never a future day. */
 export function recordedBusinessDate(action: Pick<ClaimedAction, 'createdAt'>, today = todayInBusinessTimezone()) {
   const at = action.createdAt ? new Date(action.createdAt) : null;
@@ -164,6 +204,37 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       const bounce = chequeBounce.parse(action.payload);
       return { path: `/treasury/cheques/${bounce.chequeId}/bounce`, body: { reason: bounce.reason, ...dated } };
     }
+    case 'service_job.create': {
+      const job = serviceJobCreate.parse(action.payload);
+      // Received on the day the phone recorded it; the action id makes a repeat return the same job.
+      return { path: '/service-jobs', body: { ...job, serviceCreatedDate: businessDate ?? todayInBusinessTimezone(), status: 'RECEIVED',
+        warrantyStatus: job.warrantyStatus ?? 'UNKNOWN', idempotencyKey: action.id } };
+    }
+    case 'service_job.status': {
+      const move = serviceJobStatus.parse(action.payload);
+      // The date this move needs (sent, back from the company, handed back) is added after the job is read.
+      return { path: `/service-jobs/${move.serviceJobId}/status`, body: { status: move.status },
+        job: { id: move.serviceJobId, target: move.status, from: move.fromStatus } };
+    }
+    case 'service_job.update': {
+      const { serviceJobId, ...fields } = serviceJobUpdate.parse(action.payload);
+      return { path: `/service-jobs/${serviceJobId}`, method: 'PATCH', body: fields };
+    }
+    case 'service_job.cancel': {
+      const cancel = serviceJobCancel.parse(action.payload);
+      return { path: `/service-jobs/${cancel.serviceJobId}/cancel`, body: cancel.reason ? { reason: cancel.reason } : {},
+        job: { id: cancel.serviceJobId, target: 'CANCELLED' } };
+    }
+    case 'service_job.reopen': {
+      const reopen = serviceJobReopen.parse(action.payload);
+      return { path: `/service-jobs/${reopen.serviceJobId}/reopen`, body: { status: reopen.status, ...(reopen.reason ? { reason: reopen.reason } : {}) },
+        job: { id: reopen.serviceJobId, target: reopen.status } };
+    }
+    case 'service_job.photo': {
+      const photo = serviceJobPhoto.parse(action.payload);
+      const jobId = 'serviceJobId' in photo ? photo.serviceJobId : id.parse(parentResult?.id);
+      return { path: `/service-jobs/${jobId}/photos?stage=${photo.stage}`, bill: { upload: false }, body: undefined, photoKey: true };
+    }
   }
   const payload = object.parse(action.payload);
   const body: Record<string, unknown> = { ...payload, idempotencyKey: action.id };
@@ -222,7 +293,7 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
 
 function keyFields(data: Record<string, any>, actionId: string): Prisma.InputJsonObject {
   const result: Record<string, Prisma.InputJsonValue> = {};
-  for (const key of ['id', 'number', 'orderNumber', 'referenceNumber', 'supplierId', 'customerId', 'currency', 'totalAmount', 'amount', 'transactionDate', 'status', 'billGroupId']) {
+  for (const key of ['id', 'number', 'jobNumber', 'orderNumber', 'referenceNumber', 'supplierId', 'customerId', 'currency', 'totalAmount', 'amount', 'transactionDate', 'status', 'billGroupId']) {
     if (typeof data[key] === 'string' || typeof data[key] === 'number') result[key] = data[key];
   }
   // Stock moves answer { changed, message, product, movement }.
@@ -268,6 +339,20 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }
     return;
   }
+  if (action.type === 'warranty.lookup') {
+    let input: z.infer<typeof warrantyLookup>;
+    try { input = warrantyLookup.parse(action.payload); }
+    catch { await remember({ status: 'refused', result: { code: 'VALIDATION_ERROR', message: 'Scan a product or enter a serial number.' } }); return; }
+    try {
+      const result = await readWarranty(input, (path) => pcRead(path, action.branchId, user, deadline, deps.fetch));
+      await remember({ status: 'applied', result: JSON.parse(JSON.stringify({ ...result, updatedAt: new Date().toISOString() })) });
+    } catch (error) {
+      if (error instanceof CycleExpired) throw error;
+      if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
+      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+    }
+    return;
+  }
   let parentResult: Record<string, unknown> | undefined;
   const followUp = FOLLOW_UPS[action.type];
   if (followUp) {
@@ -294,6 +379,20 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
   catch {
     await remember({ status: 'refused', result: { code: 'VALIDATION_ERROR', message: 'The queued action has invalid fields or is missing its target.' } }); return;
   }
+  if (request.job) {
+    // A job move: the PC's current status decides the date it needs, and tells a
+    // repeat (already there) from a move the phone made on an out-of-date copy.
+    let check: { done?: Record<string, unknown>; refuse?: { code: string; message: string } };
+    try { check = await serviceJobPrecheck(request, businessDate ?? today, (path) => pcRead(path, action.branchId, user, deadline, deps.fetch)); }
+    catch (error) {
+      if (error instanceof CycleExpired) throw error;
+      if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
+      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      return;
+    }
+    if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
+    if (check.done) { await remember({ status: 'applied', result: check.done as Prisma.InputJsonObject }); return; }
+  }
   const headers: Record<string, string> = {
     // pinConfirmed: the paired phone was unlocked with its PIN. Only this
     // worker signs it; it stands in for the password on admin stock changes.
@@ -310,6 +409,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }
     headers['Content-Type'] = blob.mime;
     if (request.bill.upload) headers['X-Receipt-Id'] = action.id;
+    if (request.photoKey) headers['X-Photo-Key'] = action.id;
     if (request.bill.billGroupId) headers['X-Bill-Group'] = request.bill.billGroupId;
     body = blob.bytes;
   }
@@ -389,4 +489,70 @@ export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, d
     if (Date.now() >= deadline) break;
     await applyAction(action, relay, deadline, deps);
   }
+}
+
+const STATUS_WORDS: Record<string, string> = {
+  RECEIVED: 'received', INSPECTION_PENDING: 'waiting for inspection', IN_WORKSHOP_REPAIR: 'in repair', SENT_TO_COMPANY: 'at the service centre',
+  COMPANY_HOME_MAINTENANCE: 'with the company for a home visit', WAITING_FOR_PART: 'waiting for a part', WAITING_CUSTOMER_APPROVAL: 'waiting for the customer',
+  READY_FOR_PICKUP: 'ready for pickup', DELIVERED_TO_CUSTOMER: 'handed back', PRODUCT_EXCHANGE: 'exchanged', CANCELLED: 'cancelled', NOT_REPAIRABLE: 'not repairable',
+};
+/**
+ * Before a job status move, cancel or reopen: read the job as the user. Already at
+ * the target (a repeat after a lost answer): done. Moved on since the phone saw it:
+ * refused, never moved twice. Otherwise the move gets the date the PC's own rule
+ * (requiredDateForTransition) asks for, as the day the phone recorded it.
+ */
+export async function serviceJobPrecheck(request: PcRequest, day: string, read: (path: string) => Promise<any>):
+  Promise<{ done?: Record<string, unknown>; refuse?: { code: string; message: string } }> {
+  const move = request.job!;
+  const current = await read(`/service-jobs/${encodeURIComponent(move.id)}`) as { id: string; jobNumber: string; status: ServiceJobStatus };
+  if (current.status === move.target) return { done: { id: current.id, jobNumber: current.jobNumber, status: current.status, alreadyDone: true } };
+  if (move.from && current.status !== move.from) {
+    return { refuse: { code: 'SERVICE_JOB_STATUS_CHANGED', message: `Job ${current.jobNumber} is now ${STATUS_WORDS[current.status] ?? current.status} on the shop PC. Check it and try again.` } };
+  }
+  if (move.from && !isTerminalServiceStatus(current.status)) {
+    const field = requiredDateForTransition(current.status, move.target);
+    if (field) (request.body as Record<string, unknown>)[field] = day;
+  }
+  return {};
+}
+
+type WarrantyJob = { id: string; jobNumber: string; status: string; serialNumber?: string | null; warrantyStatus: string; warrantyProvider: string | null;
+  warrantyExpiresAt: string | null; serviceCreatedDate: string; customer: { id: string; name: string }; product: { id: string; name: string; model: string } | null;
+  manualProductName: string | null };
+type SaleOrder = { id: string; orderNumber: string; orderDate: string; status?: string; items?: { productId: string | null; quantity: string | number }[] };
+/**
+ * Warranty on the phone: the PC keeps warranty decisions on service jobs (status,
+ * provider, expiry), so the lookup reads the product's jobs (`/products/:id/service-jobs`)
+ * or the jobs with this serial, and, for a known customer, when they bought the
+ * product (their own sales orders). Only these few facts go back; no sale amounts.
+ */
+export async function readWarranty(input: z.infer<typeof warrantyLookup>, read: (path: string) => Promise<any>) {
+  const jobs: WarrantyJob[] = [];
+  if (input.productId) jobs.push(...await read(`/products/${encodeURIComponent(input.productId)}/service-jobs?pageSize=20`) as WarrantyJob[]);
+  if (input.serialNumber) {
+    const found = await read(`/service-jobs?${new URLSearchParams({ search: input.serialNumber, status: 'OPEN,CLOSED', pageSize: '50' })}`) as WarrantyJob[];
+    const serial = input.serialNumber.toLowerCase();
+    for (const job of found) if (job.serialNumber?.toLowerCase() === serial && !jobs.some((known) => known.id === job.id)) jobs.push(job);
+  }
+  jobs.sort((a, b) => b.serviceCreatedDate.localeCompare(a.serviceCreatedDate) || b.jobNumber.localeCompare(a.jobNumber));
+  const purchases: { orderNumber: string; orderDate: string; quantity: string }[] = [];
+  const productId = input.productId ?? jobs.find((job) => job.product)?.product?.id;
+  if (input.customerId && productId) {
+    const orders = await read(`/customers/${encodeURIComponent(input.customerId)}/sales-orders?pageSize=100`) as SaleOrder[];
+    for (const order of orders) {
+      if (order.status === 'CANCELLED') continue;
+      const quantity = (order.items ?? []).filter((item) => item.productId === productId).reduce((sum, item) => sum + Number(item.quantity), 0);
+      if (quantity > 0) purchases.push({ orderNumber: order.orderNumber, orderDate: String(order.orderDate).slice(0, 10), quantity: String(quantity) });
+    }
+    purchases.sort((a, b) => b.orderDate.localeCompare(a.orderDate));
+  }
+  return {
+    productId: productId ?? null, serialNumber: input.serialNumber ?? null,
+    jobs: jobs.slice(0, 20).map((job) => ({ id: job.id, jobNumber: job.jobNumber, status: job.status, serialNumber: job.serialNumber ?? null,
+      warrantyStatus: job.warrantyStatus, warrantyProvider: job.warrantyProvider, warrantyExpiresAt: job.warrantyExpiresAt,
+      serviceCreatedDate: job.serviceCreatedDate, customerName: job.customer.name,
+      device: job.product ? [job.product.name, job.product.model].filter(Boolean).join(' ') : job.manualProductName })),
+    purchases: purchases.slice(0, 5),
+  };
 }
