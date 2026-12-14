@@ -2,6 +2,7 @@ import { deviceStockProjection, projectCostVisibility, withoutAccountingFields }
 import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox } from './client';
 import { RelayError } from './errors';
 import { estimateUsage } from './usage-estimate';
+import { ADMIN_ONLY_ENTITIES, isAdminOnlyEntity } from '../../../shared/admin-only-records';
 import type { ActionInput, DeviceInput, RecordsInput, ResultInput } from './inputs';
 
 /** One records page stays under ~1.75 MB (relay body limit 2 MB). */
@@ -62,7 +63,7 @@ export class RelayStore {
       }
       for (const record of input.records) {
         const data = {
-          minRole: ['report','user'].includes(record.entity)?'ADMIN':record.minRole ?? null,
+          minRole: isAdminOnlyEntity(record.entity)?'ADMIN':record.minRole ?? null,
           branchId: record.branchId, op: record.op, pcSeq: input.pcSeq,
           data: record.op === 'delete' ? Prisma.DbNull : json(record.data!),
         };
@@ -98,7 +99,7 @@ export class RelayStore {
       if (state.snapshotId !== input.snapshotId) throw new RelayError(409, 'SNAPSHOT_CONFLICT', 'Restart the snapshot.');
       const records = JSON.stringify(input.records);
       await tx.$executeRaw`INSERT INTO relay_snapshot_records (snapshot_id, entity, entity_id, branch_id, min_role, user_id, op, data)
-        SELECT ${input.snapshotId}::uuid, x.entity, x.id::uuid, x."branchId"::uuid, CASE WHEN x.entity IN ('report','user') THEN 'ADMIN' ELSE x."minRole" END, x."userId"::uuid, x.op,
+        SELECT ${input.snapshotId}::uuid, x.entity, x.id::uuid, x."branchId"::uuid, CASE WHEN x.entity = ANY(${[...ADMIN_ONLY_ENTITIES]}::text[]) THEN 'ADMIN' ELSE x."minRole" END, x."userId"::uuid, x.op,
           CASE WHEN x.op = 'delete' THEN NULL ELSE x.data END
         FROM jsonb_to_recordset(${records}::jsonb) AS x(entity text, id text, "branchId" text, "minRole" text, "userId" text, op text, data jsonb)
         ON CONFLICT (snapshot_id, entity, entity_id) DO UPDATE SET branch_id = EXCLUDED.branch_id, min_role = EXCLUDED.min_role, user_id = EXCLUDED.user_id, op = EXCLUDED.op, data = EXCLUDED.data`;

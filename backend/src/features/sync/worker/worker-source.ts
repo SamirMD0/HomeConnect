@@ -2,10 +2,10 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { buildSyncRecord } from '../sync-feed.service';
 import type { BranchScope } from '../../branches/branch-scope';
-import { voucherCutoff } from '../treasury-records';
+import { chequeSnapshotWhere, voucherCutoff } from '../treasury-records';
 
 export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order',
-  'treasury_box', 'expense_category', 'treasury_voucher'] as const;
+  'treasury_box', 'expense_category', 'treasury_voucher', 'cheque'] as const;
 /** User-scoped vouchers go only to a relay that keeps them to their user. */
 export const snapshotEntitiesFor = (userRecords: boolean) =>
   snapshotEntities.filter(entity => userRecords || entity !== 'treasury_voucher');
@@ -44,6 +44,7 @@ export async function sourcePage(entity: string, after: string, cutoff: string, 
     case 'expense_category': rows = await prisma.expenseCategory.findMany({ ...base, select: { id: true } }); break;
     case 'treasury_voucher': rows = await prisma.treasuryVoucher.findMany({ ...base,
       where: { ...base.where, createdAt: { gte: voucherCutoff() } }, select: selected }); break;
+    case 'cheque': rows = await prisma.cheque.findMany({ ...base, where: { ...base.where, ...chequeSnapshotWhere() }, select: selected }); break;
     case 'sales_order': rows = await prisma.salesOrder.findMany({ ...base, where: { ...base.where, orderDate: { gte: new Date(cutoff) } }, select: selected }); break;
     default: throw new Error('Unsupported snapshot entity');
   }

@@ -2,6 +2,7 @@ import { prisma } from '../../lib/prisma';
 import { AuthenticationError, AuthorizationError, NotFoundError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
 import { voucherDetail } from '../treasury/treasury-reads';
+import { prismaDateToBusinessDate } from '../financial/domain/business-date';
 
 /** A phone keeps its user's own vouchers for this many days. */
 export const VOUCHER_DAYS = 30;
@@ -43,4 +44,36 @@ export async function loadTreasuryVoucher(id: string, scope: BranchScope, now = 
     if (error instanceof NotFoundError || error instanceof AuthenticationError || error instanceof AuthorizationError) return null;
     throw error;
   }
+}
+
+/** Cheques a phone keeps besides the open ones: settled in the last this many days. */
+export const CHEQUE_DAYS = 90;
+export const OPEN_CHEQUE_STATUSES = ['ON_HAND', 'DEPOSITED', 'ISSUED'] as const;
+/** Which cheques a snapshot copies: every open cheque, and recent settled ones. The live feed sends every change. */
+export const chequeSnapshotWhere = (now = new Date()) => ({ OR: [
+  { status: { in: [...OPEN_CHEQUE_STATUSES] } }, { createdAt: { gte: new Date(now.getTime() - CHEQUE_DAYS * 86400000) } },
+] });
+
+/**
+ * A cheque as the PC's register shows it (`listCheques`), trimmed for the phone.
+ * The PC shows the register to administrators only, so the record is sent with
+ * minRole ADMIN (see sync-feed.service). Photos stay on the PC: only which sides exist.
+ */
+export async function loadCheque(id: string, scope: BranchScope) {
+  const cheque = await prisma.cheque.findFirst({ where: { id, branchId: { in: scope.branchIds } },
+    include: { customer: { select: { id: true, name: true } }, supplier: { select: { id: true, name: true } },
+      branch: { select: { name: true } }, createdBy: { select: { fullName: true } }, photos: { select: { side: true } },
+      history: { select: { toStatus: true, businessDate: true, reason: true }, orderBy: { changedAt: 'desc' }, take: 1 } } });
+  if (!cheque) return null;
+  const last = cheque.history[0];
+  return {
+    id: cheque.id, branchId: cheque.branchId, branchName: cheque.branch.name, direction: cheque.direction,
+    number: cheque.number, bankName: cheque.bankName, partyName: cheque.partyName,
+    issueDate: prismaDateToBusinessDate(cheque.issueDate), dueDate: prismaDateToBusinessDate(cheque.dueDate),
+    amount: cheque.amount.toFixed(2), currency: cheque.currency, status: cheque.status,
+    customer: cheque.customer, supplier: cheque.supplier, paymentId: cheque.paymentId, bankBoxId: cheque.bankBoxId,
+    photos: { front: cheque.photos.some(photo => photo.side === 'FRONT'), back: cheque.photos.some(photo => photo.side === 'BACK') },
+    createdByName: cheque.createdBy.fullName, createdAt: cheque.createdAt.toISOString(),
+    lastChange: last ? { status: last.toStatus, businessDate: prismaDateToBusinessDate(last.businessDate), reason: last.reason } : null,
+  };
 }

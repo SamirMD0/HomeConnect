@@ -20,7 +20,7 @@ import { CustomerFinancialSummaryService } from '../financial/customer-summary/c
 import { customerFinancialSummaryQuerySchema } from '../financial/customer-summary/customer-financial-summary.validator';
 import { InventoryService } from '../inventory/inventory.service';
 import { isUserScopedEntity } from '../../../../shared/user-scoped-records';
-import { loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
+import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
 
 /** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
 export type SyncRecord =
@@ -104,6 +104,8 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
       return loadTreasuryBox(id, scope);
     case 'expense_category':
       return loadExpenseCategory(id);
+    case 'cheque':
+      return loadCheque(id, scope);
     case 'user':
       return prisma.user.findUnique({
         where: { id, deletedAt: null },
@@ -113,6 +115,9 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
       throw new Error(`Unsupported sync entity ${change.entity}`);
   }
 }
+
+/** Records only administrators' phones receive (tombstones included). */
+const ADMIN_ENTITIES = new Set(['user', 'cheque']);
 
 /** Per supplier, on the phone: enough to link a bill, small enough for the free relay. */
 const RECENT_SUPPLIER_ENTRIES = 30;
@@ -129,8 +134,9 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
     const ownBranch = (data as { branchId?: string }).branchId;
     const branchId = ['product', 'category', 'user', 'expense_category'].includes(change.entity) ? null :
       change.entity === 'branch' ? change.entityId : ownBranch ?? change.branchId;
-    // Owner withdrawals and capital are admin-only categories.
-    const adminOnly = change.entity === 'user' || (change.entity === 'expense_category' && (data as { kind: string }).kind !== 'EXPENSE');
+    // Owner withdrawals and capital are admin-only categories. The PC shows its
+    // cheque register (amounts, parties, banks) to administrators only.
+    const adminOnly = ADMIN_ENTITIES.has(change.entity) || (change.entity === 'expense_category' && (data as { kind: string }).kind !== 'EXPENSE');
     return { entity: change.entity, id: change.entityId, branchId, minRole: adminOnly ? 'ADMIN' : null, op: 'upsert', data };
   } catch (error) {
     if (error instanceof NotFoundError) return null;
@@ -186,7 +192,7 @@ export async function readChanges(afterSeq: bigint | number, limit = 500, scope:
     if (options.deadline !== undefined && Date.now() >= options.deadline) {
       return { records: [], nextSeq: after.toString(), hasMore: false, busy: true as const };
     }
-    const tombstone = { entity: change.entity, id: change.entityId, branchId: change.branchId, minRole: change.entity === 'user' ? 'ADMIN' as const : null, op: 'delete' as const };
+    const tombstone = { entity: change.entity, id: change.entityId, branchId: change.branchId, minRole: ADMIN_ENTITIES.has(change.entity) ? 'ADMIN' as const : null, op: 'delete' as const };
     if (change.op === 'delete') {
       if (wasInScope) records.push(tombstone);
       continue;

@@ -42,12 +42,41 @@ export async function loadMyCash(userId: string, read: Read) {
     canRecordExpense };
 }
 
+type Cheque = { id: string; direction: string; number: string; bankName: string; partyName: string; dueDate: string; amount: string; currency: string;
+  status: string; customer: { name: string } | null; supplier: { name: string } | null };
+const chequeFigure = (cheque: Cheque) => ({ id: cheque.id, direction: cheque.direction, number: cheque.number, bankName: cheque.bankName,
+  partyName: cheque.customer?.name ?? cheque.supplier?.name ?? cheque.partyName, dueDate: String(cheque.dueDate).slice(0, 10),
+  amount: cheque.amount, currency: cheque.currency, status: cheque.status });
+
+/**
+ * The owner's money view per branch (admin only). Cheques due come from the PC
+ * register's own DUE_WEEK and OVERDUE views; staff holding cash are the custody
+ * boxes the PC's balances report shows above zero.
+ */
 export async function loadTreasurySummary(read: Read) {
-  const [balances, badges, waiting] = await Promise.all([
+  const [balances, badges, waiting, due, overdue] = await Promise.all([
     read('/treasury/reports/balances') as Promise<{ boxes: Box[]; nativeTotals: Record<string, string> }>,
     read('/treasury/badges') as Promise<{ pendingHandovers: number; unclosedDays: number }>,
     read('/treasury/handovers') as Promise<Voucher[]>,
+    read('/treasury/cheques?view=DUE_WEEK') as Promise<Cheque[]>,
+    read('/treasury/cheques?view=OVERDUE') as Promise<Cheque[]>,
   ]);
   return { boxes: balances.boxes.map(boxFigure), nativeTotals: balances.nativeTotals, pendingHandovers: badges.pendingHandovers,
-    unclosedDays: badges.unclosedDays, waiting: waiting.map(handoverFigure) };
+    unclosedDays: badges.unclosedDays, waiting: waiting.map(handoverFigure),
+    chequesDueWeek: due.map(chequeFigure), chequesOverdue: overdue.map(chequeFigure),
+    cashHolders: balances.boxes.filter(box => box.kind === 'CUSTODY' && box.isActive && Number(box.balance) > 0)
+      .map(box => ({ boxId: box.id, userName: box.ownerUser?.fullName ?? box.name, currency: box.currency, balance: box.balance })) };
+}
+
+/**
+ * Today's sales and profit for the owner (admin only): the summary of the PC's
+ * management profit and loss for today, as the desktop shows it. Nothing is
+ * worked out here or on the phone.
+ */
+export async function loadOwnerToday(read: Read) {
+  const report = await read('/reports/finance/profit-loss?period=today') as { currency: string; costBasis: string;
+    summary: { netSales: string; costOfGoods: string; grossProfit: string; expenses: string; netProfit: string; estimatedLineCount?: number } };
+  const { netSales, costOfGoods, grossProfit, expenses, netProfit } = report.summary;
+  return { currency: report.currency, netSales, costOfGoods, grossProfit, expenses, netProfit,
+    estimated: report.costBasis !== 'ACTUAL' };
 }

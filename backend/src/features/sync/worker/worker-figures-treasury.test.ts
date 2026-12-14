@@ -34,6 +34,8 @@ beforeEach(() => {
     if (path === '/treasury/expense-categories') { if (user.role === 'EMPLOYEE') throw new PcReadError(403, 'FORBIDDEN', 'Access denied'); return []; }
     if (path === '/treasury/reports/balances') return { boxes: [box('c-own', own), box('main', null, 'BRANCH_CASH')], nativeTotals: { USD: '240.00', LBP: '0' } };
     if (path === '/treasury/badges') return { pendingHandovers: 2, unclosedDays: 1, chequesDueSoon: 3 };
+    if (path.startsWith('/treasury/cheques')) return [];
+    if (path.startsWith('/reports/finance/profit-loss')) return { currency: 'USD', costBasis: 'ACTUAL', summary: { netSales: '0.00', costOfGoods: '0.00', grossProfit: '0.00', expenses: '0.00', netProfit: '0.00' } };
     return { data: {} };
   });
 });
