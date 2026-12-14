@@ -21,7 +21,13 @@ const defaults = {
   user: (id: string) => prisma.user.findUnique({ where: { id } }),
   previous: (id: string) => prisma.syncAppliedAction.findUnique({ where: { actionId: id } }),
   /** The cheque the PC recorded with a customer payment (to attach its photos). */
-  chequeFor: (paymentId: string) => prisma.cheque.findUnique({ where: { paymentId }, select: { id: true } }),
+  /**
+   * The cheque a cheque.receive recorded. An advance answers with its paymentId;
+   * a debt or plan payment answers with the debt or plan, so its payment is found
+   * by the idempotency key the worker sent (the action id).
+   */
+  chequeFor: (paymentId: string | null, actionId: string) => prisma.cheque.findFirst({
+    where: paymentId ? { paymentId } : { payment: { idempotencyKey: actionId } }, select: { id: true, paymentId: true } }),
   remember: (action: ClaimedAction, outcome: Outcome) => prisma.$transaction(tx => tx.syncAppliedAction.upsert({
     where: { actionId: action.id }, create: { actionId: action.id, type: action.type, ...outcome }, update: {},
   })),
@@ -259,8 +265,14 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }
     parentResult = previous?.result as Record<string, unknown> | undefined;
   }
+  if (action.type === 'cheque.photo' && typeof parentResult?.chequeId !== 'string') {
+    await remember({ status: 'refused', result: { code: 'CHEQUE_NOT_FOUND', message: 'The shop PC has no cheque for this photo.' } }); return;
+  }
   const today = todayInBusinessTimezone();
-  const businessDate = DATED_ACTIONS.has(action.type) ? recordedBusinessDate(action, today) : undefined;
+  // The PC accepts staff payments dated today only: a staff cheque that syncs
+  // the next morning is posted on the day it reaches the PC.
+  const staffToday = action.type === 'cheque.receive' && user.role !== 'ADMIN';
+  const businessDate = DATED_ACTIONS.has(action.type) ? (staffToday ? today : recordedBusinessDate(action, today)) : undefined;
   let request: PcRequest;
   try { request = actionRequest(action, parentResult, businessDate); }
   catch {
@@ -334,9 +346,8 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }
     if (action.type === 'cheque.receive') {
       // The photos that follow need the cheque the PC recorded with this payment.
-      const paymentId = typeof data.data?.paymentId === 'string' ? data.data.paymentId : result.id;
-      const cheque = typeof paymentId === 'string' ? await deps.chequeFor(paymentId) : null;
-      result.paymentId = typeof paymentId === 'string' ? paymentId : null;
+      const cheque = await deps.chequeFor(typeof data.data?.paymentId === 'string' ? data.data.paymentId : null, action.id);
+      result.paymentId = cheque?.paymentId ?? null;
       result.chequeId = cheque?.id ?? null;
     }
     await remember({ status: 'applied', result });

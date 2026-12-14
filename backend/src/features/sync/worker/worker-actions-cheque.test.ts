@@ -33,8 +33,8 @@ beforeEach(() => {
   deps.user.mockResolvedValue({ id: userId, role: 'EMPLOYEE', isActive: true, deletedAt: null });
   deps.previous.mockImplementation(async (id: string) => applied[id] ?? null);
   deps.remember.mockImplementation(async (_action, outcome) => outcome);
-  deps.chequeFor.mockResolvedValue({ id: chequeId });
-  deps.fetch.mockResolvedValue(response(201, { data: { payments: [{ id: paymentId, idempotencyKey: actionId }] } }));
+  deps.chequeFor.mockResolvedValue({ id: chequeId, paymentId });
+  deps.fetch.mockResolvedValue(response(201, { data: { id: debtId, payments: [{ id: paymentId, idempotencyKey: actionId }] } }));
 });
 
 describe('cheque.receive goes in as the desktop records a cheque payment', () => {
@@ -42,8 +42,9 @@ describe('cheque.receive goes in as the desktop records a cheque payment', () =>
     await run();
     expect(sent().path).toBe(`/debts/${debtId}/payments`);
     expect(sent().body).toEqual({ amount: '250.00', currency: 'USD', paymentDate: todayInBusinessTimezone(), paymentMethod: 'CHECK', cheque, idempotencyKey: actionId });
-    expect(deps.chequeFor).toHaveBeenCalledWith(paymentId);
-    expect(final()).toEqual({ status: 'applied', result: { id: paymentId, payments: [{ id: paymentId, idempotencyKey: actionId }], paymentId, chequeId } });
+    // The debt route answers with the debt: the cheque is found through the payment's idempotency key.
+    expect(deps.chequeFor).toHaveBeenCalledWith(null, actionId);
+    expect(final()).toMatchObject({ status: 'applied', result: { paymentId, chequeId } });
   });
 
   it('pays an installment plan through its payment route', async () => {
@@ -59,14 +60,31 @@ describe('cheque.receive goes in as the desktop records a cheque payment', () =>
     await run();
     expect(sent().path).toBe(`/treasury/customers/${customerId}/advances`);
     expect(sent().body).toEqual({ amount: '250.00', currency: 'USD', businessDate: todayInBusinessTimezone(), paymentMethod: 'CHECK', cheque, requestId: actionId });
+    expect(deps.chequeFor).toHaveBeenCalledWith(paymentId, actionId);
     expect(final().result).toMatchObject({ id: advanceId, paymentId, chequeId });
   });
 
-  it('dates the payment on the day the phone took the cheque', async () => {
+  it("posts an employee's cheque taken yesterday on today, the only day the PC accepts for staff", async () => {
+    action.createdAt = new Date(Date.now() - 86400000).toISOString();
+    await run();
+    expect(sent().body.paymentDate).toBe(todayInBusinessTimezone());
+    action.payload = { target: 'ADVANCE', customerId, amount: '250.00', currency: 'USD', cheque };
+    deps.fetch.mockClear();
+    await run();
+    expect(sent().body.businessDate).toBe(todayInBusinessTimezone());
+  });
+
+  it("keeps the day an admin took the cheque", async () => {
+    deps.user.mockResolvedValue({ id: userId, role: 'ADMIN', isActive: true, deletedAt: null });
     action.createdAt = new Date(Date.now() - 86400000 * 2).toISOString();
     await run();
-    expect(sent().body.paymentDate).not.toBe(todayInBusinessTimezone());
     expect(sent().body.paymentDate < todayInBusinessTimezone()).toBe(true);
+  });
+
+  it('records no cheque id when the PC has no cheque for the payment', async () => {
+    deps.chequeFor.mockResolvedValue(null);
+    await run();
+    expect(final()).toMatchObject({ status: 'applied', result: { paymentId: null, chequeId: null } });
   });
 
   it.each([
@@ -130,12 +148,29 @@ describe('cheque photo follow-up', () => {
     expect(final().result.code).toBe('PARENT_REFUSED');
   });
 
-  it('treats a side already attached as done, and refuses a bad side or a parent without a cheque', async () => {
+  it('refuses with CHEQUE_NOT_FOUND when its applied cheque left no cheque id', async () => {
+    applied[parentId] = { type: 'cheque.receive', status: 'applied', result: { paymentId: null, chequeId: null } };
+    await run();
+    expect(deps.fetch).not.toHaveBeenCalled();
+    expect(final()).toEqual({ status: 'refused', result: { code: 'CHEQUE_NOT_FOUND', message: 'The shop PC has no cheque for this photo.' } });
+  });
+
+  it('attaches front and back to an advance cheque', async () => {
+    applied[parentId] = { type: 'cheque.receive', status: 'applied', result: { id: advanceId, paymentId, chequeId } };
+    for (const side of ['front', 'back']) {
+      deps.fetch.mockClear();
+      action = { ...action, payload: { chequeActionId: parentId, side } };
+      await run();
+      expect(sent().path).toBe(`/treasury/cheques/${chequeId}/photo?side=${side}`);
+    }
+  });
+
+  it('treats a side already attached as done, and refuses a bad side', async () => {
     applied[parentId] = { type: 'cheque.receive', status: 'applied', result: { chequeId } };
     deps.fetch.mockResolvedValue(response(409, { error: { code: 'CHEQUE_PHOTO_EXISTS', message: 'Already attached' } }));
     await run();
     expect(final()).toEqual({ status: 'applied', result: { alreadyAttached: true } });
-    for (const [payload, result] of [[{ chequeActionId: parentId, side: 'top' }, { chequeId }], [{ chequeActionId: parentId, side: 'front' }, { chequeId: null }]] as const) {
+    for (const [payload, result] of [[{ chequeActionId: parentId, side: 'top' }, { chequeId }]] as const) {
       request.mockClear(); deps.fetch.mockClear();
       applied[parentId] = { type: 'cheque.receive', status: 'applied', result };
       action = { ...action, payload };
@@ -149,7 +184,7 @@ describe('cheque photo follow-up', () => {
     const receiveAction = { id: parentId, userId, branchId, type: 'cheque.receive', attempts: 1, hasBlob: false, payload: receive };
     deps.remember.mockImplementation(async (claimed: ClaimedAction, outcome) => { applied[claimed.id] = { type: claimed.type, ...outcome }; return outcome; });
     deps.fetch.mockImplementation(async (url: string) => String(url).includes('/photo')
-      ? response(201, { data: { id: 'photo-id' } }) : response(201, { data: { payments: [{ id: paymentId, idempotencyKey: parentId }] } }));
+      ? response(201, { data: { id: 'photo-id' } }) : response(201, { data: { id: debtId, payments: [{ id: paymentId, idempotencyKey: parentId }] } }));
     request.mockImplementation(async (path: string) => path === '/outbox/claim' ? [{ ...action, id: actionId }, receiveAction]
       : String(path).endsWith('/blob') ? { mime: 'image/jpeg', bytes: photo } : undefined);
     await applyClaimedActions({ request }, Date.now() + 10000, deps as unknown as ActionDependencies);
