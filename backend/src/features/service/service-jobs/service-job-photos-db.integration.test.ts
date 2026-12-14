@@ -98,8 +98,9 @@ describe.runIf(treasuryDbEnabled)('service job photos and repeat-safe create', (
     expect((await request(app).post(`/api/v1/service-jobs/${jobId}/cancel`).set(auth(f.employee)).send({})).status).toBe(403);
     const foreignCustomer = await f.db.customer.create({ data: { branchId: f.foreignBranch.id, name: 'Synthetic other customer', phone: randomUUID(), createdBy: f.admin.id } });
     const foreign = await ServiceJobsService.create({ customerId: foreignCustomer.id, manualProductName: 'Synthetic oven', requestType: 'WORKSHOP_DROP_OFF',
-      issueDescription: 'No heat', serviceCreatedDate: today, warrantyStatus: 'UNKNOWN', status: 'READY_FOR_PICKUP' },
+      issueDescription: 'No heat', serviceCreatedDate: today, warrantyStatus: 'UNKNOWN', status: 'RECEIVED' },
     { userId: f.admin.id, role: 'ADMIN' }, context, { mode: 'single', branchIds: [f.foreignBranch.id] });
+    await f.db.serviceJob.update({ where: { id: foreign.id }, data: { status: 'READY_FOR_PICKUP' } });
     try {
       expect((await move(foreign.id, handBack)).status).toBe(404);
       expect((await move(foreign.id, handBack, f.employee, f.foreignBranch.id)).status).toBe(403);
