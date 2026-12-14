@@ -101,8 +101,9 @@ describe('daily expiry of transfers closed more than 90 days ago', () => {
 
   it('deletes each expired transfer from both branches, then remembers the sweep', async () => {
     deps.page.mockResolvedValueOnce([{ id: 'tr-1', fromBranchId: 'branch-a', toBranchId: 'branch-b' }]);
-    await run({});
-    expect(deps.page).toHaveBeenCalledWith(new Date(cutoff.getTime() - 90 * DAY), cutoff, '', 250);
+    const through = new Date(cutoff.getTime() - 2 * DAY);
+    await run({ stockTransferExpiryThrough: through });
+    expect(deps.page).toHaveBeenCalledWith(through, cutoff, '', 250);
     expect(relay.request).toHaveBeenCalledWith('/records', { pcSeq: '42', records: [
       { entity: 'stock_transfer_out', id: 'tr-1', branchId: 'branch-a', minRole: null, op: 'delete' },
       { entity: 'stock_transfer_in', id: 'tr-1', branchId: 'branch-b', minRole: null, op: 'delete' },
@@ -110,10 +111,17 @@ describe('daily expiry of transfers closed more than 90 days ago', () => {
     expect(deps.save).toHaveBeenCalledWith({ stockTransferExpiryThrough: cutoff });
   });
 
+  it('only remembers the cutoff on its first run, sending nothing', async () => {
+    await run({});
+    expect(deps.page).not.toHaveBeenCalled();
+    expect(relay.request).not.toHaveBeenCalled();
+    expect(deps.save).toHaveBeenCalledWith({ stockTransferExpiryThrough: cutoff });
+  });
+
   it('runs at most once a day and saves nothing when out of time', async () => {
     await run({ stockTransferExpiryThrough: new Date(cutoff.getTime() - DAY + 60000) });
     expect(deps.page).not.toHaveBeenCalled();
-    await run({}, Date.now() - 1);
+    await run({ stockTransferExpiryThrough: new Date(cutoff.getTime() - 2 * DAY) }, Date.now() - 1);
     expect(deps.save).not.toHaveBeenCalled();
   });
 });
@@ -128,6 +136,8 @@ describe('stock transfer sync migration', () => {
   it('re-sends the transfers phones hold when a product or branch in them is renamed', () => {
     expect(sql).toContain('AFTER UPDATE OF name, model, sku, barcode ON products');
     expect(sql).toContain('AFTER UPDATE OF name ON branches');
+    // Deactivating a branch re-sends it, so the phone's destination picker drops it.
+    expect(sql).toContain('AFTER INSERT OR UPDATE OF name, "isActive" OR DELETE ON branches');
     expect(sql).toContain('l."transferId" = t.id AND l."productId" = NEW.id');
     expect(sql).toContain("COALESCE(t.\"receivedAt\", t.\"cancelledAt\") >= now() - interval '90 days'");
   });

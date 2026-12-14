@@ -1,7 +1,7 @@
 import type { Prisma, SyncWorkerState } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import type { WorkerRelay } from './relay-client';
-import { STOCK_TRANSFER_DAYS, stockTransferCutoff, transfersClosedBetween } from '../stock-transfer-records';
+import { stockTransferCutoff, transfersClosedBetween } from '../stock-transfer-records';
 
 const DAY = 86400000;
 const BATCH = 250;
@@ -23,13 +23,17 @@ export type StockTransferExpiryDependencies = typeof defaults;
 export async function expireStockTransfers(state: SyncWorkerState, relay: Pick<WorkerRelay, 'request'>, deadline: number, deps = defaults) {
   const cutoff = stockTransferCutoff(deps.now());
   const through = state.stockTransferExpiryThrough;
-  if (through && cutoff.getTime() - through.getTime() < DAY) return;
-  const from = through ?? new Date(cutoff.getTime() - STOCK_TRANSFER_DAYS * DAY);
+  // The first sweep has nothing to delete: the snapshot sends no transfer already past the line.
+  if (!through) {
+    await deps.save({ stockTransferExpiryThrough: cutoff });
+    return;
+  }
+  if (cutoff.getTime() - through.getTime() < DAY) return;
   let after = '';
   for (;;) {
     // Out of time: nothing is saved, so the next cycle repeats the whole sweep.
     if (Date.now() >= deadline) return;
-    const rows = await deps.page(from, cutoff, after, BATCH);
+    const rows = await deps.page(through, cutoff, after, BATCH);
     if (rows.length)
       await relay.request('/records', { pcSeq: state.lastPushedSeq, records: rows.flatMap((row) => [
         { entity: 'stock_transfer_out', id: row.id, branchId: row.fromBranchId, minRole: null, op: 'delete' },
