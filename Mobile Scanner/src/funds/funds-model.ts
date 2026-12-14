@@ -69,12 +69,11 @@ const SOURCE_LABELS: Record<string, string> = {
 export const voucherTitle = (voucher: Pick<Voucher, 'sourceType' | 'type'>) =>
   SOURCE_LABELS[voucher.sourceType] ?? voucher.type.charAt(0) + voucher.type.slice(1).toLowerCase();
 
-/** Where a handover can go: the branch's open cash and bank boxes of that currency, branch cash first. */
+/** Where a handover can go: the PC accepts custody only into an open branch cash box of the same currency. */
 export function receivingBoxes(boxes: TreasuryBox[], branchId: string, currency: Currency) {
-  const order = (kind: string) => (kind === 'BRANCH_CASH' ? 0 : 1);
   return boxes
-    .filter((box) => box.branchId === branchId && box.currency === currency && box.isActive && (box.kind === 'BRANCH_CASH' || box.kind === 'BANK'))
-    .sort((a, b) => order(a.kind) - order(b.kind) || a.name.localeCompare(b.name));
+    .filter((box) => box.branchId === branchId && box.currency === currency && box.isActive && box.kind === 'BRANCH_CASH')
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 /** My own custody box of a currency in the branch (the PC creates one per user, branch and currency). */
 export const myCustodyBox = (boxes: TreasuryBox[], branchId: string, userId: string, currency: Currency) =>

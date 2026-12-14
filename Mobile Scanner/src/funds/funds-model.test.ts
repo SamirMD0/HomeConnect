@@ -34,8 +34,8 @@ describe('my cash balances', () => {
 });
 
 describe('hand over form', () => {
-  it('offers the branch\'s open cash and bank boxes of the currency, branch cash first', () => {
-    expect(receivingBoxes(boxes, branchId, 'USD').map((item) => item.id)).toEqual(['main-usd', 'bank']);
+  it('offers only the branch\'s open cash boxes of the currency, never a bank', () => {
+    expect(receivingBoxes(boxes, branchId, 'USD').map((item) => item.id)).toEqual(['main-usd']);
     expect(receivingBoxes(boxes, branchId, 'LBP').map((item) => item.id)).toEqual(['main-lbp']);
   });
 
@@ -44,7 +44,8 @@ describe('hand over form', () => {
       { currency: 'USD', payload: { fromBoxId: 'me-usd', toBoxId: 'main-usd', amount: '1250.50', reason: 'end of day' } },
       { currency: 'LBP', payload: { fromBoxId: 'me-lbp', toBoxId: 'main-lbp', amount: '900000', reason: 'end of day' } },
     ]);
-    expect(buildHandoverPayloads({ amounts: { USD: '20', LBP: '' }, toBoxIds: { USD: 'bank' }, note: '' }, context)).toHaveLength(1);
+    expect(buildHandoverPayloads({ amounts: { USD: '20', LBP: '' }, toBoxIds: { USD: 'main-usd' }, note: '' }, context)).toHaveLength(1);
+    expect(() => buildHandoverPayloads({ amounts: { USD: '20', LBP: '' }, toBoxIds: { USD: 'bank' }, note: '' }, context)).toThrow(/Choose the box/);
   });
 
   it.each([
