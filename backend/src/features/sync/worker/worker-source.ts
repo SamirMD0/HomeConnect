@@ -2,8 +2,13 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { buildSyncRecord } from '../sync-feed.service';
 import type { BranchScope } from '../../branches/branch-scope';
+import { voucherCutoff } from '../treasury-records';
 
-export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order'] as const;
+export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order',
+  'treasury_box', 'expense_category', 'treasury_voucher'] as const;
+/** User-scoped vouchers go only to a relay that keeps them to their user. */
+export const snapshotEntitiesFor = (userRecords: boolean) =>
+  snapshotEntities.filter(entity => userRecords || entity !== 'treasury_voucher');
 export async function snapshotCursor(): Promise<string | null> {
   try {
     return await prisma.$transaction(async tx => {
@@ -35,6 +40,10 @@ export async function sourcePage(entity: string, after: string, cutoff: string, 
     case 'branch': rows = await prisma.branch.findMany({ ...base, select: { id: true } }); break;
     case 'category': rows = await prisma.category.findMany({ ...base, select: { id: true } }); break;
     case 'user': rows = await prisma.user.findMany({ ...base, where: { ...base.where, isActive: true, deletedAt: null }, select: { id: true } }); break;
+    case 'treasury_box': rows = await prisma.cashBox.findMany({ ...base, select: selected }); break;
+    case 'expense_category': rows = await prisma.expenseCategory.findMany({ ...base, select: { id: true } }); break;
+    case 'treasury_voucher': rows = await prisma.treasuryVoucher.findMany({ ...base,
+      where: { ...base.where, createdAt: { gte: voucherCutoff() } }, select: selected }); break;
     case 'sales_order': rows = await prisma.salesOrder.findMany({ ...base, where: { ...base.where, orderDate: { gte: new Date(cutoff) } }, select: selected }); break;
     default: throw new Error('Unsupported snapshot entity');
   }

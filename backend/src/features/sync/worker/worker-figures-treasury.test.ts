@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SyncWorkerState } from '@prisma/client';
+import { figureTasks, pushFigures, type FigureDependencies } from './worker-figures';
+import { PcReadError } from './pc-read';
+
+const own = 'user-own', staff = 'user-staff';
+let state: SyncWorkerState;
+const deps = { now: () => new Date('2027-01-04T10:00:00Z'), date: () => '2027-01-04', scope: vi.fn(), save: vi.fn(), admin: vi.fn(),
+  read: vi.fn(), user: vi.fn(), owners: vi.fn() };
+const relay = { request: vi.fn() };
+const box = (id: string, ownerUserId: string | null, kind = 'CUSTODY', currency = 'USD') => ({ id, name: id, kind, currency, ownerUserId,
+  balance: '120.00', reservedAmount: '20.00', spendableBalance: '100.00', notCountedYet: false, isActive: true, ownerUser: ownerUserId ? { fullName: 'Rami' } : null });
+const handover = (id: string, fromBoxId: string) => ({ id, number: 'TV-' + id, status: 'PENDING', amount: '20.00', currency: 'USD', businessDate: '2027-01-04',
+  createdAt: '2027-01-04T09:00:00Z', reason: null, canDecide: true, fromBoxId, toBoxId: 'main', fromBox: { name: 'Rami', kind: 'CUSTODY' },
+  toBox: { name: 'Main cash', kind: 'BRANCH_CASH' }, createdBy: { fullName: 'Rami' }, entries: [], baseUsd: '20.00' });
+const records = () => relay.request.mock.calls.filter(([path]) => path === '/records').flatMap(([, body]) => body.records);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  state = { lastPushedSeq: '10', figureSnapshots: {}, userRecordsSupported: true,
+    openingStart: new Date('1970-01-01T07:00Z'), openingEnd: new Date('1970-01-01T22:00Z') } as SyncWorkerState;
+  deps.scope.mockResolvedValue({ branchIds: ['branch'] });
+  deps.admin.mockResolvedValue({ id: 'admin', role: 'ADMIN' });
+  deps.user.mockImplementation(async (id: string) => ({ id, role: id === own ? 'ACCOUNTANT' : 'EMPLOYEE' }));
+  deps.owners.mockResolvedValue([{ userId: own, branchId: 'branch' }, { userId: own, branchId: 'branch' }, { userId: staff, branchId: 'branch' },
+    { userId: own, branchId: 'elsewhere' }]);
+  deps.save.mockImplementation(async data => { state = { ...state, ...data }; return state; });
+  deps.read.mockImplementation(async (path: string, _branch: string, user: { id: string; role: string }) => {
+    if (path === '/treasury/boxes') return [box('c-own', own), box('c-staff', staff), box('main', null, 'BRANCH_CASH')].filter(b => user.role === 'ADMIN' || b.ownerUserId === user.id);
+    if (path === '/treasury/handovers') return user.role === 'ADMIN' ? [handover('1', 'c-own'), handover('2', 'c-staff')] : [handover(user.id === own ? '1' : '2', user.id === own ? 'c-own' : 'c-staff')];
+    if (path === '/treasury/expense-categories') { if (user.role === 'EMPLOYEE') throw new PcReadError(403, 'FORBIDDEN', 'Access denied'); return []; }
+    if (path === '/treasury/reports/balances') return { boxes: [box('c-own', own), box('main', null, 'BRANCH_CASH')], nativeTotals: { USD: '240.00', LBP: '0' } };
+    if (path === '/treasury/badges') return { pendingHandovers: 2, unclosedDays: 1, chequesDueSoon: 3 };
+    return { data: {} };
+  });
+});
+const run = () => pushFigures(state, relay, Infinity, deps as unknown as FigureDependencies, false);
+
+describe('funds box figures', () => {
+  it('adds an admin summary per branch and one my-cash figure per paired user and branch in scope', () => {
+    const tasks = figureTasks(['branch'], false, [{ userId: own, branchId: 'branch' }, { userId: own, branchId: 'branch' }, { userId: own, branchId: 'elsewhere' }]);
+    expect(tasks.filter(task => task.entity === 'treasury_summary')).toEqual([{ entity: 'treasury_summary', branchId: 'branch' }]);
+    expect(tasks.filter(task => task.entity === 'my_cash')).toEqual([{ entity: 'my_cash', branchId: 'branch', userId: own }]);
+  });
+
+  it('adds no funds box figures while the relay cannot keep user records apart', async () => {
+    expect(figureTasks(['branch'], false, null).map(task => task.entity)).not.toContain('my_cash');
+    state.userRecordsSupported = false;
+    await run();
+    expect(deps.owners).not.toHaveBeenCalled();
+    expect(records().map(record => record.entity)).not.toContain('treasury_summary');
+  });
+
+  it('reads my cash as its own user and marks the record as theirs', async () => {
+    await run();
+    const mine = records().find(record => record.entity === 'my_cash' && record.userId === own);
+    expect(mine).toMatchObject({ branchId: 'branch', minRole: null, userId: own, data: { userId: own, updatedAt: '2027-01-04T10:00:00.000Z' } });
+    expect(mine.data.response.boxes.map((b: { id: string }) => b.id)).toEqual(['c-own']);
+    expect(mine.data.response.pendingHandovers.map((h: { id: string }) => h.id)).toEqual(['1']);
+    expect(mine.data.response.canRecordExpense).toBe(true);
+    expect(deps.read).toHaveBeenCalledWith('/treasury/boxes', 'branch', { id: own, role: 'ACCOUNTANT' }, Infinity);
+    const theirs = records().find(record => record.entity === 'my_cash' && record.userId === staff);
+    expect(theirs.data.response.canRecordExpense).toBe(false);
+    expect(JSON.stringify(theirs)).not.toContain('c-own');
+  });
+
+  it('keeps the branch summary for admins, from the balances report, badges and handovers', async () => {
+    await run();
+    const summary = records().find(record => record.entity === 'treasury_summary');
+    expect(summary).toMatchObject({ minRole: 'ADMIN', branchId: 'branch' });
+    expect(summary).not.toHaveProperty('userId');
+    expect(summary.data.response).toMatchObject({ pendingHandovers: 2, unclosedDays: 1, nativeTotals: { USD: '240.00' } });
+    expect(summary.data.response.waiting.map((h: { id: string; senderName: string }) => [h.id, h.senderName])).toEqual([['1', 'Rami'], ['2', 'Rami']]);
+    expect(summary.data.response).not.toHaveProperty('chequesDueSoon');
+    expect(JSON.stringify(summary)).not.toContain('baseUsd');
+  });
+
+  it('skips a figure whose user is no longer active', async () => {
+    deps.user.mockResolvedValue(null);
+    await run();
+    expect(records().some(record => record.entity === 'my_cash')).toBe(false);
+  });
+});

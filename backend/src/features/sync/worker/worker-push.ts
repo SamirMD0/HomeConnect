@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Prisma, type SyncWorkerState } from '@prisma/client';
 import { readChanges } from '../sync-feed.service';
 import { todayInBusinessTimezone, getBusinessTimezone } from '../../financial/domain/business-date';
-import { snapshotCursor, sourcePage, systemScope, saveProgress, snapshotEntities } from './worker-source';
+import { snapshotCursor, sourcePage, systemScope, saveProgress, snapshotEntitiesFor } from './worker-source';
 import { RelayFailure, type WorkerRelay } from './relay-client';
 
 const defaults = { cursor: snapshotCursor, page: sourcePage, scope: systemScope, save: saveProgress, feed: readChanges };
@@ -19,7 +19,7 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
     let firstChanges: Awaited<ReturnType<typeof deps.feed>> | undefined;
     let barrier: string | null | undefined;
     if (state.snapshotDone) {
-      firstChanges = await deps.feed(BigInt(state.lastPushedSeq), 500, await deps.scope(), { deadline, system: true });
+      firstChanges = await deps.feed(BigInt(state.lastPushedSeq), 500, await deps.scope(), { deadline, system: true, userRecords: state.userRecordsSupported ? 'all' : undefined });
       if ('busy' in firstChanges && firstChanges.busy) return false;
     } else if (!(state.snapshotProgress as unknown as Snapshot | null)?.id) {
       barrier = await deps.cursor();
@@ -29,9 +29,11 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
     const supported = capabilities?.branchStock === true;
     const inventoryCostSupported = capabilities?.inventoryCostUsd === true;
     const customerAdvancesSupported = capabilities?.customerAdvances === true;
-    if (supported !== Boolean(state.branchStockSupported) || inventoryCostSupported !== Boolean(state.inventoryCostSupported) || customerAdvancesSupported !== Boolean(state.customerAdvancesSupported)) {
-      await deps.save({ branchStockSupported: supported, inventoryCostSupported, customerAdvancesSupported, snapshotDone: false, snapshotProgress: Prisma.DbNull });
-      state = { ...state, branchStockSupported: supported, inventoryCostSupported, customerAdvancesSupported, snapshotDone: false, snapshotProgress: null };
+    const userRecordsSupported = capabilities?.userRecords === true;
+    if (supported !== Boolean(state.branchStockSupported) || inventoryCostSupported !== Boolean(state.inventoryCostSupported) || customerAdvancesSupported !== Boolean(state.customerAdvancesSupported)
+      || userRecordsSupported !== Boolean(state.userRecordsSupported)) {
+      await deps.save({ branchStockSupported: supported, inventoryCostSupported, customerAdvancesSupported, userRecordsSupported, snapshotDone: false, snapshotProgress: Prisma.DbNull });
+      state = { ...state, branchStockSupported: supported, inventoryCostSupported, customerAdvancesSupported, userRecordsSupported, snapshotDone: false, snapshotProgress: null };
       firstChanges = undefined;
     }
     if (!state.snapshotDone) {
@@ -49,9 +51,10 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
       const started = await relay.request('/snapshot/begin', { snapshotId: progress.id, pcSeq: progress.seq, expectedPcSeq: progress.expected });
       if (!started.completed) {
         const scope = await deps.scope();
-        while (progress.entity < snapshotEntities.length) {
+        const entities = snapshotEntitiesFor(Boolean(state.userRecordsSupported));
+        while (progress.entity < entities.length) {
           if (Date.now() >= deadline) return false;
-          const page = await deps.page(snapshotEntities[progress.entity], progress.after, progress.cutoff, scope, deadline);
+          const page = await deps.page(entities[progress.entity], progress.after, progress.cutoff, scope, deadline);
           await relay.request('/snapshot/page', { snapshotId: progress.id, records: page.records });
           progress = { ...progress, entity: progress.entity + (page.done ? 1 : 0), after: page.done ? '' : page.after };
           await deps.save({ snapshotProgress: { ...progress } });
@@ -64,7 +67,7 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
     const scope = await deps.scope();
     for (let batch = 0; batch < 20; batch++) {
       if (Date.now() >= deadline) return false;
-      const changes = firstChanges ?? await deps.feed(BigInt(state.lastPushedSeq), 500, scope, { deadline, system: true });
+      const changes = firstChanges ?? await deps.feed(BigInt(state.lastPushedSeq), 500, scope, { deadline, system: true, userRecords: state.userRecordsSupported ? 'all' : undefined });
       firstChanges = undefined;
       if ('busy' in changes && changes.busy) return false;
       if (changes.nextSeq !== state.lastPushedSeq || changes.records.length > 0) {

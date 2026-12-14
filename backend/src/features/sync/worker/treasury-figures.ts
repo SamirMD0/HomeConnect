@@ -1,0 +1,50 @@
+import { PcReadError } from './pc-read';
+
+/**
+ * Funds box figures for the phone (M1). Every number comes from the PC's own
+ * treasury routes, read with the role and rules of the user they belong to:
+ * - my_cash (per user and branch, user-scoped): the user's custody boxes,
+ *   their handovers still waiting, and whether the PC lets them record expenses.
+ * - treasury_summary (per branch, admin only): each box balance, the badges'
+ *   pending handovers and unclosed days, and the handovers waiting for a decision.
+ */
+type Read = (path: string) => Promise<any>;
+type Box = { id: string; name: string; kind: string; currency: string; ownerUserId: string | null; balance: string;
+  reservedAmount: string; spendableBalance: string; notCountedYet: boolean; isActive: boolean; ownerUser?: { fullName: string } | null };
+type Voucher = { id: string; number: string; status: string; amount: string; currency: string; businessDate: string; createdAt: string;
+  reason: string | null; canDecide?: boolean; fromBoxId: string | null; toBoxId: string | null;
+  fromBox: { name: string; kind: string } | null; toBox: { name: string; kind: string } | null; createdBy?: { fullName: string } | null };
+
+const boxFigure = (box: Box) => ({ id: box.id, name: box.name, kind: box.kind, currency: box.currency, isActive: box.isActive,
+  balance: box.balance, reservedAmount: box.reservedAmount, spendableBalance: box.spendableBalance, notCountedYet: box.notCountedYet,
+  ownerName: box.ownerUser?.fullName ?? null });
+const handoverFigure = (voucher: Voucher) => ({ id: voucher.id, number: voucher.number, status: voucher.status, amount: voucher.amount,
+  currency: voucher.currency, businessDate: voucher.businessDate, createdAt: voucher.createdAt, reason: voucher.reason,
+  fromBoxName: voucher.fromBox?.name ?? null, toBoxName: voucher.toBox?.name ?? null, toBoxId: voucher.toBoxId,
+  senderName: voucher.createdBy?.fullName ?? null, canDecide: Boolean(voucher.canDecide) });
+
+/** The PC answers 403 to a role that may not record expenses (an employee). */
+async function allowed(read: Read, path: string) {
+  try { await read(path); return true; }
+  catch (error) { if (error instanceof PcReadError && error.status === 403) return false; throw error; }
+}
+
+export async function loadMyCash(userId: string, read: Read) {
+  const [boxes, waiting, canRecordExpense] = await Promise.all([
+    read('/treasury/boxes') as Promise<Box[]>, read('/treasury/handovers') as Promise<Voucher[]>, allowed(read, '/treasury/expense-categories'),
+  ]);
+  const custody = boxes.filter(box => box.kind === 'CUSTODY' && box.ownerUserId === userId);
+  const mine = new Set(custody.map(box => box.id));
+  return { boxes: custody.map(boxFigure), pendingHandovers: waiting.filter(voucher => voucher.fromBoxId && mine.has(voucher.fromBoxId)).map(handoverFigure),
+    canRecordExpense };
+}
+
+export async function loadTreasurySummary(read: Read) {
+  const [balances, badges, waiting] = await Promise.all([
+    read('/treasury/reports/balances') as Promise<{ boxes: Box[]; nativeTotals: Record<string, string> }>,
+    read('/treasury/badges') as Promise<{ pendingHandovers: number; unclosedDays: number }>,
+    read('/treasury/handovers') as Promise<Voucher[]>,
+  ]);
+  return { boxes: balances.boxes.map(boxFigure), nativeTotals: balances.nativeTotals, pendingHandovers: badges.pendingHandovers,
+    unclosedDays: badges.unclosedDays, waiting: waiting.map(handoverFigure) };
+}

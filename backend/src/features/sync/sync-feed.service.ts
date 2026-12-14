@@ -19,10 +19,19 @@ import { getUnlinkedBill } from '../suppliers/receipts/receipts.service';
 import { CustomerFinancialSummaryService } from '../financial/customer-summary/customer-financial-summary.service';
 import { customerFinancialSummaryQuerySchema } from '../financial/customer-summary/customer-financial-summary.validator';
 import { InventoryService } from '../inventory/inventory.service';
+import { isUserScopedEntity } from '../../../../shared/user-scoped-records';
+import { loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
 
+/** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
 export type SyncRecord =
-  | { entity: string; id: string; branchId: string | null; minRole?: 'ADMIN' | null; op: 'delete' }
-  | { entity: string; id: string; branchId: string | null; minRole?: 'ADMIN' | null; op: 'upsert'; data: unknown };
+  | { entity: string; id: string; branchId: string | null; minRole?: 'ADMIN' | null; userId?: string; op: 'delete' }
+  | { entity: string; id: string; branchId: string | null; minRole?: 'ADMIN' | null; userId?: string; op: 'upsert'; data: unknown };
+/**
+ * Who may receive user-scoped records from this read: 'all' for the worker
+ * (the relay sends each to its owner), one user id for a phone on the shop
+ * Wi-Fi, or none (an older relay that cannot keep them apart).
+ */
+export type UserRecords = 'all' | { userId: string } | undefined;
 
 async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope: BranchScope): Promise<unknown | null> {
   const id = change.entityId;
@@ -91,6 +100,10 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
       });
     case 'category':
       return CategoriesService.get(id);
+    case 'treasury_box':
+      return loadTreasuryBox(id, scope);
+    case 'expense_category':
+      return loadExpenseCategory(id);
     case 'user':
       return prisma.user.findUnique({
         where: { id, deletedAt: null },
@@ -107,19 +120,25 @@ const RECENT_SUPPLIER_ENTRIES = 30;
 // Snapshot and delta deliberately share the PC's existing read projections.
 export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entityId' | 'branchId'>, scope: BranchScope): Promise<SyncRecord | null> {
   try {
+    if (change.entity === 'treasury_voucher') {
+      const voucher = await loadTreasuryVoucher(change.entityId, scope);
+      return voucher && { entity: change.entity, id: change.entityId, branchId: voucher.data.branchId, minRole: null, userId: voucher.userId, op: 'upsert', data: voucher.data };
+    }
     const data = await loadRecord(change, scope);
     if (data === null) return null;
     const ownBranch = (data as { branchId?: string }).branchId;
-    const branchId = ['product', 'category', 'user'].includes(change.entity) ? null :
+    const branchId = ['product', 'category', 'user', 'expense_category'].includes(change.entity) ? null :
       change.entity === 'branch' ? change.entityId : ownBranch ?? change.branchId;
-    return { entity: change.entity, id: change.entityId, branchId, minRole: change.entity === 'user' ? 'ADMIN' : null, op: 'upsert', data };
+    // Owner withdrawals and capital are admin-only categories.
+    const adminOnly = change.entity === 'user' || (change.entity === 'expense_category' && (data as { kind: string }).kind !== 'EXPENSE');
+    return { entity: change.entity, id: change.entityId, branchId, minRole: adminOnly ? 'ADMIN' : null, op: 'upsert', data };
   } catch (error) {
     if (error instanceof NotFoundError) return null;
     throw error;
   }
 }
 
-export async function readChanges(afterSeq: bigint | number, limit = 500, scope: BranchScope, options: { deadline?: number; system?: boolean } = {}) {
+export async function readChanges(afterSeq: bigint | number, limit = 500, scope: BranchScope, options: { deadline?: number; system?: boolean; userRecords?: UserRecords } = {}) {
   if (typeof afterSeq === 'number' && !Number.isSafeInteger(afterSeq)) {
     throw new ValidationError('after must be a safe integer or bigint');
   }
@@ -155,6 +174,7 @@ export async function readChanges(afterSeq: bigint | number, limit = 500, scope:
   }
   const latest = new Map<string, { change: SyncChange; wasInScope: boolean }>();
   for (const change of changes) {
+    if (isUserScopedEntity(change.entity) && !options.userRecords) continue;
     const key = `${change.entity}:${change.entityId}`;
     const wasInScope = Boolean(latest.get(key)?.wasInScope) ||
       change.branchId === null || scope.branchIds.includes(change.branchId);
@@ -172,7 +192,10 @@ export async function readChanges(afterSeq: bigint | number, limit = 500, scope:
       continue;
     }
     try {
-      const record = await buildSyncRecord(change, scope);
+      const built = await buildSyncRecord(change, scope);
+      // On the shop Wi-Fi a phone reads only its own user's records; another
+      // user's record reads as gone, without its data.
+      const record = built?.userId && typeof options.userRecords === 'object' && built.userId !== options.userRecords.userId ? null : built;
       if (record !== null) {
         records.push(record);
       } else if (wasInScope) {
