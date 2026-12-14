@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyAction, applyClaimedActions, PARENT_WAIT_MS, type ActionDependencies, type ClaimedAction } from './worker-actions';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { todayInBusinessTimezone } from '../../financial/domain/business-date';
+import { applyAction, applyClaimedActions, PARENT_WAIT_MS, recordedBusinessDate, type ActionDependencies, type ClaimedAction } from './worker-actions';
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const actionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -40,7 +41,7 @@ describe('funds box actions reach the PC treasury routes', () => {
     const { path, options, body } = sent();
     expect(path).toBe('/treasury/handovers');
     expect(options.method).toBe('POST');
-    expect(body).toEqual({ fromBoxId: custody, toBoxId: branchBox, amount: '50.00', requestId: actionId });
+    expect(body).toEqual({ fromBoxId: custody, toBoxId: branchBox, amount: '50.00', businessDate: todayInBusinessTimezone(), requestId: actionId });
     expect(jwt.verify(options.headers.Authorization.slice(7), process.env.JWT_SECRET!)).toMatchObject({ userId, role: 'ACCOUNTANT' });
     expect(options.headers['X-Branch-Scope']).toBe(branchId);
     expect(final()).toEqual({ status: 'applied', result: { id: voucherId, number: 'TV-2027-1', status: 'PENDING', amount: '50.00', currency: 'USD' } });
@@ -87,7 +88,7 @@ describe('funds box actions reach the PC treasury routes', () => {
     action = { ...action, type: 'expense.create', payload: { categoryId, boxId: custody, amount: '12.00', currency: 'USD', note: 'Cleaning' } };
     await run();
     expect(sent().path).toBe('/treasury/expenses');
-    expect(sent().body).toEqual({ categoryId, boxId: custody, amount: '12.00', currency: 'USD', note: 'Cleaning', requestId: actionId });
+    expect(sent().body).toEqual({ categoryId, boxId: custody, amount: '12.00', currency: 'USD', note: 'Cleaning', businessDate: todayInBusinessTimezone(), requestId: actionId });
     expect(final()).toEqual({ status: 'applied', result: { id: expenseId, amount: '12.00', currency: 'USD' } });
   });
 
@@ -230,5 +231,52 @@ describe('an expense that fails for a while', () => {
     await applyClaimedActions({ request }, Date.now() + 10000, deps as unknown as ActionDependencies);
     expect([applied[parentId]?.status, applied[actionId]?.status]).toEqual(['applied', 'applied']);
     expect(deps.fetch.mock.calls.at(-1)?.[0]).toMatch(new RegExp(`/treasury/expenses/${expenseId}/photo$`));
+  });
+});
+
+describe('the business day of a handover or expense', () => {
+  beforeEach(() => { vi.stubEnv('BUSINESS_TIMEZONE', 'Asia/Beirut'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('is the day the phone recorded it, in the business timezone, never a future day', () => {
+    expect(recordedBusinessDate({ createdAt: '2026-12-10T23:30:00.000Z' }, '2026-12-14')).toBe('2026-12-11');
+    expect(recordedBusinessDate({ createdAt: '2026-12-10T08:00:00.000Z' }, '2026-12-14')).toBe('2026-12-10');
+    expect(recordedBusinessDate({ createdAt: '2026-12-20T08:00:00.000Z' }, '2026-12-14')).toBe('2026-12-14');
+    expect(recordedBusinessDate({}, '2026-12-14')).toBe('2026-12-14');
+    expect(recordedBusinessDate({ createdAt: 'not a date' }, '2026-12-14')).toBe('2026-12-14');
+  });
+
+  it.each([
+    ['treasury_handover.create', { fromBoxId: custody, toBoxId: branchBox, amount: '50.00' }, '/treasury/handovers'],
+    ['expense.create', { categoryId, boxId: custody, amount: '12.00', currency: 'USD', note: 'Cleaning' }, '/treasury/expenses'],
+  ])('%s is posted on the day it was recorded', async (type, payload, path) => {
+    action = { ...action, type, payload, createdAt: '2026-01-05T09:00:00.000Z' };
+    await run();
+    expect(deps.fetch).toHaveBeenCalledTimes(1);
+    expect(sent()).toMatchObject({ path, body: { businessDate: '2026-01-05', requestId: actionId } });
+    expect(final().status).toBe('applied');
+  });
+
+  it.each([
+    ['treasury_handover.create', { fromBoxId: custody, toBoxId: branchBox, amount: '50.00' }],
+    ['expense.create', { categoryId, boxId: custody, amount: '12.00', currency: 'USD', note: 'Cleaning' }],
+  ])('%s falls back to today when that day is closed', async (type, payload) => {
+    action = { ...action, type, payload, createdAt: '2026-01-05T09:00:00.000Z' };
+    deps.fetch
+      .mockResolvedValueOnce(response(409, { error: { code: 'TREASURY_DATE_CLOSED', message: 'This box is closed for that date.' } }))
+      .mockResolvedValueOnce(response(201, { data: { id: voucherId } }));
+    await run();
+    const days = deps.fetch.mock.calls.map(([, options]) => JSON.parse(options.body).businessDate);
+    expect(days).toEqual(['2026-01-05', todayInBusinessTimezone()]);
+    expect(new Set(deps.fetch.mock.calls.map(([, options]) => JSON.parse(options.body).requestId))).toEqual(new Set([actionId]));
+    expect(final()).toEqual({ status: 'applied', result: { id: voucherId } });
+  });
+
+  it('keeps the refusal when today itself is closed', async () => {
+    action = { ...action, payload: { fromBoxId: custody, toBoxId: branchBox, amount: '50.00' } };
+    deps.fetch.mockResolvedValue(response(409, { error: { code: 'TREASURY_DATE_CLOSED', message: 'This box is closed for that date.' } }));
+    await run();
+    expect(deps.fetch).toHaveBeenCalledTimes(1);
+    expect(final()).toEqual({ status: 'refused', result: { code: 'TREASURY_DATE_CLOSED', message: 'This box is closed for that date.' } });
   });
 });

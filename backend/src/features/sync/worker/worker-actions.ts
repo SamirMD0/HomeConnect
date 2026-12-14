@@ -6,11 +6,14 @@ import { requireSecretEnv } from '../../../lib/env';
 import { WorkerRelay, CycleExpired } from './relay-client';
 import { pcRead,PcReadError } from './pc-read';
 import { readReport,reportDefinition,REPORT_LIMIT } from './report-read';
+import { getBusinessTimezone, timestampToBusinessDate, todayInBusinessTimezone } from '../../financial/domain/business-date';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
   /** When the relay received it (claim returns it). */
   receivedAt?: string | Date;
+  /** When the phone recorded it. */
+  createdAt?: string | Date;
 }
 type Outcome = { status: 'applied' | 'refused'; result: Prisma.InputJsonObject };
 const defaults = {
@@ -61,11 +64,21 @@ type PcRequest = {
   /** After a purchase from a bill: attach that bill to the new purchase. */
   linkBillId?: string;
 };
-function actionRequest(action: ClaimedAction, parentResult?: Record<string, unknown>): PcRequest {
+/** Money moves that carry the day the staff recorded them, not the day the PC applies them. */
+const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create']);
+/** The business day the phone recorded the action on; today if unknown, and never a future day. */
+export function recordedBusinessDate(action: Pick<ClaimedAction, 'createdAt'>, today = todayInBusinessTimezone()) {
+  const at = action.createdAt ? new Date(action.createdAt) : null;
+  if (!at || !Number.isFinite(at.getTime())) return today;
+  const day = timestampToBusinessDate(getBusinessTimezone(), at);
+  return day > today ? today : day;
+}
+function actionRequest(action: ClaimedAction, parentResult?: Record<string, unknown>, businessDate?: string): PcRequest {
+  const dated = businessDate ? { businessDate } : {};
   switch (action.type) {
     case 'treasury_handover.create': {
       const handover = handoverCreate.parse(action.payload);
-      return { path: '/treasury/handovers', body: { ...handover, requestId: action.id } };
+      return { path: '/treasury/handovers', body: { ...handover, ...dated, requestId: action.id } };
     }
     case 'treasury_handover.confirm':
       return { path: `/treasury/handovers/${handoverDecision.parse(action.payload).voucherId}/confirm`, body: {} };
@@ -74,7 +87,7 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       return { path: `/treasury/handovers/${decision.voucherId}/reject`, body: { reason: decision.reason } };
     }
     case 'expense.create':
-      return { path: '/treasury/expenses', body: { ...expenseCreate.parse(action.payload), requestId: action.id } };
+      return { path: '/treasury/expenses', body: { ...expenseCreate.parse(action.payload), ...dated, requestId: action.id } };
     case 'expense.photo': {
       expensePhoto.parse(action.payload);
       return { path: `/treasury/expenses/${id.parse(parentResult?.id)}/photo`, bill: { upload: false }, body: undefined };
@@ -196,8 +209,10 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }
     parentResult = previous?.result as Record<string, unknown> | undefined;
   }
+  const today = todayInBusinessTimezone();
+  const businessDate = DATED_ACTIONS.has(action.type) ? recordedBusinessDate(action, today) : undefined;
   let request: PcRequest;
-  try { request = actionRequest(action, parentResult); }
+  try { request = actionRequest(action, parentResult, businessDate); }
   catch {
     await remember({ status: 'refused', result: { code: 'VALIDATION_ERROR', message: 'The queued action has invalid fields or is missing its target.' } }); return;
   }
@@ -222,13 +237,23 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
   }
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new CycleExpired();
-  let response: Response;
+  let response!: Response;
   let data: any;
-  try {
+  const send = async () => {
     response = await deps.fetch(`http://127.0.0.1:${Number(process.env.PORT || 3001)}/api/v1${request.path}`, {
-      method: request.method ?? 'POST', headers, body: request.body === undefined && !request.bill ? undefined : body, redirect: 'error', signal: AbortSignal.timeout(Math.min(20000, remaining)),
+      method: request.method ?? 'POST', headers, body: request.body === undefined && !request.bill ? undefined : body, redirect: 'error',
+      signal: AbortSignal.timeout(Math.max(1000, Math.min(20000, deadline - Date.now()))),
     });
     data = await response.json();
+  };
+  try {
+    await send();
+    if (businessDate && businessDate !== today && response!.status === 409 && data?.error?.code === 'TREASURY_DATE_CLOSED') {
+      // That day is closed now: post on today, as the PC itself does for a late confirm.
+      request = actionRequest(action, parentResult, today);
+      body = JSON.stringify(request.body);
+      await send();
+    }
   } catch {
     if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
     return;
