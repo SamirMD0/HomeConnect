@@ -127,6 +127,8 @@ export const createProductSchema = z.object({
   ...productTaxValues,
   trackStock: z.boolean().optional(),
   lowStockThreshold: z.number().int('Low stock threshold must be an integer').min(0).nullable().optional(),
+  /** Repeat-safe create: the same key returns the product it made (phone actions). */
+  idempotencyKey: z.string().trim().min(8).max(128).optional(),
   accountPassword: ignoredAccountPassword,
 }).strict().superRefine((values, context) => {
   validateDiscount(values, context);
