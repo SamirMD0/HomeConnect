@@ -7,7 +7,7 @@ import { buildCreateJobPayload, emptyJobForm, jobPhotoPayload } from './repair-m
 const enqueue = vi.hoisted(() => vi.fn());
 vi.mock('../offline/outbox-runtime', () => ({ enqueueCloudAction: enqueue }));
 import { PartialQueueError } from '../funds/funds-actions';
-import { queueJobPhotos, queueJobStatus, queueNewJob, queueWarrantyLookup } from './repair-actions';
+import { queueHandBack, queueJobPhotos, queueJobStatus, queueNewJob, queueWarrantyLookup } from './repair-actions';
 
 const files = { copy: async () => ({ path: 'document', size: 5 }), read: async () => new Blob(['photo']), remove: async () => {} };
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
@@ -69,6 +69,20 @@ describe('queueing repair actions', () => {
     expect(failure).toBeInstanceOf(PartialQueueError);
     expect(failure.rows.map((row: { id: string }) => row.id)).toEqual(['job']);
     expect(failure.message).toMatch(/Photo 1 was not saved: Disk full/);
+  });
+  it('hands back with the move first, then each handed-back photo on the job', async () => {
+    const move = { serviceJobId: 'job-1', fromStatus: 'READY_FOR_PICKUP' as const, status: 'DELIVERED_TO_CUSTOMER' as const };
+    const rows = await queueHandBack('hb', move, 'SJ-1', ['file://d1.jpg', 'file://d2.jpg']);
+    expect(rows.map((row) => row.id)).toEqual(['action-1', 'action-2', 'action-3']);
+    expect(enqueue.mock.calls.map(([input]) => [input.type, input.submissionKey, input.payload])).toEqual([
+      ['service_job.status', 'hb', move],
+      ['service_job.photo', 'hb:delivery:0', { serviceJobId: 'job-1', stage: 'delivery' }],
+      ['service_job.photo', 'hb:delivery:1', { serviceJobId: 'job-1', stage: 'delivery' }],
+    ]);
+    enqueue.mockReset();
+    enqueue.mockImplementationOnce(async () => ({ id: 'moved' })).mockImplementationOnce(async () => { throw new Error('Disk full'); });
+    const failure = await queueHandBack('hb2', move, 'SJ-1', ['file://d1.jpg']).catch((error) => error);
+    expect([failure instanceof PartialQueueError, failure.rows.map((row: { id: string }) => row.id)]).toEqual([true, ['moved']]);
   });
   it('queues a move and a warranty check as single actions', async () => {
     await queueJobStatus('s', { serviceJobId: 'j', fromStatus: 'RECEIVED', status: 'READY_FOR_PICKUP' }, 'SJ-1');

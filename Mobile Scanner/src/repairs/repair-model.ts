@@ -66,16 +66,18 @@ export const jobStatus = (status: JobStatus) => ({ label: STATUS_LABELS[status] 
 /**
  * The status moves this user may make, as the PC allows them:
  * - a final job has none (an admin reopens it instead);
- * - staff move forward only (same or later step), never to a final status;
+ * - staff move forward only (same or later step), never to a final status,
+ *   except handing a job that is ready for pickup back to the customer;
  * - an admin may move to any other status. Cancelling has its own action.
  */
 export function allowedMoves(status: JobStatus, role: string): JobStatus[] {
   if (isFinal(status)) return [];
   const all = (Object.keys(STATUS_LABELS) as JobStatus[]).filter((target) => target !== status && target !== 'CANCELLED');
   if (role === 'ADMIN') return all;
-  return all.filter((target) => !isFinal(target) && RANK[target] >= RANK[status]);
+  return all.filter((target) => (!isFinal(target) && RANK[target] >= RANK[status])
+    || (status === 'READY_FOR_PICKUP' && target === 'DELIVERED_TO_CUSTOMER'));
 }
-/** Hand back = the "returned to customer" status, which the PC lets administrators set. */
+/** Hand back = the "returned to customer" status: any role once the job is ready for pickup, an admin from any open status. */
 export const canHandBack = (status: JobStatus, role: string) => allowedMoves(status, role).includes('DELIVERED_TO_CUSTOMER');
 export const canCancel = (status: JobStatus, role: string) => role === 'ADMIN' && !isFinal(status);
 export const canReopen = (status: JobStatus, role: string) => role === 'ADMIN' && isFinal(status);

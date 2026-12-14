@@ -38,6 +38,17 @@ export function queueJobStatus(submissionKey: string, payload: { serviceJobId: s
   return enqueueCloudAction({ type: 'service_job.status', submissionKey, payload: { ...payload }, summary: `${STATUS_LABELS[payload.status]} · ${label}` });
 }
 
+/** Hand back: the move to "returned to customer", then any handed-back photos on the job. */
+export async function queueHandBack(submissionKey: string, payload: { serviceJobId: string; fromStatus: JobStatus; status: JobStatus }, label: string, photos: string[]) {
+  const moved = await queueJobStatus(submissionKey, payload, label);
+  try {
+    return [moved, ...(await queuePhotos(submissionKey, { serviceJobId: payload.serviceJobId }, 'delivery', photos, label, []))];
+  } catch (failure) {
+    if (failure instanceof PartialQueueError) throw new PartialQueueError(failure.message, [moved, ...failure.rows]);
+    throw failure;
+  }
+}
+
 export function queueJobUpdate(submissionKey: string, payload: Record<string, unknown>, label: string) {
   return enqueueCloudAction({ type: 'service_job.update', submissionKey, payload: { ...payload }, summary: `Repair notes · ${label}` });
 }

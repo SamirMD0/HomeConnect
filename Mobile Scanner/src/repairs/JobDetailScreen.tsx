@@ -16,7 +16,7 @@ import { PartialQueueError } from '../funds/funds-actions';
 import { nextSubmission, type Submission } from '../funds/funds-model';
 import { prepareExpensePhoto } from '../funds/expense-photo';
 import { RepairsCloudOnly, callUrl, whatsAppUrl } from './RepairParts';
-import { queueJobCancel, queueJobPhotos, queueJobReopen, queueJobStatus, queueJobUpdate } from './repair-actions';
+import { queueHandBack, queueJobCancel, queueJobPhotos, queueJobReopen, queueJobStatus, queueJobUpdate } from './repair-actions';
 import {
   MAX_NEW_PHOTOS, OPEN_STATUSES, REQUEST_TYPE_LABELS, STATUS_LABELS, WARRANTY_LABELS, allowedMoves, canCancel, canEditEstimate, canHandBack,
   canReopen, cancelPayload, deviceName, jobStatus, reopenPayload, statusPayload, updatePayload,
@@ -95,7 +95,9 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
         const to = sheet === 'handBack' ? 'DELIVERED_TO_CUSTOMER' : target;
         if (!to) throw new Error('Choose where the job goes.');
         const payload = statusPayload(job, to, role);
-        content = payload; run = (key) => queueJobStatus(key, payload, label);
+        const delivery = sheet === 'handBack' ? photos : [];
+        content = { payload, delivery };
+        run = (key) => (sheet === 'handBack' ? queueHandBack(key, payload, label, delivery) : queueJobStatus(key, payload, label));
       } else if (sheet === 'edit') {
         const payload = updatePayload(job, edit, role);
         content = payload; run = (key) => queueJobUpdate(key, payload, label);
@@ -173,9 +175,6 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
             ) : null}
             {canCancel(job.status, role) ? <View className="min-w-36 flex-1"><PrimaryButton label="Cancel job" icon={Ban} variant="outline" onPress={() => open('cancel')} /></View> : null}
           </View>
-          {ready && !canHandBack(job.status, role) ? (
-            <Text className="text-sm text-muted-foreground">An administrator marks it returned to the customer.</Text>
-          ) : null}
         </ScrollView>
         {moves.length || canHandBack(job.status, role) || canReopen(job.status, role) ? (
           <DockedBar>
@@ -201,9 +200,13 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
             <ChoiceChips label="Move to" options={moves.map((value) => ({ value, label: STATUS_LABELS[value] }))} value={target} onChange={setTarget} />
           ) : null}
           {sheet === 'handBack' ? (
-            <Text className="text-sm text-foreground">
-              {canPay ? 'The device goes back to the customer. Take any payment with Take payment.' : 'The device goes back to the customer.'}
-            </Text>
+            <>
+              <Text className="text-sm text-foreground">
+                {canPay ? 'The device goes back to the customer. Take any payment with Take payment.' : 'The device goes back to the customer.'}
+              </Text>
+              <Text className="text-sm text-muted-foreground">{photos.length ? `${photos.length} handed-back photo${photos.length === 1 ? '' : 's'} ready` : 'No handed-back photo'}</Text>
+              {photos.length < MAX_NEW_PHOTOS ? <PrimaryButton testID="repair-hand-back-photo" label="Take photo" icon={Camera} variant="outline" onPress={() => void takePhoto()} /> : null}
+            </>
           ) : null}
           {sheet === 'edit' ? (
             <>

@@ -17,8 +17,16 @@ const job = (over: Partial<ServiceJobRecord> = {}): ServiceJobRecord => ({
 describe('status moves, as the PC allows them', () => {
   it('lets staff move a job forward only, never to a final status or backwards', () => {
     expect(allowedMoves('IN_WORKSHOP_REPAIR', 'EMPLOYEE')).toEqual(['SENT_TO_COMPANY', 'COMPANY_HOME_MAINTENANCE', 'WAITING_FOR_PART', 'WAITING_CUSTOMER_APPROVAL', 'READY_FOR_PICKUP']);
-    expect(allowedMoves('READY_FOR_PICKUP', 'MANAGER')).toEqual([]);
-    expect(canHandBack('READY_FOR_PICKUP', 'EMPLOYEE')).toBe(false);
+    expect(canHandBack('IN_WORKSHOP_REPAIR', 'EMPLOYEE')).toBe(false);
+  });
+  it('lets staff hand back a job that is ready for pickup, and nothing else final', () => {
+    for (const role of ['EMPLOYEE', 'ACCOUNTANT']) {
+      expect(allowedMoves('READY_FOR_PICKUP', role)).toEqual(['DELIVERED_TO_CUSTOMER']);
+      expect(canHandBack('READY_FOR_PICKUP', role)).toBe(true);
+    }
+    expect(statusPayload(job({ status: 'READY_FOR_PICKUP' }), 'DELIVERED_TO_CUSTOMER', 'EMPLOYEE'))
+      .toEqual({ serviceJobId: 'j1', fromStatus: 'READY_FOR_PICKUP', status: 'DELIVERED_TO_CUSTOMER' });
+    expect(() => statusPayload(job({ status: 'READY_FOR_PICKUP' }), 'PRODUCT_EXCHANGE', 'EMPLOYEE')).toThrow(/not allowed/);
   });
   it('lets an admin move anywhere but cancel (its own action), and hand back', () => {
     const moves = allowedMoves('READY_FOR_PICKUP', 'ADMIN');
@@ -39,7 +47,7 @@ describe('status moves, as the PC allows them', () => {
   });
   it('sends the status the phone saw with each move and refuses a move the user may not make', () => {
     expect(statusPayload(job(), 'INSPECTION_PENDING', 'EMPLOYEE')).toEqual({ serviceJobId: 'j1', fromStatus: 'RECEIVED', status: 'INSPECTION_PENDING' });
-    expect(() => statusPayload(job({ status: 'READY_FOR_PICKUP' }), 'DELIVERED_TO_CUSTOMER', 'EMPLOYEE')).toThrow(/not allowed/);
+    expect(() => statusPayload(job({ status: 'WAITING_FOR_PART' }), 'DELIVERED_TO_CUSTOMER', 'EMPLOYEE')).toThrow(/not allowed/);
     expect(() => cancelPayload(job(), '', 'EMPLOYEE')).toThrow(/administrator/);
     expect(cancelPayload(job(), ' gone ', 'ADMIN')).toEqual({ serviceJobId: 'j1', reason: 'gone' });
     expect(reopenPayload(job({ status: 'CANCELLED' }), 'RECEIVED', '', 'ADMIN')).toEqual({ serviceJobId: 'j1', status: 'RECEIVED' });
