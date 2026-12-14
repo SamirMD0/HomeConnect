@@ -63,4 +63,15 @@ describe('user-scoped relay records', () => {
     expect(upsert.mock.calls[0][0]).toMatchObject({ create: { userId: own }, update: { userId: own } });
     expect(upsert.mock.calls[1][0].update).not.toHaveProperty('userId');
   });
+
+  it('keeps the owner on an expiry delete, even for a voucher it never held', async () => {
+    const upsert = vi.fn();
+    const tx = { $executeRaw: vi.fn(), relayWorker: { findUniqueOrThrow: async () => ({ snapshotId: null, lastPcSeq: '0' }), update: vi.fn() }, relayRecord: { upsert } };
+    const relay = new RelayStore({ $transaction: async (work: any) => work(tx) } as unknown as RelayClient);
+    const expiry = { entity: 'treasury_voucher', id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', branchId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', minRole: null, userId: other, op: 'delete' };
+    const input = recordsInput.parse({ pcSeq: '3', records: [expiry] });
+    await relay.writeRecords(input);
+    expect(upsert.mock.calls[0][0]).toMatchObject({ create: { userId: other, op: 'delete' }, update: { userId: other } });
+  });
 });
+

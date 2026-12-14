@@ -1,6 +1,7 @@
 -- M1 funds box on the phone: boxes, expense categories and vouchers join the sync log.
 -- Balances are not in these records (they are figures), so a box's balance change sends nothing.
 ALTER TABLE sync_worker_state ADD COLUMN user_records_supported BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE sync_worker_state ADD COLUMN voucher_expiry_through TIMESTAMPTZ(6) NULL;
 
 CREATE FUNCTION sync_capture_cash_boxes() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE r cash_boxes%ROWTYPE;

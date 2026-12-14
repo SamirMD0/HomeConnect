@@ -2527,6 +2527,8 @@ model SyncChange {
 model SyncWorkerState {
   /// The relay sends user-scoped records only to their user (M1 funds box).
   userRecordsSupported Boolean @default(false) @map("user_records_supported")
+  /// Vouchers created before this have had their phone copies expired.
+  voucherExpiryThrough DateTime? @map("voucher_expiry_through") @db.Timestamptz(6)
   customerAdvancesSupported Boolean @default(false) @map("customer_advances_supported")
   inventoryCostSupported Boolean @default(false) @map("inventory_cost_supported")
   branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")
