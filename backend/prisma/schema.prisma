@@ -408,6 +408,7 @@ model User {
   expensesReversed Expense[] @relation("ExpenseReversedBy")
   chequesCreated Cheque[]
   chequePhotosAdded ChequePhoto[]
+  serviceJobPhotosAdded ServiceJobPhoto[]
   chequeStatusChanges ChequeStatusChange[]
   currencyExchangesCreated CurrencyExchange[] @relation("ExchangeCreatedBy")
   currencyExchangesReversed CurrencyExchange[] @relation("ExchangeReversedBy")
@@ -1591,6 +1592,12 @@ model ServiceJob {
   manualProductModel String?
   manualProductBrand String?
   manualProductNotes String?  @db.Text
+  /// The device's own serial number, as written on it (M3, any user).
+  serialNumber        String? @db.VarChar(120)
+  /// What the customer left with the device: charger, box, remote... (M3, any user).
+  accessoriesReceived String? @db.Text
+  /// A phone's action id: a repeated create returns this job instead of a second one.
+  idempotencyKey      String? @unique @db.VarChar(128)
 
   requestType       ServiceRequestType
   issueDescription  String             @db.Text
@@ -1635,6 +1642,7 @@ model ServiceJob {
   cancelledReason String?   @db.Text
 
   audits ServiceAudit[]
+  photos ServiceJobPhoto[]
 
   @@index([customerId])
   @@index([productId])
@@ -1645,6 +1653,32 @@ model ServiceJob {
   @@index([requestType])
   @@index([branchId])
   @@map("service_jobs")
+}
+
+enum ServiceJobPhotoStage {
+  INTAKE
+  DELIVERY
+}
+
+/// Photos of a service job (M3): several per stage, stored like cheque photos
+/// (PC disk, or `data` in hosted mode), served only through the authed route.
+model ServiceJobPhoto {
+  id           String               @id @default(uuid()) @db.Uuid
+  serviceJobId String               @db.Uuid
+  serviceJob   ServiceJob           @relation(fields: [serviceJobId], references: [id], onDelete: Restrict)
+  stage        ServiceJobPhotoStage
+  filename     String               @db.VarChar(64)
+  mime         String               @db.VarChar(64)
+  bytes        Int
+  data         Bytes?
+  /// The uploader's key (a phone's action id): a repeated upload returns this photo.
+  clientKey    String?              @unique @db.VarChar(128)
+  createdById  String               @db.Uuid
+  createdBy    User                 @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime             @default(now())
+
+  @@index([serviceJobId, stage])
+  @@map("service_job_photos")
 }
 
 model ServiceAudit {
@@ -2530,6 +2564,8 @@ model SyncWorkerState {
   userRecordsSupported Boolean @default(false) @map("user_records_supported")
   /// Vouchers created before this have had their phone copies expired.
   voucherExpiryThrough DateTime? @map("voucher_expiry_through") @db.Timestamptz(6)
+  /// Service jobs closed before this have had their phone copies expired (M3).
+  serviceJobExpiryThrough DateTime? @map("service_job_expiry_through") @db.Timestamptz(6)
   customerAdvancesSupported Boolean @default(false) @map("customer_advances_supported")
   inventoryCostSupported Boolean @default(false) @map("inventory_cost_supported")
   branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")

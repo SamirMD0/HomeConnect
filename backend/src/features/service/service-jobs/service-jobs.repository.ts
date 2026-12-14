@@ -21,6 +21,10 @@ export class ServiceJobsRepository {
     return (tx ?? prisma).serviceJob.findUnique({ where: { id }, include: serviceJobInclude });
   }
 
+  static findByIdempotencyKey(idempotencyKey: string) {
+    return prisma.serviceJob.findUnique({ where: { idempotencyKey }, include: serviceJobInclude });
+  }
+
   static async nextJobNumber(year: number, tx: Prisma.TransactionClient) {
     const latest = await tx.serviceJob.findFirst({
       where: { jobNumber: { startsWith: `SV-${year}-` } },
@@ -97,6 +101,7 @@ function buildWhere(query: ServiceJobListQueryInput): Prisma.ServiceJobWhereInpu
       { product: { is: { model: { contains: query.search, mode: 'insensitive' } } } },
       { manualProductName: { contains: query.search, mode: 'insensitive' } },
       { manualProductModel: { contains: query.search, mode: 'insensitive' } },
+      { serialNumber: { contains: query.search, mode: 'insensitive' } },
     ] } : {}),
   };
 }

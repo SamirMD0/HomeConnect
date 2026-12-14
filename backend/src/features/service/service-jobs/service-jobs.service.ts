@@ -8,7 +8,7 @@ import {
   ServiceRequestType,
   ServiceRoutingDecision,
 } from '@prisma/client';
-import { NotFoundError, ValidationError } from '../../../lib/errors';
+import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
 import {
   businessDateToPrisma,
   prismaDateToBusinessDate,
@@ -43,6 +43,8 @@ export class ServiceJobsService {
   static async create(input: CreateServiceJobInput, user: ServiceMutationUser, context: RequestContext, scope: BranchScope) {
     writeBranch(scope);
     validateInputDates(input);
+    const repeat = await repeatedCreate(input, user);
+    if (repeat) return repeat;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         return await runFinancialTransaction(async (tx) => {
@@ -69,6 +71,9 @@ export class ServiceJobsService {
         });
       } catch (error) {
         if (isJobNumberCollision(error) && attempt < 2) continue;
+        // Two copies of one create at once: the loser answers with the winner's job.
+        const raced = isIdempotencyCollision(error) ? await repeatedCreate(input, user) : null;
+        if (raced) return raced;
         throw error;
       }
     }
@@ -237,6 +242,8 @@ function createData(input: CreateServiceJobInput, createdById: string, jobNumber
     jobNumber, customerId: input.customerId, productId: input.productId ?? null,
     manualProductName: input.manualProductName ?? null, manualProductModel: input.manualProductModel ?? null,
     manualProductBrand: input.manualProductBrand ?? null, manualProductNotes: input.manualProductNotes ?? null,
+    serialNumber: input.serialNumber ?? null, accessoriesReceived: input.accessoriesReceived ?? null,
+    idempotencyKey: input.idempotencyKey ?? null,
     requestType: input.requestType, issueDescription: input.issueDescription,
     requestedPartName: input.requestedPartName ?? null, routingDecision: input.routingDecision ?? null,
     companyName: input.companyName ?? null, sentToCompanyDate: dateOrDb(input.sentToCompanyDate),
@@ -255,7 +262,7 @@ function createData(input: CreateServiceJobInput, createdById: string, jobNumber
 
 function updateData(input: UpdateServiceJobInput, updatedById: string): Prisma.ServiceJobUncheckedUpdateInput {
   const data: Prisma.ServiceJobUncheckedUpdateInput = { updatedById };
-  const plain = ['customerId','productId','manualProductName','manualProductModel','manualProductBrand','manualProductNotes','requestType','issueDescription','requestedPartName','routingDecision','companyName','warrantyStatus','warrantyNotes','warrantyProvider','priceNotes','notes'] as const;
+  const plain = ['customerId','productId','manualProductName','manualProductModel','manualProductBrand','manualProductNotes','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','warrantyStatus','warrantyNotes','warrantyProvider','priceNotes','notes'] as const;
   for (const field of plain) if (input[field] !== undefined) (data as Record<string, unknown>)[field] = input[field];
   const dates = ['sentToCompanyDate','receivedFromCompanyDate','warrantyExpiresAt','serviceCreatedDate','homeVisitScheduledDate','returnedToCustomerDate'] as const;
   for (const field of dates) if (input[field] !== undefined) (data as Record<string, unknown>)[field] = dateOrDb(input[field]);
@@ -358,7 +365,7 @@ export function serializeServiceJob(job: ServiceJobRecord) {
 
 function serviceJobSnapshot(job: ServiceJobRecord): Prisma.InputJsonObject {
   const serialized = serializeServiceJob(job);
-  const keys = ['jobNumber','customerId','productId','manualProductName','manualProductModel','manualProductBrand','requestType','issueDescription','requestedPartName','routingDecision','companyName','warrantyStatus','estimatedPrice','finalPrice','serviceCreatedDate','status','notes'];
+  const keys = ['jobNumber','customerId','productId','manualProductName','manualProductModel','manualProductBrand','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','warrantyStatus','estimatedPrice','finalPrice','serviceCreatedDate','status','notes'];
   return Object.fromEntries(keys.map((key) => [key, (serialized as Record<string, unknown>)[key] ?? null])) as Prisma.InputJsonObject;
 }
 
@@ -375,4 +382,19 @@ async function loadActor(userId: string, tx: Prisma.TransactionClient) {
 function dateOrDb(value?: string | null) { return value == null ? null : businessDateToPrisma(value); }
 function dateOrNull(value?: Date | null) { return value ? prismaDateToBusinessDate(value) : null; }
 function moneyOrNull(value?: string | null) { return value == null ? null : parseMoney(value); }
+/**
+ * A create sent again with the same idempotency key (a phone action retried after
+ * a lost answer) returns the job it made the first time. The key belongs to its
+ * creator and its customer: anything else reusing it is a conflict.
+ */
+async function repeatedCreate(input: CreateServiceJobInput, user: ServiceMutationUser) {
+  if (!input.idempotencyKey) return null;
+  const existing = await ServiceJobsRepository.findByIdempotencyKey(input.idempotencyKey);
+  if (!existing) return null;
+  if (existing.createdById !== user.userId || existing.customerId !== input.customerId) {
+    throw new AppError('This idempotency key was already used for a different service job', 409, 'IDEMPOTENCY_CONFLICT');
+  }
+  return serializeServiceJob(existing);
+}
+function isIdempotencyCollision(error: unknown) { return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && String(error.meta?.target).includes('idempotencyKey'); }
 function isJobNumberCollision(error: unknown) { return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && String(error.meta?.target).includes('jobNumber'); }

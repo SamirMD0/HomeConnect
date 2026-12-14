@@ -48,6 +48,8 @@ export const SERVICE_JOB_FIELD_POLICY = {
   manualProductModel: false,
   manualProductBrand: false,
   manualProductNotes: false,
+  serialNumber: false,
+  accessoriesReceived: false,
   requestType: true,
   issueDescription: true,
   requestedPartName: false,

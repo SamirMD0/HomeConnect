@@ -10,6 +10,7 @@ import {
 } from '../../features/customer-financial/utils/financial-format';
 import { ServiceJobAuditList } from '../../features/service/components/ServiceJobAuditList';
 import { ServiceJobStatusChip } from '../../features/service/components/ServiceJobStatusChip';
+import { ServiceJobPhotos } from '../../features/service/components/ServiceJobPhotos';
 import {
   useCancelServiceJob,
   useChangeServiceStatus,
@@ -155,7 +156,9 @@ export const ServiceJobDetailsPage: React.FC = () => {
                 ],
                 ['Model', product.model ?? '—'],
                 ['Brand', product.brand ?? '—'],
+                ['Serial number', job.serialNumber ?? '—'],
                 ['Reported problem', job.issueDescription],
+                ['Accessories received', job.accessoriesReceived ?? '—'],
                 ['Requested part', job.requestedPartName ?? '—'],
               ]}
             />
@@ -176,6 +179,9 @@ export const ServiceJobDetailsPage: React.FC = () => {
                 ],
               ]}
             />
+          </DetailSection>
+          <DetailSection title="Photos">
+            <ServiceJobPhotos serviceJobId={job.id} />
           </DetailSection>
           <DetailSection title="Notes">
             <p className="user-text-pre text-sm text-slate-700" dir="auto">
