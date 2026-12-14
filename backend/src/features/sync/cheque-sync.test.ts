@@ -88,6 +88,14 @@ describe('cheque sync migration', () => {
     expect(sql.replace(/--[^\n]*/g, '')).not.toMatch(/\b(?:DROP|RENAME|TRUNCATE|DELETE\s+FROM|UPDATE\s+\w+\s+SET)\b/i);
     expect(sql).toContain('CREATE UNIQUE INDEX "cheque_photos_chequeId_side_key"');
   });
+  it("re-sends a party's open cheques when the customer or supplier is renamed, and only then", () => {
+    for (const table of ['customers', 'suppliers'])
+      expect(sql).toMatch(new RegExp(`AFTER UPDATE OF name ON ${table}\\s+FOR EACH ROW WHEN \\(OLD\\.name IS DISTINCT FROM NEW\\.name\\) EXECUTE FUNCTION sync_capture_cheque_party_rename\\(\\)`));
+    const capture = body('sync_capture_cheque_party_rename');
+    expect(capture.indexOf('pg_advisory_xact_lock_shared(74103, 1)')).toBeLessThan(capture.indexOf('INSERT INTO sync_changes'));
+    expect(capture).toContain(`(CASE WHEN TG_TABLE_NAME = 'customers' THEN c."customerId" ELSE c."supplierId" END) = NEW.id`);
+    expect(capture).toContain("c.status IN ('ON_HAND', 'DEPOSITED', 'ISSUED')");
+  });
 });
 
 describe('owner money view figures', () => {

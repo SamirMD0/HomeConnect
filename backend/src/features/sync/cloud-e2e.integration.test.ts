@@ -937,6 +937,55 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       const after = await pc.cheque.findUniqueOrThrow({ where: { id: cheque.id } });
       expect([after.status, after.bankBoxId]).toEqual(['DEPOSITED', bank.id]);
       expect(JSON.parse((await row(phone, 'cheque', cheque.id)).data)).toMatchObject({ status: 'DEPOSITED', bankBoxId: bank.id });
+
+      // A cheque against the debt: the debt route answers with the debt, so the worker
+      // finds the cheque through the payment it recorded, and the photo still lands.
+      staffPhone.photos.set('debt-front', png('debt-front'));
+      const onDebt = await staffPhone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Cheque on debt',
+        type: 'cheque.receive',
+        payload: {
+          target: 'DEBT',
+          targetId: debtId,
+          customerId,
+          amount: '1.00',
+          currency: 'USD',
+          cheque: { number: 'E2E-002', bankName: 'Cloud bank', partyName: 'Cloud customer', issueDate: date, dueDate },
+        },
+      });
+      const debtPhoto = await staffPhone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Cheque front',
+        type: 'cheque.photo',
+        payload: { chequeActionId: onDebt.id, side: 'front' },
+        photo: { uri: 'debt-front', mime: 'image/png' },
+      });
+      await staffPhone.sync();
+      await cycle();
+      await cycle();
+      await staffPhone.sync();
+      const debtRows = await staffPhone.rows();
+      for (const action of [onDebt, debtPhoto]) {
+        const done = debtRows.find((r: any) => r.id === action.id);
+        expect(done.local_status, JSON.stringify({ type: done.type, result: done.result })).toBe('applied');
+      }
+      const debtCheque = await pc.cheque.findFirstOrThrow({ where: { branchId, number: 'E2E-002' }, include: { photos: true } });
+      expect(JSON.parse(debtRows.find((r: any) => r.id === onDebt.id).result)).toMatchObject({ chequeId: debtCheque.id, paymentId: debtCheque.paymentId });
+      expect(debtCheque.photos.map((p: any) => p.side)).toEqual(['FRONT']);
+
+      // Renaming the customer re-sends their open cheques with the new name.
+      const name = (await pc.customer.findUniqueOrThrow({ where: { id: customerId } })).name;
+      await pc.customer.update({ where: { id: customerId }, data: { name: 'Renamed cheque customer' } });
+      await cycle();
+      await phone.sync();
+      for (const id of [cheque.id, debtCheque.id])
+        expect(JSON.parse((await row(phone, 'cheque', id)).data).customer).toEqual({ id: customerId, name: 'Renamed cheque customer' });
+      await pc.customer.update({ where: { id: customerId }, data: { name } });
+      await cycle();
+      await phone.sync();
     });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(

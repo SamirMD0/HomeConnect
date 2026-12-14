@@ -44,3 +44,20 @@ END;
 $$;
 CREATE TRIGGER sync_changes_cheque_photos AFTER INSERT OR DELETE ON cheque_photos FOR EACH ROW EXECUTE FUNCTION sync_capture_cheque_photos();
 ALTER TABLE cheque_photos ADD CONSTRAINT cheque_photos_size_check CHECK (bytes > 0 AND bytes <= 8388608);
+
+-- A cheque record carries its customer's or supplier's name: renaming the party
+-- re-sends that party's open cheques (closed ones keep the name they closed with).
+CREATE FUNCTION sync_capture_cheque_party_rename() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(74103, 1);
+  INSERT INTO sync_changes (entity, entity_id, branch_id, op)
+    SELECT 'cheque', c.id, c."branchId", 'upsert' FROM cheques c
+    WHERE (CASE WHEN TG_TABLE_NAME = 'customers' THEN c."customerId" ELSE c."supplierId" END) = NEW.id
+      AND c.status IN ('ON_HAND', 'DEPOSITED', 'ISSUED');
+  RETURN NULL;
+END;
+$$;
+CREATE TRIGGER sync_changes_cheque_customer_rename AFTER UPDATE OF name ON customers
+  FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name) EXECUTE FUNCTION sync_capture_cheque_party_rename();
+CREATE TRIGGER sync_changes_cheque_supplier_rename AFTER UPDATE OF name ON suppliers
+  FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name) EXECUTE FUNCTION sync_capture_cheque_party_rename();
