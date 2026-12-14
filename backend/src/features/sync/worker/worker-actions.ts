@@ -41,7 +41,9 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sup
   'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo',
   'cheque.receive', 'cheque.photo', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
   'service_job.create', 'service_job.status', 'service_job.update', 'service_job.cancel', 'service_job.reopen', 'service_job.photo',
-  'warranty.lookup']);
+  'warranty.lookup',
+  'stock_transfer.create', 'stock_transfer.send', 'stock_transfer.receive', 'stock_transfer.cancel',
+  'product.create', 'product.update', 'product.pricing', 'product.image']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -99,14 +101,50 @@ const serviceJobPhoto = z.union([
 /** On-demand warranty read: the PC's warranty decisions on earlier jobs, and the customer's purchases of the product. */
 const warrantyLookup = z.object({ productId: id.optional(), serialNumber: text(120).optional(), customerId: id.optional() }).strict()
   .refine((input) => Boolean(input.productId || input.serialNumber), 'Scan a product or enter a serial number');
-/** Photo follow-ups: the payload field naming the parent action, and the parent's type. */
+// Stock transfers and products (M4). Branch checks, stock levels, states, barcode
+// uniqueness, roles and cost rules stay in the PC's routes; these only shape requests.
+const units = z.number().int().min(0).max(100_000);
+const transferCreate = z.object({ fromBranchId: id, toBranchId: id, notes: z.string().trim().max(2000).optional(),
+  items: z.array(z.object({ productId: id, quantity: units.min(1) }).strict()).min(1).max(100) }).strict();
+/** A follow-up ("create and send") names the create action; a draft the PC has is named by id. */
+const transferSend = z.union([z.object({ transferActionId: id }).strict(), z.object({ transferId: id }).strict()]);
+const transferReceive = z.object({ transferId: id, shortReason: text(1000).optional(),
+  items: z.array(z.object({ lineId: id, receivedQuantity: units, shortQuantity: units }).strict()).min(1).max(100) }).strict();
+/** `fromStatus`: what the phone saw. A draft that was sent since is not cancelled on the draft's terms. */
+const transferCancel = z.object({ transferId: id, fromStatus: z.enum(['DRAFT', 'SENT']), reason: text(1000) }).strict();
+const productFields = {
+  name: text(200), model: text(120), barcode: z.string().trim().min(4).max(64), brand: text(120), categoryId: id,
+  price: money, notes: text(2000),
+};
+const productCreate = z.object({ name: productFields.name, model: productFields.model, barcode: productFields.barcode.optional(),
+  brand: productFields.brand.optional(), categoryId: productFields.categoryId.optional(), price: productFields.price.optional(),
+  priceCurrency: z.enum(['USD', 'LBP']).optional(), notes: productFields.notes.optional(),
+  /** Admins only, as the PC rules: staff products are created untracked. */
+  trackStock: z.boolean().optional() }).strict();
+const productUpdate = z.object({ productId: id, name: productFields.name.optional(), model: productFields.model.optional(),
+  barcode: productFields.barcode.nullable().optional(), brand: productFields.brand.nullable().optional(),
+  categoryId: productFields.categoryId.nullable().optional(), price: productFields.price.nullable().optional(),
+  discount: productFields.price.nullable().optional(), notes: productFields.notes.nullable().optional() }).strict()
+  .refine((input) => Object.keys(input).length > 1, 'Change at least one field');
+const productPricing = z.object({ productId: id, costPrice: money, reason: z.string().trim().min(5).max(1000) }).strict();
+/** A follow-up photo for a product just added, or a new photo for one the PC has. */
+const productImage = z.union([z.object({ productActionId: id }).strict(), z.object({ productId: id }).strict()]);
+/** Follow-ups: the payload field naming the parent action, and the parent's type. */
 const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
   'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
   'cheque.photo': { parentField: 'chequeActionId', parentType: 'cheque.receive', parent: 'cheque', photo: 'cheque', exists: 'CHEQUE_PHOTO_EXISTS' },
   // A photo of a job the PC already has names serviceJobId instead and waits for nothing.
   // The PC answers a repeated X-Photo-Key with the first photo, so there is no "exists" refusal.
   'service_job.photo': { parentField: 'jobActionId', parentType: 'service_job.create', parent: 'service job', photo: 'repair', exists: 'SERVICE_JOB_PHOTO_EXISTS' },
+  // Replacing a product's image twice is harmless, so there is no "exists" refusal either.
+  'product.image': { parentField: 'productActionId', parentType: 'product.create', parent: 'product', photo: 'product', exists: 'PRODUCT_IMAGE_EXISTS' },
+  // Not a photo: "Send now" on a new transfer waits for its create the same way.
+  'stock_transfer.send': { parentField: 'transferActionId', parentType: 'stock_transfer.create', parent: 'transfer', photo: '', exists: '' },
 };
+const followUpMissing = (followUp: { parent: string; photo: string }) => followUp.photo
+  ? `The ${followUp.parent} for this ${followUp.photo} photo never reached the shop PC.` : `The ${followUp.parent} to send never reached the shop PC.`;
+const followUpRefused = (followUp: { parent: string; photo: string }) => followUp.photo
+  ? `The shop PC refused the ${followUp.parent}, so its ${followUp.photo} photo was not attached.` : `The shop PC refused the ${followUp.parent}, so it was not sent.`;
 const isFollowUp = (type: string) => type in FOLLOW_UPS;
 /** Claims a follow-up may wait for its parent before it is refused (about 20 relay leases). */
 /**
@@ -123,7 +161,7 @@ const waitedMs = (action: ClaimedAction) => {
 };
 
 type PcRequest = {
-  path: string; body: unknown; method?: 'POST' | 'PATCH' | 'DELETE';
+  path: string; body: unknown; method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   /** The action's photo is the body: a new bill page (upload) or a retaken one (replace). */
   bill?: { billGroupId?: string; upload: boolean };
   /** After a purchase from a bill: attach that bill to the new purchase. */
@@ -132,6 +170,9 @@ type PcRequest = {
   photoKey?: boolean;
   /** A job status move: read the job first (see serviceJobPrecheck). */
   job?: { id: string; target: ServiceJobStatus; from?: ServiceJobStatus };
+  /** A transfer move: read the transfer first (see transferPrecheck). */
+  transfer?: { id: string; move: 'send' | 'receive' | 'cancel'; from?: 'DRAFT' | 'SENT';
+    lines?: { lineId: string; receivedQuantity: number; shortQuantity: number }[] };
 };
 /** Money moves that carry the day the staff recorded them, not the day the PC applies them. */
 const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create', 'cheque.receive', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
@@ -234,6 +275,41 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       const photo = serviceJobPhoto.parse(action.payload);
       const jobId = 'serviceJobId' in photo ? photo.serviceJobId : id.parse(parentResult?.id);
       return { path: `/service-jobs/${jobId}/photos?stage=${photo.stage}`, bill: { upload: false }, body: undefined, photoKey: true };
+    }
+    case 'stock_transfer.create': {
+      // The PC accepts it only when the action's branch (X-Branch-Scope) is the source branch.
+      return { path: '/inventory/transfers', body: { ...transferCreate.parse(action.payload), idempotencyKey: action.id } };
+    }
+    case 'stock_transfer.send': {
+      const send = transferSend.parse(action.payload);
+      const transferId = 'transferId' in send ? send.transferId : id.parse(parentResult?.id);
+      return { path: `/inventory/transfers/${transferId}/send`, body: {}, transfer: { id: transferId, move: 'send' } };
+    }
+    case 'stock_transfer.receive': {
+      const { transferId, ...receipt } = transferReceive.parse(action.payload);
+      return { path: `/inventory/transfers/${transferId}/receive`, body: receipt, transfer: { id: transferId, move: 'receive', lines: receipt.items } };
+    }
+    case 'stock_transfer.cancel': {
+      const cancel = transferCancel.parse(action.payload);
+      return { path: `/inventory/transfers/${cancel.transferId}/cancel`, body: { reason: cancel.reason },
+        transfer: { id: cancel.transferId, move: 'cancel', from: cancel.fromStatus } };
+    }
+    case 'product.create': {
+      // The action id is the PC's repeat key: a resend returns the same product.
+      return { path: '/products', body: { ...productCreate.parse(action.payload), idempotencyKey: action.id } };
+    }
+    case 'product.update': {
+      const { productId, ...fields } = productUpdate.parse(action.payload);
+      return { path: `/products/${productId}`, method: 'PATCH', body: fields };
+    }
+    case 'product.pricing': {
+      const { productId, ...pricing } = productPricing.parse(action.payload);
+      return { path: `/products/${productId}/pricing`, method: 'PATCH', body: pricing };
+    }
+    case 'product.image': {
+      const photo = productImage.parse(action.payload);
+      const productId = 'productId' in photo ? photo.productId : id.parse(parentResult?.id);
+      return { path: `/products/${productId}/image`, method: 'PUT', bill: { upload: false }, body: undefined };
     }
   }
   const payload = object.parse(action.payload);
@@ -362,10 +438,10 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
       // The parent has not been applied yet (not sent, waiting or failing for now):
       // leave the photo for a later claim.
       if (waitedMs(action) < PARENT_WAIT_MS) return;
-      await remember({ status: 'refused', result: { code: 'PARENT_NOT_APPLIED', message: `The ${followUp.parent} for this ${followUp.photo} photo never reached the shop PC.` } }); return;
+      await remember({ status: 'refused', result: { code: 'PARENT_NOT_APPLIED', message: followUpMissing(followUp) } }); return;
     }
     if (previous && (previous.type !== followUp.parentType || previous.status !== 'applied')) {
-      await remember({ status: 'refused', result: { code: 'PARENT_REFUSED', message: `The shop PC refused the ${followUp.parent}, so its ${followUp.photo} photo was not attached.` } }); return;
+      await remember({ status: 'refused', result: { code: 'PARENT_REFUSED', message: followUpRefused(followUp) } }); return;
     }
     parentResult = previous?.result as Record<string, unknown> | undefined;
   }
@@ -378,6 +454,18 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
   try { request = actionRequest(action, parentResult, businessDate); }
   catch {
     await remember({ status: 'refused', result: { code: 'VALIDATION_ERROR', message: 'The queued action has invalid fields or is missing its target.' } }); return;
+  }
+  if (request.transfer) {
+    let check: { done?: Record<string, unknown>; refuse?: { code: string; message: string } };
+    try { check = await transferPrecheck(request, (path) => pcRead(path, action.branchId, user, deadline, deps.fetch)); }
+    catch (error) {
+      if (error instanceof CycleExpired) throw error;
+      if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
+      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      return;
+    }
+    if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
+    if (check.done) { await remember({ status: 'applied', result: check.done as Prisma.InputJsonObject }); return; }
   }
   if (request.job) {
     // A job move: the PC's current status decides the date it needs, and tells a
@@ -405,7 +493,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     // Relay errors leave the lease retryable, including errors retrieving a photo.
     const blob = await relay.request(`/outbox/${action.id}/blob`, undefined, true);
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(blob.mime) || blob.bytes.byteLength > 2 * 1024 * 1024) {
-      await remember({ status: 'refused', result: { code: 'INVALID_PHOTO', message: `The ${followUp?.photo ?? 'bill'} photo format or size is invalid.` } }); return;
+      await remember({ status: 'refused', result: { code: 'INVALID_PHOTO', message: `The ${followUp?.photo || 'bill'} photo format or size is invalid.` } }); return;
     }
     headers['Content-Type'] = blob.mime;
     if (request.bill.upload) headers['X-Receipt-Id'] = action.id;
@@ -515,6 +603,29 @@ export async function serviceJobPrecheck(request: PcRequest, day: string, read: 
     if (field) (request.body as Record<string, unknown>)[field] = day;
   }
   return {};
+}
+
+type PcTransfer = { id: string; number: string; status: 'DRAFT' | 'SENT' | 'RECEIVED' | 'CANCELLED';
+  items: { id: string; receivedQuantity: number | null; shortQuantity: number | null }[] };
+const TRANSFER_WORDS = { DRAFT: 'still a draft', SENT: 'already sent', RECEIVED: 'already received', CANCELLED: 'cancelled' } as const;
+/**
+ * Before a transfer move: read it as the user. Already where the move would put it
+ * (a repeat after a lost answer): done. Moved on since the phone saw it: refused,
+ * so nothing moves twice. Stock, access and admin rules stay in the PC's routes.
+ */
+export async function transferPrecheck(request: PcRequest, read: (path: string) => Promise<any>):
+  Promise<{ done?: Record<string, unknown>; refuse?: { code: string; message: string } }> {
+  const move = request.transfer!;
+  const current = await read(`/inventory/transfers/${encodeURIComponent(move.id)}`) as PcTransfer;
+  const done = { done: { id: current.id, number: current.number, status: current.status, alreadyDone: true } };
+  const stale = { refuse: { code: 'TRANSFER_STATUS_CHANGED', message: `Transfer ${current.number} is ${TRANSFER_WORDS[current.status]} on the shop PC. Check it and try again.` } };
+  if (move.move === 'send') return current.status === 'DRAFT' ? {} : current.status === 'SENT' || current.status === 'RECEIVED' ? done : stale;
+  if (move.move === 'cancel') return current.status === 'CANCELLED' ? done : current.status === move.from ? {} : stale;
+  if (current.status === 'SENT') return {};
+  // Received already: the same counts are a repeat, different ones are a second, stale receipt.
+  const same = current.status === 'RECEIVED' && move.lines!.length === current.items.length && move.lines!.every((line) =>
+    current.items.some((item) => item.id === line.lineId && item.receivedQuantity === line.receivedQuantity && item.shortQuantity === line.shortQuantity));
+  return same ? done : stale;
 }
 
 type WarrantyJob = { id: string; jobNumber: string; status: string; serialNumber?: string | null; warrantyStatus: string; warrantyProvider: string | null;
