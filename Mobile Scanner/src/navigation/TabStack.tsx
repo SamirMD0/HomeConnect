@@ -15,6 +15,9 @@ const titles: Record<string, string> = {
   handover: 'Hand over',
   expense: 'New expense',
   'handovers-waiting': 'Handovers waiting',
+  cheque: 'Take a cheque',
+  cheques: 'Cheques',
+  owner: 'Owner view',
 };
 export function TabStack() {
   const colors = useColors();

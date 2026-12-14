@@ -49,6 +49,7 @@ import {
 } from '../kit';
 import { buildAttention, overdueShare, plural, type AttentionKey } from './home-model';
 import { MyCashTile } from '../funds/MyCashScreen';
+import { OwnerTile } from '../cheques/OwnerViewScreen';
 
 const attentionIcon: Record<AttentionKey, Attention['icon']> = {
   late: AlertTriangle,
@@ -222,6 +223,7 @@ export function HomeScreen() {
       ) : null}
 
       {cloud ? <MyCashTile hidden={hidden} hide={hiddenDashboardValue} /> : null}
+      {cloud ? <OwnerTile /> : null}
 
       <View className="gap-2.5">
         <SectionHeader title="Needs attention" />
