@@ -33,9 +33,9 @@ describe('relay isolation and additive schema', () => {
         if (dependency.startsWith('.')) {
           if (dependency === '.prisma/relay-client') continue;
           const resolved = path.resolve(root, path.dirname(file), dependency);
-          const pureStockProjection = path.resolve(root, '../../shared/branch-stock-projection');
-          expect(resolved === pureStockProjection || resolved.startsWith(relay + path.sep)).toBe(true);
-          if (resolved === pureStockProjection) {
+          const pureShared = ['branch-stock-projection', 'user-scoped-records'].map(name => path.resolve(root, '../../shared', name));
+          expect(pureShared.includes(resolved) || resolved.startsWith(relay + path.sep)).toBe(true);
+          if (pureShared.includes(resolved)) {
             const shared = fs.readFileSync(resolved + '.ts', 'utf8');
             expect(imports(shared)).toEqual([]);
             expect(shared).not.toMatch(/\b(?:process|fetch|XMLHttpRequest|require)\b/);
