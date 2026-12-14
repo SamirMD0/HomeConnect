@@ -113,7 +113,8 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
     };
     const row = async (device: any, entity: string, id: string) =>
       (await device.db.query('SELECT data FROM records WHERE entity=? AND id=?', [entity, id]))[0];
-    async function expectCopyMatchesPc(device: any) {
+    // A phone holds only shared records and its own user's records (vouchers, my cash).
+    async function expectCopyMatchesPc(device: any, owner = userId) {
       const { sourcePage, snapshotEntities } = await import('./worker/worker-source.js');
       const cutoff = new Date(date + 'T00:00:00Z');
       cutoff.setUTCDate(cutoff.getUTCDate() - 90);
@@ -127,7 +128,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
             branchIds: [branchId],
           });
           for (const record of page.records)
-            if (record.op === 'upsert')
+            if (record.op === 'upsert' && (record.userId == null || record.userId === owner))
               expected.push({
                 entity: record.entity,
                 id: record.id,
@@ -149,7 +150,11 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect(
         actual.filter((row: any) => snapshotEntities.includes(row.entity)).sort(compare)
       ).toEqual(expected.sort(compare));
-      const relayed = (await relayDb.relayRecord.findMany({ where: { op: 'upsert' } })).map(
+      const relayed = (
+        await relayDb.relayRecord.findMany({
+          where: { op: 'upsert', OR: [{ userId: null }, { userId: owner }] },
+        })
+      ).map(
         (row: any) => ({
           entity: row.entity,
           id: row.entityId,
@@ -623,6 +628,214 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect((await relayDb.relayOutbox.findUnique({ where: { id: report.id } })).result).toEqual(
         journal.result
       );
+    });
+    scenario('4b funds box: handover, admin confirm, expense with receipt photo', async () => {
+      const { TreasuryService } = await import('../treasury/treasury.service.js'),
+        { runFinancialTransaction } = await import('../financial/infrastructure/transaction.js');
+      const fund = (user: string, amount: string) =>
+        runFinancialTransaction((tx: any) =>
+          TreasuryService.receive(tx, {
+            branchId,
+            userId: user,
+            businessDate: date,
+            amount,
+            currency: 'USD',
+            exchangeRate: '1',
+            method: 'CASH',
+            sourceType: 'E2E_FUNDING',
+            sourceId: randomUUID(),
+          })
+        );
+      const staffCustody = (await fund(staffId, '100')).toBoxId!,
+        adminCustody = (await fund(userId, '50')).toBoxId!;
+      const shopCash = await pc.cashBox.create({
+        data: { branchId, name: 'Shop cash USD', kind: 'BRANCH_CASH', currency: 'USD' },
+      });
+      const category = await pc.expenseCategory.create({
+        data: { nameEn: 'E2E fuel', nameAr: 'E2E fuel', kind: 'EXPENSE' },
+      });
+      // Figures refresh at most every 15 minutes; start a fresh run so this scenario sees them now.
+      await pc.syncWorkerState.update({ where: { id: 1 }, data: { figureSnapshots: {} } });
+      await cycle();
+      await staffPhone.sync();
+      await phone.sync();
+      expect(await row(staffPhone, 'treasury_box', shopCash.id)).toBeDefined();
+      expect(await row(staffPhone, 'expense_category', category.id)).toBeDefined();
+      const staffCash = await staffPhone.db.query(
+        "SELECT data FROM records WHERE entity='my_cash'"
+      );
+      expect(staffCash).toHaveLength(1);
+      const staffBoxes = JSON.parse(staffCash[0].data).response.boxes;
+      expect(staffBoxes.map((box: any) => [box.id, box.balance])).toEqual([
+        [staffCustody, expect.stringMatching(/^100(\.0+)?$/)],
+      ]);
+      expect(JSON.parse(staffCash[0].data).response.canRecordExpense).toBe(false);
+      expect(
+        await staffPhone.db.query("SELECT id FROM records WHERE entity='treasury_summary'")
+      ).toEqual([]);
+      expect(
+        await phone.db.query("SELECT id FROM records WHERE entity='treasury_summary'")
+      ).toHaveLength(1);
+
+      // Staff hands 60 USD over to the shop cash box; it waits for an admin.
+      const handover = await staffPhone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Hand over',
+        type: 'treasury_handover.create',
+        payload: { fromBoxId: staffCustody, toBoxId: shopCash.id, amount: '60.00', reason: 'End of day' },
+      });
+      await staffPhone.sync();
+      // One tick applies the action; the next pushes the voucher it created.
+      await cycle();
+      await cycle();
+      await staffPhone.sync();
+      await phone.sync();
+      const sent = (await staffPhone.rows()).find((r: any) => r.id === handover.id);
+      expect(sent.local_status, sent.result).toBe('applied');
+      const voucher = await pc.treasuryVoucher.findFirstOrThrow({
+        where: { sourceType: 'BOX_TRANSFER', sourceId: handover.id },
+      });
+      expect([voucher.status, voucher.createdById, voucher.amount.toFixed(2)]).toEqual([
+        'PENDING',
+        staffId,
+        '60.00',
+      ]);
+      expect(JSON.parse((await row(staffPhone, 'treasury_voucher', voucher.id)).data).status).toBe(
+        'PENDING'
+      );
+      // The admin sees it waiting, but never receives the staff member's voucher itself.
+      expect(await row(phone, 'treasury_voucher', voucher.id)).toBeUndefined();
+      expect(
+        (
+          await relayDb.relayRecord.findUniqueOrThrow({
+            where: { entity_entityId: { entity: 'treasury_voucher', entityId: voucher.id } },
+          })
+        ).userId
+      ).toBe(staffId);
+
+      const confirm = await phone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Confirm handover',
+        type: 'treasury_handover.confirm',
+        payload: { voucherId: voucher.id },
+      });
+      await phone.sync();
+      await cycle();
+      await cycle();
+      await phone.sync();
+      await staffPhone.sync();
+      const decided = (await phone.rows()).find((r: any) => r.id === confirm.id);
+      expect(decided.local_status, decided.result).toBe('applied');
+      expect((await pc.treasuryVoucher.findUniqueOrThrow({ where: { id: voucher.id } })).status).toBe(
+        'POSTED'
+      );
+      expect(JSON.parse((await row(staffPhone, 'treasury_voucher', voucher.id)).data).status).toBe(
+        'POSTED'
+      );
+      expect(
+        (await pc.cashBox.findUniqueOrThrow({ where: { id: shopCash.id } })).balance.toFixed(2)
+      ).toBe('60.00');
+
+      // The admin records an expense from their own custody, with a receipt photo as a follow-up.
+      const custodyBefore = (await pc.cashBox.findUniqueOrThrow({ where: { id: adminCustody } }))
+        .balance;
+      phone.photos.set(
+        'receipt',
+        new Uint8Array(
+          Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+            'base64'
+          )
+        )
+      );
+      const expense = await phone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Expense',
+        type: 'expense.create',
+        payload: {
+          categoryId: category.id,
+          boxId: adminCustody,
+          amount: '12.50',
+          currency: 'USD',
+          note: 'Generator fuel',
+        },
+      });
+      const photo = await phone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Expense receipt',
+        type: 'expense.photo',
+        payload: { expenseActionId: expense.id },
+        photo: { uri: 'receipt', mime: 'image/png' },
+      });
+      await phone.sync();
+      await cycle();
+      await cycle();
+      await phone.sync();
+      const rows = await phone.rows();
+      for (const action of [expense, photo]) {
+        const done = rows.find((r: any) => r.id === action.id);
+        const applied = await pc.syncAppliedAction.findUnique({ where: { actionId: action.id } });
+        expect(done.local_status, JSON.stringify({ type: done.type, result: done.result, applied, relay: await relayDb.relayOutbox.findUnique({ where: { id: action.id }, select: { status: true, attempts: true, claimedAt: true } }) })).toBe('applied');
+      }
+      const recorded = await pc.expense.findUniqueOrThrow({ where: { requestId: expense.id } });
+      expect(recorded.amount.toFixed(2)).toBe('12.50');
+      expect(JSON.parse(rows.find((r: any) => r.id === expense.id).result).id).toBe(recorded.id);
+      expect(
+        (await pc.cashBox.findUniqueOrThrow({ where: { id: adminCustody } })).balance.toFixed(2)
+      ).toBe(custodyBefore.minus('12.50').toFixed(2));
+      expect(
+        Buffer.from(
+          (await pc.expensePhoto.findUniqueOrThrow({ where: { expenseId: recorded.id } })).data!
+        )
+      ).toEqual(Buffer.from(phone.photos.get('receipt')));
+
+      // Nothing of the admin's own reached the staff phone.
+      const adminVouchers = (
+        await pc.treasuryVoucher.findMany({ where: { createdById: userId }, select: { id: true } })
+      ).map((v: { id: string }) => v.id);
+      expect(adminVouchers.length).toBeGreaterThan(0);
+      expect(
+        staffWire.filter(
+          (record) =>
+            (record.entity === 'treasury_voucher' && adminVouchers.includes(record.id)) ||
+            (record.entity === 'treasury_summary' && record.op === 'upsert')
+        )
+      ).toEqual([]);
+      expect(
+        await staffPhone.db.query(
+          `SELECT id FROM records WHERE entity='treasury_voucher' AND id IN (${adminVouchers
+            .map(() => '?')
+            .join(',')})`,
+          adminVouchers
+        )
+      ).toEqual([]);
+      // Each phone's funds box copy equals the PC's, limited to its own user's vouchers.
+      const { sourcePage } = await import('./worker/worker-source.js');
+      for (const [device, owner, admin] of [
+        [phone, userId, true],
+        [staffPhone, staffId, false],
+      ] as const)
+        for (const entity of ['treasury_box', 'expense_category', 'treasury_voucher']) {
+          const page = await sourcePage(entity, '', '', { mode: 'all', branchIds: [branchId] });
+          const expected = page.records
+            .filter(
+              (record: any) =>
+                record.op === 'upsert' &&
+                (record.userId == null || record.userId === owner) &&
+                (admin || record.minRole !== 'ADMIN')
+            )
+            .map((record: any) => ({ id: record.id, data: JSON.parse(JSON.stringify(record.data)) }))
+            .sort((a: any, b: any) => a.id.localeCompare(b.id));
+          const actual = (await device.db.query('SELECT id,data FROM records WHERE entity=?', [entity]))
+            .map((r: any) => ({ id: r.id, data: JSON.parse(r.data) }))
+            .sort((a: any, b: any) => a.id.localeCompare(b.id));
+          expect(actual, entity).toEqual(expected);
+          if (entity === 'treasury_voucher') expect(actual.length).toBeGreaterThan(0);
+        }
     });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(
