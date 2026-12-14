@@ -987,7 +987,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       await cycle();
       await phone.sync();
     });
-    scenario('4d repairs: staff take a job in with two photos, move it, take the cash; the admin hands it back', async () => {
+    scenario('4d repairs: the same staff take a job in with two photos, move it, hand it back with the cash; the admin sees it closed', async () => {
       const png = (fill: string) =>
         new Uint8Array(Buffer.concat([
           Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
@@ -1040,18 +1040,12 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
           id: job.id, status: 'RECEIVED', serialNumber: 'E2E-SN-1', photos: { intake: 2, delivery: 0 }, customer: { id: customerId },
         });
 
-      // Staff move it to ready for pickup; their hand-back is refused with the PC's own message (admins only on the PC).
+      // Staff move it to ready for pickup.
       const ready = await staffPhone.queue({
         branchId, submissionKey: randomUUID(), summary: 'Ready', type: 'service_job.status',
         payload: { serviceJobId: job.id, fromStatus: 'RECEIVED', status: 'READY_FOR_PICKUP' },
       });
       expectApplied(await settle(staffPhone, [ready]));
-      const staffHandBack = await staffPhone.queue({
-        branchId, submissionKey: randomUUID(), summary: 'Hand back', type: 'service_job.status',
-        payload: { serviceJobId: job.id, fromStatus: 'READY_FOR_PICKUP', status: 'DELIVERED_TO_CUSTOMER' },
-      });
-      const [refused] = await settle(staffPhone, [staffHandBack]);
-      expect(refused.local_status).toBe('refused');
       expect((await pc.serviceJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('READY_FOR_PICKUP');
 
       // The same staff take 10 USD cash from the customer: it lands in their own custody box.
@@ -1073,19 +1067,30 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect(JSON.parse((await row(phone, 'service_job', job.id)).data).customer.name).toBe('Renamed repair customer');
       await pc.customer.update({ where: { id: customerId }, data: { name } });
 
-      // The admin hands it back; the job closes, dated today, and both phones see it closed.
-      const handBack = await phone.queue({
+      // The same staff hand it back with a handed-back photo; the job closes, dated today.
+      staffPhone.photos.set('delivery-1', png('delivery-1'));
+      const handBack = await staffPhone.queue({
         branchId, submissionKey: randomUUID(), summary: 'Hand back', type: 'service_job.status',
         payload: { serviceJobId: job.id, fromStatus: 'READY_FOR_PICKUP', status: 'DELIVERED_TO_CUSTOMER' },
       });
-      expectApplied(await settle(phone, [handBack]));
+      const deliveryPhoto = await staffPhone.queue({
+        branchId, submissionKey: randomUUID(), summary: 'Repair photo', type: 'service_job.photo',
+        payload: { serviceJobId: job.id, stage: 'delivery' }, photo: { uri: 'delivery-1', mime: 'image/png' },
+      });
+      expectApplied(await settle(staffPhone, [handBack, deliveryPhoto]));
+      const audit = await pc.serviceAudit.findFirstOrThrow({ where: { serviceJobId: job.id, action: 'CHANGE_STATUS' }, orderBy: { changedAt: 'desc' } });
+      expect([audit.changedById, audit.afterValues]).toEqual([staffId, { status: 'DELIVERED_TO_CUSTOMER' }]);
       const closed = await pc.serviceJob.findUniqueOrThrow({ where: { id: job.id } });
       expect([closed.status, closed.returnedToCustomerDate?.toISOString().slice(0, 10)]).toEqual(['DELIVERED_TO_CUSTOMER', date]);
       await cycle();
       await phone.sync();
       await staffPhone.sync();
+      // The admin only sees it closed, with both stages of photos.
       for (const device of [phone, staffPhone])
-        expect(JSON.parse((await row(device, 'service_job', job.id)).data)).toMatchObject({ status: 'DELIVERED_TO_CUSTOMER', closedAt: expect.any(String) });
+        expect(JSON.parse((await row(device, 'service_job', job.id)).data)).toMatchObject({
+          status: 'DELIVERED_TO_CUSTOMER', closedAt: expect.any(String), photos: { intake: 2, delivery: 1 },
+          lastChange: { status: 'DELIVERED_TO_CUSTOMER', byName: 'Cloud staff' },
+        });
     });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(
