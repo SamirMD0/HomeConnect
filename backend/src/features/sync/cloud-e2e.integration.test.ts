@@ -837,6 +837,107 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
           if (entity === 'treasury_voucher') expect(actual.length).toBeGreaterThan(0);
         }
     });
+    scenario('4c cheques: staff take one with two photos, the admin sees it due and deposits it', async () => {
+      const bank = await pc.cashBox.create({
+        data: { branchId, name: 'E2E bank USD', kind: 'BANK', currency: 'USD' },
+      });
+      const due = new Date(date + 'T00:00:00Z');
+      due.setUTCDate(due.getUTCDate() + 3);
+      const dueDate = due.toISOString().slice(0, 10);
+      const png = (fill: string) =>
+        new Uint8Array(Buffer.concat([
+          Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
+          Buffer.from(fill),
+        ]));
+      staffPhone.photos.set('front', png('front'));
+      staffPhone.photos.set('back', png('back'));
+      // Staff take a 75 USD cheque as the customer's credit, front and back photos as follow-ups.
+      const taken = await staffPhone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Cheque',
+        type: 'cheque.receive',
+        payload: {
+          target: 'ADVANCE',
+          customerId,
+          amount: '75.00',
+          currency: 'USD',
+          cheque: { number: 'E2E-001', bankName: 'Cloud bank', partyName: 'Cloud customer', issueDate: date, dueDate },
+        },
+      });
+      const photos = [];
+      for (const side of ['front', 'back'])
+        photos.push(
+          await staffPhone.queue({
+            branchId,
+            submissionKey: randomUUID(),
+            summary: `Cheque ${side}`,
+            type: 'cheque.photo',
+            payload: { chequeActionId: taken.id, side },
+            photo: { uri: side, mime: 'image/png' },
+          })
+        );
+      await staffPhone.sync();
+      await cycle();
+      await cycle();
+      // Figures refresh every 15 minutes; start a fresh run so the owner figures include the new cheque.
+      await pc.syncWorkerState.update({ where: { id: 1 }, data: { figureSnapshots: {} } });
+      await cycle();
+      await staffPhone.sync();
+      await phone.sync();
+      const staffRows = await staffPhone.rows();
+      for (const action of [taken, ...photos]) {
+        const done = staffRows.find((r: any) => r.id === action.id);
+        expect(done.local_status, JSON.stringify({ type: done.type, result: done.result })).toBe('applied');
+      }
+      const cheque = await pc.cheque.findFirstOrThrow({
+        where: { branchId, number: 'E2E-001' },
+        include: { photos: true },
+      });
+      expect([cheque.status, cheque.amount.toFixed(2), cheque.createdById]).toEqual(['ON_HAND', '75.00', staffId]);
+      expect(JSON.parse(staffRows.find((r: any) => r.id === taken.id).result)).toMatchObject({ chequeId: cheque.id });
+      expect(
+        cheque.photos
+          .map((photo: any) => [photo.side, Buffer.from(photo.data!).equals(Buffer.from(staffPhone.photos.get(photo.side.toLowerCase())))])
+          .sort()
+      ).toEqual([['BACK', true], ['FRONT', true]]);
+
+      // The admin's phone holds the cheque and sees it due this week; staff phones never get it.
+      const held = JSON.parse((await row(phone, 'cheque', cheque.id)).data);
+      expect(held).toMatchObject({ id: cheque.id, status: 'ON_HAND', dueDate, amount: '75.00', photos: { front: true, back: true } });
+      expect(await row(staffPhone, 'cheque', cheque.id)).toBeUndefined();
+      const summary = JSON.parse(
+        (await phone.db.query("SELECT data FROM records WHERE entity='treasury_summary'"))[0].data
+      ).response;
+      expect(summary.chequesDueWeek.map((c: any) => c.id)).toContain(cheque.id);
+      expect(await phone.db.query("SELECT id FROM records WHERE entity='owner_today'")).toHaveLength(1);
+      expect(
+        await staffPhone.db.query(
+          "SELECT id FROM records WHERE entity IN ('cheque','treasury_summary','owner_today')"
+        )
+      ).toEqual([]);
+      expect(
+        staffWire.filter((record) => ['cheque', 'owner_today'].includes(record.entity) && record.op === 'upsert')
+      ).toEqual([]);
+
+      // The admin deposits it into the bank box.
+      const deposit = await phone.queue({
+        branchId,
+        submissionKey: randomUUID(),
+        summary: 'Deposit cheque',
+        type: 'cheque.deposit',
+        payload: { chequeId: cheque.id, bankBoxId: bank.id },
+      });
+      await phone.sync();
+      await cycle();
+      await cycle();
+      await phone.sync();
+      const deposited = (await phone.rows()).find((r: any) => r.id === deposit.id);
+      expect(deposited.local_status, deposited.result).toBe('applied');
+      const after = await pc.cheque.findUniqueOrThrow({ where: { id: cheque.id } });
+      expect([after.status, after.bankBoxId]).toEqual(['DEPOSITED', bank.id]);
+      expect(JSON.parse((await row(phone, 'cheque', cheque.id)).data)).toMatchObject({ status: 'DEPOSITED', bankBoxId: bank.id });
+    });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(
         staffWire.filter(
