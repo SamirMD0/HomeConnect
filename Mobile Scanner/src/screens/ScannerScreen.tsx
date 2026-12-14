@@ -26,6 +26,8 @@ interface ScannerScreenProps {
   onAddToOrder?: (id: string) => void;
   /** A screen that opened the scanner to pick a product (repairs, warranty). */
   onUseProduct?: { label: string; use: (product: ScannerProduct) => void };
+  /** Offered for a code the shop does not know yet. */
+  onAddProduct?: (barcode: string) => void;
   onSessionInvalid: () => Promise<void>;
 }
 
@@ -51,6 +53,7 @@ export function ScannerScreen({
   onProductDetail,
   onAddToOrder,
   onUseProduct,
+  onAddProduct,
 }: ScannerScreenProps) {
   const client = useMemo(() => clientFrom(connection, token), [connection, token]);
   const [permission, requestPermission] = useCameraPermissions();
@@ -263,6 +266,9 @@ export function ScannerScreen({
       {result && (
         <View style={styles.resultSection}>
           <ProductResult result={result} />
+          {result.status === 'NOT_FOUND' && onAddProduct && !onUseProduct && (
+            <AppButton label="Add product" onPress={() => onAddProduct(result.normalizedCode ?? '')} />
+          )}
           {result.product && onUseProduct && (
             <AppButton label={onUseProduct.label} onPress={() => onUseProduct.use(result.product!)} />
           )}

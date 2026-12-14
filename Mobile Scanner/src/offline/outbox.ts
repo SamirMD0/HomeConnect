@@ -30,7 +30,15 @@ export type ActionType =
   | 'service_job.cancel'
   | 'service_job.reopen'
   | 'service_job.photo'
-  | 'warranty.lookup';
+  | 'warranty.lookup'
+  | 'stock_transfer.create'
+  | 'stock_transfer.send'
+  | 'stock_transfer.receive'
+  | 'stock_transfer.cancel'
+  | 'product.create'
+  | 'product.update'
+  | 'product.pricing'
+  | 'product.image';
 export type ActionStatus =
   'queued' | 'sent' | 'awaiting_photo' | 'pending' | 'claimed' | 'applied' | 'refused' | 'failed';
 export interface OutboxRow {
@@ -138,6 +146,8 @@ export async function saveAction(
       throw new Error('A cheque photo is required.');
     if (input.type === 'service_job.photo' && !input.photo)
       throw new Error('A repair photo is required.');
+    if (input.type === 'product.image' && !input.photo)
+      throw new Error('A product photo is required.');
     const photo = input.photo ? options.files?await files.copy(input.photo.uri,id,input.photo.mime):await copyEncryptedPhoto(tx,input.photo.uri,id) : null;
     const now = (options.now ?? (() => new Date()))().toISOString();
     const payload = { ...input.payload };

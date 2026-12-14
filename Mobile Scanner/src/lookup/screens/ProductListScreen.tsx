@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FlatList, Image, RefreshControl, View, useWindowDimensions } from 'react-native';
-import { BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, ScanLine, Tag } from 'lucide-react-native';
+import { ArrowLeftRight, BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, PackagePlus, ScanLine, Tag } from 'lucide-react-native';
 import type { ProductRead } from '@shared/lookup-contracts';
 import { countProducts, getBrands, getCategories, listProducts, type ProductSort } from '../../api/catalog-api';
 import { reportName } from '../../reports/reports-hub';
@@ -90,6 +90,13 @@ export function ProductListScreen() {
   };
 
   const menuActions: QuickAction[] = [
+    // Transfers and new products reach the shop through the cloud pairing.
+    ...(cloud
+      ? [
+          { label: 'Transfers', icon: ArrowLeftRight, onPress: () => router.push('/(tabs)/stock/transfers') },
+          { label: 'Add product', icon: PackagePlus, onPress: () => router.push('/(tabs)/stock/product-new') },
+        ]
+      : []),
     { label: 'Price check', icon: Tag, onPress: () => router.push('/(tabs)/stock/price-check') },
     { label: 'Receive goods', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') },
     // Counting corrects totals, which the PC allows administrators only.

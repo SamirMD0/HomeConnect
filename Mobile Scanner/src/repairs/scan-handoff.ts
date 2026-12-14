@@ -2,11 +2,11 @@
  * The scanner hands a product back to the repair screen that opened it. The
  * product sits here until that screen takes it (once), keyed by who asked.
  */
-export type ScanPurpose = 'repair' | 'warranty';
+export type ScanPurpose = 'repair' | 'warranty' | 'transfer';
 export interface ScannedDevice { id: string; name: string; model: string | null; brand: string | null; barcode: string | null }
 
 const waiting = new Map<ScanPurpose, ScannedDevice>();
-export const isScanPurpose = (value: unknown): value is ScanPurpose => value === 'repair' || value === 'warranty';
+export const isScanPurpose = (value: unknown): value is ScanPurpose => value === 'repair' || value === 'warranty' || value === 'transfer';
 export function handBack(purpose: ScanPurpose, device: ScannedDevice) {
   waiting.set(purpose, device);
 }

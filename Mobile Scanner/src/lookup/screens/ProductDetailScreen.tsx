@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image, Modal, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
-import { ClipboardList, PackageOpen, SlidersHorizontal, X } from 'lucide-react-native';
+import { ArrowLeftRight, ClipboardList, PackageOpen, Pencil, SlidersHorizontal, X } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import type { ProductRead } from '@shared/lookup-contracts';
 import { getProduct, getInventory, listMovements } from '../../api/catalog-api';
@@ -60,7 +60,17 @@ export function ProductDetailScreen() {
     // Counting corrects totals, which the PC allows administrators only.
     ...(session.user?.role === 'ADMIN' ? [{ label: 'Count', icon: ClipboardList, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/stock/count', params: { productId: id } }) }] : []),
     { label: 'Receive', icon: PackageOpen, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/stock/receive', params: { productId: id } }) },
+    ...(session.mode === 'cloud' && data?.trackStock
+      ? [{ label: 'Transfer', icon: ArrowLeftRight, tone: 'neutral' as const,
+          onPress: () => router.push({ pathname: '/(tabs)/stock/transfer-new', params: { productId: id, productName: data.name } }) }]
+      : []),
+    // Editing details, price and cost is for administrators only, as on the PC.
+    ...(session.mode === 'cloud' && session.cloudPairing?.role === 'ADMIN'
+      ? [{ label: 'Edit', icon: Pencil, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/stock/product-edit/[id]', params: { id } }) }]
+      : []),
   ];
+  // The branches this user may see, as the phone's copy holds them (staff: their own).
+  const branches = data?.branchQuantities ?? [];
 
   const pill = data ? stockPill({ stockStatus: stock?.stockStatus ?? data.stockStatus, stockQuantity: stock?.stockQuantity ?? data.stockQuantity, trackStock: stock?.trackStock ?? data.trackStock }) : undefined;
   const gauge = stock ? stockGauge(stock.stockQuantity, stock.lowStockThreshold) : undefined;
@@ -119,7 +129,7 @@ export function ProductDetailScreen() {
 
             <View className="gap-3 rounded-3xl border border-border bg-card p-4">
               <View className="flex-row items-center justify-between">
-                <Text className="font-sans-semibold text-sm text-muted-foreground">Stock · all branches</Text>
+                <Text className="font-sans-semibold text-sm text-muted-foreground">{branches.length === 1 ? 'Stock' : 'Stock · all branches'}</Text>
                 {pill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
               </View>
               {inventory.isError ? (
@@ -144,6 +154,16 @@ export function ProductDetailScreen() {
                   ) : (
                     <Text className="text-[13px] text-muted-foreground">Stock not tracked</Text>
                   )}
+                  {stock.trackStock && branches.length ? (
+                    <View testID="branch-quantities" className="gap-1.5 border-t border-border pt-3">
+                      {branches.map((branch) => (
+                        <View key={branch.branchId} className="flex-row items-center justify-between gap-3">
+                          <Text className="min-w-0 flex-1 text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>{branch.name ?? 'Branch'}</Text>
+                          <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branch.quantity}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
                 </>
               ) : (
                 <EntityRowSkeleton count={1} />
