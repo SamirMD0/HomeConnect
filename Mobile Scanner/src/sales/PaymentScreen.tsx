@@ -33,7 +33,7 @@ import {
   StatusPill,
   displayDate,
 } from '../kit';
-import { allocationRule, methodLabels, openObligations } from './payment-model';
+import { allocationRule, methodLabels, openObligations, takeChequeRoute } from './payment-model';
 import { cleanDescription } from '../customers/customer-model';
 
 /**
@@ -247,6 +247,14 @@ export function PaymentScreen() {
                       <ChoiceChip key={value} label={label} selected={form.paymentMethod === value} onPress={() => change('paymentMethod', value)} />
                     ))}
                   </View>
+                  {draft.session.mode === 'cloud' ? (
+                    <Pressable testID="payment-take-cheque" accessibilityRole="link" disabled={locked} hitSlop={8} className="self-start py-1"
+                      onPress={() => router.push(takeChequeRoute(id, form))}>
+                      <Text className="font-sans-semibold text-sm text-primary">Paid by cheque? Take a cheque</Text>
+                    </Pressable>
+                  ) : (
+                    <Text className="text-[13px] text-muted-foreground">Cheques are recorded on the shop PC.</Text>
+                  )}
                   <View className="flex-row">
                     <DateField testID="payment-date" label="Date" value={form.paymentDate} disabled={locked} onChange={(value) => change('paymentDate', value)} />
                   </View>

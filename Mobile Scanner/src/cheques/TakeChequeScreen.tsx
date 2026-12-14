@@ -22,7 +22,7 @@ import { PartialQueueError } from '../funds/funds-actions';
 import { CURRENCIES, nextSubmission, type Currency, type Submission } from '../funds/funds-model';
 import { prepareExpensePhoto } from '../funds/expense-photo';
 import { queueChequeReceive } from './cheque-actions';
-import { buildChequeReceivePayload, type ChequeSide, type ChequeTarget, type TakeChequeForm } from './cheque-model';
+import { buildChequeReceivePayload, chequeTargetParam, type ChequeSide, type ChequeTarget, type TakeChequeForm } from './cheque-model';
 
 const ADVANCE = 'advance';
 const targetKey = (target: ChequeTarget | null) => (!target ? '' : target.target === 'ADVANCE' ? ADVANCE : `${target.target}:${target.targetId}`);
@@ -33,20 +33,22 @@ const targetKey = (target: ChequeTarget | null) => (!target ? '' : target.target
  * the shop PC applies it; the photos follow as their own actions.
  */
 export function TakeChequeScreen() {
-  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const { id = '', targetType, targetId } = useLocalSearchParams<{ id: string; targetType?: string; targetId?: string }>();
   const { client, key, session } = useLookup();
   if (session.mode !== 'cloud')
     return <EmptyState title="Take a cheque" message="Pair this phone with the cloud to take a cheque, or record it on the shop PC." />;
   if (!session.can('payments.create')) return <EmptyState title="Take a cheque" message="Your role cannot take customer payments." />;
-  return <TakeCheque id={id} client={client} lookupKey={key} />;
+  return <TakeCheque id={id} client={client} lookupKey={key} initialTarget={chequeTargetParam(targetType, targetId)} />;
 }
 
-function TakeCheque({ id, client, lookupKey }: { id: string; client: ReturnType<typeof useLookup>['client']; lookupKey: ReturnType<typeof useLookup>['key'] }) {
+function TakeCheque({ id, client, lookupKey, initialTarget }: {
+  id: string; client: ReturnType<typeof useLookup>['client']; lookupKey: ReturnType<typeof useLookup>['key']; initialTarget: ChequeTarget | null;
+}) {
   const router = useRouter(),
     colors = useColors();
   const customer = useQuery({ queryKey: lookupKey('customer', { id }), queryFn: () => getCustomer(client, id) });
   const targets = useQuery({ queryKey: lookupKey('payment-targets', { id }), queryFn: () => getPaymentTargets(client, id) });
-  const [form, setForm] = useState<TakeChequeForm>({ bankName: '', number: '', dueDate: localDate(), amount: '', currency: 'USD', drawer: '', target: null, note: '' });
+  const [form, setForm] = useState<TakeChequeForm>({ bankName: '', number: '', dueDate: localDate(), amount: '', currency: 'USD', drawer: '', target: initialTarget, note: '' });
   const [photos, setPhotos] = useState<Partial<Record<ChequeSide, string>>>({});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);

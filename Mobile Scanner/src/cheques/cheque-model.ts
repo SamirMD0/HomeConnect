@@ -89,6 +89,11 @@ export function chequeDecisionPayload(decision: ChequeDecision, chequeId: string
 
 /** What a customer's cheque goes against: one open debt or plan, or kept as the customer's credit. */
 export type ChequeTarget = { target: 'DEBT' | 'INSTALLMENT_PLAN'; targetId: string } | { target: 'ADVANCE' };
+/** The debt or plan the Payment screen passed along to "Take a cheque", if any. */
+export function chequeTargetParam(targetType: string | undefined, targetId: string | undefined): ChequeTarget | null {
+  if (!targetId || (targetType !== 'DEBT' && targetType !== 'INSTALLMENT_PLAN')) return null;
+  return { target: targetType, targetId };
+}
 export interface TakeChequeForm {
   bankName: string; number: string; dueDate: string; amount: string; currency: Currency;
   /** The drawer as written on the cheque; the customer's name when left empty. */
