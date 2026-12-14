@@ -179,7 +179,8 @@ export async function listCheques(tx: TreasuryTx, userId: string, scope: BranchS
     ...(query.view === 'DUE_WEEK' ? { status: { in: active }, dueDate: { gte: businessDateToPrisma(today), lte: end } } : {}),
     ...(query.view === 'OVERDUE' ? { status: { in: active }, dueDate: { lt: businessDateToPrisma(today) } } : {}),
   }, include: { branch: { select: { name: true } }, customer: { select: { name: true } }, supplier: { select: { name: true } },
-    history: { include: { changedBy: { select: { fullName: true } } }, orderBy: { changedAt: 'asc' } } },
+    history: { include: { changedBy: { select: { fullName: true } } }, orderBy: { changedAt: 'asc' } },
+    photos: { select: { side: true }, orderBy: { side: 'asc' } } },
   orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }] });
 }
 

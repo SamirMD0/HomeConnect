@@ -407,6 +407,7 @@ model User {
   expensesCreated Expense[] @relation("ExpenseCreatedBy")
   expensesReversed Expense[] @relation("ExpenseReversedBy")
   chequesCreated Cheque[]
+  chequePhotosAdded ChequePhoto[]
   chequeStatusChanges ChequeStatusChange[]
   currencyExchangesCreated CurrencyExchange[] @relation("ExchangeCreatedBy")
   currencyExchangesReversed CurrencyExchange[] @relation("ExchangeReversedBy")
@@ -2745,9 +2746,32 @@ model Cheque {
   createdAt DateTime @default(now())
   version Int @default(0)
   history ChequeStatusChange[]
+  photos ChequePhoto[]
   @@index([branchId, direction, duplicateKey])
   @@index([branchId, status, dueDate])
   @@map("cheques")
+}
+
+enum ChequePhotoSide {
+  FRONT
+  BACK
+}
+
+/// One optional photo per cheque side, stored like expense photos (PC disk, or `data` in hosted mode).
+model ChequePhoto {
+  id String @id @default(uuid()) @db.Uuid
+  chequeId String @db.Uuid
+  cheque Cheque @relation(fields: [chequeId], references: [id], onDelete: Restrict)
+  side ChequePhotoSide
+  filename String @db.VarChar(64)
+  mime String @db.VarChar(64)
+  bytes Int
+  data Bytes?
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  @@unique([chequeId, side])
+  @@map("cheque_photos")
 }
 
 model ChequeStatusChange {

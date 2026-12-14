@@ -64,6 +64,8 @@ export interface ChequeRecord extends ChequeDetails {
     reason: string | null;
     changedBy: { fullName: string };
   }>;
+  /** Which photo sides the PC holds (front, back); the images load on demand. */
+  photos?: Array<{ side: 'FRONT' | 'BACK' }>;
 }
 export interface CurrencyExchangeRecord {
   id: string;

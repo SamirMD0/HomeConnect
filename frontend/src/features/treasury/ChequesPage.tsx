@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
+import { api } from '../../services/api';
 import { useTreasuryContext, useTreasuryMutation, useTreasuryQuery } from './hooks';
 import { BoxSelect, ExtrasFrame, FormError, QueryState, Refresh } from './ExtrasUI';
 import { Field, fieldClass, Money, Panel, State, tableClass, VoucherLink } from './TreasuryUI';
@@ -201,6 +202,7 @@ function ChequesContent() {
             <p dir="auto">
               {history.bankName} · {history.partyName}
             </p>
+            <ChequePhotos cheque={history} />
             <ol className="space-y-3">
               {history.history.map((item) => (
                 <li key={item.id} className="rounded-lg border border-slate-200 p-3">
@@ -500,5 +502,60 @@ function ChequeDecisionDialog({
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** Front and back photos (taken on a phone or attached on the PC), loaded on demand. */
+export function ChequePhotos({ cheque }: { cheque: ChequeRecord }) {
+  const sides = (['FRONT', 'BACK'] as const).filter((side) =>
+    cheque.photos?.some((photo) => photo.side === side)
+  );
+  if (!sides.length) return <p className="text-sm text-slate-600">No cheque photos / لا توجد صور للشيك</p>;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {sides.map((side) => (
+        <ChequePhoto key={side} chequeId={cheque.id} side={side} />
+      ))}
+    </div>
+  );
+}
+function ChequePhoto({ chequeId, side }: { chequeId: string; side: 'FRONT' | 'BACK' }) {
+  const [url, setUrl] = useState(''),
+    [error, setError] = useState<unknown>(),
+    [pending, setPending] = useState(false);
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url]
+  );
+  const label = side === 'FRONT' ? 'Front / الوجه' : 'Back / الظهر';
+  async function load() {
+    setPending(true);
+    setError(undefined);
+    try {
+      const response = await api.get<Blob>(`/treasury/cheques/${chequeId}/photo`, {
+        params: { side: side === 'FRONT' ? 'front' : 'back' },
+        responseType: 'blob',
+      });
+      setUrl(URL.createObjectURL(response.data));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+      <p className="text-sm font-semibold">{label}</p>
+      {url ? (
+        <img src={url} alt={`Cheque ${label}`} className="max-h-[50vh] w-full rounded-md object-contain" />
+      ) : (
+        <Button size="lg" variant="secondary" onClick={() => void load()} isLoading={pending}>
+          Load photo / تحميل الصورة
+        </Button>
+      )}
+      <FormError error={error} />
+    </div>
   );
 }
