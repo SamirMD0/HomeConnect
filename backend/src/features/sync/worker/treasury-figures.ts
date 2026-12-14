@@ -35,7 +35,10 @@ export async function loadMyCash(userId: string, read: Read) {
   ]);
   const custody = boxes.filter(box => box.kind === 'CUSTODY' && box.ownerUserId === userId);
   const mine = new Set(custody.map(box => box.id));
-  return { boxes: custody.map(boxFigure), pendingHandovers: waiting.filter(voucher => voucher.fromBoxId && mine.has(voucher.fromBoxId)).map(handoverFigure),
+  const fromMe = (voucher: Voucher) => Boolean(voucher.fromBoxId && mine.has(voucher.fromBoxId));
+  return { boxes: custody.map(boxFigure), pendingHandovers: waiting.filter(fromMe).map(handoverFigure),
+    // Read as this user, so canDecide is theirs: an admin, or a keeper of the receiving box.
+    toDecide: waiting.filter(voucher => voucher.canDecide && !fromMe(voucher)).map(handoverFigure),
     canRecordExpense };
 }
 

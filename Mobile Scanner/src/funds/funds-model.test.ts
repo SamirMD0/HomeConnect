@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildExpensePayload, buildHandoverPayloads, nextSubmission, cashHeld, cleanAmount, expenseCategories, recentVouchers, receivingBoxes,
+  buildExpensePayload, buildHandoverPayloads, handoversToDecide, nextSubmission, cashHeld, cleanAmount, expenseCategories, recentVouchers, receivingBoxes,
   rejectPayload, voucherStatus, type MyCash, type TreasuryBox, type Voucher,
 } from './funds-model';
 
@@ -108,5 +108,25 @@ describe('submission key', () => {
     const edited = nextSubmission(first, [{ amount: '40' }], key);
     expect(edited.key).not.toBe(first.key);
     expect(nextSubmission(edited, [{ amount: '50' }], key).key).not.toBe(first.key);
+  });
+});
+
+describe('handovers waiting for me', () => {
+  const waiting = (id: string, createdAt: string) => ({ id, number: id, status: 'PENDING', amount: '10.00', currency: 'USD' as const, businessDate: '2027-01-04',
+    createdAt, reason: null, fromBoxName: 'Rami', toBoxName: 'Main', toBoxId: 'main', senderName: 'Rami', canDecide: true });
+  const cash = (toDecide?: ReturnType<typeof waiting>[]) => ({ response: { boxes: [], pendingHandovers: [], canRecordExpense: false, ...(toDecide ? { toDecide } : {}) }, updatedAt: '2027-01-04T10:00:00Z' });
+
+  it('lists a keeper\'s own decisions from my cash, without an admin summary', () => {
+    expect(handoversToDecide(cash([waiting('3', '2027-01-04T09:00:00Z')]), null)).toEqual({ list: [waiting('3', '2027-01-04T09:00:00Z')], updatedAt: '2027-01-04T10:00:00Z', known: true });
+    expect(handoversToDecide(cash(), null).list).toEqual([]);
+    expect(handoversToDecide(null, null)).toEqual({ list: [], updatedAt: undefined, known: false });
+  });
+
+  it('merges an admin\'s summary with my cash once per handover, oldest first', () => {
+    const summary = { response: { boxes: [], nativeTotals: {}, pendingHandovers: 2, unclosedDays: 0,
+      waiting: [waiting('2', '2027-01-04T09:30:00Z'), waiting('1', '2027-01-04T08:00:00Z')] }, updatedAt: '2027-01-04T10:05:00Z' };
+    const result = handoversToDecide(cash([waiting('2', '2027-01-04T09:30:00Z')]), summary);
+    expect(result.list.map((item) => item.id)).toEqual(['1', '2']);
+    expect(result.updatedAt).toBe('2027-01-04T10:05:00Z');
   });
 });

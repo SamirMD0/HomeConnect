@@ -12,10 +12,10 @@ import { useColors } from '../theme/ThemeProvider';
 import { BottomSheet, InlineError, PrimaryButton, RowGroup, displayDate } from '../kit';
 import { AsOf, CloudOnly, fundsMoney } from './FundsParts';
 import { queueHandoverDecision } from './funds-actions';
-import { rejectPayload, type HandoverFigure } from './funds-model';
+import { handoversToDecide, rejectPayload, type HandoverFigure } from './funds-model';
 import { useFunds } from './useFunds';
 
-/** Admin: handovers waiting for a decision. The PC checks who may decide. */
+/** Handovers waiting for my decision (admin, or keeper of the receiving box). The PC checks who may decide. */
 export function HandoversWaitingScreen() {
   return (
     <CloudOnly>
@@ -32,9 +32,8 @@ function Waiting() {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const keys = useRef(new Map<string, string>());
-  if (!funds.isAdmin) return <EmptyState title="Handovers" message="Administrators only." />;
-  const summary = funds.data?.summary;
-  const waiting = summary?.response.waiting ?? [];
+  const { list: waiting, updatedAt, known } = handoversToDecide(funds.data?.myCash, funds.data?.summary);
+  if (!funds.isAdmin && !waiting.length) return <EmptyState title="Handovers" message="No handovers are waiting for you." />;
   // My own decision on a voucher, once queued, until the PC's figure drops it.
   const decided = (voucherId: string) =>
     outbox.data?.find((row) => (row.type === 'treasury_handover.confirm' || row.type === 'treasury_handover.reject') && JSON.parse(row.payload || '{}').voucherId === voucherId);
@@ -61,8 +60,8 @@ function Waiting() {
         refreshControl={<RefreshControl refreshing={false} tintColor={colors.primary} onRefresh={() => void refreshFromUser()} />}
       >
         {error ? <InlineError message={error} /> : null}
-        <AsOf at={summary?.updatedAt} />
-        {summary && !waiting.length ? <Text className="text-sm text-muted-foreground">No handovers waiting</Text> : null}
+        <AsOf at={updatedAt} />
+        {known && !waiting.length ? <Text className="text-sm text-muted-foreground">No handovers waiting</Text> : null}
         {waiting.length ? (
           <RowGroup>
             {waiting.map((handover) => {

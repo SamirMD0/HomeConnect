@@ -16,7 +16,11 @@ export interface HandoverFigure {
   reason: string | null; fromBoxName: string | null; toBoxName: string | null; toBoxId: string | null; senderName: string | null; canDecide: boolean;
 }
 export interface Figure<T> { response: T; updatedAt: string; businessDate?: string }
-export interface MyCash { boxes: BoxFigure[]; pendingHandovers: HandoverFigure[]; canRecordExpense: boolean }
+export interface MyCash {
+  boxes: BoxFigure[]; pendingHandovers: HandoverFigure[]; canRecordExpense: boolean;
+  /** Others' handovers this user may decide (a keeper of the receiving box). Absent from an older PC. */
+  toDecide?: HandoverFigure[];
+}
 export interface TreasurySummary {
   boxes: BoxFigure[]; nativeTotals: Record<string, string>; pendingHandovers: number; unclosedDays: number; waiting: HandoverFigure[];
 }
@@ -146,4 +150,16 @@ export interface Submission { key: string; fingerprint: string }
 export function nextSubmission(previous: Submission | null, content: unknown, newKey: () => string): Submission {
   const fingerprint = JSON.stringify(content);
   return previous?.fingerprint === fingerprint ? previous : { key: newKey(), fingerprint };
+}
+
+/**
+ * Handovers waiting for this phone's user: an admin's branch summary, plus those
+ * the PC says this user may decide (a keeper of the receiving box). The PC still checks.
+ */
+export function handoversToDecide(myCash: Figure<MyCash> | null | undefined, summary: Figure<TreasurySummary> | null | undefined) {
+  const byId = new Map<string, HandoverFigure>();
+  for (const handover of [...(summary?.response.waiting ?? []), ...(myCash?.response.toDecide ?? [])]) byId.set(handover.id, handover);
+  const list = [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const updatedAt = summary?.updatedAt ?? myCash?.updatedAt;
+  return { list, updatedAt, known: Boolean(summary || myCash) };
 }

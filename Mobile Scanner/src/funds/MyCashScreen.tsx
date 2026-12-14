@@ -6,7 +6,7 @@ import { refreshFromUser } from '../offline/sync-status';
 import { useColors } from '../theme/ThemeProvider';
 import { DockedBar, EntityRow, PrimaryButton, RowGroup, SectionHeader } from '../kit';
 import { AsOf, CloudOnly, VoucherRow, fundsMoney } from './FundsParts';
-import { cashHeld, voucherStatus } from './funds-model';
+import { cashHeld, handoversToDecide, voucherStatus } from './funds-model';
 import { useFunds } from './useFunds';
 
 /** My custody cash (the PC's balances), my handovers waiting, my vouchers. */
@@ -26,7 +26,8 @@ function MyCash() {
   const held = cashHeld(data?.myCash?.response);
   const pending = data?.myCash?.response.pendingHandovers ?? [];
   const canExpense = Boolean(data?.myCash?.response.canRecordExpense);
-  const waiting = data?.summary?.response.pendingHandovers ?? 0;
+  const toDecide = handoversToDecide(data?.myCash, data?.summary).list;
+  const waiting = Math.max(data?.summary?.response.pendingHandovers ?? 0, toDecide.length);
   return (
     <>
       <Stack.Screen options={{ title: 'My cash' }} />
@@ -52,12 +53,12 @@ function MyCash() {
             <AsOf at={data?.myCash?.updatedAt} />
           </View>
 
-          {funds.isAdmin ? (
+          {funds.isAdmin || toDecide.length ? (
             <RowGroup>
               <EntityRow
                 icon={Inbox}
                 name="Handovers waiting"
-                meta={data?.summary ? undefined : 'Waiting for the shop PC'}
+                meta={data?.summary || data?.myCash ? undefined : 'Waiting for the shop PC'}
                 pill={waiting ? { label: String(waiting), tone: 'warning' } : undefined}
                 onPress={() => router.push('/(tabs)/home/handovers-waiting')}
               />

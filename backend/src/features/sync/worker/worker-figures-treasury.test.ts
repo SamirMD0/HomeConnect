@@ -27,7 +27,10 @@ beforeEach(() => {
   deps.save.mockImplementation(async data => { state = { ...state, ...data }; return state; });
   deps.read.mockImplementation(async (path: string, _branch: string, user: { id: string; role: string }) => {
     if (path === '/treasury/boxes') return [box('c-own', own), box('c-staff', staff), box('main', null, 'BRANCH_CASH')].filter(b => user.role === 'ADMIN' || b.ownerUserId === user.id);
-    if (path === '/treasury/handovers') return user.role === 'ADMIN' ? [handover('1', 'c-own'), handover('2', 'c-staff')] : [handover(user.id === own ? '1' : '2', user.id === own ? 'c-own' : 'c-staff')];
+    if (path === '/treasury/handovers') return user.role === 'ADMIN' ? [handover('1', 'c-own'), handover('2', 'c-staff')]
+      : user.id === own ? [handover('1', 'c-own')]
+      // The staff member keeps the receiving box of handover 3; handover 4 is not theirs to decide.
+      : [{ ...handover('2', 'c-staff'), canDecide: false }, handover('3', 'c-other'), { ...handover('4', 'c-other'), canDecide: false }];
     if (path === '/treasury/expense-categories') { if (user.role === 'EMPLOYEE') throw new PcReadError(403, 'FORBIDDEN', 'Access denied'); return []; }
     if (path === '/treasury/reports/balances') return { boxes: [box('c-own', own), box('main', null, 'BRANCH_CASH')], nativeTotals: { USD: '240.00', LBP: '0' } };
     if (path === '/treasury/badges') return { pendingHandovers: 2, unclosedDays: 1, chequesDueSoon: 3 };
@@ -79,5 +82,16 @@ describe('funds box figures', () => {
     deps.user.mockResolvedValue(null);
     await run();
     expect(records().some(record => record.entity === 'my_cash')).toBe(false);
+  });
+});
+
+describe('handovers a non-admin may decide', () => {
+  it('puts in my cash the handovers this user may decide, never their own', async () => {
+    await run();
+    const theirs = records().find(record => record.entity === 'my_cash' && record.userId === staff);
+    expect(theirs.data.response.toDecide.map((h: { id: string; canDecide: boolean }) => [h.id, h.canDecide])).toEqual([['3', true]]);
+    expect(theirs.data.response.pendingHandovers.map((h: { id: string }) => h.id)).toEqual(['2']);
+    const mine = records().find(record => record.entity === 'my_cash' && record.userId === own);
+    expect(mine.data.response.toDecide).toEqual([]);
   });
 });
