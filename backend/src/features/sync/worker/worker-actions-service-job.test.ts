@@ -116,10 +116,10 @@ describe('service_job.status reads the job first', () => {
       message: 'Job SV-2027-0007 is now waiting for a part on the shop PC. Check it and try again.' } });
   });
 
-  it("passes on the PC's refusal of a staff hand-back (admin-only on the PC)", async () => {
+  it("passes on the PC's refusal of a staff product exchange (admin-only on the PC)", async () => {
     routes[`GET /service-jobs/${jobId}`] = () => [200, { data: job('READY_FOR_PICKUP') }];
     routes[`POST /service-jobs/${jobId}/status`] = () => [403, { error: { code: 'FORBIDDEN', message: 'Only administrators can perform service and product changes' } }];
-    action.payload = { serviceJobId: jobId, fromStatus: 'READY_FOR_PICKUP', status: 'DELIVERED_TO_CUSTOMER' };
+    action.payload = { serviceJobId: jobId, fromStatus: 'READY_FOR_PICKUP', status: 'PRODUCT_EXCHANGE' };
     await run();
     expect(final()).toEqual({ status: 'refused', result: { code: 'FORBIDDEN', message: 'Only administrators can perform service and product changes' } });
   });
