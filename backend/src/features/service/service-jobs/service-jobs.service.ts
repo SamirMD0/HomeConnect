@@ -24,6 +24,7 @@ import {
   assertServiceDateOrder,
   assertStatusTransitionAllowed,
   isRoutineForwardTransition,
+  isStaffHandBack,
   isTerminalServiceStatus,
   requiredDateForTransition,
 } from '../domain/service-status';
@@ -146,8 +147,11 @@ export class ServiceJobsService {
       assertStatusTransitionAllowed(existing.status, input.status);
       // Backward and non-routine transitions stay ADMIN-only; the transition rules
       // themselves already refuse anything illegal. The password added nothing the
-      // role check and the audit row do not already cover.
-      if (!isRoutineForwardTransition(existing.status, input.status)) requireSensitiveRole(user);
+      // role check and the audit row do not already cover. The one exception is the
+      // hand-back (ready for pickup to returned): it sets only the status and the
+      // return date, never a price, and the audit row names who handed it back.
+      if (!isRoutineForwardTransition(existing.status, input.status) && !isStaffHandBack(existing.status, input.status))
+        requireSensitiveRole(user);
       const dates = {
         serviceCreatedDate: prismaDateToBusinessDate(existing.serviceCreatedDate),
         sentToCompanyDate: input.sentToCompanyDate ?? dateOrNull(existing.sentToCompanyDate),

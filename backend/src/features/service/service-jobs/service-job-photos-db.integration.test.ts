@@ -83,6 +83,40 @@ describe.runIf(treasuryDbEnabled)('service job photos and repeat-safe create', (
     expect((await request(app).get(`/api/v1/service-jobs/${jobId}/photos/${created.body.data.id}`).set(auth(f.admin, f.foreignBranch.id))).status).toBe(404);
   });
 
+  it('lets staff hand back a job ready for pickup in their branch, never one in another branch', async () => {
+    const auth = (user: { id: string; role: string }, branch = f.branch.id) => ({
+      Authorization: `Bearer ${jwt.sign({ userId: user.id, role: user.role }, process.env.JWT_SECRET!)}`, 'X-Branch-Scope': branch });
+    const move = (id: string, body: object, user: { id: string; role: string } = f.employee, branch = f.branch.id) =>
+      request(app).post(`/api/v1/service-jobs/${id}/status`).set(auth(user, branch)).send(body);
+    const today = todayInBusinessTimezone();
+    const handBack = { status: 'DELIVERED_TO_CUSTOMER', returnedToCustomerDate: today };
+    expect((await move(jobId, handBack)).status).toBe(403);
+    expect((await move(jobId, { status: 'READY_FOR_PICKUP' })).status).toBe(200);
+    // Elsewhere in the branch nothing changes for staff: no exchange, no final price, no cancel.
+    expect((await move(jobId, { status: 'PRODUCT_EXCHANGE', returnedToCustomerDate: today })).status).toBe(403);
+    expect((await request(app).patch(`/api/v1/service-jobs/${jobId}`).set(auth(f.employee)).send({ finalPrice: '30.00' })).status).toBe(403);
+    expect((await request(app).post(`/api/v1/service-jobs/${jobId}/cancel`).set(auth(f.employee)).send({})).status).toBe(403);
+    const foreignCustomer = await f.db.customer.create({ data: { branchId: f.foreignBranch.id, name: 'Synthetic other customer', phone: randomUUID(), createdBy: f.admin.id } });
+    const foreign = await ServiceJobsService.create({ customerId: foreignCustomer.id, manualProductName: 'Synthetic oven', requestType: 'WORKSHOP_DROP_OFF',
+      issueDescription: 'No heat', serviceCreatedDate: today, warrantyStatus: 'UNKNOWN', status: 'READY_FOR_PICKUP' },
+    { userId: f.admin.id, role: 'ADMIN' }, context, { mode: 'single', branchIds: [f.foreignBranch.id] });
+    try {
+      expect((await move(foreign.id, handBack)).status).toBe(404);
+      expect((await move(foreign.id, handBack, f.employee, f.foreignBranch.id)).status).toBe(403);
+      expect((await f.db.serviceJob.findUniqueOrThrow({ where: { id: foreign.id } })).status).toBe('READY_FOR_PICKUP');
+    } finally {
+      await f.db.serviceAudit.deleteMany({ where: { serviceJobId: foreign.id } });
+      await f.db.serviceJob.delete({ where: { id: foreign.id } });
+      await f.db.customer.delete({ where: { id: foreignCustomer.id } });
+    }
+    const done = await move(jobId, handBack, f.accountant);
+    expect(done.status).toBe(200);
+    const job = await f.db.serviceJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect([job.status, job.returnedToCustomerDate?.toISOString().slice(0, 10), job.updatedById, job.finalPrice]).toEqual(['DELIVERED_TO_CUSTOMER', today, f.accountant.id, null]);
+    const audit = await f.db.serviceAudit.findFirstOrThrow({ where: { serviceJobId: jobId, action: 'CHANGE_STATUS' }, orderBy: { changedAt: 'desc' } });
+    expect([audit.changedById, audit.afterValues]).toEqual([f.accountant.id, { status: 'DELIVERED_TO_CUSTOMER' }]);
+  });
+
   it('returns the first job for a repeated create key and refuses the key for anyone else', async () => {
     const input = { customerId, manualProductName: 'Synthetic TV', requestType: 'WORKSHOP_DROP_OFF' as const, issueDescription: 'No picture',
       serialNumber: 'SN-123', accessoriesReceived: 'Remote', serviceCreatedDate: todayInBusinessTimezone(), warrantyStatus: 'UNKNOWN' as const,

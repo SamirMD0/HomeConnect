@@ -122,6 +122,31 @@ describe('service job security and audit policy', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
+  it.each([['EMPLOYEE', Role.EMPLOYEE], ['ACCOUNTANT', Role.ACCOUNTANT]])('lets an %s hand back a job that is ready for pickup, dated and audited', async (_name, role) => {
+    const staff = { ...employee, role };
+    repository.findById.mockResolvedValue(jobOf({ status: ServiceJobStatus.READY_FOR_PICKUP }));
+    await ServiceJobsService.changeStatus(jobId, { status: ServiceJobStatus.DELIVERED_TO_CUSTOMER, returnedToCustomerDate: '2026-12-14' }, staff, context);
+    expect(repository.update).toHaveBeenCalledWith(jobId, expect.objectContaining({
+      status: 'DELIVERED_TO_CUSTOMER', returnedToCustomerDate: expect.any(Date), completedAt: expect.any(Date), updatedById: staff.userId,
+    }), expect.anything());
+    expect(repository.update.mock.calls.at(-1)![1]).not.toHaveProperty('finalPrice');
+    expect(lastAudit()).toMatchObject({ action: 'CHANGE_STATUS', changedById: staff.userId,
+      beforeValues: { status: 'READY_FOR_PICKUP' }, afterValues: { status: 'DELIVERED_TO_CUSTOMER' } });
+  });
+
+  it('keeps every other final move, cancel, reopen and the final price admin-only for staff', async () => {
+    repository.findById.mockResolvedValue(jobOf({ status: ServiceJobStatus.READY_FOR_PICKUP }));
+    for (const status of [ServiceJobStatus.PRODUCT_EXCHANGE, ServiceJobStatus.NOT_REPAIRABLE])
+      await expect(ServiceJobsService.changeStatus(jobId, { status, returnedToCustomerDate: '2026-12-14' }, employee, context)).rejects.toThrow();
+    repository.findById.mockResolvedValue(jobOf({ status: ServiceJobStatus.IN_WORKSHOP_REPAIR }));
+    await expect(ServiceJobsService.changeStatus(jobId, { status: ServiceJobStatus.DELIVERED_TO_CUSTOMER, returnedToCustomerDate: '2026-12-14' }, employee, context)).rejects.toThrow();
+    await expect(ServiceJobsService.cancel(jobId, { reason: 'Customer cancelled job' }, employee, context)).rejects.toThrow();
+    repository.findById.mockResolvedValue(jobOf({ status: ServiceJobStatus.DELIVERED_TO_CUSTOMER }));
+    await expect(ServiceJobsService.reopen(jobId, { status: ServiceJobStatus.RECEIVED, reason: 'Reopened by request' }, employee, context)).rejects.toThrow();
+    await expect(ServiceJobsService.update(jobId, { finalPrice: '30.00' }, employee, context, phase3bScope)).rejects.toThrow();
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
   it('cancels and reopens without a password, keeping a typed reason', async () => {
     await ServiceJobsService.cancel(jobId, { reason: 'Customer cancelled job', accountPassword: 'secret' }, admin, context);
     expect(verify).not.toHaveBeenCalled();
