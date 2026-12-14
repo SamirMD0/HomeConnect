@@ -75,3 +75,7 @@ CREATE TRIGGER sync_changes_service_job_customer AFTER UPDATE OF name, phone ON 
 CREATE TRIGGER sync_changes_service_job_product AFTER UPDATE OF name, model ON products
   FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name OR OLD.model IS DISTINCT FROM NEW.model)
   EXECUTE FUNCTION sync_capture_service_job_parent();
+
+-- Phones must also receive the jobs that already exist (and, with them, every
+-- entity added since the last full copy): start a fresh snapshot.
+UPDATE "sync_worker_state" SET "snapshot_done" = false, "snapshot_progress" = NULL;

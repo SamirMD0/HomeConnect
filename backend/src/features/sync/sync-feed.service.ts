@@ -21,6 +21,7 @@ import { customerFinancialSummaryQuerySchema } from '../financial/customer-summa
 import { InventoryService } from '../inventory/inventory.service';
 import { isUserScopedEntity } from '../../../../shared/user-scoped-records';
 import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
+import { loadServiceJob } from './service-job-records';
 
 /** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
 export type SyncRecord =
@@ -106,6 +107,8 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
       return loadExpenseCategory(id);
     case 'cheque':
       return loadCheque(id, scope);
+    case 'service_job':
+      return loadServiceJob(id, scope);
     case 'user':
       return prisma.user.findUnique({
         where: { id, deletedAt: null },
