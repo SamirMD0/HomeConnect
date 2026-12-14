@@ -34,6 +34,7 @@ import { ProductsService, summarizeProductBrands } from './products.service';
 
 const user = { userId: '11111111-1111-4111-8111-111111111111', role: Role.ADMIN, username: 'admin' };
 const employee = { ...user, role: Role.EMPLOYEE };
+const accountant = { ...user, role: Role.ACCOUNTANT };
 const context = { requestId: 'request-1', ipAddress: '127.0.0.1' };
 const money = (value: string) => new Prisma.Decimal(value);
 
@@ -111,18 +112,18 @@ describe('product service workflow', () => {
   });
 
   it('gives a new product without a barcode a shop-internal EAN-13', async () => {
-    await ProductsService.create({ name: 'Fan', model: 'F1' }, employee, context);
+    await ProductsService.create({ name: 'Fan', model: 'F1' }, accountant, context);
     expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ barcode: '2000000000015' }), expect.anything());
   });
 
   it('keeps a manufacturer barcode entered on create', async () => {
-    await ProductsService.create({ name: 'TV', model: '55QNED70A6A', barcode: '6222048413923' }, employee, context);
+    await ProductsService.create({ name: 'TV', model: '55QNED70A6A', barcode: '6222048413923' }, accountant, context);
     expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ barcode: '6222048413923' }), expect.anything());
   });
 
   it('persists an image URL on create, returns it after a fresh get, and audits it', async () => {
     const imageUrl = 'https://cdn.example.com/fan.png';
-    const created = await ProductsService.create({ name: 'Fan', model: 'F1', imageUrl }, employee, context);
+    const created = await ProductsService.create({ name: 'Fan', model: 'F1', imageUrl }, accountant, context);
     expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ imageUrl }), expect.anything());
     expect(created).toMatchObject({ imageUrl, image: { source: 'URL', url: imageUrl } });
     expect(writeAudit.mock.calls[0][0].afterValues).toMatchObject({ imageUrl });
@@ -132,7 +133,7 @@ describe('product service workflow', () => {
   });
 
   it('does not treat false pricing booleans as an admin-only create', async () => {
-    await expect(ProductsService.create({ name: 'Fan', model: 'F1', useCustomPricing: false, installmentEnabled: false }, employee, context)).resolves.toMatchObject({ name: 'Fan' });
+    await expect(ProductsService.create({ name: 'Fan', model: 'F1', useCustomPricing: false, installmentEnabled: false }, accountant, context)).resolves.toMatchObject({ name: 'Fan' });
   });
 
   it('persists admin-supplied create-time stock settings at quantity zero and audits the intent', async () => {
@@ -150,14 +151,19 @@ describe('product service workflow', () => {
     });
   });
 
-  it('keeps create-time stock settings admin-only without blocking a plain employee create', async () => {
-    await expect(ProductsService.create({ name: 'Plain fan', model: 'PF-1' }, employee, context))
+  it('keeps create-time stock settings admin-only without blocking a plain accountant create', async () => {
+    await expect(ProductsService.create({ name: 'Plain fan', model: 'PF-1' }, accountant, context))
       .resolves.toMatchObject({ name: 'Plain fan', trackStock: false, stockQuantity: 0 });
-    await expect(ProductsService.create({ name: 'Tracked fan', model: 'TF-1', trackStock: true }, employee, context))
+    await expect(ProductsService.create({ name: 'Tracked fan', model: 'TF-1', trackStock: true }, accountant, context))
       .rejects.toMatchObject({ statusCode: 403 });
-    await expect(ProductsService.create({ name: 'Threshold fan', model: 'TH-1', lowStockThreshold: 2 }, employee, context))
+    await expect(ProductsService.create({ name: 'Threshold fan', model: 'TH-1', lowStockThreshold: 2 }, accountant, context))
       .rejects.toMatchObject({ statusCode: 403 });
     expect(repository.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an employee every product create', async () => {
+    await expect(ProductsService.create({ name: 'Fan', model: 'F1' }, employee, context)).rejects.toMatchObject({ statusCode: 403 });
+    expect(repository.create).not.toHaveBeenCalled();
   });
 
   it('creates ordered highlights only for a current admin and includes them in the audit', async () => {

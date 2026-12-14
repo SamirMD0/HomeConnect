@@ -23,7 +23,7 @@ import { ServiceAuditRepository } from '../audit/service-audit.repository';
 import { ServiceConflictError } from '../domain/service-errors';
 import { RequestContext, ServiceMutationUser } from '../domain/service-types';
 import {
-  assertServiceAdmin,
+  assertProductCreator, assertServiceAdmin,
   containsSensitiveProductFields,
 } from '../authorization/service-policy';
 import {
@@ -252,6 +252,7 @@ export class ProductsService {
   }
 
   static async create(input: CreateProductInput, user: ServiceMutationUser, context: RequestContext) {
+    assertProductCreator(user);
     const includesPricing = hasProductPricingInput(input);
     if (includesPricing) assertServiceAdmin(user);
     const includesStockSettings = input.trackStock !== undefined || input.lowStockThreshold !== undefined;
