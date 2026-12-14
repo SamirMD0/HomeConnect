@@ -1158,6 +1158,27 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
         expect((await data(device, device === staffPhone ? 'stock_transfer_out' : 'stock_transfer_in', transfer.id)).status).toBe('RECEIVED');
       }
 
+      // An employee may not add products; the PC refuses the phone's action.
+      const refused = await staffPhone.queue({ branchId, submissionKey: randomUUID(), summary: 'New product', type: 'product.create',
+        payload: { name: 'Employee iron', model: 'I-1' } });
+      await staffPhone.sync();
+      await cycle();
+      await cycle();
+      await staffPhone.sync();
+      const denial = (await staffPhone.rows()).find((r: any) => r.id === refused.id);
+      expect(denial.local_status, JSON.stringify(denial.result)).toBe('refused');
+      expect(await pc.product.findFirst({ where: { name: 'Employee iron' } })).toBeNull();
+
+      // An accountant pairs as an employee but may add: the PC applies their own role.
+      const { receivedById } = await pc.stockTransfer.findUniqueOrThrow({ where: { id: transfer.id } });
+      await pc.user.update({ where: { id: receivedById! }, data: { role: 'ACCOUNTANT' } });
+      // As the PC's user screen does: a role change drops the cached one.
+      (await import('../../lib/user-session-status.js')).invalidateUserSessionStatus(receivedById!);
+      const byAccountant = await otherPhone.queue({ branchId: other.id, submissionKey: randomUUID(), summary: 'New product', type: 'product.create',
+        payload: { name: 'Accountant iron', model: 'I-2' } });
+      await settle(otherPhone, [byAccountant]);
+      expect((await pc.product.findFirstOrThrow({ where: { name: 'Accountant iron' } })).createdById).toBe(receivedById);
+
       // The admin scans a barcode the shop does not know, adds the product with a photo, then sets its prices.
       const barcode = 'E2EKETTLE1';
       expect(await pc.product.findFirst({ where: { barcode } })).toBeNull();

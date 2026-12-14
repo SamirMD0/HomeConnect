@@ -12,6 +12,9 @@ import { NeedsCloud } from '../transfers/TransferParts';
 import { PhotoButton, ProductFields } from './ProductFields';
 import { queueNewProduct } from './product-actions';
 import { createProductPayload, emptyProductForm } from './product-model';
+import { ASK_ADMIN } from './product-access';
+import { useCanAddProducts } from './useCanAddProducts';
+import { EmptyState } from '../components/EmptyState';
 
 /** Add a product, usually from a barcode the shop does not know yet. The PC creates it. */
 export function NewProductScreen() {
@@ -27,6 +30,7 @@ function NewProduct() {
     session = useSession();
   const { barcode = '' } = useLocalSearchParams<{ barcode?: string }>();
   const role = session.cloudPairing?.role ?? 'EMPLOYEE';
+  const adding = useCanAddProducts();
   const [form, setForm] = useState(() => emptyProductForm(barcode));
   const [photo, setPhoto] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -57,6 +61,15 @@ function NewProduct() {
       setSaving(false);
     }
   };
+
+  if (adding.loading) return <Stack.Screen options={{ title: 'Add product' }} />;
+  if (!adding.canAdd)
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Add product' }} />
+        <EmptyState title="Add product" message={ASK_ADMIN} />
+      </>
+    );
 
   if (queued)
     return (

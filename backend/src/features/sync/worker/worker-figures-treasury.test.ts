@@ -66,6 +66,8 @@ describe('funds box figures', () => {
     expect(deps.read).toHaveBeenCalledWith('/treasury/boxes', 'branch', { id: own, role: 'ACCOUNTANT' }, Infinity);
     const theirs = records().find(record => record.entity === 'my_cash' && record.userId === staff);
     expect(theirs.data.response.canRecordExpense).toBe(false);
+    // Pairing hides an accountant behind EMPLOYEE, so each user's own figure carries the PC role.
+    expect([mine.data.userRole, theirs.data.userRole]).toEqual(['ACCOUNTANT', 'EMPLOYEE']);
     expect(JSON.stringify(theirs)).not.toContain('c-own');
   });
 

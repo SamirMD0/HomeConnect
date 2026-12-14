@@ -29,6 +29,7 @@ import {
   type QuickAction,
 } from '../../kit';
 import { TransfersTile } from '../../transfers/TransferParts';
+import { useCanAddProducts } from '../../products/useCanAddProducts';
 import { chipFromParam, shelfPrice, sortOptions, stockChips, stockPill, type StockChip } from '../../stock/stock-model';
 
 const sheetDefaults = { brand: '', category: '', sort: 'name' };
@@ -45,6 +46,7 @@ export function ProductListScreen() {
     colors = useColors();
   const { width } = useWindowDimensions();
   const cloud = session.mode === 'cloud';
+  const adding = useCanAddProducts();
   // Home's "Low stock" row opens this list filtered (?stock=LOW_STOCK).
   const params = useLocalSearchParams<{ stock?: string }>();
   const [search, setSearch] = useState(''),
@@ -91,8 +93,8 @@ export function ProductListScreen() {
   };
 
   const menuActions: QuickAction[] = [
-    // New products reach the shop through the cloud pairing.
-    ...(cloud
+    // New products reach the shop through the cloud pairing; employees may not add them.
+    ...(adding.canAdd
       ? [
           { label: 'Add product', icon: PackagePlus, onPress: () => router.push('/(tabs)/stock/product-new') },
         ]

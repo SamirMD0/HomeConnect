@@ -229,7 +229,7 @@ export async function pushFigures(
         ? { tooLarge: true }
         : response;
     const hash = createHash('sha256')
-      .update(stableJson({ businessDate: date, response: value }))
+      .update(stableJson({ businessDate: date, response: value, ...(task.userId ? { userRole: reader.role } : {}) }))
       .digest('hex');
     if (hash !== saved.hashes[key])
       pending.push({
@@ -244,6 +244,8 @@ export async function pushFigures(
           op: 'upsert',
           data: {
             ...task,
+            // The relay pairs an accountant as EMPLOYEE; the phone reads the real role from its own figure.
+            ...(task.userId ? { userRole: reader.role } : {}),
             businessDate: date,
             updatedAt: deps.now().toISOString(),
             response: value,
