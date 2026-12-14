@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildExpensePayload, buildHandoverPayloads, cashHeld, cleanAmount, expenseCategories, recentVouchers, receivingBoxes,
+  rejectPayload, voucherStatus, type MyCash, type TreasuryBox, type Voucher,
+} from './funds-model';
+
+const branchId = 'branch', userId = 'me';
+const box = (id: string, kind: string, currency: 'USD' | 'LBP', ownerUserId: string | null = null, extra: Partial<TreasuryBox> = {}): TreasuryBox =>
+  ({ id, branchId, name: id, currency, kind, ownerUserId, isActive: true, keepers: [], ...extra });
+const boxes = [box('me-usd', 'CUSTODY', 'USD', userId), box('me-lbp', 'CUSTODY', 'LBP', userId), box('other-usd', 'CUSTODY', 'USD', 'other'),
+  box('bank', 'BANK', 'USD'), box('main-usd', 'BRANCH_CASH', 'USD'), box('main-lbp', 'BRANCH_CASH', 'LBP'),
+  box('closed', 'BRANCH_CASH', 'USD', null, { isActive: false }), box('wallet', 'CHEQUE_WALLET', 'USD'),
+  box('elsewhere', 'BRANCH_CASH', 'USD', null, { branchId: 'other-branch' })];
+const context = { boxes, branchId, userId };
+
+describe('my cash balances', () => {
+  it('shows the PC balance per currency as sent, USD first, and nothing it did not send', () => {
+    const figure: MyCash = { canRecordExpense: false, pendingHandovers: [], boxes: [
+      { id: 'me-lbp', name: 'Me', kind: 'CUSTODY', currency: 'LBP', isActive: true, balance: '4500000.00', reservedAmount: '0.00', spendableBalance: '4500000.00', notCountedYet: false, ownerName: 'Me' },
+    ] };
+    expect(cashHeld(figure).map(({ currency, balance }) => [currency, balance])).toEqual([['USD', null], ['LBP', '4500000.00']]);
+    expect(cashHeld(null).every((item) => item.balance === null)).toBe(true);
+  });
+
+  it('keeps 30 days of my vouchers, newest first, and labels handover status', () => {
+    const now = new Date('2027-02-01T12:00:00Z');
+    const voucher = (id: string, createdAt: string) => ({ id, createdAt }) as Voucher;
+    expect(recentVouchers([voucher('old', '2026-12-31T00:00:00Z'), voucher('a', '2027-01-20T00:00:00Z'), voucher('b', '2027-01-30T00:00:00Z')], now)
+      .map((item) => item.id)).toEqual(['b', 'a']);
+    expect(voucherStatus('PENDING')).toEqual({ label: 'Pending', tone: 'warning' });
+    expect(voucherStatus('POSTED')).toEqual({ label: 'Confirmed', tone: 'success' });
+    expect(voucherStatus('REJECTED')).toEqual({ label: 'Rejected', tone: 'danger' });
+  });
+});
+
+describe('hand over form', () => {
+  it('offers the branch\'s open cash and bank boxes of the currency, branch cash first', () => {
+    expect(receivingBoxes(boxes, branchId, 'USD').map((item) => item.id)).toEqual(['main-usd', 'bank']);
+    expect(receivingBoxes(boxes, branchId, 'LBP').map((item) => item.id)).toEqual(['main-lbp']);
+  });
+
+  it('builds one handover per currency from my own custody box', () => {
+    expect(buildHandoverPayloads({ amounts: { USD: '1,250.50', LBP: '900000' }, toBoxIds: { USD: 'main-usd', LBP: 'main-lbp' }, note: ' end of day ' }, context)).toEqual([
+      { currency: 'USD', payload: { fromBoxId: 'me-usd', toBoxId: 'main-usd', amount: '1250.50', reason: 'end of day' } },
+      { currency: 'LBP', payload: { fromBoxId: 'me-lbp', toBoxId: 'main-lbp', amount: '900000', reason: 'end of day' } },
+    ]);
+    expect(buildHandoverPayloads({ amounts: { USD: '20', LBP: '' }, toBoxIds: { USD: 'bank' }, note: '' }, context)).toHaveLength(1);
+  });
+
+  it.each([
+    [{ amounts: {}, toBoxIds: {} }, /amount to hand over/],
+    [{ amounts: { USD: '0' }, toBoxIds: { USD: 'main-usd' } }, /above zero/],
+    [{ amounts: { USD: '1.005' }, toBoxIds: { USD: 'main-usd' } }, /2 decimals/],
+    [{ amounts: { USD: '-4' }, toBoxIds: { USD: 'main-usd' } }, /above zero/],
+    [{ amounts: { USD: '5' }, toBoxIds: { USD: 'other-usd' } }, /receives the USD/],
+    [{ amounts: { USD: '5' }, toBoxIds: { USD: 'elsewhere' } }, /receives the USD/],
+    [{ amounts: { USD: '5' }, toBoxIds: { USD: 'closed' } }, /receives the USD/],
+  ])('refuses %j', (form, message) => {
+    expect(() => buildHandoverPayloads({ note: '', ...form } as never, context)).toThrow(message);
+  });
+
+  it('needs my custody box of that currency', () => {
+    expect(() => buildHandoverPayloads({ amounts: { LBP: '5' }, toBoxIds: { LBP: 'main-lbp' }, note: '' }, { ...context, userId: 'new-staff' }))
+      .toThrow(/no LBP cash box/);
+  });
+});
+
+describe('expense form', () => {
+  const categories = [
+    { id: 'rent', nameEn: 'Rent', nameAr: 'إيجار', kind: 'EXPENSE', isActive: true },
+    { id: 'old', nameEn: 'Old', nameAr: 'قديم', kind: 'EXPENSE', isActive: false },
+    { id: 'draw', nameEn: 'Owner draw', nameAr: 'سحب', kind: 'OWNER_WITHDRAWAL', isActive: true },
+  ];
+  it('lists only active ordinary expense categories', () => {
+    expect(expenseCategories(categories).map((item) => item.id)).toEqual(['rent']);
+  });
+  it('pays from my own box of the chosen currency', () => {
+    expect(buildExpensePayload({ categoryId: 'rent', amount: '75', currency: 'LBP', note: ' Generator ', payee: '' }, { ...context, categories }))
+      .toEqual({ categoryId: 'rent', boxId: 'me-lbp', amount: '75', currency: 'LBP', note: 'Generator' });
+    expect(buildExpensePayload({ categoryId: 'rent', amount: '75', currency: 'USD', note: 'x', payee: ' Abu Ali ' }, { ...context, categories }))
+      .toMatchObject({ boxId: 'me-usd', payee: 'Abu Ali' });
+  });
+  it.each([
+    [{ categoryId: 'draw' }, /category/],
+    [{ categoryId: 'old' }, /category/],
+    [{ amount: '' }, /amount/],
+    [{ amount: 'abc' }, /above zero/],
+    [{ note: '  ' }, /note/],
+  ])('refuses %j', (change, message) => {
+    expect(() => buildExpensePayload({ categoryId: 'rent', amount: '5', currency: 'USD', note: 'n', payee: '', ...change }, { ...context, categories })).toThrow(message);
+  });
+});
+
+describe('decisions', () => {
+  it('needs a reason to reject', () => {
+    expect(rejectPayload('v', ' short ')).toEqual({ voucherId: 'v', reason: 'short' });
+    expect(() => rejectPayload('v', ' ')).toThrow(/why/);
+    expect(cleanAmount('')).toBeNull();
+  });
+});

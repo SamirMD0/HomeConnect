@@ -11,6 +11,10 @@ const titles: Record<string, string> = {
   count: 'Stock count',
   'connection-log': 'Connection details',
   receivables: 'Receivables',
+  'my-cash': 'My cash',
+  handover: 'Hand over',
+  expense: 'New expense',
+  'handovers-waiting': 'Handovers waiting',
 };
 export function TabStack() {
   const colors = useColors();

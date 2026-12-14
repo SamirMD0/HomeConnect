@@ -13,7 +13,12 @@ export type ActionType =
   | 'prepaid.create'
   | 'supplier_bill.link'
   | 'supplier_bill.delete'
-  | 'supplier_bill.replace';
+  | 'supplier_bill.replace'
+  | 'treasury_handover.create'
+  | 'treasury_handover.confirm'
+  | 'treasury_handover.reject'
+  | 'expense.create'
+  | 'expense.photo';
 export type ActionStatus =
   'queued' | 'sent' | 'awaiting_photo' | 'pending' | 'claimed' | 'applied' | 'refused' | 'failed';
 export interface OutboxRow {
@@ -115,6 +120,8 @@ export async function saveAction(
       throw new Error('Choose a JPEG, PNG or WebP photo.');
     if (input.type === 'supplier_bill.upload' && !input.photo)
       throw new Error('A bill photo is required.');
+    if (input.type === 'expense.photo' && !input.photo)
+      throw new Error('A receipt photo is required.');
     const photo = input.photo ? options.files?await files.copy(input.photo.uri,id,input.photo.mime):await copyEncryptedPhoto(tx,input.photo.uri,id) : null;
     const now = (options.now ?? (() => new Date()))().toISOString();
     const payload = { ...input.payload };
