@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyAction, PARENT_WAIT_ATTEMPTS, type ActionDependencies, type ClaimedAction } from './worker-actions';
+import { applyAction, applyClaimedActions, PARENT_WAIT_ATTEMPTS, type ActionDependencies, type ClaimedAction } from './worker-actions';
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const actionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -166,5 +166,30 @@ describe('expense receipt photo follow-up', () => {
     action.payload = { expenseActionId: parentId, expenseId };
     await run();
     expect(final()).toEqual({ status: 'refused', result: expect.objectContaining({ code: 'VALIDATION_ERROR' }) });
+  });
+});
+
+describe('a claimed batch', () => {
+  it('applies an expense before its receipt photo even when the photo was received first', async () => {
+    const photoAction: ClaimedAction = { id: actionId, userId, branchId, type: 'expense.photo', attempts: 1, hasBlob: true, payload: { expenseActionId: parentId } };
+    const expenseAction: ClaimedAction = { id: parentId, userId, branchId, type: 'expense.create', attempts: 1, hasBlob: false,
+      payload: { categoryId, boxId: custody, amount: '12.50', currency: 'USD', note: 'Fuel' } };
+    request.mockImplementation(async (path: string) => {
+      if (path === '/outbox/claim') return [photoAction, expenseAction];
+      if (String(path).endsWith('/blob')) return { mime: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) };
+      return undefined;
+    });
+    deps.remember.mockImplementation(async (claimed: ClaimedAction, outcome: { status: string; result: unknown }) => {
+      applied[claimed.id] = { type: claimed.type, ...outcome };
+      return outcome;
+    });
+    deps.fetch.mockImplementation(async (url: string) => String(url).endsWith('/photo')
+      ? response(201, { data: { id: 'photo-id', expenseId } })
+      : response(201, { data: { id: expenseId, amount: '12.50', currency: 'USD' } }));
+    await applyClaimedActions({ request }, Date.now() + 10000, deps as unknown as ActionDependencies);
+    expect(deps.fetch.mock.calls.map(([url]) => String(url).replace(/^.*\/api\/v1/, ''))).toEqual([
+      '/treasury/expenses', `/treasury/expenses/${expenseId}/photo`,
+    ]);
+    expect([applied[parentId]?.status, applied[actionId]?.status]).toEqual(['applied', 'applied']);
   });
 });

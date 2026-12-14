@@ -258,7 +258,10 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
 }
 
 export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, deadline: number, deps = defaults) {
-  const actions: ClaimedAction[] = await relay.request('/outbox/claim', { limit: 20 });
+  const claimed: ClaimedAction[] = await relay.request('/outbox/claim', { limit: 20 });
+  // A follow-up and its parent can reach the relay in either order (same-millisecond
+  // phone rows), so follow-ups go last and find their parent already applied.
+  const actions = [...claimed.filter((a) => a.type !== 'expense.photo'), ...claimed.filter((a) => a.type === 'expense.photo')];
   for (const action of actions) {
     if (Date.now() >= deadline) break;
     await applyAction(action, relay, deadline, deps);
