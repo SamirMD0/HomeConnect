@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildExpensePayload, buildHandoverPayloads, cashHeld, cleanAmount, expenseCategories, recentVouchers, receivingBoxes,
+  buildExpensePayload, buildHandoverPayloads, nextSubmission, cashHeld, cleanAmount, expenseCategories, recentVouchers, receivingBoxes,
   rejectPayload, voucherStatus, type MyCash, type TreasuryBox, type Voucher,
 } from './funds-model';
 
@@ -97,5 +97,16 @@ describe('decisions', () => {
     expect(rejectPayload('v', ' short ')).toEqual({ voucherId: 'v', reason: 'short' });
     expect(() => rejectPayload('v', ' ')).toThrow(/why/);
     expect(cleanAmount('')).toBeNull();
+  });
+});
+
+describe('submission key', () => {
+  const key = (() => { let n = 0; return () => `k${++n}`; })();
+  it('is reused for an identical retry and replaced when the form changed', () => {
+    const first = nextSubmission(null, [{ amount: '50' }], key);
+    expect(nextSubmission(first, [{ amount: '50' }], key)).toBe(first);
+    const edited = nextSubmission(first, [{ amount: '40' }], key);
+    expect(edited.key).not.toBe(first.key);
+    expect(nextSubmission(edited, [{ amount: '50' }], key).key).not.toBe(first.key);
   });
 });

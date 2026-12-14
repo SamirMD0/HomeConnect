@@ -11,8 +11,8 @@ import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
 import { DockedBar, InlineError, PrimaryButton } from '../kit';
 import { ChoiceChips, CloudOnly, fundsMoney } from './FundsParts';
-import { queueExpense } from './funds-actions';
-import { buildExpensePayload, cashHeld, CURRENCIES, expenseCategories, type Currency, type ExpenseForm } from './funds-model';
+import { PartialQueueError, queueExpense } from './funds-actions';
+import { buildExpensePayload, cashHeld, CURRENCIES, expenseCategories, nextSubmission, type Currency, type ExpenseForm, type Submission } from './funds-model';
 import { prepareExpensePhoto } from './expense-photo';
 import { useFunds } from './useFunds';
 
@@ -34,7 +34,7 @@ function Expense() {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [queued, setQueued] = useState<string[] | null>(null);
-  const submission = useRef<string | null>(null);
+  const submission = useRef<Submission | null>(null);
   const categories = expenseCategories(funds.data?.categories ?? []);
   const set = (field: keyof ExpenseForm) => (value: string) => setForm((current) => ({ ...current, [field]: value }));
 
@@ -68,11 +68,13 @@ function Expense() {
     }
     setSaving(true);
     try {
-      submission.current ??= (await import('expo-crypto')).randomUUID();
+      const { randomUUID } = await import('expo-crypto');
+      submission.current = nextSubmission(submission.current, { payload, photo }, randomUUID);
       const category = categories.find((item) => item.id === payload.categoryId)?.nameEn ?? 'Expense';
-      const result = await queueExpense(submission.current, payload, category, photo);
+      const result = await queueExpense(submission.current.key, payload, category, photo);
       setQueued([result.expense.id, ...(result.photo ? [result.photo.id] : [])]);
     } catch (failure) {
+      if (failure instanceof PartialQueueError) setQueued(failure.rows.map((row) => row.id));
       setError((failure as Error).message);
     } finally {
       setSaving(false);
@@ -85,6 +87,7 @@ function Expense() {
         <Stack.Screen options={{ title: 'Expense' }} />
         <View className="flex-1 bg-background">
           <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-8 pt-4">
+            {error ? <InlineError message={error} /> : null}
             {queued.map((id) => (
               <OutboxStatus key={id} id={id} />
             ))}

@@ -137,3 +137,13 @@ export function rejectPayload(voucherId: string, reason: string) {
 
 /** The relay accepts one photo of at most 2 MB per action. */
 export const PHOTO_LIMIT_BYTES = 2 * 1024 * 1024;
+
+/**
+ * One submission key per form content. An identical retry reuses it, so the outbox
+ * returns what it already holds; edited content gets a new key and new rows.
+ */
+export interface Submission { key: string; fingerprint: string }
+export function nextSubmission(previous: Submission | null, content: unknown, newKey: () => string): Submission {
+  const fingerprint = JSON.stringify(content);
+  return previous?.fingerprint === fingerprint ? previous : { key: newKey(), fingerprint };
+}

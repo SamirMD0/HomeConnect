@@ -6,7 +6,7 @@ import { buildExpensePayload, buildHandoverPayloads, confirmPayload, expensePhot
 
 const enqueue = vi.hoisted(() => vi.fn());
 vi.mock('../offline/outbox-runtime', () => ({ enqueueCloudAction: enqueue }));
-import { queueExpense, queueHandoverDecision, queueHandovers } from './funds-actions';
+import { PartialQueueError, queueExpense, queueHandoverDecision, queueHandovers } from './funds-actions';
 
 const files = { copy: async () => ({ path: 'document', size: 5 }), read: async () => new Blob(['photo']), remove: async () => {} };
 const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
@@ -82,5 +82,32 @@ describe('queueing funds box actions', () => {
     expect(enqueue.mock.calls.map(([input]) => [input.type, input.payload])).toEqual([
       ['treasury_handover.confirm', { voucherId: 'v' }], ['treasury_handover.reject', { voucherId: 'v', reason: 'Short' }],
     ]);
+  });
+});
+
+describe('a save that fails part way', () => {
+  it('reports the handovers already queued when a later currency fails', async () => {
+    enqueue.mockResolvedValueOnce({ id: 'usd-row' }).mockRejectedValueOnce(new Error('Disk full'));
+    const failure = await queueHandovers('sub', [
+      { currency: 'USD', payload: { fromBoxId: 'me', toBoxId: 'main', amount: '25' } },
+      { currency: 'LBP', payload: { fromBoxId: 'me-lbp', toBoxId: 'main-lbp', amount: '900000' } },
+    ], {}).catch((error) => error);
+    expect(failure).toBeInstanceOf(PartialQueueError);
+    expect(failure.rows.map((row: { id: string }) => row.id)).toEqual(['usd-row']);
+    expect(failure.message).toMatch(/LBP handover was not saved: Disk full/);
+  });
+
+  it('keeps the first failure as is when nothing was queued', async () => {
+    enqueue.mockRejectedValueOnce(new Error('Disk full'));
+    const failure = await queueHandovers('sub', [{ currency: 'USD', payload: { fromBoxId: 'me', toBoxId: 'main', amount: '25' } }], {}).catch((error) => error);
+    expect(failure).not.toBeInstanceOf(PartialQueueError);
+  });
+
+  it('reports the queued expense when its photo could not be saved', async () => {
+    enqueue.mockResolvedValueOnce({ id: 'expense-row' }).mockRejectedValueOnce(new Error('No space for the photo'));
+    const failure = await queueExpense('key', { categoryId: 'rent', boxId: 'me', amount: '5', currency: 'USD', note: 'n' }, 'Rent', 'file://receipt.jpg').catch((error) => error);
+    expect(failure).toBeInstanceOf(PartialQueueError);
+    expect(failure.rows.map((row: { id: string }) => row.id)).toEqual(['expense-row']);
+    expect(failure.message).toMatch(/expense is queued, but its receipt photo was not saved/);
   });
 });

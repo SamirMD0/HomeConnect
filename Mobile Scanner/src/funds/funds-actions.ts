@@ -10,13 +10,25 @@ import { confirmPayload, expensePhotoPayload, rejectPayload, type Currency, type
  */
 const money = (amount: string, currency: Currency) => formatMoney(amount, currency);
 
+/** Some rows were queued before a later one failed: the screen shows those rows, not the form. */
+export class PartialQueueError extends Error {
+  constructor(message: string, readonly rows: OutboxRow[]) { super(message); }
+}
+const reason = (failure: unknown) => (failure instanceof Error ? failure.message : 'Could not save it.');
+
 export async function queueHandovers(submissionKey: string, payloads: { currency: Currency; payload: HandoverPayload }[], toNames: Partial<Record<Currency, string>>) {
   const rows: OutboxRow[] = [];
-  for (const { currency, payload } of payloads)
-    rows.push(await enqueueCloudAction({
-      type: 'treasury_handover.create', submissionKey: `${submissionKey}:${currency}`, payload: { ...payload },
-      summary: `Hand over · ${money(payload.amount, currency)} → ${toNames[currency] ?? 'branch box'}`,
-    }));
+  for (const { currency, payload } of payloads) {
+    try {
+      rows.push(await enqueueCloudAction({
+        type: 'treasury_handover.create', submissionKey: `${submissionKey}:${currency}`, payload: { ...payload },
+        summary: `Hand over · ${money(payload.amount, currency)} → ${toNames[currency] ?? 'branch box'}`,
+      }));
+    } catch (failure) {
+      if (!rows.length) throw failure;
+      throw new PartialQueueError(`The ${currency} handover was not saved: ${reason(failure)}`, rows);
+    }
+  }
   return rows;
 }
 
@@ -26,12 +38,17 @@ export async function queueExpense(submissionKey: string, payload: ExpensePayloa
     type: 'expense.create', submissionKey, payload: { ...payload },
     summary: `Expense · ${categoryName} · ${money(payload.amount, payload.currency)}`,
   });
-  const photo = photoUri
-    ? await enqueueCloudAction({
+  let photo: OutboxRow | null = null;
+  if (photoUri) {
+    try {
+      photo = await enqueueCloudAction({
         type: 'expense.photo', submissionKey: `${submissionKey}:photo`, payload: expensePhotoPayload(expense.id),
         summary: `Expense receipt · ${categoryName}`, photo: { uri: photoUri, mime: 'image/jpeg' },
-      })
-    : null;
+      });
+    } catch (failure) {
+      throw new PartialQueueError(`The expense is queued, but its receipt photo was not saved: ${reason(failure)}`, [expense]);
+    }
+  }
   return { expense, photo };
 }
 
