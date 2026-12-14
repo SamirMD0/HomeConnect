@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FlatList, Image, RefreshControl, View, useWindowDimensions } from 'react-native';
-import { ArrowLeftRight, BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, PackagePlus, ScanLine, Tag } from 'lucide-react-native';
+import { BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, PackagePlus, ScanLine, Tag } from 'lucide-react-native';
 import type { ProductRead } from '@shared/lookup-contracts';
 import { countProducts, getBrands, getCategories, listProducts, type ProductSort } from '../../api/catalog-api';
 import { reportName } from '../../reports/reports-hub';
@@ -28,6 +28,7 @@ import {
   activeFilterCount,
   type QuickAction,
 } from '../../kit';
+import { TransfersTile } from '../../transfers/TransferParts';
 import { chipFromParam, shelfPrice, sortOptions, stockChips, stockPill, type StockChip } from '../../stock/stock-model';
 
 const sheetDefaults = { brand: '', category: '', sort: 'name' };
@@ -90,10 +91,9 @@ export function ProductListScreen() {
   };
 
   const menuActions: QuickAction[] = [
-    // Transfers and new products reach the shop through the cloud pairing.
+    // New products reach the shop through the cloud pairing.
     ...(cloud
       ? [
-          { label: 'Transfers', icon: ArrowLeftRight, onPress: () => router.push('/(tabs)/stock/transfers') },
           { label: 'Add product', icon: PackagePlus, onPress: () => router.push('/(tabs)/stock/product-new') },
         ]
       : []),
@@ -150,6 +150,7 @@ export function ProductListScreen() {
         </View>
       </View>
       {kpis.length ? <KpiStrip items={kpis} /> : null}
+      <TransfersTile />
       <View className="flex-row items-center gap-2">
         <View className="min-w-0 flex-1">
           <SearchBar
