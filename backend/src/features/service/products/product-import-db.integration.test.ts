@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { prisma } from '../../../lib/prisma';
+import { isIsolatedTestDatabase } from '../../../test/database';
+import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
+import { BranchStockService } from '../../inventory/branch-stock.service';
+import { ALL_PRODUCT_IMPORT_BRANDS } from './product-catalog-defaults';
+import { ProductImportService } from './product-import.service';
+
+const enabled = process.env.RUN_INVENTORY_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL);
+const marker = randomUUID().slice(0, 8).toUpperCase();
+const adminId = randomUUID();
+const branchId = randomUUID();
+const user = { userId: adminId, role: 'ADMIN' };
+const context = { requestId: null, ipAddress: '127.0.0.1', branchScope: { mode: 'single' as const, branchIds: [branchId] } };
+const sourceSystem = `smart-import-${marker.toLowerCase()}`;
+const code = (value: string) => `${value}-${marker}`;
+
+const header = 'family,sub_family,category,product_name,sku,quantity,brand,key_features,power_w,capacity_l,laundry_capacity_kg,screen_size_inches,panel_technology,resolution,refresh_rate_hz,color,review_status,review_notes,original_family,original_description,source_row';
+const file = (quantities: [number, number, number], blenderName = 'Marzotti Blender 350W 1.8L Black') => [
+  header,
+  `Small Appliances,Food Preparation,Blenders,${blenderName} - ${code('MZBL2C')},${code('MZBL2C')},${quantities[0]},Marzotti,350W; Black,350,1.8,,,,,,Black,Source only,,SMALL,X,1`,
+  `Home Appliances,Heating & Cooling,Split Air Conditioners,Midea Split AC 18000 BTU - ${code('AC18')},${code('AC18')},${quantities[1]},Midea,,,,,,,,,,Needs review,Wattage not provided,HOME,Y,2`,
+  `Home Appliances,Refrigeration,Refrigerators,Haier Refrigerator - ${code('HRF')},${code('HRF')},${quantities[2]},Haier,,,,,,,,,,Source only,,HOME,Z,3`,
+].join('\n');
+
+type Preview = Awaited<ReturnType<typeof ProductImportService.getDraft>>;
+async function draft(csvText: string): Promise<Preview> {
+  const created = await ProductImportService.createDraft({ fileName: 'organized.csv', csvText, sourceSystem, brand: ALL_PRODUCT_IMPORT_BRANDS }, user);
+  return ProductImportService.updateDraft(created.id, { categoryMappings: Object.fromEntries(created.categoryGroups.map((group) => [group.key, null])) }, user);
+}
+const suggested = (preview: Preview) => preview.rows.flatMap((row) => row.suggestedDecision ? [{ rowNumber: row.rowNumber, ...row.suggestedDecision }] : []);
+const productsOf = () => prisma.productExternalIdentifier.findMany({ where: { sourceSystem }, select: { productId: true, normalizedCode: true } });
+const branchQuantity = async (externalCode: string) => {
+  const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode } });
+  return (await prisma.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId: identifier.productId, branchId } } })).quantity;
+};
+
+(enabled ? describe : describe.skip)('smart product CSV import, on an isolated database', () => {
+  beforeAll(async () => {
+    await prisma.user.create({ data: { id: adminId, username: `smart-import-${marker}`, fullName: 'Smart import admin', password: 'unused', role: 'ADMIN' } });
+    await prisma.branch.create({ data: { id: branchId, code: `SI-${marker}`, name: `Smart import ${marker}`, createdById: adminId } });
+  }, 30_000);
+  afterAll(async () => {
+    // Older suites require a single active fixture branch.
+    await prisma.branch.updateMany({ where: { id: branchId }, data: { isActive: false } });
+  });
+
+  it('previews the organized file, imports rows without cost, and fixes a negative quantity', async () => {
+    const preview = await draft(file([2, 3, -1]));
+    expect(preview.layout).toBe('ORGANIZED');
+    expect(preview.counts).toMatchObject({ total: 3, invalid: 1, costMissing: 3, needsReview: 1 });
+    const invalid = preview.rows.find((row) => row.status === 'INVALID')!;
+    expect(invalid).toMatchObject({ externalCode: code('HRF'), quantityFixable: true, fileQuantity: '-1' });
+
+    await expect(ProductImportService.commit(preview.id, { decisions: suggested(preview) }, user, context)).rejects.toMatchObject({ code: 'PRODUCT_IMPORT_UNRESOLVED' });
+    const result = await ProductImportService.commit(preview.id, { decisions: [...suggested(preview), { rowNumber: invalid.rowNumber, action: 'CREATE', quantity: 4 }] }, user, context);
+    expect(result).toMatchObject({ summary: { created: 3, openingCounts: 3, costMissing: 3 } });
+
+    expect(await branchQuantity(code('MZBL2C'))).toBe(2);
+    expect(await branchQuantity(code('HRF'))).toBe(4);
+    const blender = await prisma.product.findFirstOrThrow({ where: { model: code('MZBL2C') } });
+    expect(blender).toMatchObject({ brand: 'Marzotti', costPrice: null, costBasis: 'MISSING', specificationNotes: '350W; Black' });
+    expect(blender.specifications).toEqual([{ label: 'Power', value: '350 W' }, { label: 'Capacity', value: '1.8 L' }, { label: 'Color', value: 'Black' }]);
+  }, 60_000);
+
+  it('importing the same file twice merges every row and never doubles stock', async () => {
+    const before = await productsOf();
+    const again = await draft(file([2, 3, -1]));
+    expect(again.previousCommittedImport).not.toBeNull();
+    expect(again.rows.map((row) => row.matchBucket)).toEqual(['SAME', 'SAME', 'SAME']);
+    expect(again.rows.map((row) => row.suggestedDecision?.action)).toEqual(['MERGE', 'MERGE', 'MERGE']);
+    const invalid = again.rows.find((row) => row.status === 'INVALID')!;
+    const result = await ProductImportService.commit(again.id, { decisions: [...suggested(again).filter((item) => item.rowNumber !== invalid.rowNumber), { ...invalid.suggestedDecision!, rowNumber: invalid.rowNumber, quantity: 4 }] }, user, context);
+    expect(result).toMatchObject({ summary: { created: 0, merged: 3, openingCounts: 0 } });
+    expect(await productsOf()).toEqual(before);
+    expect(await branchQuantity(code('MZBL2C'))).toBe(2);
+    expect(await branchQuantity(code('HRF'))).toBe(4);
+  }, 60_000);
+
+  it('a changed file with the same codes merges instead of duplicating', async () => {
+    const before = await productsOf();
+    const changed = await draft(file([9, 9, 1], 'Marzotti 2-in-1 Blender 350W Stainless'));
+    expect(changed.previousCommittedImport).toBeNull();
+    expect(changed.rows.every((row) => row.suggestedDecision?.action === 'MERGE')).toBe(true);
+    const result = await ProductImportService.commit(changed.id, { decisions: suggested(changed) }, user, context);
+    expect(result).toMatchObject({ summary: { created: 0, merged: 3 } });
+    expect(await productsOf()).toEqual(before);
+    expect(await branchQuantity(code('MZBL2C'))).toBe(2);
+  }, 60_000);
+
+  it('refuses a second opening count in the same branch', async () => {
+    const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode: code('AC18') } });
+    await expect(runFinancialTransaction((tx) => BranchStockService.open(tx, { productId: identifier.productId, branchId, quantity: 5, userId: adminId, reason: 'Second opening' })))
+      .rejects.toMatchObject({ code: 'BRANCH_ALREADY_OPENED' });
+  }, 30_000);
+
+  it('combines look-alike codes in one file, keeps both codes, and can exclude an invalid row', async () => {
+    const juicer = (sku: string, quantity: number) => `Small Appliances,Beverage Preparation,Citrus Juicers,Master Chef Fruit Juicer 800W - ${sku},${sku},${quantity},Master Chef,,800,,,,,,,,Source only,,SMALL,J,9`;
+    const text = [header, juicer(code('FJ306'), 2), juicer(code('FJ-306'), 3), juicer(code('BAD'), -1)].join('\n');
+    const preview = await draft(text);
+    expect(preview.rows.map((row) => row.suggestedDecision?.action)).toEqual(['CREATE', 'COMBINE', undefined]);
+    const result = await ProductImportService.commit(preview.id, { decisions: [...suggested(preview), { rowNumber: 3, action: 'EXCLUDE' }] }, user, context);
+    expect(result).toMatchObject({ summary: { created: 1, combined: 1, excluded: 1 } });
+    const ids = await prisma.productExternalIdentifier.findMany({ where: { sourceSystem, externalCode: { in: [code('FJ306'), code('FJ-306')] } } });
+    expect(new Set(ids.map((item) => item.productId)).size).toBe(1);
+    expect(ids).toHaveLength(2);
+    expect(await branchQuantity(code('FJ306'))).toBe(5);
+
+    const again = await draft(text);
+    expect(again.rows.slice(0, 2).map((row) => row.matchBucket)).toEqual(['SAME', 'SAME']);
+  }, 60_000);
+});

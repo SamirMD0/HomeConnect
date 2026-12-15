@@ -134,3 +134,77 @@ describe('product CSV import preview', () => {
     expect(preview.rows[0].conflicts.map((conflict) => conflict.kind)).toContain('EXTERNAL_CODE');
   });
 });
+
+describe('smart matching in the preview', () => {
+  const organized = (overrides: Record<string, unknown>) => ({
+    rowNumber: 1, family: 'Home Appliances', externalCode: 'AC12', description: 'Midea Split AC 12000 BTU - AC12', brand: 'Midea',
+    quantity: 1, costUsd: null, issues: [], layout: 'ORGANIZED', categoryCandidates: ['Split Air Conditioners', 'Heating & Cooling', 'Home Appliances'],
+    reviewStatus: 'Source only', reviewNotes: null, ...overrides,
+  });
+  const mapped = { 'csv:Split Air Conditioners > Heating & Cooling > Home Appliances': null };
+  const existing = (overrides: Record<string, unknown>) => ({ id: productId, sku: 'HC-9', name: 'Midea Split AC 18000 BTU', model: 'AC18', brand: 'Midea', isActive: true, trackStock: true, stockQuantity: 4, ...overrides });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.productImport.findFirst.mockResolvedValue(null);
+    db.productExternalIdentifier.findMany.mockResolvedValue([]);
+    db.category.findMany.mockResolvedValue([]);
+    db.stockMovement.findMany.mockResolvedValue([]);
+  });
+
+  it('suggests merging into a product with the same brand and model, keeping its stock', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft(mapped), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: [organized({})] });
+    db.product.findMany.mockResolvedValue([existing({ model: 'AC-12', name: 'Old AC name' })]);
+    const preview = await ProductImportService.getDraft(importId, user);
+    expect(preview.rows[0]).toMatchObject({
+      matchBucket: 'SAME', status: 'CONFLICT', costMissing: true,
+      suggestedDecision: { action: 'MERGE', targetProductId: productId, inventoryAction: 'KEEP' },
+      matches: [expect.objectContaining({ id: productId, bucket: 'SAME' })],
+    });
+    expect(preview.counts).toMatchObject({ costMissing: 1, buckets: { same: 1, possible: 0, different: 0, new: 0 } });
+  });
+
+  it('lists a look-alike with another BTU as different, never as a merge target', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft(mapped), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: [organized({ externalCode: 'X', description: 'Midea Split AC 12000 BTU' })] });
+    db.product.findMany.mockResolvedValue([existing({ model: 'Split' })]);
+    const row = (await ProductImportService.getDraft(importId, user)).rows[0];
+    expect(row).toMatchObject({ matchBucket: 'DIFFERENT', status: 'READY', matches: [], suggestedDecision: null });
+    expect(row.differentFrom).toEqual([expect.objectContaining({ productId, reasons: ['12000 BTU vs 18000 BTU'] })]);
+  });
+
+  it('shows a fuzzy match side by side with "add as new" as the default', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft(mapped), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: [organized({ externalCode: 'GM881', description: 'Geemy Hair Clipper Washable - GM881', brand: 'Geemy' })] });
+    db.product.findMany.mockResolvedValue([existing({ name: 'Geemy Hair Clipper', model: 'Clipper', brand: 'Geemy' })]);
+    const row = (await ProductImportService.getDraft(importId, user)).rows[0];
+    expect(row).toMatchObject({ matchBucket: 'POSSIBLE', status: 'CONFLICT', suggestedDecision: { action: 'CREATE' } });
+    expect(row.conflicts.map((conflict) => conflict.kind)).toContain('POSSIBLE');
+  });
+
+  it('never matches a brand that only shares a prefix', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft(mapped), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: [organized({ externalCode: 'M100', description: 'Hair Straightener', brand: 'Mac' })] });
+    db.product.findMany.mockResolvedValue([existing({ name: 'Hair Straightener', model: 'M100', brand: 'Mac Styler' })]);
+    const row = (await ProductImportService.getDraft(importId, user)).rows[0];
+    expect(row.suggestedDecision?.action).not.toBe('MERGE');
+    expect(row.matches.every((match) => match.bucket !== 'SAME')).toBe(true);
+  });
+
+  it('suggests combining rows with the same code and look-alike codes inside the file', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft(mapped), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: [
+      organized({ rowNumber: 1, externalCode: 'FJ306', description: 'Master Chef Fruit Juicer 800W - FJ306', brand: 'Master Chef' }),
+      organized({ rowNumber: 2, externalCode: 'FJ-306', description: 'Master Chef Juicer 800W - FJ-306', brand: 'Master Chef' }),
+      organized({ rowNumber: 3, externalCode: 'fj306', description: 'Master Chef Fruit Juicer 800W', brand: 'Master Chef' }),
+    ] });
+    db.product.findMany.mockResolvedValue([]);
+    const rows = (await ProductImportService.getDraft(importId, user)).rows;
+    expect(rows.map((row) => row.suggestedDecision)).toEqual([{ action: 'CREATE' }, { action: 'COMBINE', targetRowNumber: 1 }, { action: 'COMBINE', targetRowNumber: 1 }]);
+  });
+
+  it('keeps an invalid quantity row visible as fixable, with the review status', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft(mapped), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: [organized({ quantity: 0, fileQuantity: '-1', issues: ['Quantity must be a whole number between 0 and 100,000'], reviewStatus: 'Needs review' })] });
+    db.product.findMany.mockResolvedValue([]);
+    const preview = await ProductImportService.getDraft(importId, user);
+    expect(preview.rows[0]).toMatchObject({ status: 'INVALID', quantityFixable: true, fileQuantity: '-1' });
+    expect(preview.counts.needsReview).toBe(1);
+    expect(preview.layout).toBe('ORGANIZED');
+  });
+});

@@ -26,7 +26,9 @@ const importDecisionSchema = z.object({
   targetRowNumber: z.number().int().positive().optional(),
   externalCode: z.string().trim().min(1).max(120).optional(),
   name: z.string().trim().min(1).max(200).optional(),
-  mergeFields: z.array(z.enum(['name', 'model', 'brand', 'category'])).max(4).optional(),
+  mergeFields: z.array(z.enum(['name', 'model', 'brand', 'category', 'specifications'])).max(5).optional(),
+  /** Replaces the file's quantity; only accepted for a row whose sole issue is its quantity. */
+  quantity: z.number().int().min(0).max(100_000).optional(),
   inventoryAction: z.enum(['KEEP', 'OPENING', 'RECONCILE']).optional(),
 }).strict().superRefine((value, context) => {
   if (value.action === 'MERGE' && !value.targetProductId) {
