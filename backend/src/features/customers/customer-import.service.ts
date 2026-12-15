@@ -278,26 +278,29 @@ async function findMissingCustomers({
     candidates.map((customer) => customer.id),
     tx
   );
-  return candidates.flatMap((customer) => {
-    const state = balances.get(customer.id);
-    if (!state?.obligations.length) return [];
-    const owed = (['USD', 'LBP'] as const).flatMap((currency) => {
-      const items = state.obligations.filter((item) => item.currency === currency);
-      return items.length
+  const byCurrency = <T extends { currency: 'USD' | 'LBP' }>(
+    items: T[],
+    amount: (item: T) => Prisma.Decimal
+  ) =>
+    (['USD', 'LBP'] as const).flatMap((currency) => {
+      const inCurrency = items.filter((item) => item.currency === currency);
+      return inCurrency.length
         ? [
             {
               currency,
-              amount: moneyToApiString(
-                sumMoney(
-                  items.map((item) => item.remaining),
-                  currency
-                ),
-                currency
-              ),
+              amount: moneyToApiString(sumMoney(inCurrency.map(amount), currency), currency),
             },
           ]
         : [];
     });
+  return candidates.flatMap((customer) => {
+    const state = balances.get(customer.id);
+    // A held deposit counts too: the old system nets it, so an account at zero there has
+    // used its credit, and the deposit is marked used here.
+    const held = state?.deposits ?? [];
+    if (!state || (!state.obligations.length && !held.length)) return [];
+    const owed = byCurrency(state.obligations, (item) => item.remaining);
+    const deposits = byCurrency(held, (item) => item.held);
     const accountCodes = customer.importAccounts.map((account) => account.accountCode);
     const seen = accountCodes
       .map((code) =>
@@ -316,6 +319,8 @@ async function findMissingCustomers({
         branchName: branchName(customer.branchId),
         accountCode: accountCodes[0] ?? null,
         owed,
+        /** Imported deposits still held; settling marks them used. */
+        deposits,
         lastSeen: seen
           ? {
               fileName: seen.fileName,
@@ -330,6 +335,7 @@ async function findMissingCustomers({
           customer.branchId,
           state.obligations.map((item) => [item.id, item.remaining.toFixed(2)]),
           state.activitySinceLastImport,
+          held.map((item) => [item.id, item.held.toFixed(2)]),
         ]),
       },
     ];
@@ -949,10 +955,17 @@ export async function buildCustomerImportPreview(draft: Draft, tx: Client) {
     for (const owed of item.owed) amount = amount.plus(await usd(owed.amount, owed.currency));
     settleTotal.count++;
     settleTotal.usd = settleTotal.usd.plus(amount);
+    let used = zero();
+    for (const held of item.deposits) used = used.plus(await usd(held.amount, held.currency));
+    if (item.deposits.length) {
+      totals.DEPOSIT_USED.count++;
+      totals.DEPOSIT_USED.usd = totals.DEPOSIT_USED.usd.plus(used);
+    }
     const line = perBranch.get(item.branchId);
     if (line) {
       line.payment = line.payment.plus(amount);
       line.settled = line.settled.plus(amount);
+      line.depositUsed = line.depositUsed.plus(used);
     }
   }
   // What each branch's customers owe in HomeConnect now, on the same basis as the balances above.
@@ -1772,23 +1785,68 @@ export class CustomerImportService {
             );
             paid.push(input.amount + ' ' + obligation.currency);
           }
-          await tx.activityLog.create({
-            data: {
-              branchId: item.branchId,
-              userId: actor.userId,
-              action: 'CUSTOMER_IMPORT_BALANCE_PAYMENT',
-              entityType: 'Customer',
-              entityId: item.customerId,
-              details: {
-                customerImportId: id,
-                missingFromFile: true,
-                accountCode: item.accountCode,
-                lastSeenFile: item.lastSeen?.fileName ?? null,
-                amounts: paid,
+          // The old system used the credit: the held deposit is marked used, as for a row
+          // whose credit went down.
+          const usedDeposits: string[] = [];
+          for (const held of settledBalances.get(item.customerId)?.deposits ?? []) {
+            const prepaid = await tx.prepaidPurchase.findUnique({
+              where: { debtId: held.id },
+              select: { id: true, status: true },
+            });
+            if (!prepaid || prepaid.status !== 'PENDING')
+              throw stale('A deposit changed for ' + item.name + ', who is not in the file.');
+            await PrepaidRepository.markDelivered(tx, prepaid.id, {
+              deliveredAt: businessDateToPrisma(today),
+              deliveredById: actor.userId,
+              deliveryNotes: ('Used in the previous system (import ' + draft.fileName + ')').slice(
+                0,
+                1000
+              ),
+              remainderDebtId: null,
+            });
+            const rate = await ExchangeRatesService.snapshotFor(held.currency, new Date(), tx);
+            await tx.activityLog.create({
+              data: {
+                branchId: item.branchId,
+                userId: actor.userId,
+                action: 'CUSTOMER_IMPORT_DEPOSIT_USED',
+                entityType: 'Customer',
+                entityId: item.customerId,
+                details: {
+                  customerImportId: id,
+                  missingFromFile: true,
+                  accountCode: item.accountCode,
+                  depositDebtId: held.id,
+                  amount: held.held.toString(),
+                  currency: held.currency,
+                },
+                ipAddress: context.ipAddress,
               },
-              ipAddress: context.ipAddress,
-            },
-          });
+            });
+            depositUsedTotal = depositUsedTotal.plus(
+              toBaseAmount(held.held, held.currency, rate, Prisma.Decimal.ROUND_HALF_UP)
+            );
+            usedDeposits.push(moneyToApiString(held.held, held.currency) + ' ' + held.currency);
+          }
+          if (usedDeposits.length) summary.depositsUsed++;
+          if (paid.length)
+            await tx.activityLog.create({
+              data: {
+                branchId: item.branchId,
+                userId: actor.userId,
+                action: 'CUSTOMER_IMPORT_BALANCE_PAYMENT',
+                entityType: 'Customer',
+                entityId: item.customerId,
+                details: {
+                  customerImportId: id,
+                  missingFromFile: true,
+                  accountCode: item.accountCode,
+                  lastSeenFile: item.lastSeen?.fileName ?? null,
+                  amounts: paid,
+                },
+                ipAddress: context.ipAddress,
+              },
+            });
           summary.settledMissing++;
           const cells = document.headers.map(() => '');
           const mapping = draft.columnMapping as ColumnMapping;
@@ -1797,7 +1855,13 @@ export class CustomerImportService {
           report.push([
             '',
             ...cells,
-            'Not in file: settled ' + paid.join(', ') + ' in ' + item.branchName,
+            'Not in file: ' +
+              [
+                ...(paid.length ? ['settled ' + paid.join(', ')] : []),
+                ...(usedDeposits.length ? ['deposit used ' + usedDeposits.join(', ')] : []),
+              ].join('; ') +
+              ' in ' +
+              item.branchName,
           ]);
         }
         summary.settledMissingTotalUsd = settledTotal.toFixed(2);

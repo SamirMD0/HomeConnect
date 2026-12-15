@@ -27,12 +27,7 @@ const commit = (
   id: string,
   decisions: CustomerImportDecision[] = [],
   dueDate: string | null = '2027-06-30'
-) =>
-  CustomerImportService.commit(
-    id,
-    { decisions, dueDate: dueDate ?? undefined },
-    actor
-  );
+) => CustomerImportService.commit(id, { decisions, dueDate: dueDate ?? undefined }, actor);
 const moveRows = (id: string, rowBranches: Array<{ rowNumber: number; branchId: string | null }>) =>
   CustomerImportService.updateDraft(id, { rowBranches }, actor);
 const outstanding = async (customerId: string) =>
@@ -217,10 +212,7 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
   });
   it('§5.4 concurrent commits of one draft produce a single set of effects', async () => {
     const draft = await create('Name,Phone,Opening balance\nAli,03123456,10');
-    const results = await Promise.all([
-      commit(draft.id, []),
-      commit(draft.id, []),
-    ]);
+    const results = await Promise.all([commit(draft.id, []), commit(draft.id, [])]);
     expect(results[0]).toEqual(results[1]);
     expect(await effects()).toMatchObject({ customers: 1, debts: 1 });
   });
@@ -328,10 +320,9 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
     await commit(older.id, []);
     const before = await effects();
     await expect(
-      commit(
-        newer.id,
-        [{ rowNumber: 2, action: 'UPDATE', targetCustomerId: target.id, updateFields: ['name'] }]
-      )
+      commit(newer.id, [
+        { rowNumber: 2, action: 'UPDATE', targetCustomerId: target.id, updateFields: ['name'] },
+      ])
     ).rejects.toMatchObject({ code: 'CUSTOMER_IMPORT_STALE' });
     expect(await effects()).toEqual(before);
   });
@@ -973,11 +964,10 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       const total = accounts.reduce((sum, [, , balance]) => sum + balance, 0);
       return [
         'Trial Balance,By Date,Account,Name,Curr,Total Debit,Total Credit,Balance Debit,Balance Credit',
-        ...accounts.map(
-          ([code, name, balance]) =>
-            balance < 0
-              ? code + ',' + name + ',USD,0,' + -balance + ',0,' + -balance
-              : code + ',' + name + ',USD,' + balance + ',0,' + balance + ',0'
+        ...accounts.map(([code, name, balance]) =>
+          balance < 0
+            ? code + ',' + name + ',USD,0,' + -balance + ',0,' + -balance
+            : code + ',' + name + ',USD,' + balance + ',0,' + balance + ',0'
         ),
         'Debit,Credit,Balance,Totals :,' + total + ',0,' + total,
       ].join(',');
@@ -1123,6 +1113,47 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       expect(next.rows[0]).toMatchObject({ branchId: b, matchedBy: 'ACCOUNT', matches: [{ id }] });
       expect(next.rows[0].balance.kind).toBe('NONE');
       expect(next.missing).toEqual([]);
+    });
+
+    it('a deposit-only customer the trial balance no longer lists has the held deposit marked used', async () => {
+      const first = await create(
+        trialBalance([
+          ['4110000600', 'Credit Only', -30],
+          ['4110000601', 'Owes', 500],
+        ])
+      );
+      await commit(first.id, []);
+      const id = await accountCustomer('4110000600');
+      // The old system used the credit, so the account is at zero and left out of the file.
+      const draft = await create(trialBalance([['4110000601', 'Owes', 500]]));
+      expect(draft.missing).toHaveLength(1);
+      expect(draft.missing[0]).toMatchObject({
+        customerId: id,
+        owed: [],
+        deposits: [{ currency: 'USD', amount: '30.00' }],
+        decision: 'SETTLE',
+      });
+      expect(draft.planned).toMatchObject({
+        depositsUsed: 1,
+        depositUsedTotalUsd: '30.00',
+        settledMissing: 1,
+        settledMissingTotalUsd: '0.00',
+      });
+      expect(draft.planned.branchTotals).toEqual([
+        expect.objectContaining({
+          fileBalanceUsd: '500.00',
+          depositsHeldAfterUsd: '0.00',
+          balanceAfterUsd: '500.00',
+        }),
+      ]);
+      expect(await commit(draft.id, [])).toMatchObject({
+        depositsUsed: 1,
+        depositUsedTotalUsd: '30.00',
+        settledMissing: 1,
+      });
+      const deposits = await db.prepaidPurchase.findMany({ where: { debt: { customerId: id } } });
+      expect(deposits.map((item) => item.status)).toEqual(['DELIVERED']);
+      expect((await create(trialBalance([['4110000601', 'Owes', 500]]))).missing).toEqual([]);
     });
 
     it('a credit the old system no longer shows marks the held deposit used; the net balance matches', async () => {
