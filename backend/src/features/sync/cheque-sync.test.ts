@@ -120,6 +120,8 @@ describe('owner money view figures', () => {
       const admin = user.role === 'ADMIN';
       if (url === '/treasury/reports/balances') return { boxes: [box('Rami', 'CUSTODY', '75.00', 'Rami'), box('Nour', 'CUSTODY', '0.00', 'Nour'),
         box('main', 'BRANCH_CASH', '900.00', null)], nativeTotals: { USD: '975.00' } };
+      if (url === '/sales-returns/counts') return { pendingRequests: 0, awaitingReview: 0, total: 0 };
+      if (url === '/treasury/shortages') return [];
       if (url === '/treasury/badges') return { pendingHandovers: 0, unclosedDays: 0 };
       if (url === '/treasury/handovers') return [];
       if (url === '/treasury/boxes') return admin ? [] : [box('mine', 'CUSTODY', '10.00', 'staff')];
