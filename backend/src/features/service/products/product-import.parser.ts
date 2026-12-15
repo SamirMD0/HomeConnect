@@ -15,7 +15,21 @@ export interface ParsedProductImportRow {
   quantity: number;
   costUsd: string | null;
   issues: string[];
+  /** Set only by the organized layout (a header row with product_name and sku). */
+  layout?: ProductImportLayout;
+  /** CSV category, sub-family and family, most specific first. */
+  categoryCandidates?: string[];
+  specifications?: Array<{ label: string; value: string }>;
+  specificationNotes?: string | null;
+  reviewStatus?: string | null;
+  reviewNotes?: string | null;
+  /** The raw quantity text when it was invalid, so the preview can show it. */
+  fileQuantity?: string;
 }
+
+export type ProductImportLayout = 'REPORT' | 'ORGANIZED';
+
+export const QUANTITY_ISSUE = 'Quantity must be a whole number between 0 and 100,000';
 
 export function normalizeExternalCode(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-US');
@@ -26,7 +40,8 @@ export function parseProductInventoryCsv(csvText: string): ParsedProductImportRo
     throw new ValidationError('CSV file cannot exceed 750 KB');
   }
   const records = parseCsvRecords(csvText.replace(/^\uFEFF/, ''));
-  const rows = records.flatMap((record, index) => {
+  const header = organizedHeader(records[0]);
+  const rows = header ? parseOrganizedRecords(records.slice(1), header) : records.flatMap((record, index) => {
     const parsed = parseReportRecord(record, index + 1);
     return parsed ? [parsed] : [];
   });
@@ -72,7 +87,7 @@ function parseReportRecord(record: string[], rowNumber: number): ParsedProductIm
   if (description.length > 200) issues.push('Product description cannot exceed 200 characters');
   if (!family) issues.push('Family is required');
   if (!Number.isInteger(quantityNumber) || quantityNumber < 0 || quantityNumber > 100_000) {
-    issues.push('Quantity must be a whole number between 0 and 100,000');
+    issues.push(QUANTITY_ISSUE);
   }
   if (rawCost && (!Number.isFinite(costNumber) || costNumber < 0)) issues.push('Cost USD must be a non-negative number');
 
@@ -90,4 +105,77 @@ function parseReportRecord(record: string[], rowNumber: number): ParsedProductIm
 
 function findCell(record: string[], value: string, after = 0): number {
   return record.findIndex((cell, index) => index >= after && cell.trim().toLocaleLowerCase('en-US') === value.toLocaleLowerCase('en-US'));
+}
+
+// ---------------------------------------------------------------------------
+// Organized layout: one product per row with a named header row.
+// family,sub_family,category,product_name,sku,quantity,brand,key_features,
+// power_w,capacity_l,laundry_capacity_kg,screen_size_inches,panel_technology,
+// resolution,refresh_rate_hz,color,review_status,review_notes,...
+// It carries no cost; a missing cost never blocks the row.
+
+type OrganizedHeader = Map<string, number>;
+
+const SPECIFICATION_COLUMNS: Array<[column: string, label: string, unit?: string]> = [
+  ['power_w', 'Power', 'W'],
+  ['capacity_l', 'Capacity', 'L'],
+  ['laundry_capacity_kg', 'Laundry capacity', 'kg'],
+  ['screen_size_inches', 'Screen size', '"'],
+  ['panel_technology', 'Panel'],
+  ['resolution', 'Resolution'],
+  ['refresh_rate_hz', 'Refresh rate', 'Hz'],
+  ['color', 'Color'],
+];
+
+function organizedHeader(record: string[] | undefined): OrganizedHeader | null {
+  if (!record) return null;
+  const header = new Map(record.map((cell, index) => [cell.trim().toLocaleLowerCase('en-US'), index] as const));
+  return header.has('product_name') && header.has('sku') && header.has('quantity') ? header : null;
+}
+
+function parseOrganizedRecords(records: string[][], header: OrganizedHeader): ParsedProductImportRow[] {
+  return records.map((record, index) => parseOrganizedRecord(record, header, index + 1));
+}
+
+function parseOrganizedRecord(record: string[], header: OrganizedHeader, rowNumber: number): ParsedProductImportRow {
+  const cell = (column: string) => {
+    const index = header.get(column);
+    return index === undefined ? '' : (record[index] ?? '').trim().replace(/\s+/g, ' ');
+  };
+  const externalCode = cell('sku');
+  const description = cell('product_name');
+  const rawQuantity = cell('quantity');
+  const quantityNumber = Number(rawQuantity);
+  const family = cell('family');
+  const issues: string[] = [];
+  if (!externalCode) issues.push('Product code is required');
+  if (externalCode.length > 120) issues.push('Product code cannot exceed 120 characters');
+  if (!description) issues.push('Product description is required');
+  if (description.length > 200) issues.push('Product description cannot exceed 200 characters');
+  if (!rawQuantity || !Number.isInteger(quantityNumber) || quantityNumber < 0 || quantityNumber > 100_000) issues.push(QUANTITY_ISSUE);
+
+  const specifications = SPECIFICATION_COLUMNS.flatMap(([column, label, unit]) => {
+    const value = cell(column);
+    if (!value) return [];
+    const withUnit = unit && /^\d+(?:\.\d+)?$/.test(value) ? (unit === '"' ? `${value}"` : `${value} ${unit}`) : value;
+    return [{ label, value: withUnit.slice(0, 256) }];
+  });
+  const keyFeatures = cell('key_features');
+  return {
+    rowNumber,
+    family: family || 'Unclassified',
+    externalCode,
+    description,
+    brand: cell('brand') || null,
+    quantity: issues.includes(QUANTITY_ISSUE) ? 0 : quantityNumber,
+    ...(issues.includes(QUANTITY_ISSUE) ? { fileQuantity: rawQuantity } : {}),
+    costUsd: null,
+    issues,
+    layout: 'ORGANIZED',
+    categoryCandidates: [...new Set([cell('category'), cell('sub_family'), family].filter(Boolean))],
+    specifications,
+    specificationNotes: keyFeatures ? keyFeatures.slice(0, 4000) : null,
+    reviewStatus: cell('review_status') || null,
+    reviewNotes: cell('review_notes') || null,
+  };
 }

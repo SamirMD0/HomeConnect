@@ -65,3 +65,44 @@ describe('product inventory CSV parser', () => {
     }).success).toBe(false);
   });
 });
+
+describe('organized product CSV layout', () => {
+  const header = 'family,sub_family,category,product_name,sku,quantity,brand,key_features,power_w,capacity_l,laundry_capacity_kg,screen_size_inches,panel_technology,resolution,refresh_rate_hz,color,review_status,review_notes,original_family,original_description,source_row';
+  const lines = [
+    'Small Appliances,Food Preparation,Blenders,Marzotti 2-in-1 Blender 350W 1.8L Black - MZBL2C,MZBL2C,2,Marzotti,1.8L; 350W; Black,350,1.8,,,,,,Black,Source only,,SMALL APPLIANCES,MARZOTTI BLENDER,927',
+    'Electronics,TV & Video,QLED TVs,"TCL 55"" QLED - 55C655",55C655,3,TCL,,,,,55,QLED,4K UHD,120,,Needs review,Brand confirmed,ELECTRONICS,TCL 55,12',
+    'Tools & Home Essentials,Appliance Parts,Washing Machine Hoses,نربيش غسالة - نبريش,نبريش,4,,,,,,,,,,,Needs review,Brand not specified clearly in source.,HOME,X,1',
+    'Home Appliances,Refrigeration,Refrigerators,Haier Refrigerator - HRF-580NS,HRF-580NS,-1,Haier,,,,,,,,,,Source only,,HOME,Y,2',
+  ];
+
+  it('detects the layout by its header row and maps every column', () => {
+    const rows = parseProductInventoryCsv(`\uFEFF${header}\r\n${lines.join('\r\n')}`);
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toEqual({
+      rowNumber: 1, family: 'Small Appliances', externalCode: 'MZBL2C', description: 'Marzotti 2-in-1 Blender 350W 1.8L Black - MZBL2C',
+      brand: 'Marzotti', quantity: 2, costUsd: null, issues: [], layout: 'ORGANIZED',
+      categoryCandidates: ['Blenders', 'Food Preparation', 'Small Appliances'],
+      specifications: [{ label: 'Power', value: '350 W' }, { label: 'Capacity', value: '1.8 L' }, { label: 'Color', value: 'Black' }],
+      specificationNotes: '1.8L; 350W; Black', reviewStatus: 'Source only', reviewNotes: null,
+    });
+    expect(rows[1]).toMatchObject({
+      description: 'TCL 55" QLED - 55C655', reviewStatus: 'Needs review', reviewNotes: 'Brand confirmed',
+      specifications: [{ label: 'Screen size', value: '55"' }, { label: 'Panel', value: 'QLED' }, { label: 'Resolution', value: '4K UHD' }, { label: 'Refresh rate', value: '120 Hz' }],
+    });
+  });
+
+  it('keeps Arabic names and codes and leaves a missing brand empty', () => {
+    const [, , arabic] = parseProductInventoryCsv(`${header}\n${lines.join('\n')}`);
+    expect(arabic).toMatchObject({ externalCode: 'نبريش', description: 'نربيش غسالة - نبريش', brand: null, issues: [] });
+  });
+
+  it('never needs a cost, and keeps a negative quantity as a fixable issue', () => {
+    const rows = parseProductInventoryCsv(`${header}\n${lines.join('\n')}`);
+    expect(rows.every((row) => row.costUsd === null)).toBe(true);
+    expect(rows[3]).toMatchObject({ quantity: 0, fileQuantity: '-1', issues: ['Quantity must be a whole number between 0 and 100,000'] });
+  });
+
+  it('still reads the old report layout when the header is absent', () => {
+    expect(parseProductInventoryCsv(row)[0]).not.toHaveProperty('layout');
+  });
+});
