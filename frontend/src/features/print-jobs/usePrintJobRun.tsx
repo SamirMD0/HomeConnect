@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { usePrintJob, usePrintJobActions } from './usePrintJobs';
@@ -26,7 +26,7 @@ export function usePrintJobRun(options: { ready: boolean; print: () => Promise<P
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>('idle');
   const latest = useRef(options);
-  latest.current = options;
+  useLayoutEffect(() => { latest.current = options; });
   const status = job.data?.status;
 
   const mark = () => {
