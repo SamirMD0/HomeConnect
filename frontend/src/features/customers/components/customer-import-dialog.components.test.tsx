@@ -19,6 +19,7 @@ import {
   importNeedsResolution,
   rowsChangedFirst,
   customerImportSteps,
+  missingOwedText,
   missingSettleTotalUsd,
 } from './CustomerCsvImportDialog';
 import type { CustomerImportPreview, MissingCustomer } from '../api/customer-import.api';
@@ -177,9 +178,7 @@ describe('customer CSV import dialog', () => {
   });
   it('requires a due date before committing new debts, and never a password', () => {
     expect(render(5)).toContain('Due date for new debts');
-    expect(render(5)).toMatch(
-      /<button[^>]*disabled=""[^>]*>Commit import/
-    );
+    expect(render(5)).toMatch(/<button[^>]*disabled=""[^>]*>Commit import/);
     const paymentsOnly = {
       ...preview,
       planned: {
@@ -464,6 +463,7 @@ describe('grouped preview, deposits and branch totals', () => {
         branchName: 'فرع بيروت',
         accountCode: '4110001340',
         owed: [{ currency: 'USD', amount: '95.00' }],
+        deposits: [],
         lastSeen: {
           fileName: 'CUSTOMER-DEBTS.csv',
           date: '2026-11-19',
@@ -480,12 +480,20 @@ describe('grouped preview, deposits and branch totals', () => {
         branchName: 'فرع بيروت',
         accountCode: null,
         owed: [{ currency: 'USD', amount: '85.00' }],
+        deposits: [],
         lastSeen: null,
         activitySinceLastImport: true,
         decision: 'KEEP',
       },
     ];
     expect(missingSettleTotalUsd(missing)).toBe('95.00');
+    expect(
+      missingOwedText({
+        ...missing[0],
+        owed: [],
+        deposits: [{ currency: 'USD', amount: '30.00' }],
+      })
+    ).toMatch(/^Deposit held .*30\.00/);
     const html = render(4, { preview: { ...preview, missing } });
     expect(html).toContain('Not in this file (2)');
     expect(html).toContain('1 to settle');

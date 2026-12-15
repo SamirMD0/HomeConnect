@@ -290,9 +290,13 @@ export function rowsPerBranch(preview: CustomerImportPreview) {
   }
   return [...counts].map(([id, entry]) => ({ id, ...entry }));
 }
-/** What a missing customer owes, in every currency. */
+/** What a missing customer owes, in every currency, and any deposit still held. */
 export function missingOwedText(item: MissingCustomer): string {
-  return item.owed.map((owed) => rowMoney(owed.amount, owed.currency)).join(' + ');
+  const owed = item.owed.map((owed) => rowMoney(owed.amount, owed.currency)).join(' + ');
+  const held = (item.deposits ?? [])
+    .map((deposit) => rowMoney(deposit.amount, deposit.currency))
+    .join(' + ');
+  return [owed, held && 'Deposit held ' + held].filter(Boolean).join(' · ');
 }
 /** USD settled for the customers ticked to settle. */
 export function missingSettleTotalUsd(missing: MissingCustomer[]): string {
@@ -334,10 +338,11 @@ export function MissingFromFile({
         </p>
       </div>
       <p className="text-sm text-slate-700">
-        These customers still owe in HomeConnect but the trial balance no longer lists them. The old
-        system leaves out accounts at zero, so they most likely paid in full. Settling records a
-        payment (method Other) that brings them to zero. The old system wins, so all are ticked; if
-        one shows activity in HomeConnect, enter that payment or sale in the old system too.
+        These customers still owe or hold a deposit in HomeConnect but the trial balance no longer
+        lists them. The old system leaves out accounts at zero, so they most likely paid in full or
+        used their credit. Settling records a payment (method Other) that brings them to zero and
+        marks any held deposit as used. The old system wins, so all are ticked; if one shows
+        activity in HomeConnect, enter that payment or sale in the old system too.
       </p>
       <div className="max-h-72 overflow-auto rounded-lg border border-violet-200 bg-white">
         <table className="w-full min-w-[40rem] text-left text-sm">

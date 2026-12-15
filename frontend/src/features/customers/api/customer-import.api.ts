@@ -115,6 +115,8 @@ export interface MissingCustomer {
   branchName: string;
   accountCode: string | null;
   owed: Array<{ currency: 'USD' | 'LBP'; amount: string }>;
+  /** Imported deposits still held; settling marks them used. */
+  deposits: Array<{ currency: 'USD' | 'LBP'; amount: string }>;
   lastSeen: { fileName: string; date: string; balance: string; currency: 'USD' | 'LBP' } | null;
   activitySinceLastImport: boolean;
   decision: MissingDecision;
