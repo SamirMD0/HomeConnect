@@ -6,21 +6,38 @@
 ALTER TABLE "sync_worker_state" ADD COLUMN "sales_return_expiry_through" TIMESTAMPTZ(6);
 
 -- A posted return, a review mark or a reversal re-sends the return, and a reversal re-sends the
--- return it mirrors (its record says "reversed").
-CREATE FUNCTION sync_capture_sales_returns() RETURNS trigger LANGUAGE plpgsql AS $$
+-- return it mirrors (its record says "reversed"). The function and trigger already exist (they
+-- re-send the order and customer), so they are extended in place, not created again.
+CREATE OR REPLACE FUNCTION sync_capture_sales_returns() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE r sales_returns%ROWTYPE;
 BEGIN
   PERFORM pg_advisory_xact_lock_shared(74103, 1);
+  IF TG_OP = 'DELETE' THEN r := OLD; ELSE r := NEW; END IF;
   INSERT INTO sync_changes (entity, entity_id, branch_id, op)
-    VALUES ('sales_return', NEW.id, NEW."branchId", 'upsert');
-  IF NEW."reversesReturnId" IS NOT NULL THEN
+  SELECT DISTINCT entity, entity_id, branch_id, op FROM (
+    SELECT 'sales_order'::text AS entity, r."salesOrderId" AS entity_id, r."branchId" AS branch_id, 'upsert'::text AS op
+    UNION SELECT 'customer', c.id, c."branchId", 'upsert' FROM customers c WHERE c.id = r."customerId"
+  ) AS targets(entity, entity_id, branch_id, op) WHERE entity_id IS NOT NULL;
+  -- Reparenting invalidates the former owner as well, including branch transfers.
+  IF TG_OP = 'UPDATE' AND ROW(OLD."salesOrderId", OLD."customerId", OLD."branchId") IS DISTINCT FROM ROW(NEW."salesOrderId", NEW."customerId", NEW."branchId") THEN
+    r := OLD;
     INSERT INTO sync_changes (entity, entity_id, branch_id, op)
-      SELECT 'sales_return', r.id, r."branchId", 'upsert' FROM sales_returns r WHERE r.id = NEW."reversesReturnId";
+  SELECT DISTINCT entity, entity_id, branch_id, op FROM (
+    SELECT 'sales_order'::text AS entity, r."salesOrderId" AS entity_id, r."branchId" AS branch_id, 'upsert'::text AS op
+    UNION SELECT 'customer', c.id, c."branchId", 'upsert' FROM customers c WHERE c.id = r."customerId"
+  ) AS targets(entity, entity_id, branch_id, op) WHERE entity_id IS NOT NULL;
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    INSERT INTO sync_changes (entity, entity_id, branch_id, op)
+      VALUES ('sales_return', NEW.id, NEW."branchId", 'upsert');
+    IF NEW."reversesReturnId" IS NOT NULL THEN
+      INSERT INTO sync_changes (entity, entity_id, branch_id, op)
+        SELECT 'sales_return', r2.id, r2."branchId", 'upsert' FROM sales_returns r2 WHERE r2.id = NEW."reversesReturnId";
+    END IF;
   END IF;
   RETURN NULL;
 END;
 $$;
-CREATE TRIGGER sync_changes_sales_returns AFTER INSERT OR UPDATE ON sales_returns
-  FOR EACH ROW EXECUTE FUNCTION sync_capture_sales_returns();
 
 -- A request exists once for its requester (user-scoped) and once for every administrator.
 CREATE FUNCTION sync_capture_sales_return_requests() RETURNS trigger LANGUAGE plpgsql AS $$
