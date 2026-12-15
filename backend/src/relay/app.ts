@@ -123,7 +123,7 @@ export function createRelayApp(options: RelayOptions = {}) {
   };
   app.get('/relay/v1/worker/capabilities', workerAuth, validate(emptyInput, 'query'), (_req, res) => {
     res.locals.health = true;
-    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true });
+    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true });
   });
 
   /*
@@ -307,6 +307,7 @@ export function createRelayApp(options: RelayOptions = {}) {
     const paired = res.locals.device as RelayDevice;
     const options = {
       role: paired.role,
+      userId: paired.userId,
       ...(query.fullCopy ? { fullCopy: true, snapshotHorizon: query.snapshotHorizon } : {}),
     };
     res.json(await store.readRecords(paired.branchIds, query.after, query.limit, options));

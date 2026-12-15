@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { isUserScopedEntity } from '../../../shared/user-scoped-records';
+import { isAdminOnlyEntity } from '../../../shared/admin-only-records';
 
 // UUID-shaped, not strictly RFC 4122: PostgreSQL accepts any 8-4-4-4-12 hex id,
 // and real shop data has branch ids whose variant digit is not 8, 9, a or b.
@@ -18,8 +20,12 @@ const record = z.object({
   minRole: z.literal('ADMIN').nullable().optional(),
   entity: z.string().min(1).max(100), id: uuid,
   branchId: uuid.nullable(), op: z.enum(['upsert', 'delete']), data: z.json().optional(),
+  /** Only this user's phones receive the record. */
+  userId: uuid.nullable().optional(),
 }).refine(value => value.op === 'delete' || value.data !== undefined, 'Upserts require data')
-  .transform(value=>({...value,minRole:['report','user'].includes(value.entity)?'ADMIN' as const:value.minRole??null}));
+  // Fails closed: a user's own records never go out without their owner.
+  .refine(value => value.op === 'delete' || !isUserScopedEntity(value.entity) || Boolean(value.userId), 'User records require their user')
+  .transform(value=>({...value,minRole:isAdminOnlyEntity(value.entity)?'ADMIN' as const:value.minRole??null}));
 export const recordsInput = z.object({ pcSeq: cursor, records: z.array(record).max(500) });
 export const snapshotBeginInput = z.object({ snapshotId: uuid, pcSeq: cursor, expectedPcSeq: cursor });
 export const snapshotPageInput = z.object({ snapshotId: uuid, records: z.array(record).max(200) });

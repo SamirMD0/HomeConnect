@@ -9,12 +9,18 @@ import { readReport, REPORT_LIMIT } from './report-read';
 import { businessClock, isOpening } from './worker-push';
 import { saveProgress } from './worker-source';
 import type { WorkerRelay } from './relay-client';
+import { loadApprovals, loadMyCash, loadOwnerToday, loadTreasurySummary } from './treasury-figures';
+import { isAdminOnlyEntity } from '../../../../../shared/admin-only-records';
 interface Task {
-  entity: 'dashboard' | 'receivables_summary' | 'report';
+  entity: 'dashboard' | 'receivables_summary' | 'report' | 'treasury_summary' | 'my_cash' | 'owner_today' | 'approvals';
   branchId: string;
   period?: string;
   reportId?: string;
+  /** my_cash: the user it belongs to, read with their own role. */
+  userId?: string;
 }
+/** A paired phone's user and branch (from the relay's device list). */
+export interface CashOwner { userId: string; branchId: string }
 interface Progress {
   seq: string;
   date: string;
@@ -45,6 +51,14 @@ const defaults = {
       select: { id: true, role: true },
     }),
   read: pcRead,
+  user: (id: string) =>
+    prisma.user.findFirst({ where: { id, isActive: true, deletedAt: null }, select: { id: true, role: true } }),
+  /** Users with an active paired phone, per branch of that phone. */
+  owners: async (relay: Pick<WorkerRelay, 'request'>): Promise<CashOwner[]> => {
+    const devices: { userId: string; branchIds: string[]; revokedAt: string | null }[] = await relay.request('/devices');
+    return devices.filter((device) => !device.revokedAt).flatMap((device) =>
+      device.branchIds.map((branchId) => ({ userId: device.userId, branchId })));
+  },
 };
 export type FigureDependencies = typeof defaults;
 export function snapshotId(name: string) {
@@ -73,15 +87,25 @@ export function stableJson(value: unknown): string {
         : item;
   return JSON.stringify(visit(value, true));
 }
-export function figureTasks(branchIds: string[], reports = true): Task[] {
-  const home: Task[] = branchIds.flatMap((branchId) => [
-    ...['today', 'week', 'month'].map((period) => ({
-      entity: 'dashboard' as const,
-      branchId,
-      period,
-    })),
-    { entity: 'receivables_summary' as const, branchId },
-  ]);
+/** `owners` is null when the relay cannot keep user records apart: then no funds box figures. */
+export function figureTasks(branchIds: string[], reports = true, owners: CashOwner[] | null = null): Task[] {
+  const seen = new Set<string>();
+  const home: Task[] = [
+    ...branchIds.flatMap((branchId) => [
+      ...['today', 'week', 'month'].map((period) => ({
+        entity: 'dashboard' as const,
+        branchId,
+        period,
+      })),
+      { entity: 'receivables_summary' as const, branchId },
+      // The owner's money view needs the relay that M1's funds box needs.
+      ...(owners ? [{ entity: 'treasury_summary' as const, branchId }, { entity: 'owner_today' as const, branchId }, { entity: 'approvals' as const, branchId }] : []),
+    ]),
+    ...(owners ?? [])
+      .filter((owner) => branchIds.includes(owner.branchId))
+      .filter((owner) => !seen.has(`${owner.userId}|${owner.branchId}`) && Boolean(seen.add(`${owner.userId}|${owner.branchId}`)))
+      .map((owner) => ({ entity: 'my_cash' as const, branchId: owner.branchId, userId: owner.userId })),
+  ];
   return reports
     ? [
         ...home,
@@ -110,6 +134,10 @@ export function figureTasks(branchIds: string[], reports = true): Task[] {
     : home;
 }
 export async function loadFigure(task: Task, date: string, read: (path: string) => Promise<any>) {
+  if (task.entity === 'my_cash') return loadMyCash(task.userId!, read);
+  if (task.entity === 'treasury_summary') return loadTreasurySummary(read);
+  if (task.entity === 'owner_today') return loadOwnerToday(read);
+  if (task.entity === 'approvals') return loadApprovals(read);
   if (task.entity === 'dashboard')
     return read(`/dashboard/overview?range=${task.period}&includeArchived=false`);
   if (task.entity === 'receivables_summary') {
@@ -160,7 +188,8 @@ export async function pushFigures(
       seq: state.lastPushedSeq,
       startedAt: now.toISOString(),
       index: 0,
-      tasks: figureTasks((await deps.scope()).branchIds, reports),
+      tasks: figureTasks((await deps.scope()).branchIds, reports,
+        state.userRecordsSupported ? await deps.owners(relay) : null),
     };
     saved = { ...saved, run };
     await deps.save({ figureSnapshots: saved as unknown as Prisma.InputJsonValue });
@@ -184,9 +213,16 @@ export async function pushFigures(
   while (index < run.tasks.length) {
     if (deps.now().getTime() >= deadline || deps.date() !== date) return;
     const task: Task = run.tasks[index];
-    const key = [task.entity, task.branchId, task.reportId, task.period].filter(Boolean).join('|');
+    const key = [task.entity, task.branchId, task.reportId, task.period, task.userId].filter(Boolean).join('|');
+    // A user's own figure is read as that user, with their real role (accountant included).
+    const reader = task.userId ? await deps.user(task.userId) : admin;
+    if (!reader) {
+      index++;
+      if (index % FIGURE_BATCH === 0 || index === run.tasks.length) await flush();
+      continue;
+    }
     const response = await loadFigure(task, date, (path) =>
-      deps.read(path, task.branchId, admin, deadline)
+      deps.read(path, task.branchId, reader, deadline)
     );
     if (deps.now().getTime() >= deadline) return;
     const value =
@@ -194,7 +230,7 @@ export async function pushFigures(
         ? { tooLarge: true }
         : response;
     const hash = createHash('sha256')
-      .update(stableJson({ businessDate: date, response: value }))
+      .update(stableJson({ businessDate: date, response: value, ...(task.userId ? { userRole: reader.role } : {}) }))
       .digest('hex');
     if (hash !== saved.hashes[key])
       pending.push({
@@ -204,10 +240,13 @@ export async function pushFigures(
           entity: task.entity,
           id: snapshotId(key),
           branchId: task.branchId,
-          minRole: task.entity === 'report' ? 'ADMIN' : null,
+          minRole: isAdminOnlyEntity(task.entity) ? 'ADMIN' : null,
+          ...(task.userId ? { userId: task.userId } : {}),
           op: 'upsert',
           data: {
             ...task,
+            // The relay pairs an accountant as EMPLOYEE; the phone reads the real role from its own figure.
+            ...(task.userId ? { userRole: reader.role } : {}),
             businessDate: date,
             updatedAt: deps.now().toISOString(),
             response: value,

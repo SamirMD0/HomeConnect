@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import { Banknote, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, ShoppingCart, Wallet } from 'lucide-react-native';
+import { Banknote, BookCheck, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, ShoppingCart, Wallet } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import { getCustomer, getCustomerFinancial, getCustomerStatement } from '../../api/customers-api';
 import { useLookup } from '../useLookup';
@@ -73,6 +73,9 @@ export function CustomerDetailScreen() {
   const actions: RowAction[] = [
     ...(session.can('payments.create')
       ? [{ label: 'Pay', icon: Wallet, onPress: () => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id } }) }]
+      : []),
+    ...(session.mode === 'cloud' && session.can('payments.create')
+      ? [{ label: 'Cheque', icon: BookCheck, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/cheque', params: { id } }) }]
       : []),
     ...(session.can('orders.create')
       ? [{ label: 'Order', icon: ShoppingCart, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/sell/new-order', params: { customerId: id } }) }]

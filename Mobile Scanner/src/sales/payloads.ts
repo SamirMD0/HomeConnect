@@ -115,6 +115,8 @@ export function buildPaymentPayload(form: PaymentForm, idempotencyKey: string): 
   const amount = decimalInput(form.amount);
   if (amount === '0.00') throw new Error('Payment amount must be greater than zero.');
   if (!dateValid(form.paymentDate)) throw new Error('Enter a valid payment date as YYYY-MM-DD.');
+  // An older draft may still say CHECK: the PC refuses a cheque without its details.
+  if (form.paymentMethod === 'CHECK') throw new Error('Take cheques with "Take a cheque" from the customer screen.');
   return {
     amount,
     paymentDate: form.paymentDate,

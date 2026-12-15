@@ -10,6 +10,7 @@ import {
 } from '../../features/customer-financial/utils/financial-format';
 import { ServiceJobAuditList } from '../../features/service/components/ServiceJobAuditList';
 import { ServiceJobStatusChip } from '../../features/service/components/ServiceJobStatusChip';
+import { ServiceJobPhotos } from '../../features/service/components/ServiceJobPhotos';
 import {
   useCancelServiceJob,
   useChangeServiceStatus,
@@ -17,7 +18,7 @@ import {
   useServiceJob,
   useUpdateServiceJob,
 } from '../../features/service/hooks/useServiceJobs';
-import { FINAL_SERVICE_STATUSES } from '../../features/service/utils/service-status';
+import { FINAL_SERVICE_STATUSES, statusMoveOptions } from '../../features/service/utils/service-status';
 import {
   ServiceJob,
   ServiceJobStatus,
@@ -155,7 +156,9 @@ export const ServiceJobDetailsPage: React.FC = () => {
                 ],
                 ['Model', product.model ?? '—'],
                 ['Brand', product.brand ?? '—'],
+                ['Serial number', job.serialNumber ?? '—'],
                 ['Reported problem', job.issueDescription],
+                ['Accessories received', job.accessoriesReceived ?? '—'],
                 ['Requested part', job.requestedPartName ?? '—'],
               ]}
             />
@@ -176,6 +179,9 @@ export const ServiceJobDetailsPage: React.FC = () => {
                 ],
               ]}
             />
+          </DetailSection>
+          <DetailSection title="Photos">
+            <ServiceJobPhotos serviceJobId={job.id} />
           </DetailSection>
           <DetailSection title="Notes">
             <p className="user-text-pre text-sm text-slate-700" dir="auto">
@@ -500,10 +506,7 @@ const StatusDialog: React.FC<{
 }> = ({ job, isAdmin, open, onClose }) => {
   const mutation = useChangeServiceStatus(job.id);
   // Only real moves are offered: never the current status; cancelling has its own button.
-  const options = (isAdmin
-    ? (Object.keys(STATUS_LABELS) as ServiceJobStatus[]).filter((v) => v !== 'CANCELLED')
-    : activeStatuses
-  ).filter((value) => value !== job.status);
+  const options = statusMoveOptions(job.status, isAdmin, Object.keys(STATUS_LABELS) as ServiceJobStatus[]);
   const order = Object.keys(STATUS_LABELS) as ServiceJobStatus[];
   const suggested = options.find((value) => order.indexOf(value) > order.indexOf(job.status)) ?? options[0];
   const [status, setStatus] = useState<ServiceJobStatus | undefined>(suggested);

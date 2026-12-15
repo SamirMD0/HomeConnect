@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import { User, Wallet } from 'lucide-react-native';
+import { RotateCcw, User, Wallet } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import { getSalesOrder } from '../../api/sales-orders-api';
 import { useLookup } from '../useLookup';
@@ -22,6 +22,7 @@ import {
   StatusPill,
   displayDate,
 } from '../../kit';
+import { canStartReturn, type ReturnableOrder } from '../../returns/return-model';
 import { fulfillmentTone, humanStatus, lineDetail, paymentTone } from '../../sales/order-model';
 
 /**
@@ -39,6 +40,7 @@ export function OrderDetailScreen() {
   const owing = data ? Number(data.remainingAmount) > 0 : false;
   const payments = (data as { counterPayments?: { id: string; voidedAt: string | null }[] } | undefined)?.counterPayments?.filter((payment) => !payment.voidedAt).length;
   const branch = session.branch.branches.find((b) => b.id === data?.branchId)?.name ?? session.branch.selected?.name;
+  const canReturn = session.mode === 'cloud' && data ? canStartReturn(data as unknown as ReturnableOrder) : false;
   const openCustomer = () => data?.customer && router.push({ pathname: '/(tabs)/sell/customer/[id]', params: { id: data.customer.id } });
 
   return (
@@ -147,6 +149,15 @@ export function OrderDetailScreen() {
             ) : (
               <PrimaryButton label="Open customer" icon={User} variant="outline" onPress={openCustomer} />
             )}
+            {canReturn ? (
+              <PrimaryButton
+                testID="order-return"
+                label="Return items"
+                icon={RotateCcw}
+                variant="outline"
+                onPress={() => router.push({ pathname: '/(tabs)/home/return-new', params: { orderId: data.id } })}
+              />
+            ) : null}
           </DockedBar>
         ) : null}
       </View>

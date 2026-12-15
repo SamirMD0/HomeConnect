@@ -28,6 +28,8 @@ model RelayDevice {
 
 model RelayRecord {
   minRole String? @map("min_role")
+  /// Set on user-scoped records: only this user's phones receive them.
+  userId  String? @map("user_id") @db.Uuid
   entity    String
   entityId  String   @map("entity_id") @db.Uuid
   branchId  String?  @map("branch_id") @db.Uuid
@@ -112,6 +114,7 @@ model RelayWorker {
 
 model RelaySnapshotRecord {
   minRole String? @map("min_role")
+  userId String? @map("user_id") @db.Uuid
   snapshotId String @map("snapshot_id") @db.Uuid
   entity String
   entityId String @map("entity_id") @db.Uuid

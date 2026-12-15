@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useContext, useMemo, useState } from 'react';
+import { canCreateProducts } from '../../../../../shared/product-permissions';
+import { AuthContext } from '../../../context/AuthContext';
 import { Check, Plus, X } from 'lucide-react';
 import { Button, Card } from '../../../components/ui';
 import { businessLabels } from '../../../shared/labels/business-labels';
@@ -82,6 +84,8 @@ const LegacyProductPicker: React.FC<LegacyProps> = ({ value, onChange }) => {
   const [showAdd, setShowAdd] = useState(false);
   const [newProduct, setNewProduct] = useState<CreateProductInput>({ name: '', model: '' });
   const createProduct = useCreateProduct();
+  // Employees enter such a product by hand below; only admins and accountants add it to the catalogue.
+  const canAdd = canCreateProducts(useContext(AuthContext)?.user?.role);
   const choose = (product: Product | null) => onChange({
     productId: product?.id ?? null,
     manualProductName: '',
@@ -99,8 +103,8 @@ const LegacyProductPicker: React.FC<LegacyProps> = ({ value, onChange }) => {
     </div>
     {mode === 'existing' ? <div className="space-y-3">
       <CatalogProductPicker selectedProductId={value.productId} onSelect={choose} />
-      <button type="button" onClick={() => setShowAdd((open) => !open)} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700"><Plus className="h-4 w-4" /> Add New Product / إضافة منتج</button>
-      {showAdd && <div className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
+      {canAdd && <button type="button" onClick={() => setShowAdd((open) => !open)} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700"><Plus className="h-4 w-4" /> Add New Product / إضافة منتج</button>}
+      {canAdd && showAdd && <div className="grid gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
         <input dir="auto" className="user-text-input rounded-lg border border-slate-300 px-3 py-2" placeholder={`${businessLabels.product.name} *`} aria-label={businessLabels.product.name} value={newProduct.name} onChange={(event) => setNewProduct({ ...newProduct, name: event.target.value })} />
         <input dir="auto" className="user-text-input rounded-lg border border-slate-300 px-3 py-2" placeholder={`${businessLabels.product.model} *`} aria-label={businessLabels.product.model} value={newProduct.model} onChange={(event) => setNewProduct({ ...newProduct, model: event.target.value })} />
         <input dir="auto" className="user-text-input rounded-lg border border-slate-300 px-3 py-2" placeholder={`${businessLabels.product.brand} (optional / اختياري)`} value={newProduct.brand ?? ''} onChange={(event) => setNewProduct({ ...newProduct, brand: event.target.value })} />

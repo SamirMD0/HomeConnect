@@ -1,6 +1,7 @@
 import { Role } from '@prisma/client';
 import { AuthorizationError } from '../../../lib/errors';
 import { requireRole } from '../../../middleware/role.middleware';
+import { canCreateProducts } from '../../../../../shared/product-permissions';
 export { projectCostVisibility } from '../../../../../shared/cost-visibility';
 
 export const requireServiceAdmin = requireRole([Role.ADMIN]);
@@ -48,6 +49,8 @@ export const SERVICE_JOB_FIELD_POLICY = {
   manualProductModel: false,
   manualProductBrand: false,
   manualProductNotes: false,
+  serialNumber: false,
+  accessoriesReceived: false,
   requestType: true,
   issueDescription: true,
   requestedPartName: false,
@@ -78,6 +81,12 @@ export function containsSensitiveProductFields(fields: string[]): boolean {
 
 export function containsSensitiveServiceJobFields(fields: string[]): boolean {
   return fields.some((field) => SERVICE_JOB_FIELD_POLICY[field as ServiceJobMutableField] === true);
+}
+
+export function assertProductCreator(user: { role: string } | undefined): void {
+  if (!canCreateProducts(user?.role)) {
+    throw new AuthorizationError('Only an administrator or accountant can add products');
+  }
 }
 
 export function assertServiceAdmin(user: { role: string } | undefined): void {

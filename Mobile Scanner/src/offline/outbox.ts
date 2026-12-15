@@ -1,4 +1,5 @@
 import type { LocalDb } from './local-db';
+import { returnAnswer, returnAnswerText } from '../returns/return-answer';
 import {copyEncryptedPhoto,readEncryptedPhoto,removeEncryptedPhoto} from './encrypted-photos';
 
 export type ActionType =
@@ -13,7 +14,36 @@ export type ActionType =
   | 'prepaid.create'
   | 'supplier_bill.link'
   | 'supplier_bill.delete'
-  | 'supplier_bill.replace';
+  | 'supplier_bill.replace'
+  | 'treasury_handover.create'
+  | 'treasury_handover.confirm'
+  | 'treasury_handover.reject'
+  | 'expense.create'
+  | 'expense.photo'
+  | 'cheque.receive'
+  | 'cheque.photo'
+  | 'cheque.deposit'
+  | 'cheque.clear'
+  | 'cheque.bounce'
+  | 'service_job.create'
+  | 'service_job.status'
+  | 'service_job.update'
+  | 'service_job.cancel'
+  | 'service_job.reopen'
+  | 'service_job.photo'
+  | 'warranty.lookup'
+  | 'stock_transfer.create'
+  | 'stock_transfer.send'
+  | 'stock_transfer.receive'
+  | 'stock_transfer.cancel'
+  | 'product.create'
+  | 'product.update'
+  | 'product.pricing'
+  | 'product.image'
+  | 'sales_return.create'
+  | 'sales_return.review'
+  | 'sales_return.reverse'
+  | 'print_job.create';
 export type ActionStatus =
   'queued' | 'sent' | 'awaiting_photo' | 'pending' | 'claimed' | 'applied' | 'refused' | 'failed';
 export interface OutboxRow {
@@ -63,7 +93,11 @@ export const unfinished = (row: OutboxRow) =>
   !['applied', 'refused', 'failed'].includes(row.local_status);
 export function actionMessage(row: OutboxRow) {
   if (row.archived) return row.last_error ?? REVOKED_MESSAGE;
-  if (row.local_status === 'applied') return 'Done';
+  if (row.local_status === 'applied') {
+    // A return the PC kept for an admin is not "done": say so, with the PC's reasons.
+    const answer = row.type === 'sales_return.create' ? returnAnswer(row.result) : null;
+    return answer ? returnAnswerText(answer) : 'Done';
+  }
   if (row.local_status === 'failed') return row.last_error ?? FAILED_MESSAGE;
   if (row.local_status === 'refused') {
     try {
@@ -115,6 +149,14 @@ export async function saveAction(
       throw new Error('Choose a JPEG, PNG or WebP photo.');
     if (input.type === 'supplier_bill.upload' && !input.photo)
       throw new Error('A bill photo is required.');
+    if (input.type === 'expense.photo' && !input.photo)
+      throw new Error('A receipt photo is required.');
+    if (input.type === 'cheque.photo' && !input.photo)
+      throw new Error('A cheque photo is required.');
+    if (input.type === 'service_job.photo' && !input.photo)
+      throw new Error('A repair photo is required.');
+    if (input.type === 'product.image' && !input.photo)
+      throw new Error('A product photo is required.');
     const photo = input.photo ? options.files?await files.copy(input.photo.uri,id,input.photo.mime):await copyEncryptedPhoto(tx,input.photo.uri,id) : null;
     const now = (options.now ?? (() => new Date()))().toISOString();
     const payload = { ...input.payload };

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyAction, type ClaimedAction, type ActionDependencies } from './worker-actions';
+import { actionBusinessDate, applyAction, type ClaimedAction, type ActionDependencies } from './worker-actions';
+import { todayInBusinessTimezone } from '../../financial/domain/business-date';
 
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const actionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -9,7 +10,7 @@ const deps = { user: vi.fn(), previous: vi.fn(), remember: vi.fn(), fetch: vi.fn
 const request = vi.fn();
 let action: ClaimedAction;
 const response = (status: number, data: unknown) => new Response(JSON.stringify(data), { status });
-const run = () => applyAction(action, { request }, Date.now() + 10000, deps as ActionDependencies);
+const run = () => applyAction(action, { request }, Date.now() + 10000, deps as unknown as ActionDependencies);
 describe('apply phone actions through the PC API', () => {
   it('requests reports through the real user route and retains the PC refusal for staff',async()=>{
     action.type='report.request';action.payload={reportId:'sales-summary',filters:{period:'lastMonth'}};
@@ -96,6 +97,35 @@ describe('apply phone actions through the PC API', () => {
       expect(url).toContain(targetType === 'DEBT' ? '/debts/' : '/installment-plans/');
       expect(JSON.parse(options.body)).toEqual({ amount: '10.00', paymentDate: '2026-11-16', paymentMethod: 'CASH', idempotencyKey: actionId });
     }
+  });
+  it("posts an employee's payment that reaches the PC the next day on today, the only day the PC accepts from staff", async () => {
+    deps.user.mockResolvedValue({ id: userId, role: 'EMPLOYEE', isActive: true, deletedAt: null });
+    action.type = 'customer_payment.create';
+    action.createdAt = new Date(Date.now() - 86400000).toISOString();
+    action.payload = { targetType: 'DEBT', targetId, amount: '10.00', paymentDate: '2026-11-16', paymentMethod: 'CASH' };
+    await run();
+    const [, options] = deps.fetch.mock.calls.find(([, options]) => options.method === 'POST')!;
+    expect(JSON.parse(options.body).paymentDate).toBe(todayInBusinessTimezone());
+  });
+  it("keeps the date an admin chose, and moves it to today only when that day is closed", async () => {
+    action.type = 'customer_payment.create';
+    action.payload = { targetType: 'DEBT', targetId, amount: '10.00', paymentDate: '2026-11-16', paymentMethod: 'CASH' };
+    deps.fetch.mockResolvedValueOnce(response(409, { error: { code: 'TREASURY_DATE_CLOSED', message: 'Closed' } }));
+    await run();
+    const posts = deps.fetch.mock.calls.filter(([, options]) => options.method === 'POST').map(([, options]) => JSON.parse(options.body).paymentDate);
+    expect(posts).toEqual(['2026-11-16', todayInBusinessTimezone()]);
+  });
+  it('dates by role only the actions the staff today-only rule covers', () => {
+    const today = '2027-01-10', createdAt = '2027-01-08T12:00:00Z';
+    const at = (type: string, role: string, payload: unknown = {}) => actionBusinessDate({ type, createdAt, payload }, role, today);
+    expect(at('customer_payment.create', 'EMPLOYEE', { paymentDate: '2027-01-08' })).toBe(today);
+    expect(at('cheque.receive', 'MANAGER')).toBe(today);
+    expect(at('customer_payment.create', 'ADMIN', { paymentDate: '2027-01-08' })).toBe('2027-01-08');
+    expect(at('customer_payment.create', 'ADMIN', {})).toBeUndefined();
+    expect(at('cheque.receive', 'ADMIN')).toBe('2027-01-08');
+    expect(at('expense.create', 'ACCOUNTANT')).toBe('2027-01-08');
+    expect(at('supplier_payment.create', 'EMPLOYEE')).toBeUndefined();
+    expect(at('prepaid.create', 'EMPLOYEE')).toBeUndefined();
   });
   it('returns the created payment ID rather than the debt or plan ID', async () => {
     action.type = 'customer_payment.create';

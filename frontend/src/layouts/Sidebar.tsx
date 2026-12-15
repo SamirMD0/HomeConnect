@@ -16,6 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/shadcn/po
 import { UpdateChip } from '../features/updates/UpdateChip';
 import { useReturnsWaitingCount } from '../features/sales-orders/hooks/useReturnsWaitingCount';
 import { useUnlinkedBillsCount } from '../features/suppliers/hooks/useUnlinkedBillsCount';
+import { usePrintJobsWaitingCount } from '../features/print-jobs/usePrintJobs';
 import { useTreasuryBadge } from '../features/treasury/hooks';
 
 export interface SidebarProps {
@@ -38,9 +39,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
   const unlinkedBills = useUnlinkedBillsCount();
   const returnsWaiting = useReturnsWaitingCount();
   const treasuryBadge = useTreasuryBadge();
+  const printRequests = usePrintJobsWaitingCount();
   const badges: Partial<Record<string, { count: number; label: string }>> = {
     suppliers: { count: unlinkedBills, label: `unlinked bill${unlinkedBills === 1 ? '' : 's'}` },
     returns: { count: returnsWaiting, label: `return${returnsWaiting === 1 ? '' : 's'} waiting` },
+    'print-requests': { count: printRequests, label: `phone print request${printRequests === 1 ? '' : 's'} waiting` },
     treasury: { count: treasuryBadge, label: 'pending handovers and unclosed days / تسليمات معلقة وأيام غير مقفلة' },
   };
   const activeKey = findActiveItem(location.pathname, role)?.key;

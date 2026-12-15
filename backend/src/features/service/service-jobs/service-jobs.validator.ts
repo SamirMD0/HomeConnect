@@ -21,6 +21,8 @@ const jobFields = {
   manualProductModel: optionalText('Manual product model', 120),
   manualProductBrand: optionalText('Manual product brand', 120),
   manualProductNotes: optionalText('Manual product notes', 2000),
+  serialNumber: optionalText('Serial number', 120),
+  accessoriesReceived: optionalText('Accessories received', 1000),
   requestType: z.nativeEnum(ServiceRequestType),
   issueDescription: userTextSchema({ field: 'Issue description', min: 3, max: 2000 }),
   requestedPartName: optionalText('Requested part', 200),
@@ -73,7 +75,10 @@ interface ServiceJobValues {
   companyName?: string | null;
 }
 
-export const createServiceJobSchema = z.object(jobFields).superRefine(validateJobValues);
+/** A repeat of a create with this key returns the first job (a phone's action id). */
+const idempotencyKeySchema = z.string().trim().regex(/^[A-Za-z0-9._:-]{8,128}$/, 'Idempotency key must be 8 to 128 safe characters');
+
+export const createServiceJobSchema = z.object({ ...jobFields, idempotencyKey: idempotencyKeySchema.optional() }).superRefine(validateJobValues);
 
 export const updateServiceJobSchema = z.object({
   customerId: jobFields.customerId.optional(),
@@ -82,6 +87,8 @@ export const updateServiceJobSchema = z.object({
   manualProductModel: jobFields.manualProductModel,
   manualProductBrand: jobFields.manualProductBrand,
   manualProductNotes: jobFields.manualProductNotes,
+  serialNumber: jobFields.serialNumber,
+  accessoriesReceived: jobFields.accessoriesReceived,
   requestType: jobFields.requestType.optional(),
   issueDescription: jobFields.issueDescription.optional(),
   requestedPartName: jobFields.requestedPartName,

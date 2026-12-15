@@ -187,4 +187,33 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
       await expect(SalesOrdersService.changeStatus(sale.orderId, { status: 'CANCELLED', reason: 'Trying to cancel' }, user, {})).rejects.toMatchObject({ statusCode: 409 });
     }
   }, 30_000);
+
+  describe('a PIN-confirmed paired phone (no typed password)', () => {
+    const phoneSubmit = async (sale: { orderId: string; itemId: string }, user: { userId: string; role: string }, pinConfirmed: boolean) =>
+      SalesReturnRequestsService.submit(sale.orderId, { ...fx.input(sale.itemId), accountPassword: undefined }, user, {}, await fx.scope(), { pinConfirmed });
+
+    it('is refused without the password when the phone was not PIN-confirmed', async () => {
+      const sale = await fx.sale();
+      await expect(phoneSubmit(sale, fx.accountant, false)).rejects.toThrow('Account password is required');
+      expect(await returns(sale.orderId)).toBe(0);
+    }, 30_000);
+
+    it('lets an accountant post within the limits and an employee only ask, with the same rules as the password path', async () => {
+      const sale = await fx.sale({ deliveredDaysAgo: 1 });
+      expect((await phoneSubmit(sale, fx.accountant, true)).outcome).toBe('POSTED');
+      expect(await stock(sale.productId)).toBe(1);
+      const other = await fx.sale();
+      const asked = await phoneSubmit(other, fx.employee, true);
+      expect(asked.outcome).toBe('REQUESTED');
+      if (asked.outcome === 'REQUESTED') expect(asked.request.approvalReasons).toContain('EMPLOYEE');
+      expect(await returns(other.orderId)).toBe(0);
+    }, 30_000);
+
+    it('still refuses a deactivated account', async () => {
+      const sale = await fx.sale();
+      await db.user.update({ where: { id: fx.employee.userId }, data: { isActive: false } });
+      await expect(phoneSubmit(sale, fx.employee, true)).rejects.toThrow();
+      expect(await db.salesReturnRequest.count({ where: { salesOrderId: sale.orderId } })).toBe(0);
+    }, 30_000);
+  });
 });

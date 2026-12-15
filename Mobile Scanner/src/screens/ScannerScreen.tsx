@@ -8,7 +8,7 @@ import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
 import { ProductResult } from '../components/ProductResult';
 import { StatusBanner } from '../components/StatusBanner';
-import { ConnectionSettings, ScanResult } from '../types/scanner.types';
+import { ConnectionSettings, ScannerProduct, ScanResult } from '../types/scanner.types';
 import {
   recentSubmission,
   RecentSubmission,
@@ -24,6 +24,12 @@ interface ScannerScreenProps {
   onDone?: () => void;
   onProductDetail?: (id: string) => void;
   onAddToOrder?: (id: string) => void;
+  /** A screen that opened the scanner to pick a product (repairs, warranty). */
+  onUseProduct?: { label: string; use: (product: ScannerProduct) => void };
+  /** Offered for a code the shop does not know yet. */
+  onAddProduct?: (barcode: string) => void;
+  /** Shown instead, for a code the shop does not know, to someone who may not add it. */
+  notFoundNote?: string;
   onSessionInvalid: () => Promise<void>;
 }
 
@@ -48,6 +54,9 @@ export function ScannerScreen({
   onDone,
   onProductDetail,
   onAddToOrder,
+  onUseProduct,
+  onAddProduct,
+  notFoundNote,
 }: ScannerScreenProps) {
   const client = useMemo(() => clientFrom(connection, token), [connection, token]);
   const [permission, requestPermission] = useCameraPermissions();
@@ -260,13 +269,20 @@ export function ScannerScreen({
       {result && (
         <View style={styles.resultSection}>
           <ProductResult result={result} />
-          {result.product && onProductDetail && (
+          {result.status === 'NOT_FOUND' && onAddProduct && !onUseProduct && (
+            <AppButton label="Add product" onPress={() => onAddProduct(result.normalizedCode ?? '')} />
+          )}
+          {result.status === 'NOT_FOUND' && notFoundNote && !onUseProduct && <Text accessibilityRole="alert">{notFoundNote}</Text>}
+          {result.product && onUseProduct && (
+            <AppButton label={onUseProduct.label} onPress={() => onUseProduct.use(result.product!)} />
+          )}
+          {result.product && onProductDetail && !onUseProduct && (
             <AppButton
               label="View product details"
               onPress={() => onProductDetail(result.product!.id)}
             />
           )}
-          {result.product && onAddToOrder && (
+          {result.product && onAddToOrder && !onUseProduct && (
             <AppButton label="Add to order" onPress={() => onAddToOrder(result.product!.id)} />
           )}
           <AppButton

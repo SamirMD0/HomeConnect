@@ -168,7 +168,7 @@ describe('product routes', () => {
     expect((await request(app).post(path).set('Authorization', `Bearer ${admin}`).send(input)).status).toBe(200);
     expect(service.pricingCardSecretPreview).toHaveBeenCalledWith(productId, input, expect.objectContaining({ role: 'ADMIN' }), expect.anything());
   });
-  it('requires auth and lets employees create/list products', async () => {
+  it('requires auth and lets employees list products', async () => {
     expect((await request(app).get('/api/v1/products')).status).toBe(401);
     const create = await request(app).post('/api/v1/products').set('Authorization', `Bearer ${employee}`).send({ name: 'Fan', model: 'F1' });
     expect(create.status).toBe(201); expect(service.create).toHaveBeenCalled();

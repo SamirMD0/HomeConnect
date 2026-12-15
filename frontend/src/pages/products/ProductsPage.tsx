@@ -24,6 +24,7 @@ import { productLabels } from '../../features/products/utils/product-labels';
 import { productSearchParams, productViewSearchParams, resolveProductView } from '../../features/products/utils/product-view';
 import { businessLabels } from '../../shared/labels/business-labels';
 import { useAuth } from '../../hooks/useAuth';
+import { canCreateProducts } from '../../../../shared/product-permissions';
 import { RecentScansList } from '../../features/scanner/components/RecentScansList';
 import { ScanFeedback } from '../../features/scanner/components/ScanFeedback';
 import { useRecentScans } from '../../features/scanner/hooks/useRecentScans';
@@ -184,6 +185,7 @@ export const ProductsPage: React.FC = () => {
   };
 
   const canAdmin = user?.role === 'ADMIN';
+  const canAdd = canCreateProducts(user?.role);
   const filtersActive = hasActiveProductFilters(filters, search);
   const toggleSelected = (id: string, selected: boolean) => setSelectedIds((current) => {
     const next = new Set(current);
@@ -217,7 +219,7 @@ export const ProductsPage: React.FC = () => {
         <Link to="/products/brands" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Brands / الماركات</Link>
         <Link to="/products/categories" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Categories</Link>
         {canAdmin && <Button variant="secondary" icon={<FileUp />} onClick={() => setImportOpen(true)}>Import CSV</Button>}
-        <Button icon={<Plus />} onClick={() => { setEditingProduct(null); setFormOpen(true); }}>{businessLabels.product.addProduct}</Button>
+        {canAdd && <Button icon={<Plus />} onClick={() => { setEditingProduct(null); setFormOpen(true); }}>{businessLabels.product.addProduct}</Button>}
       </>}
     />
 
@@ -278,7 +280,7 @@ export const ProductsPage: React.FC = () => {
               filtersActive={filtersActive}
               archived={!filters.isActive}
               onReset={resetFilters}
-              onAdd={() => { setEditingProduct(null); setFormOpen(true); }}
+              onAdd={canAdd ? () => { setEditingProduct(null); setFormOpen(true); } : undefined}
             />}
 
     <ProductFormDialog open={formOpen} product={editingProduct} onClose={closeForm} onViewDuplicate={(id) => { closeForm(); focus(id); }} />
@@ -324,7 +326,7 @@ export const ProductsEmptyState: React.FC<{
   filtersActive: boolean;
   archived: boolean;
   onReset: () => void;
-  onAdd: () => void;
+  onAdd?: () => void;
 }> = ({ filtersActive, archived, onReset, onAdd }) => {
   if (filtersActive) {
     return <EmptyState
@@ -345,7 +347,7 @@ export const ProductsEmptyState: React.FC<{
     icon={<Package className="h-8 w-8 text-slate-300" />}
     title={productLabels.emptyCatalogue}
     description={productLabels.emptyCatalogueHint}
-    action={<Button icon={<Plus />} onClick={onAdd}>{businessLabels.product.addProduct}</Button>}
+    action={onAdd && <Button icon={<Plus />} onClick={onAdd}>{businessLabels.product.addProduct}</Button>}
   />;
 };
 

@@ -91,7 +91,8 @@ export class SalesOrdersController {
   }
   static async returnOrder(req: Request<SalesOrderParamsInput, unknown, ReturnSalesOrderInput>, res: Response, next: NextFunction) {
     try {
-      const result = await SalesReturnRequestsService.submit(req.params.salesOrderId, req.body, req.user!, contextFrom(req), req.branchScope!);
+      const result = await SalesReturnRequestsService.submit(req.params.salesOrderId, req.body, req.user!, contextFrom(req), req.branchScope!,
+        { pinConfirmed: req.user?.pinConfirmed === true });
       if (result.outcome === 'POSTED') res.status(201).json({ success: true, data: result.salesReturn });
       else res.status(202).json({ success: true, data: result.request });
     } catch (error) { next(error); }

@@ -12,6 +12,7 @@ import { TreasuryService } from './treasury.service';
 import { treasuryBalances, treasuryHistory, treasuryMovements, treasuryReconciliation } from './treasury-reports';
 import { expenseReadWhere, listExpenseCategories, listExpenses, recordExpense, reverseExpense, saveExpenseCategory } from './expenses';
 import { getExpensePhoto, storeExpensePhoto } from './expense-photo';
+import { chequePhotoSide, getChequePhoto, storeChequePhoto } from './cheque-photo';
 import { NotFoundError } from '../../lib/errors';
 import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
 import { decideCheque, listCheques } from './cheques';
@@ -95,6 +96,25 @@ treasuryRoutes.post('/cheques/:chequeId/return', endpoint((req, tx, c) => decide
   ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'RETURN' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
 treasuryRoutes.post('/cheques/:chequeId/cancel', endpoint((req, tx, c) => decideCheque(tx, {
   ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CANCEL' }), true));
+const photoSide = (req: Request) => chequePhotoSide(z.object({ side: z.enum(['front', 'back']) }).strict().parse(req.query).side);
+treasuryRoutes.post('/cheques/:chequeId/photo', raw({ type: RECEIPT_LIMITS.allowedMimes, limit: '8mb' }), async (req, res, next) => {
+  try {
+    if (!req.user || !req.branchScope) throw new AuthenticationError();
+    const side = photoSide(req);
+    if (!Buffer.isBuffer(req.body)) throw new ValidationError('Send the cheque photo as image bytes');
+    const photo = await storeChequePhoto({ chequeId: id(req, 'chequeId'), userId: req.user.userId, side,
+      mime: req.headers['content-type']?.split(';')[0] ?? '', bytes: req.body }, req.branchScope);
+    res.status(201).json({ success: true, data: photo });
+  } catch (error) { next(error instanceof z.ZodError ? new ValidationError('Choose the cheque side: front or back') : error); }
+});
+treasuryRoutes.get('/cheques/:chequeId/photo', async (req, res, next) => {
+  try {
+    if (!req.user || !req.branchScope) throw new AuthenticationError();
+    const result = await getChequePhoto(id(req, 'chequeId'), photoSide(req), req.user.userId, req.branchScope);
+    res.setHeader('Content-Type', result.photo.mime); res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.send(result.bytes);
+  } catch (error) { next(error instanceof z.ZodError ? new ValidationError('Choose the cheque side: front or back') : error); }
+});
 const categoryNames = { nameEn: userTextSchema({ field: 'English category name', min: 1, max: 160 }), nameAr: userTextSchema({ field: 'Arabic category name', min: 1, max: 160 }) };
 const categoryCreate = z.object({ ...categoryNames, kind: z.enum(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']).default('EXPENSE'), isActive: z.boolean().optional() }).strict();
 const categoryUpdate = z.object({ nameEn: categoryNames.nameEn.optional(), nameAr: categoryNames.nameAr.optional(), isActive: z.boolean().optional() }).strict();

@@ -605,3 +605,19 @@ describe('product bulk actions bar', () => {
 
 const countPages = (html: string) => occurrences(html, 'class="label-page"');
 const occurrences = (html: string, needle: string) => html.split(needle).length - 1;
+
+describe('adding a product from a picker', () => {
+  const picker = (role: string) => renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <AuthContext.Provider value={{ user: { id: 'u', role } } as never}>
+        <ProductPicker value={{ productId: 'p', manualProductName: '', manualProductModel: '', manualProductBrand: '', manualProductNotes: '' }} onChange={vi.fn()} />
+      </AuthContext.Provider>
+    </QueryClientProvider>,
+  );
+
+  it('is offered to admins and accountants, not employees', () => {
+    expect(picker('ADMIN')).toContain('Add New Product');
+    expect(picker('ACCOUNTANT')).toContain('Add New Product');
+    expect(picker('EMPLOYEE')).not.toContain('Add New Product');
+  });
+});

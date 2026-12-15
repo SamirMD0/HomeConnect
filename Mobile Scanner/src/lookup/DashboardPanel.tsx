@@ -56,7 +56,7 @@ export function DashboardPanel({ refreshRevision, hidden }: { refreshRevision: n
   const isQuick = quick.some((item) => item.value === period);
   const longerLabel = longer.find((item) => item.value === period)?.label;
   const data = dashboard.data && !dashboard.data.cloudMissing ? dashboard.data : undefined;
-  const rows = data ? numberRows(data.data.kpis, hidden) : undefined;
+  const rows = data ? numberRows(data.data.kpis, hidden, session.mode === 'cloud') : undefined;
   return (
     <View className="gap-3">
       <SectionHeader title="Your numbers" />

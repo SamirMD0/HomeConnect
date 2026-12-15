@@ -13,6 +13,8 @@ import { BrowserPrintHint } from '../../features/products/components/BrowserPrin
 import { printProductLabels } from '../../features/products/utils/print-labels';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../hooks/useAuth';
+import { canPrintLabelsDirectly } from '../../features/products/utils/print-labels';
+import { copiesFromParams, usePrintJobRun } from '../../features/print-jobs/usePrintJobRun';
 import { useLabelSecretConfiguration } from '../../features/pricing/hooks/usePricingPresets';
 import { LabelSecretPrintControls } from '../../features/products/components/LabelSecretPrintControls';
 import { useProductLabelsSecretPreview } from '../../features/products/hooks/useProducts';
@@ -44,9 +46,17 @@ export const ProductLabelsPage: React.FC = () => {
   useEffect(() => { resetOverride(); }, [showPriceCode, showPrice, pricingPresetId, encodingPresetId, manualStages, manualStagesEnabled, resetOverride]);
   useEffect(() => { setManualStagesEnabled(false); setManualStages(''); }, [encodingPresetId]);
   const result = override.data ?? labels.data;
-  const items = result?.labels ?? [];
+  // A phone print request asks for several copies of each label.
+  const copies = copiesFromParams(params.get('copies'));
+  const items = useMemo(() => (result?.labels ?? []).flatMap((label) => Array.from({ length: copies }, () => label)), [result?.labels, copies]);
   const layout = calculateLabelSheetLayout(settings, items.length);
   const canOutput = items.length > 0 && !labels.isLoading && (settings.mode === 'STICKER' || layout.canPrint);
+  const printSize = settings.mode === 'STICKER' ? { widthMm: settings.labelWidthMm, heightMm: settings.labelHeightMm } : null;
+  const printNow = () => printProductLabels(printSize).then((printResult) => {
+    if (printResult.error) toast.error(`Printing failed: ${printResult.error} / فشلت الطباعة`);
+    return printResult;
+  });
+  const run = usePrintJobRun({ ready: canOutput, print: printNow, direct: Boolean(printSize) && canPrintLabelsDirectly() });
   const applyOverride = () => override.mutate({
     ids, includeArchived: false, includePriceCode: showPriceCode, includePrice: showPrice, hiddenPricingPresetId: pricingPresetId, encodingPresetId,
     ...(manualStagesEnabled ? { manualDiscountStages: parseManualDiscountStages(manualStages) ?? undefined } : {}),
@@ -72,17 +82,15 @@ export const ProductLabelsPage: React.FC = () => {
           <button
             type="button"
             disabled={!canOutput}
-            onClick={() => {
-              // Sticker stock prints one exact-size label per page; A4 sheets use the dialog.
-              const size = settings.mode === 'STICKER' ? { widthMm: settings.labelWidthMm, heightMm: settings.labelHeightMm } : null;
-              void printProductLabels(size).then((result) => { if (result.error) toast.error(`Printing failed: ${result.error} / فشلت الطباعة`); });
-            }}
+            onClick={() => { void printNow(); }}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             <Printer className="h-4 w-4" /> Print / طباعة
           </button>
         </div>
       </div>
+
+      {run.banner}
 
       <LabelSheetLayoutControls
         settings={settings}

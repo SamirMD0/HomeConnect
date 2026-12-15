@@ -38,6 +38,7 @@ export async function treasuryFixture() {
           await tx.customerAdvanceApplication.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.customerAdvanceRefund.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.customerAdvance.deleteMany({ where: { branchId: { in: branchIds } } });
+          await tx.chequePhoto.deleteMany({ where: { cheque: { branchId: { in: branchIds } } } });
           await tx.chequeStatusChange.deleteMany({ where: { cheque: { branchId: { in: branchIds } } } });
           await tx.cheque.deleteMany({ where: { branchId: { in: branchIds } } });
           await tx.currencyExchange.deleteMany({ where: { branchId: { in: branchIds } } });

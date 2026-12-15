@@ -22,6 +22,9 @@ export interface ServiceJob {
   manualProductModel: string | null;
   manualProductBrand: string | null;
   manualProductNotes: string | null;
+  /** Device serial and what the customer left with it (M3). */
+  serialNumber?: string | null;
+  accessoriesReceived?: string | null;
   requestType: ServiceRequestType;
   issueDescription: string;
   requestedPartName: string | null;
@@ -95,4 +98,11 @@ export function resolveProductDisplay(job: ServiceJob) {
   return job.product
     ? { name: job.product.name, model: job.product.model, brand: job.product.brand, isLinked: true }
     : { name: job.manualProductName ?? 'Unknown product', model: job.manualProductModel, brand: job.manualProductBrand, isLinked: false };
+}
+
+export type ServiceJobPhotoStage = 'INTAKE' | 'DELIVERY';
+/** A photo of a job (taken on a phone or uploaded); the image itself is loaded on demand. */
+export interface ServiceJobPhoto {
+  id: string; serviceJobId: string; stage: ServiceJobPhotoStage; mime: string; bytes: number; createdAt: string;
+  createdBy: { id: string; fullName: string };
 }
