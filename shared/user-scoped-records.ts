@@ -4,6 +4,7 @@
  * - treasury_voucher: the user's own funds box vouchers.
  * - my_cash: the user's custody balances figure, per branch.
  * - sales_return_request: the user's own return requests (M5); admins get every request as sales_return_request_all.
+ * - print_job: the user's own card and label print requests (M6).
  */
-export const USER_SCOPED_ENTITIES: readonly string[] = ['treasury_voucher', 'my_cash', 'sales_return_request'];
+export const USER_SCOPED_ENTITIES: readonly string[] = ['treasury_voucher', 'my_cash', 'sales_return_request', 'print_job'];
 export const isUserScopedEntity = (entity: string) => USER_SCOPED_ENTITIES.includes(entity);

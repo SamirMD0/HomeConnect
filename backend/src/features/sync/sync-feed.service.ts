@@ -23,6 +23,8 @@ import { isUserScopedEntity } from '../../../../shared/user-scoped-records';
 import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
 import { loadServiceJob } from './service-job-records';
 import { loadStockTransfer } from './stock-transfer-records';
+import { loadPrintJob } from './print-job-records';
+import { loadCardStatus } from './card-status';
 import { loadReturnRequest, loadSalesReturn } from './sales-return-records';
 
 /** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
@@ -52,7 +54,9 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
         valuedQuantity: balances.valuedQuantity, costBasis: balances.costBasis,
         inTransitQuantity: transit._sum.quantity ?? 0,
         branchQuantities: balances.branchStock.map(row => ({ branchId: row.branchId, name: row.branch.name, quantity: row.quantity, openedAt: row.openedAt?.toISOString() ?? null })),
-        inventory: await InventoryService.getProductInventory(id) };
+        inventory: await InventoryService.getProductInventory(id),
+        // Where the product stands on its price card (M6); the PC decides, the phone shows.
+        cardStatus: await loadCardStatus(product) };
 
     }
     case 'customer': {
@@ -147,6 +151,10 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
     if (change.entity === 'treasury_voucher') {
       const voucher = await loadTreasuryVoucher(change.entityId, scope);
       return voucher && { entity: change.entity, id: change.entityId, branchId: voucher.data.branchId, minRole: null, userId: voucher.userId, op: 'upsert', data: voucher.data };
+    }
+    if (change.entity === 'print_job') {
+      const job = await loadPrintJob(change.entityId, scope);
+      return job && { entity: change.entity, id: change.entityId, branchId: job.branchId, minRole: null, userId: job.requestedById, op: 'upsert', data: job };
     }
     if (change.entity === 'sales_return_request') {
       const request = await loadReturnRequest(change.entityId, scope);

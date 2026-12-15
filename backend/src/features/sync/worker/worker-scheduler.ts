@@ -13,6 +13,7 @@ import { expireVouchers } from './voucher-expiry';
 import { expireServiceJobs } from './service-job-expiry';
 import { expireStockTransfers } from './stock-transfer-expiry';
 import { expireSalesReturns } from './sales-return-expiry';
+import { expirePrintJobs } from './print-job-expiry';
 
 /** The daily expiry sweeps: vouchers past 30 days, service jobs closed more than 90 days ago. */
 async function expireRecords(state: SyncWorkerState, relay: Pick<WorkerRelay, 'request'>, deadline: number) {
@@ -20,6 +21,7 @@ async function expireRecords(state: SyncWorkerState, relay: Pick<WorkerRelay, 'r
   await expireServiceJobs(state, relay, deadline);
   await expireStockTransfers(state, relay, deadline);
   await expireSalesReturns(state, relay, deadline);
+  await expirePrintJobs(state, relay, deadline);
 }
 
 let lockClient: PrismaClient | undefined;

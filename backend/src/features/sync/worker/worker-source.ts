@@ -5,13 +5,14 @@ import type { BranchScope } from '../../branches/branch-scope';
 import { chequeSnapshotWhere, voucherCutoff } from '../treasury-records';
 import { serviceJobSnapshotWhere } from '../service-job-records';
 import { stockTransferSnapshotWhere } from '../stock-transfer-records';
+import { printJobSnapshotWhere } from '../print-job-records';
 import { returnRequestSnapshotWhere, salesReturnSnapshotWhere } from '../sales-return-records';
 import { isUserScopedEntity } from '../../../../../shared/user-scoped-records';
 
 export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order',
   'treasury_box', 'expense_category', 'treasury_voucher', 'cheque', 'service_job',
   'transfer_branch', 'stock_transfer_out', 'stock_transfer_in',
-  'sales_return', 'sales_return_request', 'sales_return_request_all'] as const;
+  'sales_return', 'sales_return_request', 'sales_return_request_all', 'print_job'] as const;
 /** User-scoped records (vouchers, a user's own return requests) go only to a relay that keeps them to their user. */
 export const snapshotEntitiesFor = (userRecords: boolean) =>
   snapshotEntities.filter(entity => userRecords || !isUserScopedEntity(entity));
@@ -62,6 +63,7 @@ export async function sourcePage(entity: string, after: string, cutoff: string, 
     case 'sales_return_request': case 'sales_return_request_all':
       rows = (await prisma.salesReturnRequest.findMany({ ...base, where: { ...base.where, ...returnRequestSnapshotWhere() },
         select: { id: true, salesOrder: { select: { branchId: true } } } })).map(row => ({ id: row.id, branchId: row.salesOrder.branchId })); break;
+    case 'print_job': rows = await prisma.printJob.findMany({ ...base, where: { ...base.where, ...printJobSnapshotWhere() }, select: { id: true, branchId: true } }); break;
     default: throw new Error('Unsupported snapshot entity');
   }
   const records = [];

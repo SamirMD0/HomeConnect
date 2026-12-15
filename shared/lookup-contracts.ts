@@ -18,6 +18,10 @@ export interface DashboardRead {
   };
 }
 export interface ProductRead {
+  /** Where the product stands on its price card (M6): the PC decides, the phone shows it. Cloud copy only. */
+  cardStatus?: { status: 'NO_TEMPLATE' | 'NEVER_PRINTED' | 'CURRENT' | 'PRICE_CHANGED'; hasTemplate: boolean; templateId: string | null; templateName: string | null;
+    lastPrintedAt: string | null; lastPrintedPrice: string | null; lastPrintedCurrency: string | null; lastPrintedVia: 'DESKTOP' | 'PHONE_REQUEST' | null;
+    currentPrice: string | null; currentCurrency: string | null } | null;
   branchQuantities?: Array<{ branchId: string; name?: string; quantity: number; openedAt?: string | null }>;
   lowStockThreshold?: number | null;
   stock?: { quantity: number; total: number; unassigned?: number; inTransit?: number; branches: Array<{ branchId: string; name: string; quantity: number; openedAt: string | null }> };
