@@ -9,6 +9,7 @@ import { readReport,reportDefinition,REPORT_LIMIT } from './report-read';
 import { getBusinessTimezone, timestampToBusinessDate, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { isTerminalServiceStatus, requiredDateForTransition } from '../../service/domain/service-status';
 import type { ServiceJobStatus } from '@prisma/client';
+import { approvalReasonWords } from '../../sales/returns/return-policy';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
@@ -43,7 +44,8 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sup
   'service_job.create', 'service_job.status', 'service_job.update', 'service_job.cancel', 'service_job.reopen', 'service_job.photo',
   'warranty.lookup',
   'stock_transfer.create', 'stock_transfer.send', 'stock_transfer.receive', 'stock_transfer.cancel',
-  'product.create', 'product.update', 'product.pricing', 'product.image']);
+  'product.create', 'product.update', 'product.pricing', 'product.image',
+  'sales_return.create', 'sales_return.review', 'sales_return.reverse']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -129,6 +131,23 @@ const productUpdate = z.object({ productId: id, name: productFields.name.optiona
 const productPricing = z.object({ productId: id, costPrice: money, reason: z.string().trim().min(5).max(1000) }).strict();
 /** A follow-up photo for a product just added, or a new photo for one the PC has. */
 const productImage = z.union([z.object({ productActionId: id }).strict(), z.object({ productId: id }).strict()]);
+// Returns and approvals (M5). The return window, the accountant limits, who may post
+// or only request, the refund box and stock re-entry all stay in the PC's sales-return
+// routes; these only shape the request. The PC dates a return today, so no date is sent.
+const returnLine = z.object({ salesOrderItemId: id, quantity: z.number().int().min(1).max(999),
+  stockDisposition: z.enum(['SELLABLE', 'DAMAGED', 'QUARANTINE']), conditionNote: optionalText(1000) }).strict();
+const returnCreate = z.object({ salesOrderId: id, items: z.array(returnLine).min(1).max(50),
+  refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']), reason: z.string().trim().min(5).max(1000),
+  returnDeliveryFee: z.boolean().optional() }).strict();
+const returnReview = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('approve'), requestId: id, reason: z.string().trim().min(5).max(1000).optional(),
+    windowOverrideReason: z.string().trim().min(5).max(1000).optional(), refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']).optional() }).strict(),
+  z.object({ decision: z.literal('reject'), requestId: id, reason: z.string().trim().min(5).max(1000) }).strict(),
+  /** An accountant's posted return, marked as looked at by an admin. */
+  z.object({ decision: z.literal('reviewed'), salesReturnId: id }).strict(),
+]);
+const returnReverse = z.object({ salesReturnId: id, reason: z.string().trim().min(5).max(1000),
+  cashRefundRecovered: z.boolean().optional(), cashRefundNote: z.string().trim().min(5).max(1000).optional() }).strict();
 /** Follow-ups: the payload field naming the parent action, and the parent's type. */
 const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
   'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
@@ -173,6 +192,8 @@ type PcRequest = {
   /** A transfer move: read the transfer first (see transferPrecheck). */
   transfer?: { id: string; move: 'send' | 'receive' | 'cancel'; from?: 'DRAFT' | 'SENT';
     lines?: { lineId: string; receivedQuantity: number; shortQuantity: number }[] };
+  /** An approval move on a return or request: read it first (see salesReturnPrecheck). */
+  salesReturn?: { move: 'approve' | 'reject' | 'reviewed' | 'reverse'; id: string };
 };
 /** Money moves that carry the day the staff recorded them, not the day the PC applies them. */
 const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create', 'cheque.receive', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
@@ -310,6 +331,23 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       const photo = productImage.parse(action.payload);
       const productId = 'productId' in photo ? photo.productId : id.parse(parentResult?.id);
       return { path: `/products/${productId}/image`, method: 'PUT', bill: { upload: false }, body: undefined };
+    }
+    case 'sales_return.create': {
+      const { salesOrderId, ...ret } = returnCreate.parse(action.payload);
+      // The action id is the PC's repeat key. The phone is PIN-unlocked, which the PC accepts in place of
+      // the typed account password (see the pinConfirmed token below).
+      return { path: `/sales-orders/${salesOrderId}/return`, body: { ...ret, idempotencyKey: action.id } };
+    }
+    case 'sales_return.review': {
+      const review = returnReview.parse(action.payload);
+      if (review.decision === 'reviewed') return { path: `/sales-returns/${review.salesReturnId}/review`, body: {},
+        salesReturn: { move: 'reviewed', id: review.salesReturnId } };
+      const { requestId, decision, ...fields } = review;
+      return { path: `/sales-returns/requests/${requestId}/${decision}`, body: fields, salesReturn: { move: decision, id: requestId } };
+    }
+    case 'sales_return.reverse': {
+      const { salesReturnId, ...reversal } = returnReverse.parse(action.payload);
+      return { path: `/sales-returns/${salesReturnId}/reverse`, body: reversal, salesReturn: { move: 'reverse', id: salesReturnId } };
     }
   }
   const payload = object.parse(action.payload);
@@ -481,6 +519,21 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
     if (check.done) { await remember({ status: 'applied', result: check.done as Prisma.InputJsonObject }); return; }
   }
+  if (request.salesReturn) {
+    // An approval move: read the request or return as the user. Already decided or reversed that way
+    // (a repeat after a lost answer): done. Decided the other way, or by someone else since the phone
+    // last looked: refused, so nothing is decided twice.
+    let check: { done?: Record<string, unknown>; refuse?: { code: string; message: string } };
+    try { check = await salesReturnPrecheck(request, (path) => pcRead(path, action.branchId, user, deadline, deps.fetch)); }
+    catch (error) {
+      if (error instanceof CycleExpired) throw error;
+      if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
+      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      return;
+    }
+    if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
+    if (check.done) { await remember({ status: 'applied', result: check.done as Prisma.InputJsonObject }); return; }
+  }
   const headers: Record<string, string> = {
     // pinConfirmed: the paired phone was unlocked with its PIN. Only this
     // worker signs it; it stands in for the password on admin stock changes.
@@ -548,6 +601,24 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
         result.receipt=JSON.parse(JSON.stringify({payment,business,updatedAt:new Date().toISOString()}));
       }catch(error){if(error instanceof CycleExpired)throw error;if(action.attempts>=5)await report({status:'failed',result:{reason:'PC_ERROR'}});return;}
     }
+    if (action.type === 'sales_return.create') {
+      // The PC either posted the return (201) or kept it as a request for an admin (202), with its reasons.
+      const answer = data.data ?? {};
+      if (response.status === 202) {
+        result.outcome = 'REQUESTED';
+        result.requestId = typeof answer.id === 'string' ? answer.id : null;
+        const codes: string[] = Array.isArray(answer.approvalReasons) ? answer.approvalReasons.filter((code: unknown): code is string => typeof code === 'string') : [];
+        result.approvalReasons = codes;
+        result.approvalMessages = codes.map(approvalReasonWords);
+      } else {
+        result.outcome = 'POSTED';
+        result.returnId = typeof answer.id === 'string' ? answer.id : null;
+        if (typeof answer.returnNumber === 'string') result.returnNumber = answer.returnNumber;
+        if (typeof answer.refundMethod === 'string') result.refundMethod = answer.refundMethod;
+        if (typeof answer.refundableAmount === 'string') result.refundableAmount = answer.refundableAmount;
+        if (typeof answer.reviewStatus === 'string') result.reviewStatus = answer.reviewStatus;
+      }
+    }
     if (action.type === 'cheque.receive') {
       // The photos that follow need the cheque the PC recorded with this payment.
       const cheque = await deps.chequeFor(typeof data.data?.paymentId === 'string' ? data.data.paymentId : null, action.id);
@@ -603,6 +674,33 @@ export async function serviceJobPrecheck(request: PcRequest, day: string, read: 
     if (field) (request.body as Record<string, unknown>)[field] = day;
   }
   return {};
+}
+
+const DECISION_WORDS = { APPROVED: 'approved', REJECTED: 'rejected' } as const;
+/**
+ * Before an approval move on a return request or an accountant's posted return:
+ * read it as the user. Already where the move would put it: done. Decided the
+ * other way since the phone last looked: refused. Who may decide, the return
+ * window and every other rule stay in the PC's routes.
+ */
+export async function salesReturnPrecheck(request: PcRequest, read: (path: string) => Promise<any>):
+  Promise<{ done?: Record<string, unknown>; refuse?: { code: string; message: string } }> {
+  const move = request.salesReturn!;
+  if (move.move === 'approve' || move.move === 'reject') {
+    // The PC lists requests (no read by id); an admin sees every request in the branch.
+    const rows = await read('/sales-returns/requests') as { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; orderNumber: string;
+      decidedByName: string | null; salesReturn: { id: string; returnNumber: string } | null }[];
+    const current = rows.find((row) => row.id === move.id);
+    if (!current || current.status === 'PENDING') return {};
+    const target = move.move === 'approve' ? 'APPROVED' : 'REJECTED';
+    if (current.status === target) return { done: { id: current.id, status: current.status, orderNumber: current.orderNumber, alreadyDone: true,
+      ...(current.salesReturn ? { returnId: current.salesReturn.id, returnNumber: current.salesReturn.returnNumber } : {}) } };
+    return { refuse: { code: 'RETURN_REQUEST_DECIDED', message: `This return for ${current.orderNumber} was already ${DECISION_WORDS[current.status]}${current.decidedByName ? ` by ${current.decidedByName}` : ''} on the shop PC.` } };
+  }
+  const current = await read(`/sales-returns/${encodeURIComponent(move.id)}`) as { id: string; returnNumber: string; reviewStatus: string;
+    reversal: { id: string; returnNumber: string } | null };
+  if (move.move === 'reviewed') return current.reviewStatus === 'REVIEWED' ? { done: { id: current.id, returnNumber: current.returnNumber, reviewStatus: current.reviewStatus, alreadyDone: true } } : {};
+  return current.reversal ? { done: { id: current.reversal.id, returnNumber: current.reversal.returnNumber, reversesReturnId: current.id, alreadyDone: true } } : {};
 }
 
 type PcTransfer = { id: string; number: string; status: 'DRAFT' | 'SENT' | 'RECEIVED' | 'CANCELLED';
