@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { copiesFromParams, usePrintJobRun } from '../../features/print-jobs/usePrintJobRun';
 import { ArrowLeft } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -22,10 +23,11 @@ export function ProductPricingCardsPage() {
   const profile = useShopProfile();
   const templates = usePricingCardTemplates(true);
   const activeTemplates = templates.data ?? [];
-  const [templateOverride, setTemplateOverride] = useState<string | null>(null);
+  // A phone print request names its template and copies in the URL; otherwise the page picks as before.
+  const [templateOverride, setTemplateOverride] = useState<string | null>(params.get('template'));
   const selectedTemplateId = templateOverride ?? defaultTemplateId(activeTemplates, profile.data?.defaultPricingCardTemplateId);
   const selectedTemplate = activeTemplates.find(({ id }) => id === selectedTemplateId);
-  const [copies, setCopies] = useState(1);
+  const [copies, setCopies] = useState(() => copiesFromParams(params.get('copies')));
   const [validUntilOverride, setValidUntilOverride] = useState<string | null>(null);
   const validUntil = resolvePricingCardValidUntil(validUntilOverride, selectedTemplate?.defaultValidityDays, profile.data?.defaultCardValidityDays);
   const cardsQuery = usePricingCards(ids, { templateId: selectedTemplateId, validUntil, includePriceCode: true });
@@ -38,14 +40,16 @@ export function ProductPricingCardsPage() {
   const layout = calculateLabelSheetLayout({ paper: 'A4', labelWidthMm: widthMm, labelHeightMm: heightMm, pageMarginMm: 8, labelGapMm: 3, columns: 'AUTO' }, cards.length);
   const ready = Boolean(sheetTemplate && profile.data && labels.length && !cardsQuery.isLoading && layout.canPrint);
 
-  const print = () => {
-    void printPricingCards(null).then((result) => {
-      if (result.error) toast.error(`Printing failed: ${result.error}`);
-    });
-  };
+  const printNow = () => printPricingCards(null).then((result) => {
+    if (result.error) toast.error(`Printing failed: ${result.error}`);
+    return result;
+  });
+  const print = () => { void printNow(); };
+  const run = usePrintJobRun({ ready, print: printNow, direct: false });
 
   return <div className="product-label-page space-y-5">
     <button type="button" onClick={() => navigate('/products')} className="no-print inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2"><ArrowLeft className="h-4 w-4" /> Products</button>
+    {run.banner}
     <PricingCardControls
       templates={activeTemplates}
       selectedTemplateId={selectedTemplateId}

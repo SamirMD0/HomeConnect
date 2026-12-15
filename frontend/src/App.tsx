@@ -60,6 +60,9 @@ const SettingsSectionPage = lazy(() =>
 const SettingsIndexRedirect = lazy(() =>
   import('./pages/settings/SettingsSectionPage').then((m) => ({ default: m.SettingsIndexRedirect }))
 );
+const PhonePrintRequestsPage = lazy(() =>
+  import('./pages/print-jobs/PhonePrintRequestsPage').then((m) => ({ default: m.PhonePrintRequestsPage }))
+);
 const PricingCardsPage = lazy(() =>
   import('./pages/pricing-cards/PricingCardsPage').then((m) => ({ default: m.PricingCardsPage }))
 );
@@ -288,6 +291,7 @@ const App: React.FC = () => {
                     <Route path="sales-orders/:id" element={<SalesOrderDetailsPage />} />
                     <Route path="sales-orders/:id/invoice" element={<SalesInvoicePage />} />
                     <Route path="sales-returns" element={<ReturnApprovalsPage />} />
+                    <Route path="print-requests" element={<PhonePrintRequestsPage />} />
                     <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
                     <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
                     <Route
