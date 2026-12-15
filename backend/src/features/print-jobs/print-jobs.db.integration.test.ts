@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Role } from '@prisma/client';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../../lib/prisma';
 import { isIsolatedTestDatabase } from '../../test/database';
 import { PrintJobsService } from './print-jobs.service';
@@ -26,6 +26,11 @@ const request = (over: Record<string, unknown> = {}) => ({ kind: 'PRICING_CARD' 
     for (let i = 0; i < 3; i += 1)
       products.push((await prisma.product.create({ data: { sku: `PJ-${marker}-${i}`, name: `Print product ${i}`, model: 'PJ', price: 10 + i, priceCurrency: 'USD', createdById: users.ADMIN } })).id);
   }, 60000);
+
+  // Older suites need exactly one active fixture branch, so retire ours (rows are kept).
+  afterAll(async () => {
+    await prisma.branch.updateMany({ where: { id: { in: [branchA, branchB].filter(Boolean) } }, data: { isActive: false } });
+  });
 
   it('any signed-in role queues a request in the branch it works in, once per repeat key', async () => {
     const input = request();
