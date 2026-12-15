@@ -1,4 +1,5 @@
 import type { LocalDb } from './local-db';
+import { returnAnswer, returnAnswerText } from '../returns/return-model';
 import {copyEncryptedPhoto,readEncryptedPhoto,removeEncryptedPhoto} from './encrypted-photos';
 
 export type ActionType =
@@ -38,7 +39,10 @@ export type ActionType =
   | 'product.create'
   | 'product.update'
   | 'product.pricing'
-  | 'product.image';
+  | 'product.image'
+  | 'sales_return.create'
+  | 'sales_return.review'
+  | 'sales_return.reverse';
 export type ActionStatus =
   'queued' | 'sent' | 'awaiting_photo' | 'pending' | 'claimed' | 'applied' | 'refused' | 'failed';
 export interface OutboxRow {
@@ -88,7 +92,11 @@ export const unfinished = (row: OutboxRow) =>
   !['applied', 'refused', 'failed'].includes(row.local_status);
 export function actionMessage(row: OutboxRow) {
   if (row.archived) return row.last_error ?? REVOKED_MESSAGE;
-  if (row.local_status === 'applied') return 'Done';
+  if (row.local_status === 'applied') {
+    // A return the PC kept for an admin is not "done": say so, with the PC's reasons.
+    const answer = row.type === 'sales_return.create' ? returnAnswer(row.result) : null;
+    return answer ? returnAnswerText(answer) : 'Done';
+  }
   if (row.local_status === 'failed') return row.last_error ?? FAILED_MESSAGE;
   if (row.local_status === 'refused') {
     try {

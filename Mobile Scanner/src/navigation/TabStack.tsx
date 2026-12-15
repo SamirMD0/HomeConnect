@@ -21,6 +21,10 @@ const titles: Record<string, string> = {
   repairs: 'Repairs',
   'repair-new': 'New repair',
   'repair/[id]': 'Repair',
+  returns: 'Returns',
+  'return-new': 'New return',
+  'return/[id]': 'Return',
+  approvals: 'Approvals',
   warranty: 'Warranty check',
 };
 export function TabStack() {
