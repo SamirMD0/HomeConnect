@@ -26,6 +26,9 @@ const titles: Record<string, string> = {
   'return/[id]': 'Return',
   approvals: 'Approvals',
   warranty: 'Warranty check',
+  'print-requests': 'My print requests',
+  'print-bulk': 'Print at shop',
+  'cards-needed': 'Needs new card',
 };
 export function TabStack() {
   const colors = useColors();

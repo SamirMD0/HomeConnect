@@ -52,6 +52,7 @@ import { MyCashTile } from '../funds/MyCashScreen';
 import { OwnerTile } from '../cheques/OwnerViewScreen';
 import { RepairsTile } from '../repairs/RepairParts';
 import { ApprovalsTile, ReturnsTile } from '../returns/ReturnParts';
+import { PrintRequestsTile } from '../cards/CardParts';
 
 const attentionIcon: Record<AttentionKey, Attention['icon']> = {
   late: AlertTriangle,
@@ -229,6 +230,7 @@ export function HomeScreen() {
       {cloud ? <RepairsTile /> : null}
       {cloud ? <ReturnsTile /> : null}
       {cloud ? <ApprovalsTile /> : null}
+      {cloud ? <PrintRequestsTile /> : null}
 
       <View className="gap-2.5">
         <SectionHeader title="Needs attention" />

@@ -27,6 +27,7 @@ import {
   toneClasses,
   type RowAction,
 } from '../../kit';
+import { PriceCardBlock } from '../../cards/CardParts';
 import { movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
 
 /**
@@ -126,6 +127,8 @@ export function ProductDetailScreen() {
                 ]}
               />
             </Collapsible>
+
+            {session.mode === 'cloud' ? <PriceCardBlock productId={data.id} productName={data.name} status={data.cardStatus} /> : null}
 
             <View className="gap-3 rounded-3xl border border-border bg-card p-4">
               <View className="flex-row items-center justify-between">

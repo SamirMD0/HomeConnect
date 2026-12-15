@@ -42,7 +42,8 @@ export type ActionType =
   | 'product.image'
   | 'sales_return.create'
   | 'sales_return.review'
-  | 'sales_return.reverse';
+  | 'sales_return.reverse'
+  | 'print_job.create';
 export type ActionStatus =
   'queued' | 'sent' | 'awaiting_photo' | 'pending' | 'claimed' | 'applied' | 'refused' | 'failed';
 export interface OutboxRow {
