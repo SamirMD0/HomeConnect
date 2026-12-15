@@ -1,5 +1,5 @@
 import type { LocalDb } from './local-db';
-import { returnAnswer, returnAnswerText } from '../returns/return-model';
+import { returnAnswer, returnAnswerText } from '../returns/return-answer';
 import {copyEncryptedPhoto,readEncryptedPhoto,removeEncryptedPhoto} from './encrypted-photos';
 
 export type ActionType =

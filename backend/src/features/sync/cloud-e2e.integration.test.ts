@@ -1209,6 +1209,169 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect(staffPhone.engine.getStatus().error).toBeNull();
       expect(otherPhone.engine.getStatus().error).toBeNull();
     });
+    scenario('4f returns: an accountant returns one line and posts, an employee needs approval, the admin approves and reverses from the phone', async () => {
+      const settle = async (device: any, actions: any[], status = 'applied') => {
+        await device.sync();
+        await cycle();
+        await cycle();
+        await device.sync();
+        const rows = await device.rows();
+        for (const action of actions) {
+          const done = rows.find((r: any) => r.id === action.id);
+          expect(done.local_status, JSON.stringify({ type: done.type, result: done.result })).toBe(status);
+        }
+      };
+      const data = async (device: any, entity: string, id: string) => JSON.parse((await row(device, entity, id)).data);
+      const result = async (device: any, action: any) => JSON.parse((await device.rows()).find((r: any) => r.id === action.id).result);
+      const { TreasuryService } = await import('../treasury/treasury.service.js'),
+        { runFinancialTransaction } = await import('../financial/infrastructure/transaction.js');
+      const fund = (user: string, amount: string) => runFinancialTransaction((tx: any) => TreasuryService.receive(tx, {
+        branchId, userId: user, businessDate: date, amount, currency: 'USD', exchangeRate: '1', method: 'CASH', sourceType: 'E2E_FUNDING', sourceId: randomUUID() }));
+      const balance = async (boxId: string) => (await pc.cashBox.findUniqueOrThrow({ where: { id: boxId } })).balance.toFixed(2);
+
+      // The shop's return rules (all kept on the PC) and an accountant who pairs as an employee.
+      await pc.businessSettings.upsert({ where: { id: 'primary' }, create: { id: 'primary', returnWindowDays: 14, accountantReturnMaxUsd: '200', accountantDailyReturnMaxUsd: '500' },
+        update: { returnWindowDays: 14, accountantReturnMaxUsd: '200', accountantDailyReturnMaxUsd: '500' } });
+      const accountantId = randomUUID();
+      await pc.user.create({ data: { id: accountantId, username: 'e2e-accountant', fullName: 'Cloud accountant', password: 'unused', role: 'ACCOUNTANT' } });
+      await pc.userBranchAccess.create({ data: { userId: accountantId, branchId, grantedById: userId } });
+      const accountantBox = (await fund(accountantId, '50')).toBoxId!;
+      const adminBox = (await fund(userId, '100')).toBoxId!;
+      const returnCustomer = await pc.customer.create({ data: { branchId, name: 'Return customer', phone: 'e2e-return-' + randomUUID(), createdBy: userId } });
+      // A delivered sale, written like the PC's own return fixtures write one.
+      const sale = async (name: string, deliveredDaysAgo: number, quantity: number, unitPrice: number) => {
+        const orderId = randomUUID(), itemId = randomUUID(), saleProductId = randomUUID(), movementId = randomUUID();
+        const when = new Date(date + 'T00:00:00Z');
+        when.setUTCDate(when.getUTCDate() - deliveredDaysAgo);
+        const total = quantity * unitPrice;
+        await pc.product.create({ data: { id: saleProductId, sku: 'RET-' + saleProductId, name, model: 'R-1', barcode: 'RET' + saleProductId.slice(0, 8), trackStock: true,
+          stockQuantity: 0, valuedQuantity: 0, averageCostUsd: 0, price: String(unitPrice), createdById: userId } });
+        await pc.productBranchStock.create({ data: { productId: saleProductId, branchId, quantity: 0, openedAt: new Date(when.getTime() - 40 * 86400000), openedById: userId } });
+        await pc.stockMovement.create({ data: { productId: saleProductId, branchId, movementType: 'OPENING_BALANCE', quantityChange: quantity, quantityBefore: 0, quantityAfter: quantity,
+          reason: 'Opening', createdById: userId, createdAt: new Date(when.getTime() - 40 * 86400000) } });
+        await pc.stockMovement.create({ data: { id: movementId, productId: saleProductId, branchId, movementType: 'SALE_FULFILLMENT', quantityChange: -quantity, quantityBefore: quantity,
+          quantityAfter: 0, reason: 'Sale', createdById: userId, createdAt: new Date(Date.now() - 60000) } });
+        await pc.salesOrder.create({ data: { branchId, id: orderId, orderNumber: 'SO-RET-' + orderId.slice(0, 8), customerId: returnCustomer.id, salesChannel: 'SHOP_DIRECT',
+          orderDate: when, deliveredAt: when, fulfillmentStatus: 'DELIVERED', paymentStatus: 'PAID', settlement: 'NONE', itemsSubtotal: String(total),
+          deliveryTaxTreatment: 'STANDARD', deliveryTaxRateSnapshot: '0.000', deliveryVatAmount: '0.00', totalAmount: String(total), paidAmount: String(total), remainingAmount: '0',
+          currency: 'USD', exchangeRate: '1', baseSubtotal: total.toFixed(2), baseTotalAmount: total.toFixed(2), basePaidAmount: total.toFixed(2), baseRemainingAmount: '0.00', createdById: userId } });
+        await pc.salesOrderItem.create({ data: { id: itemId, salesOrderId: orderId, productId: saleProductId, productNameSnapshot: name, skuSnapshot: 'RET-' + saleProductId, quantity,
+          unitPrice: String(unitPrice), discountAmount: '0', lineTotal: String(total), baseUnitPrice: unitPrice.toFixed(2), baseDiscountAmount: '0.00', baseLineTotal: total.toFixed(2),
+          taxRateSnapshot: '0.000', taxCodeSnapshot: 'ZERO', unitPriceExVat: String(unitPrice), vatAmount: '0', lineTotalIncVat: String(total) } });
+        await pc.salesOrderStockFulfillment.create({ data: { salesOrderId: orderId, salesOrderItemId: itemId, productId: saleProductId, quantity, stockMovementId: movementId,
+          createdById: userId, createdAt: new Date('2000-01-01') } });
+        return { orderId, itemId, productId: saleProductId };
+      };
+      const recent = await sale('Return heater', 0, 2, 15);
+      const late = await sale('Return kettle', 20, 1, 20);
+      const stockOf = async (id: string) => (await pc.product.findUniqueOrThrow({ where: { id } })).stockQuantity;
+
+      const accountantPair = await pcRequest('/sync/worker/devices', { userId: accountantId, name: 'Accountant phone', branchIds: [branchId] });
+      const accountantPhone = await phoneModule.createCloudPhone(accountantPair, transport);
+      await pc.syncWorkerState.update({ where: { id: 1 }, data: { figureSnapshots: {} } });
+      await cycle();
+      await accountantPhone.sync();
+      await staffPhone.sync();
+      await phone.sync();
+      // The sale record already says what can still come back, so the phone needs no extra field.
+      expect((await data(accountantPhone, 'sales_order', recent.orderId)).items[0]).toMatchObject({ id: recent.itemId, quantity: 2, returnedQuantity: 0, remainingReturnableQuantity: 2 });
+
+      // The accountant returns one of two units for cash, in the first days: the PC posts it.
+      const posted = await accountantPhone.queue({ branchId, submissionKey: randomUUID(), summary: 'Return', type: 'sales_return.create',
+        payload: { salesOrderId: recent.orderId, refundMethod: 'CASH_OUT', reason: 'Customer changed their mind',
+          items: [{ salesOrderItemId: recent.itemId, quantity: 1, stockDisposition: 'SELLABLE', conditionNote: 'Boxed' }] } });
+      await settle(accountantPhone, [posted]);
+      expect(await result(accountantPhone, posted)).toMatchObject({ outcome: 'POSTED', returnNumber: expect.any(String), refundMethod: 'CASH_OUT' });
+      const postedReturn = await pc.salesReturn.findFirstOrThrow({ where: { salesOrderId: recent.orderId }, include: { cashRefund: true } });
+      expect([postedReturn.processedById, postedReturn.processedByRole, postedReturn.reviewStatus, postedReturn.idempotencyKey]).toEqual([accountantId, 'ACCOUNTANT', 'PENDING_REVIEW', posted.id]);
+      expect(await stockOf(recent.productId)).toBe(1);
+      expect(await balance(accountantBox)).toBe('35.00');
+      expect(postedReturn.cashRefund?.amount.toFixed(2)).toBe('15.00');
+      // The same action sent again changes nothing.
+      expect(await pc.salesReturn.count({ where: { salesOrderId: recent.orderId } })).toBe(1);
+
+      // The employee asks to return the old sale: the PC keeps it as a request and says why.
+      const asked = await staffPhone.queue({ branchId, submissionKey: randomUUID(), summary: 'Return', type: 'sales_return.create',
+        payload: { salesOrderId: late.orderId, refundMethod: 'CASH_OUT', reason: 'Faulty from new',
+          items: [{ salesOrderItemId: late.itemId, quantity: 1, stockDisposition: 'DAMAGED', conditionNote: 'Does not heat' }] } });
+      await settle(staffPhone, [asked]);
+      const answer = await result(staffPhone, asked);
+      expect(answer).toMatchObject({ outcome: 'REQUESTED', requestId: expect.any(String), approvalReasons: expect.arrayContaining(['EMPLOYEE']) });
+      expect(answer.approvalMessages.length).toBe(answer.approvalReasons.length);
+      const request = await pc.salesReturnRequest.findFirstOrThrow({ where: { salesOrderId: late.orderId } });
+      expect([request.id, request.status, request.requestedById]).toEqual([answer.requestId, 'PENDING', staffId]);
+      expect(await pc.salesReturn.count({ where: { salesOrderId: late.orderId } })).toBe(0);
+      expect(await stockOf(late.productId)).toBe(0);
+
+      // Who sees what: the requester and every admin see the request; other staff and accountants do not.
+      await pc.syncWorkerState.update({ where: { id: 1 }, data: { figureSnapshots: {} } });
+      await cycle();
+      for (const device of [accountantPhone, staffPhone, phone]) await device.sync();
+      expect(await data(staffPhone, 'sales_return_request', request.id)).toMatchObject({ status: 'PENDING', requestedByName: expect.any(String) });
+      expect(await row(staffPhone, 'sales_return_request_all', request.id)).toBeUndefined();
+      expect(await row(accountantPhone, 'sales_return_request', request.id)).toBeUndefined();
+      expect(await row(accountantPhone, 'sales_return_request_all', request.id)).toBeUndefined();
+      const adminCopy = await data(phone, 'sales_return_request_all', request.id);
+      expect(adminCopy).toMatchObject({ status: 'PENDING', windowExpired: true, approvalReasons: expect.arrayContaining(['EMPLOYEE']) });
+      expect(await row(phone, 'sales_return_request', request.id)).toBeUndefined();
+      // The posted return reaches every role of the branch, waiting for review, with no cost.
+      for (const device of [accountantPhone, staffPhone, phone])
+        expect(await data(device, 'sales_return', postedReturn.id)).toMatchObject({ status: 'POSTED', reviewStatus: 'PENDING_REVIEW', lines: [{ quantity: 1, soldQuantity: 2 }] });
+      const figures = await phone.db.query("SELECT data FROM records WHERE entity='approvals'");
+      expect(figures).toHaveLength(1);
+      expect(JSON.parse(figures[0].data).response.returns).toMatchObject({ pendingRequests: 1, awaitingReview: 1 });
+      for (const device of [staffPhone, accountantPhone]) expect(await device.db.query("SELECT id FROM records WHERE entity='approvals'")).toEqual([]);
+      for (const device of [accountantPhone, staffPhone])
+        expect(JSON.stringify(await device.db.query("SELECT data FROM records WHERE entity LIKE 'sales_return%'"))).not.toMatch(/cost|loss/i);
+      expect((await data(accountantPhone, 'sales_order', recent.orderId)).items[0]).toMatchObject({ returnedQuantity: 1, remainingReturnableQuantity: 1 });
+
+      // An employee cannot decide or reverse: the PC refuses what the phone asks.
+      const sneaky = await staffPhone.queue({ branchId, submissionKey: randomUUID(), summary: 'Approve', type: 'sales_return.review', payload: { decision: 'approve', requestId: request.id } });
+      const noReverse = await staffPhone.queue({ branchId, submissionKey: randomUUID(), summary: 'Reverse', type: 'sales_return.reverse',
+        payload: { salesReturnId: postedReturn.id, reason: 'Trying it', cashRefundRecovered: true } });
+      await settle(staffPhone, [sneaky, noReverse], 'refused');
+      expect(await pc.salesReturnRequest.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ status: 'PENDING' });
+      expect(await pc.salesReturn.count({ where: { reversesReturnId: postedReturn.id } })).toBe(0);
+
+      // The admin approves it from the phone, giving the reason the PC needs past the window.
+      const adminBefore = await balance(adminBox);
+      const approve = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Approve', type: 'sales_return.review',
+        payload: { decision: 'approve', requestId: request.id, reason: 'Seen the unit', windowOverrideReason: 'Faulty from new, proof seen' } });
+      await settle(phone, [approve]);
+      expect(await pc.salesReturnRequest.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ status: 'APPROVED', decidedById: userId, decisionReason: 'Seen the unit' });
+      const approved = await pc.salesReturn.findFirstOrThrow({ where: { salesOrderId: late.orderId } });
+      expect([approved.processedById, approved.windowOverride]).toEqual([userId, true]);
+      // Damaged goods are refunded in cash but do not go back on the shelf; the admin's box paid.
+      expect(await stockOf(late.productId)).toBe(0);
+      expect(await balance(adminBox)).toBe((Number(adminBefore) - 20).toFixed(2));
+      // The same decision queued again is done, not a second return.
+      const again = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Approve again', type: 'sales_return.review',
+        payload: { decision: 'approve', requestId: request.id } });
+      await settle(phone, [again]);
+      expect(await result(phone, again)).toMatchObject({ alreadyDone: true, returnNumber: approved.returnNumber });
+      expect(await pc.salesReturn.count({ where: { salesOrderId: late.orderId } })).toBe(1);
+
+      // The admin marks the accountant's return reviewed, then reverses it, taking the cash back.
+      const reviewed = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Reviewed', type: 'sales_return.review',
+        payload: { decision: 'reviewed', salesReturnId: postedReturn.id } });
+      await settle(phone, [reviewed]);
+      expect((await pc.salesReturn.findUniqueOrThrow({ where: { id: postedReturn.id } })).reviewStatus).toBe('REVIEWED');
+      const reverse = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Reverse', type: 'sales_return.reverse',
+        payload: { salesReturnId: postedReturn.id, reason: 'Posted on the wrong sale', cashRefundRecovered: true } });
+      await settle(phone, [reverse]);
+      const reversal = await pc.salesReturn.findFirstOrThrow({ where: { reversesReturnId: postedReturn.id } });
+      expect(await stockOf(recent.productId)).toBe(0);
+      await cycle();
+      for (const device of [accountantPhone, staffPhone, phone]) await device.sync();
+      for (const device of [accountantPhone, phone]) {
+        expect(await data(device, 'sales_return', postedReturn.id)).toMatchObject({ status: 'REVERSED', reversal: { id: reversal.id } });
+        expect(await data(device, 'sales_return', reversal.id)).toMatchObject({ status: 'REVERSAL' });
+      }
+      expect(await data(phone, 'sales_return_request_all', request.id)).toMatchObject({ status: 'APPROVED', salesReturn: { id: approved.id } });
+      expect(await data(staffPhone, 'sales_return_request', request.id)).toMatchObject({ status: 'APPROVED', decidedByName: expect.any(String) });
+      expect(await data(phone, 'sales_order', recent.orderId).then((order) => order.items[0].returnedQuantity)).toBe(0);
+      for (const device of [accountantPhone, staffPhone, phone]) expect(device.engine.getStatus().error).toBeNull();
+    });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(
         staffWire.filter(

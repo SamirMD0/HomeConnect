@@ -7,7 +7,7 @@ import { actionMessage,type OutboxRow } from './outbox';
 import { useOutbox } from './useOutbox';
 import { refreshFromUser } from './sync-status';
 import { openLocalDb } from './expo-db';
-import { returnAnswer } from '../returns/return-model';
+import { returnAnswer } from '../returns/return-answer';
 export function ActionResultLink({row}:{row:OutboxRow}){
   const router=useRouter();if(row.local_status!=='applied'||row.archived)return null;
   let result:any;try{result=JSON.parse(row.result??'{}');}catch{return null;}

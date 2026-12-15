@@ -151,22 +151,7 @@ export function reversePayload(record: ReturnRecord, input: { reason: string; re
 /** Whether this return can still be reversed: not a reversal, not already reversed. The PC decides when asked. */
 export const canReverse = (record: ReturnRecord) => record.status === 'POSTED' && !record.reversal;
 
-/** What the PC answered to a queued return, from the outbox row's result. */
-export type ReturnAnswer =
-  | { outcome: 'POSTED'; returnNumber: string | null }
-  | { outcome: 'REQUESTED'; messages: string[] };
-export function returnAnswer(result: string | null | undefined): ReturnAnswer | null {
-  try {
-    const value = JSON.parse(result ?? '{}') as { outcome?: string; returnNumber?: string; approvalMessages?: unknown };
-    if (value.outcome === 'POSTED') return { outcome: 'POSTED', returnNumber: value.returnNumber ?? null };
-    if (value.outcome === 'REQUESTED') return { outcome: 'REQUESTED', messages: Array.isArray(value.approvalMessages) ? value.approvalMessages.filter((m): m is string => typeof m === 'string') : [] };
-  } catch { /* an answer that is not ours */ }
-  return null;
-}
-export function returnAnswerText(answer: ReturnAnswer) {
-  if (answer.outcome === 'POSTED') return answer.returnNumber ? `Return ${answer.returnNumber} posted` : 'Return posted';
-  return answer.messages.length ? `Needs approval: ${answer.messages.join('; ')}` : 'Needs approval from an admin';
-}
+export { returnAnswer, returnAnswerText, type ReturnAnswer } from './return-answer';
 
 /** The real PC role comes from the user's own `my_cash` figure; pairing only says ADMIN or EMPLOYEE. */
 export const mayApprove = (pairingRole: string | undefined, pcRole: string | null | undefined) => pairingRole === 'ADMIN' || pcRole === 'ADMIN';
