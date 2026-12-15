@@ -25,6 +25,7 @@ import { loadServiceJob } from './service-job-records';
 import { loadStockTransfer } from './stock-transfer-records';
 import { loadPrintJob } from './print-job-records';
 import { loadCardStatus } from './card-status';
+import { isProductCostMissing } from '../../../../shared/product-cost-missing';
 import { loadReturnRequest, loadSalesReturn } from './sales-return-records';
 
 /** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
@@ -44,7 +45,7 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
     case 'product': {
       const product = await ProductsService.getCatalogRecord(id);
       const balances = await prisma.product.findUniqueOrThrow({ where: { id }, select: {
-        averageCostUsd: true, inventoryValueUsd: true, valuedQuantity: true, costBasis: true,
+        averageCostUsd: true, inventoryValueUsd: true, valuedQuantity: true, costBasis: true, costPrice: true,
         unassignedQuantity: true, lowStockThreshold: true,
         branchStock: { include: { branch: { select: { name: true } } } },
       } });
@@ -52,6 +53,8 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
       return { ...product, lowStockThreshold: balances.lowStockThreshold, unassignedQuantity: balances.unassignedQuantity,
         averageCostUsd: balances.averageCostUsd?.toFixed(6) ?? null, inventoryValueUsd: balances.inventoryValueUsd.toFixed(6),
         valuedQuantity: balances.valuedQuantity, costBasis: balances.costBasis,
+        // Admin-only (a hidden cost field): lets an admin phone filter products without a cost.
+        costMissing: isProductCostMissing(balances),
         inTransitQuantity: transit._sum.quantity ?? 0,
         branchQuantities: balances.branchStock.map(row => ({ branchId: row.branchId, name: row.branch.name, quantity: row.quantity, openedAt: row.openedAt?.toISOString() ?? null })),
         inventory: await InventoryService.getProductInventory(id),

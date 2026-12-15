@@ -31,6 +31,8 @@ export interface ProductFiltersProps {
   isFetching?: boolean;
   /** Total matching the current filters, across all pages. */
   resultCount?: number;
+  /** Admins only: the "Cost missing" filter. */
+  showCostFilter?: boolean;
 }
 
 export const productBrandFilterPatch = (value: string): ProductFilterPatch => ({
@@ -51,6 +53,7 @@ export const productFilterResetPatch = (): ProductFilterPatch => ({
   hasBarcode: undefined,
   trackStock: undefined,
   stockStatus: undefined,
+  costMissing: undefined,
   sortBy: undefined,
   sortOrder: undefined,
   page: undefined,
@@ -63,6 +66,7 @@ export const hasActiveProductFilters = (filters: ProductFilterValues, search: st
   || filters.hasBarcode !== undefined
   || filters.trackStock !== undefined
   || filters.stockStatus !== undefined
+  || filters.costMissing === true
   || (filters.sortBy !== undefined && filters.sortBy !== 'name')
   || (filters.sortOrder !== undefined && filters.sortOrder !== 'asc');
 
@@ -115,6 +119,7 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100];
 export const ProductFilters: React.FC<ProductFiltersProps> = ({
   filters, search, onSearchChange, onChange, onSearchSubmit, onReset, searchInputRef,
   brands = [], brandsLoading = false, categories = [], categoriesLoading = false, isFetching = false, resultCount,
+  showCostFilter = false,
 }) => {
   const [advancedOpen, setAdvancedOpen] = useState(
     filters.hasBarcode !== undefined || filters.trackStock !== undefined
@@ -134,6 +139,7 @@ export const ProductFilters: React.FC<ProductFiltersProps> = ({
     categoriesLoading={categoriesLoading}
     isFetching={isFetching}
     resultCount={resultCount}
+    showCostFilter={showCostFilter}
     advancedOpen={advancedOpen}
     advancedId={advancedId}
     onToggleAdvanced={() => setAdvancedOpen((current) => !current)}
@@ -147,7 +153,7 @@ export const ProductFiltersView: React.FC<ProductFiltersProps & {
 }> = ({
   filters, search, onSearchChange, onChange, onSearchSubmit, onReset, searchInputRef,
   brands = [], brandsLoading = false, categories = [], categoriesLoading = false, isFetching = false, resultCount,
-  advancedOpen, advancedId, onToggleAdvanced,
+  advancedOpen, advancedId, onToggleAdvanced, showCostFilter = false,
 }) => {
   const canReset = hasActiveProductFilters(filters, search);
 
@@ -217,6 +223,19 @@ export const ProductFiltersView: React.FC<ProductFiltersProps & {
           <option value="">{productLabels.anyStockStatus}</option>
           {PRODUCT_STOCK_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </Select>
+
+        {showCostFilter && (
+          <button
+            type="button"
+            aria-pressed={filters.costMissing === true}
+            onClick={() => onChange({ costMissing: filters.costMissing ? undefined : true, page: 1 })}
+            className={filters.costMissing
+              ? 'rounded-full border border-red-300 bg-red-50 px-3 py-1.5 text-sm font-semibold text-red-700'
+              : 'rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:border-red-300 hover:text-red-700'}
+          >
+            Cost missing / بلا تكلفة
+          </button>
+        )}
 
         <Button
           variant="ghost"

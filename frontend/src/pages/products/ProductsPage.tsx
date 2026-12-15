@@ -64,11 +64,12 @@ export const ProductsPage: React.FC = () => {
     hasBarcode: params.has('hasBarcode') ? params.get('hasBarcode') === 'true' : undefined,
     trackStock: params.has('trackStock') ? params.get('trackStock') === 'true' : undefined,
     stockStatus: (params.get('stockStatus') as ProductStockFilter | null) ?? undefined,
+    costMissing: user?.role === 'ADMIN' && params.get('costMissing') === 'true' ? true : undefined,
     sortBy: (params.get('sortBy') as ProductSortBy | null) ?? 'name',
     sortOrder: (params.get('sortOrder') as ProductSortOrder | null) ?? 'asc',
     page: Math.max(1, Number(params.get('page') || 1)),
     pageSize: resolveProductPageSize(params.get('pageSize')),
-  }), [params]);
+  }), [params, user?.role]);
   const products = useProducts(filters);
   const brands = useProductBrands();
   const categories = useCategories();
@@ -263,6 +264,7 @@ export const ProductsPage: React.FC = () => {
       brandsLoading={brands.isLoading}
       isFetching={products.isFetching}
       resultCount={products.data?.pagination.totalItems}
+      showCostFilter={canAdmin}
     />
     <ScanFeedback result={scanner.result} isLooking={scanner.isLooking} isError={scanner.isError} onOpenProduct={focus} />
     {scannerMode && <RecentScansList scans={recentScans.scans} onOpenProduct={focus} onClear={recentScans.clear} />}

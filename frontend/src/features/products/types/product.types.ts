@@ -28,6 +28,8 @@ export interface Product {
   inventoryValueUsd?: string;
   valuedQuantity?: number;
   costBasis?: 'ACTUAL' | 'ESTIMATED' | 'MISSING';
+  /** Admin-only: no cost price and no valued cost. */
+  costMissing?: boolean;
   costPrice?: string | null;
   id: string;
   sku: string;
@@ -213,6 +215,8 @@ export interface ProductFilters {
   hasBarcode?: boolean;
   trackStock?: boolean;
   stockStatus?: ProductStockFilter;
+  /** Admin only; the server ignores it for other roles. */
+  costMissing?: boolean;
   sortBy?: ProductSortBy;
   sortOrder?: ProductSortOrder;
   page?: number;
