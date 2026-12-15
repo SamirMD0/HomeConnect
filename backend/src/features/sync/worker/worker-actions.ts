@@ -45,7 +45,8 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sup
   'warranty.lookup',
   'stock_transfer.create', 'stock_transfer.send', 'stock_transfer.receive', 'stock_transfer.cancel',
   'product.create', 'product.update', 'product.pricing', 'product.image',
-  'sales_return.create', 'sales_return.review', 'sales_return.reverse']);
+  'sales_return.create', 'sales_return.review', 'sales_return.reverse',
+  'print_job.create']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -148,6 +149,10 @@ const returnReview = z.discriminatedUnion('decision', [
 ]);
 const returnReverse = z.object({ salesReturnId: id, reason: z.string().trim().min(5).max(1000),
   cashRefundRecovered: z.boolean().optional(), cashRefundNote: z.string().trim().min(5).max(1000).optional() }).strict();
+// Price cards and labels (M6). The PC renders and prints; this only queues the request on the PC's own
+// print queue, with the action id as its repeat key. Who may print, and where, stay the PC's rules.
+const printJobCreate = z.object({ kind: z.enum(['PRICING_CARD', 'LABEL']), productIds: z.array(id).min(1).max(100),
+  copies: z.number().int().min(1).max(20), templateId: id.optional(), note: z.string().trim().min(1).max(500).optional() }).strict();
 /** Follow-ups: the payload field naming the parent action, and the parent's type. */
 const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
   'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
@@ -344,6 +349,10 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
         salesReturn: { move: 'reviewed', id: review.salesReturnId } };
       const { requestId, decision, ...fields } = review;
       return { path: `/sales-returns/requests/${requestId}/${decision}`, body: fields, salesReturn: { move: decision, id: requestId } };
+    }
+    case 'print_job.create': {
+      const job = printJobCreate.parse(action.payload);
+      return { path: '/print-jobs', body: { ...job, productIds: [...new Set(job.productIds)], idempotencyKey: action.id } };
     }
     case 'sales_return.reverse': {
       const { salesReturnId, ...reversal } = returnReverse.parse(action.payload);
