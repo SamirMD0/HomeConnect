@@ -49,3 +49,15 @@ export function returnApprovalReasons(input: ReturnPolicyInput): ReturnApprovalR
 function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
+
+/** The reasons in words, as the phone shows them. The PC's policy above stays the only place that decides. */
+const APPROVAL_WORDS: Record<ReturnApprovalReason, string> = {
+  EMPLOYEE: 'Staff returns need an admin to approve them',
+  NO_DELIVERY_DATE: 'The sale has no delivery date',
+  AFTER_TWO_DAYS: `More than ${ACCOUNTANT_RETURN_DAYS} days after delivery`,
+  WINDOW_EXPIRED: 'The return window has passed',
+  DAMAGED_OR_QUARANTINE: 'Damaged or quarantined goods',
+  OVER_RETURN_LIMIT: 'Above the accountant return limit',
+  OVER_DAILY_LIMIT: 'Above the accountant daily return limit',
+};
+export const approvalReasonWords = (code: string) => APPROVAL_WORDS[code as ReturnApprovalReason] ?? code;

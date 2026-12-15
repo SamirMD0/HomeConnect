@@ -6,7 +6,7 @@ import {
   SalesReturnRequestStatus,
 } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
-import { requireCurrentAdmin, verifyAdminPassword } from '../../../lib/admin-verification';
+import { requireCurrentAdmin, requireCurrentStaff, verifyAdminPassword } from '../../../lib/admin-verification';
 import { AuthorizationError, NotFoundError, ValidationError } from '../../../lib/errors';
 import { prisma } from '../../../lib/prisma';
 import { assertInScope, scopeWhere, writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -53,7 +53,9 @@ export class SalesReturnRequestsService {
     input: ReturnSalesOrderInput,
     user: SalesMutationUser,
     context: SalesRequestContext,
-    scope: BranchScope
+    scope: BranchScope,
+    /** The paired phone was unlocked with its PIN: the PC's own sync worker signs this, never a login. */
+    options: { pinConfirmed?: boolean } = {}
   ): Promise<SubmittedReturn> {
     if (user.role === Role.ADMIN) {
       return { outcome: 'POSTED', salesReturn: await SalesReturnsService.create(salesOrderId, input, user, context, scope) };
@@ -83,16 +85,20 @@ export class SalesReturnRequestsService {
     };
 
     const password = input.accountPassword;
-    if (!password) throw new ValidationError('Account password is required');
+    if (!password && !options.pinConfirmed) throw new ValidationError('Account password is required');
 
     try {
       return await refreshAfter(runFinancialTransaction(async (tx): Promise<SubmittedReturn> => {
         // Re-read the role: the token may be older than a role change.
-        await verifyAdminPassword(user.userId, password, {
+        const confirmation = {
           action: 'SUBMIT_SALES_RETURN', recordType: 'SALES_ORDER', recordId: salesOrderId,
-          ipAddress: context.ipAddress, domainLabel: 'sales order returns',
+          ipAddress: options.pinConfirmed ? 'paired-phone' : context.ipAddress, domainLabel: 'sales order returns',
           allowedRoles: [Role.ACCOUNTANT, Role.EMPLOYEE],
-        }, tx);
+        };
+        // A paired phone unlocked with its PIN stands in for the typed password, as on its stock changes.
+        // The account is still read again: a deactivated or promoted user is refused.
+        if (password) await verifyAdminPassword(user.userId, password, confirmation, tx);
+        else await requireCurrentStaff(user.userId, confirmation, tx);
         const previous = await replay(tx);
         if (previous) return previous;
 
