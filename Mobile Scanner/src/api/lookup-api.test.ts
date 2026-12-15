@@ -102,6 +102,13 @@ describe('desktop lookup wire contracts through the LAN client', () => {
       }
     );
   });
+  it('asks the PC for products with no cost only when the admin filter is on', async () => {
+    await expectGet(
+      () => listProducts(client, { isActive: true, costMissing: true }),
+      '/products',
+      { isActive: 'true', costMissing: 'true', page: '1', pageSize: '25', sortBy: 'name', sortOrder: 'asc' }
+    );
+  });
   it.each([
     [() => getProduct(client, 'p'), '/products/p'],
     [() => getInventory(client, 'p'), '/products/p/inventory'],

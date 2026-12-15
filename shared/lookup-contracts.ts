@@ -41,6 +41,8 @@ export interface ProductRead {
   stockStatus: string;
   trackStock: boolean;
   notes: string | null;
+  /** Admin only: no cost price and no valued cost. The PC never sends it to other roles. */
+  costMissing?: boolean;
   /** An external photo link set on the PC. */
   imageUrl?: string | null;
   /** A photo uploaded on the PC (metadata only; bytes come from /products/:id/image). */

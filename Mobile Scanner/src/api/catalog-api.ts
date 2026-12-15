@@ -16,6 +16,8 @@ export interface ProductLookupFilters {
   isActive?: boolean;
   /** PC list filter (products.validator.ts productListQuerySchema), applied before paging. */
   stockStatus?: ProductStockFilter;
+  /** Admin only: products with no cost. The PC ignores it for other roles. */
+  costMissing?: true;
 }
 export type ProductStockFilter = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'NOT_TRACKED';
 export type ProductSort = 'name' | 'price' | 'stock' | 'updatedAt';

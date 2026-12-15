@@ -61,6 +61,11 @@ describe('existing screen APIs backed by phone SQLite', () => {
     expect((await getCategories(client)).map(item => item.id)).toEqual(['root', 'child']);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('filters the cloud copy to products the PC flagged as cost missing', async () => {
+    await applyRecords(db, 'records', [{ entity: 'product', id: 'nocost', rev: '2', branchId: null, op: 'upsert', data: { ...product, id: 'nocost', sku: 'FAN-002', costMissing: true } }]);
+    expect((await listProducts(client, { costMissing: true })).items.map(item => item.id)).toEqual(['nocost']);
+    expect((await listProducts(client, {})).items).toHaveLength(2);
+  });
   it('matches barcodes before SKU, keeps leading zeros, and returns the scanner shape', async () => {
     expect(await scanLookup(client, '\t0012345678901\r\n')).toEqual({ status: 'FOUND', matchedBy: 'BARCODE', normalizedCode: '0012345678901',
       product: { id: product.id, name: product.name, model: product.model, sku: product.sku, barcode: product.barcode, brand: product.brand, isActive: product.isActive } });

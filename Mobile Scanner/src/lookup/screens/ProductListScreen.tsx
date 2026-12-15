@@ -56,13 +56,17 @@ export function ProductListScreen() {
     [sheet, setSheet] = useState(false),
     [menu, setMenu] = useState(false),
     [grid, setGrid] = useState(false),
-    [scanError, setScanError] = useState('');
+    [scanError, setScanError] = useState(''),
+    [costOnly, setCostOnly] = useState(false);
+  // Cost is admin only: staff never see the filter or the flag.
+  const admin = session.user?.role === 'ADMIN';
   const filters = {
     search: term,
     brand: values.brand,
     categoryId: values.category,
     isActive: true,
     stockStatus: cloud || chip === 'all' ? undefined : chip,
+    costMissing: admin && costOnly ? (true as const) : undefined,
   };
   const sortBy = (cloud ? 'name' : values.sort) as ProductSort;
   const products = useLookupPages(key('products', { ...filters, sortBy }), (page) => listProducts(client, filters, page, sortBy), session.can('stock'));
@@ -181,6 +185,17 @@ export function ProductListScreen() {
         onFilter={() => setSheet(true)}
         activeFilters={activeFilterCount(values, sheetDefaults)}
       />
+      {admin ? (
+        <Pressable
+          testID="cost-missing-filter"
+          accessibilityRole="button"
+          accessibilityState={{ selected: costOnly }}
+          onPress={() => setCostOnly(!costOnly)}
+          className={cn('self-start rounded-full border px-3 py-1.5', costOnly ? 'border-red-300 bg-red-50' : 'border-border bg-card')}
+        >
+          <Text className={cn('text-[13px]', costOnly ? 'font-sans-semibold text-red-700' : 'text-muted-foreground')}>Cost missing</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 
@@ -250,6 +265,7 @@ export function ProductListScreen() {
                   {price ?? '—'}
                 </Text>
                 <StatusPill label={pill.label} tone={pill.tone} />
+                {admin && item.costMissing ? <StatusPill label="Cost missing" tone="danger" /> : null}
               </View>
             </Pressable>
           );
