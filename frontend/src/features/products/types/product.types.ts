@@ -271,6 +271,29 @@ export interface ProductImportMatch {
   trackStock: boolean;
   stockQuantity: number;
   hasOpeningBalance: boolean;
+  /** SAME: suggested merge. POSSIBLE: shown side by side, default add as new. */
+  bucket?: 'SAME' | 'POSSIBLE';
+  reasons?: string[];
+  similarity?: number;
+}
+
+export type ProductImportMatchBucket = 'SAME' | 'POSSIBLE' | 'DIFFERENT' | 'NEW';
+export type ProductImportConflictKind = 'FILE_CODE' | 'FILE_SIMILAR' | 'EXTERNAL_CODE' | 'MODEL' | 'NAME_MODEL' | 'LIKELY_SAME' | 'POSSIBLE' | 'CATEGORY';
+
+export interface ProductImportSimilarRow {
+  rowNumber: number;
+  externalCode: string;
+  description: string;
+  brand: string | null;
+  bucket: 'SAME' | 'POSSIBLE';
+  reasons: string[];
+}
+
+export interface ProductImportLookAlike {
+  productId?: string;
+  rowNumber?: number;
+  label: string;
+  reasons: string[];
 }
 
 export interface ProductImportPreviewRow {
@@ -285,8 +308,21 @@ export interface ProductImportPreviewRow {
   categoryId?: string | null;
   issues: string[];
   status: ProductImportRowStatus;
-  conflicts: Array<{ kind: 'FILE_CODE' | 'EXTERNAL_CODE' | 'MODEL' | 'NAME_MODEL' | 'CATEGORY'; message: string; productId?: string }>;
+  conflicts: Array<{ kind: ProductImportConflictKind; message: string; productId?: string; rowNumber?: number }>;
   matches: ProductImportMatch[];
+  similarRows?: ProductImportSimilarRow[];
+  differentFrom?: ProductImportLookAlike[];
+  matchBucket?: ProductImportMatchBucket;
+  suggestedDecision?: Pick<ProductImportDecision, 'action' | 'targetProductId' | 'targetRowNumber' | 'inventoryAction'> | null;
+  costMissing?: boolean;
+  quantityFixable?: boolean;
+  fileQuantity?: string;
+  layout?: 'REPORT' | 'ORGANIZED';
+  categoryCandidates?: string[];
+  specifications?: Array<{ label: string; value: string }>;
+  specificationNotes?: string | null;
+  reviewStatus?: string | null;
+  reviewNotes?: string | null;
 }
 
 export interface ProductImportPreview {
@@ -300,9 +336,14 @@ export interface ProductImportPreview {
   committedAt: string | null;
   categoryMappings: Record<string, string | null>;
   families: string[];
-  categoryGroups?: Array<{ key: string; label: string; suggestedCategory: string | null }>;
+  layout?: 'REPORT' | 'ORGANIZED';
+  categoryGroups?: Array<{ key: string; label: string; suggestedCategory: string | null; family?: string | null; candidates?: string[]; sourceFamily?: string; path?: string }>;
   previousCommittedImport: { id: string; committedAt: string | null } | null;
-  counts: { total: number; ready: number; conflicts: number; invalid: number; quantity: number };
+  counts: {
+    total: number; ready: number; conflicts: number; invalid: number; quantity: number;
+    costMissing?: number; needsReview?: number;
+    buckets?: { same: number; possible: number; different: number; new: number };
+  };
   rows: ProductImportPreviewRow[];
   result?: ProductImportCommitResult | null;
 }
@@ -314,13 +355,15 @@ export interface ProductImportDecision {
   targetRowNumber?: number;
   externalCode?: string;
   name?: string;
-  mergeFields?: Array<'name' | 'model' | 'brand' | 'category'>;
+  mergeFields?: Array<'name' | 'model' | 'brand' | 'category' | 'specifications'>;
   inventoryAction?: ProductImportInventoryAction;
+  /** Replaces an invalid file quantity. */
+  quantity?: number;
 }
 
 export interface ProductImportCommitResult {
   importId: string;
-  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number };
+  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number };
   items: Array<{ rowNumber: number; action: string; productId?: string }>;
 }
 
