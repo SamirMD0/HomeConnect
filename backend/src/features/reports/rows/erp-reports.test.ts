@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ERP_CSV } from './erp-reports';
+import { ERP_CSV, saleLineMissingCost } from './erp-reports';
 
 describe('Phase 2B report exports', () => {
   it('distinguishes sale-time amounts from current linked debt', () => {
@@ -17,5 +17,21 @@ describe('Phase 2B report exports', () => {
     expect(values[csv.headers.indexOf('Cost basis')]).toBe('MIXED');
     expect(values[csv.headers.indexOf('Estimated lines')]).toBe(1);
     expect(values[csv.headers.indexOf('Loss (USD)')]).toBe('20.00');
+  });
+});
+
+describe('profit report missing cost', () => {
+  it('counts a no-cost product sold from stock as missing cost, even though its saved cost is 0', () => {
+    expect(saleLineMissingCost([{costUsd: 0, costBasis: 'MISSING'}], {costBasis: 'MISSING'})).toBe(true);
+    expect(saleLineMissingCost([{costUsd: 0, costBasis: 'ACTUAL'}, {costUsd: 0, costBasis: 'MISSING'}], {costBasis: 'ACTUAL'})).toBe(true);
+  });
+  it('does not flag a line with a known saved cost', () => {
+    expect(saleLineMissingCost([{costUsd: 120, costBasis: 'ACTUAL'}], {costBasis: 'MISSING'})).toBe(false);
+    expect(saleLineMissingCost([{costUsd: 80, costBasis: 'ESTIMATED'}], {costBasis: 'ESTIMATED'})).toBe(false);
+  });
+  it('falls back to the product when nothing was saved', () => {
+    expect(saleLineMissingCost([], {costBasis: 'MISSING'})).toBe(true);
+    expect(saleLineMissingCost([], null)).toBe(true);
+    expect(saleLineMissingCost([{costUsd: null, costBasis: null}], {costBasis: 'ACTUAL'})).toBe(false);
   });
 });

@@ -44,6 +44,12 @@ const percent = (part: Decimal, whole: Decimal) => (whole.isZero() ? null : part
 const CostDecimal = Decimal.clone({precision: 50, rounding: Decimal.ROUND_HALF_UP});
 const sumCosts = (values: Decimal[]) => values.reduce((sum, value) => sum.plus(value), new CostDecimal(0));
 const reportBasis = (actual: number, estimated: number) => estimated ? actual ? 'MIXED' : 'ESTIMATED' : 'ACTUAL';
+/** A sold or returned line has no known cost: its saved cost came from a product with no cost (saved as 0), or nothing was saved and the product has no cost. */
+export const saleLineMissingCost = (saved: {costUsd: unknown; costBasis: string | null}[], product: {costBasis: string} | null) =>
+  saved.length > 0 && saved.every(row => row.costUsd != null)
+    ? saved.some(row => row.costBasis === 'MISSING')
+    : !product || product.costBasis === 'MISSING';
+
 const estimatedCost = (product: {valuedQuantity: number; inventoryValueUsd: Decimal; costBasis: string} | null, quantity: number) =>
   !product || !quantity ? new CostDecimal(0) : currentCostShare({...product, costBasis: product.costBasis as CostBasis}, Math.abs(quantity)).mul(Math.sign(quantity));
 
@@ -175,7 +181,7 @@ async function salesByProduct(period: ResolvedReportsPeriod, scope: BranchScope,
       entry.costs.push(saved ? sumCosts(item.stockFulfillments.map(row => row.costUsd!)) : estimatedCost(item.product, item.quantity));
       if (saved && item.stockFulfillments.every(row => row.costBasis === 'ACTUAL')) entry.actualLineCount++;
       else { entry.estimatedLineCount++; entry.estimatedSales.push(entry.sales[entry.sales.length - 1]); }
-      entry.missingCost ||= !saved && (!item.product || item.product.costBasis === 'MISSING');
+      entry.missingCost ||= saleLineMissingCost(item.stockFulfillments, item.product);
     }
   }
   for (const item of returnItems) {
@@ -186,7 +192,7 @@ async function salesByProduct(period: ResolvedReportsPeriod, scope: BranchScope,
       entry.costs.push((item.costUsd ?? estimatedCost(item.product, item.quantity)).negated());
       if (item.costUsd != null && item.costBasis === 'ACTUAL') entry.actualLineCount++;
       else { entry.estimatedLineCount++; entry.estimatedSales.push(item.baseSubtotalExVat.negated()); }
-      entry.missingCost ||= item.costUsd == null && (!item.product || item.product.costBasis === 'MISSING');
+      entry.missingCost ||= saleLineMissingCost([{costUsd: item.costUsd, costBasis: item.costBasis}], item.product);
     }
   }
   const adjustments = withProfit ? await prisma.inventoryCostAdjustment.findMany({where: {kind: 'COST_ADJUSTMENT',

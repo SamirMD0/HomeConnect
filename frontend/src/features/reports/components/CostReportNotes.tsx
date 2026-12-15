@@ -23,7 +23,7 @@ export function CostReportNotes({summary, losses}: {summary: Record<string, unkn
         <div><dt>Estimated sale lines / <span lang="ar" dir="rtl">بنود بيع تقديرية</span></dt><dd className="font-semibold"><bdi>{String(summary.estimatedLineCount ?? '—')}</bdi></dd></div>
         <div><dt>Sales value of estimated lines / <span lang="ar" dir="rtl">قيمة المبيعات التقديرية</span></dt><dd className="font-semibold"><bdi>{formatUsdCost(typeof summary.estimatedSalesValue === 'string' ? summary.estimatedSalesValue : null)}</bdi></dd></div>
       </dl>
-      {Number(summary.productsWithoutCost) > 0 && <p className="mt-3 font-semibold text-amber-900">Some products have no known cost; profit may be overstated. / <span lang="ar" dir="rtl">بعض المنتجات بلا تكلفة معروفة؛ قد يظهر الربح أعلى من الواقع.</span></p>}
+      {Number(summary.productsWithoutCost) > 0 && <p role="alert" className="mt-3 font-semibold text-red-800"><bdi>{Number(summary.productsWithoutCost)}</bdi> sold {Number(summary.productsWithoutCost) === 1 ? 'product has' : 'products have'} no cost, so their profit is overstated. Add a cost price to fix it. / <span lang="ar" dir="rtl"><bdi>{Number(summary.productsWithoutCost)}</bdi> من المنتجات المباعة بلا تكلفة، لذلك ربحها مبالغ فيه. أضف سعر التكلفة لتصحيحه.</span></p>}
     </section>
     <LossesSection losses={losses} />
   </div>;
