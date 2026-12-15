@@ -48,6 +48,11 @@ import {
   type Launcher,
 } from '../kit';
 import { buildAttention, overdueShare, plural, type AttentionKey } from './home-model';
+import { MyCashTile } from '../funds/MyCashScreen';
+import { OwnerTile } from '../cheques/OwnerViewScreen';
+import { RepairsTile } from '../repairs/RepairParts';
+import { ApprovalsTile, ReturnsTile } from '../returns/ReturnParts';
+import { PrintRequestsTile } from '../cards/CardParts';
 
 const attentionIcon: Record<AttentionKey, Attention['icon']> = {
   late: AlertTriangle,
@@ -219,6 +224,13 @@ export function HomeScreen() {
           <FigureUpdated at={summary?.snapshotUpdatedAt} />
         </View>
       ) : null}
+
+      {cloud ? <MyCashTile hidden={hidden} hide={hiddenDashboardValue} /> : null}
+      {cloud ? <OwnerTile /> : null}
+      {cloud ? <RepairsTile /> : null}
+      {cloud ? <ReturnsTile /> : null}
+      {cloud ? <ApprovalsTile /> : null}
+      {cloud ? <PrintRequestsTile /> : null}
 
       <View className="gap-2.5">
         <SectionHeader title="Needs attention" />

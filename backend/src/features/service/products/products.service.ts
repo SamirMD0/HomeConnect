@@ -16,13 +16,14 @@ import { CategoriesService } from '../../categories/categories.service';
 import { categoryPath, type CategoryWithParent } from '../../categories/category-hierarchy';
 import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { NotFoundError, ValidationError } from '../../../lib/errors';
+import { prisma } from '../../../lib/prisma';
 import { writeServiceAudit } from '../audit/service-audit';
 import { PRODUCT_AUDIT_REASONS, productUpdateReason } from '../audit/audit-reasons';
 import { ServiceAuditRepository } from '../audit/service-audit.repository';
 import { ServiceConflictError } from '../domain/service-errors';
 import { RequestContext, ServiceMutationUser } from '../domain/service-types';
 import {
-  assertServiceAdmin,
+  assertProductCreator, assertServiceAdmin,
   containsSensitiveProductFields,
 } from '../authorization/service-policy';
 import {
@@ -251,12 +252,15 @@ export class ProductsService {
   }
 
   static async create(input: CreateProductInput, user: ServiceMutationUser, context: RequestContext) {
+    assertProductCreator(user);
     const includesPricing = hasProductPricingInput(input);
     if (includesPricing) assertServiceAdmin(user);
     const includesStockSettings = input.trackStock !== undefined || input.lowStockThreshold !== undefined;
     if (includesStockSettings) assertServiceAdmin(user);
     if (input.featureHighlights !== undefined) assertServiceAdmin(user);
     if (input.pricingCardTemplateId !== undefined) assertServiceAdmin(user);
+    const replay = await this.createdByKey(input.idempotencyKey, user);
+    if (replay) return replay;
     try {
       return await runFinancialTransaction(async (tx) => {
         if (input.featureHighlights !== undefined || input.pricingCardTemplateId !== undefined) {
@@ -279,6 +283,7 @@ export class ProductsService {
         let product = await ProductsRepository.create(
           {
             sku: await generateProductSku(tx),
+            idempotencyKey: input.idempotencyKey ?? null,
             name: input.name,
             model: input.model,
             // No manufacturer barcode: give the product a shop-internal EAN-13 so its
@@ -322,8 +327,20 @@ export class ProductsService {
         return serializeProduct(product, await ProductsRepository.findActiveDefaultPricingPreset(tx), user.role === Role.ADMIN, await defaultTaxProfile(tx));
       });
     } catch (error) {
+      // Two sends of one action at once: the loser returns the winner's product.
+      const winner = await this.createdByKey(input.idempotencyKey, user);
+      if (winner) return winner;
       throw mapProductError(error);
     }
+  }
+
+  /** The product this user already created with this key, or null. */
+  private static async createdByKey(key: string | undefined, user: ServiceMutationUser) {
+    if (!key) return null;
+    const existing = await prisma.product.findUnique({ where: { idempotencyKey: key }, select: { id: true, createdById: true } });
+    if (!existing) return null;
+    if (existing.createdById !== user.userId) throw new ServiceConflictError('This request key belongs to another product');
+    return this.get(existing.id, user);
   }
 
   static async list(query: ProductListQueryInput, viewer?: { role: string }, stockSelection: { stockQuery?: StockSelectionSql } = {}) {

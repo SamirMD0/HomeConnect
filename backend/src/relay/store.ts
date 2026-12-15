@@ -2,6 +2,7 @@ import { deviceStockProjection, projectCostVisibility, withoutAccountingFields }
 import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox } from './client';
 import { RelayError } from './errors';
 import { estimateUsage } from './usage-estimate';
+import { ADMIN_ONLY_ENTITIES, isAdminOnlyEntity } from '../../../shared/admin-only-records';
 import type { ActionInput, DeviceInput, RecordsInput, ResultInput } from './inputs';
 
 /** One records page stays under ~1.75 MB (relay body limit 2 MB). */
@@ -62,13 +63,15 @@ export class RelayStore {
       }
       for (const record of input.records) {
         const data = {
-          minRole: ['report','user'].includes(record.entity)?'ADMIN':record.minRole ?? null,
+          minRole: isAdminOnlyEntity(record.entity)?'ADMIN':record.minRole ?? null,
           branchId: record.branchId, op: record.op, pcSeq: input.pcSeq,
           data: record.op === 'delete' ? Prisma.DbNull : json(record.data!),
         };
+        // A tombstone without its owner keeps the owner it had.
+        const owner = record.userId ? { userId: record.userId } : {};
         await tx.relayRecord.upsert({
           where: { entity_entityId: { entity: record.entity, entityId: record.id } },
-          create: { entity: record.entity, entityId: record.id, ...data }, update: data,
+          create: { entity: record.entity, entityId: record.id, ...data, userId: record.userId ?? null }, update: { ...data, ...owner },
         });
       }
       await tx.relayWorker.update({ where: { id: 1 }, data: { lastPcSeq: input.pcSeq, lastSeenAt: new Date() } });
@@ -95,11 +98,11 @@ export class RelayStore {
       const state = await tx.relayWorker.findUniqueOrThrow({ where: { id: 1 } });
       if (state.snapshotId !== input.snapshotId) throw new RelayError(409, 'SNAPSHOT_CONFLICT', 'Restart the snapshot.');
       const records = JSON.stringify(input.records);
-      await tx.$executeRaw`INSERT INTO relay_snapshot_records (snapshot_id, entity, entity_id, branch_id, min_role, op, data)
-        SELECT ${input.snapshotId}::uuid, x.entity, x.id::uuid, x."branchId"::uuid, CASE WHEN x.entity IN ('report','user') THEN 'ADMIN' ELSE x."minRole" END, x.op,
+      await tx.$executeRaw`INSERT INTO relay_snapshot_records (snapshot_id, entity, entity_id, branch_id, min_role, user_id, op, data)
+        SELECT ${input.snapshotId}::uuid, x.entity, x.id::uuid, x."branchId"::uuid, CASE WHEN x.entity = ANY(${[...ADMIN_ONLY_ENTITIES]}::text[]) THEN 'ADMIN' ELSE x."minRole" END, x."userId"::uuid, x.op,
           CASE WHEN x.op = 'delete' THEN NULL ELSE x.data END
-        FROM jsonb_to_recordset(${records}::jsonb) AS x(entity text, id text, "branchId" text, "minRole" text, op text, data jsonb)
-        ON CONFLICT (snapshot_id, entity, entity_id) DO UPDATE SET branch_id = EXCLUDED.branch_id, min_role = EXCLUDED.min_role, op = EXCLUDED.op, data = EXCLUDED.data`;
+        FROM jsonb_to_recordset(${records}::jsonb) AS x(entity text, id text, "branchId" text, "minRole" text, "userId" text, op text, data jsonb)
+        ON CONFLICT (snapshot_id, entity, entity_id) DO UPDATE SET branch_id = EXCLUDED.branch_id, min_role = EXCLUDED.min_role, user_id = EXCLUDED.user_id, op = EXCLUDED.op, data = EXCLUDED.data`;
       return { stored: input.records.length };
     });
   }
@@ -114,11 +117,11 @@ export class RelayStore {
       await tx.$executeRaw`UPDATE relay_records r SET op = 'delete', data = NULL, pc_seq = ${state.snapshotPcSeq}
         WHERE r.op <> 'delete' AND NOT EXISTS (SELECT 1 FROM relay_snapshot_records s
           WHERE s.snapshot_id = ${snapshotId}::uuid AND s.entity = r.entity AND s.entity_id = r.entity_id)`;
-      await tx.$executeRaw`INSERT INTO relay_records (entity, entity_id, branch_id, min_role, op, data, pc_seq)
-        SELECT entity, entity_id, branch_id, min_role, op, data, ${state.snapshotPcSeq} FROM relay_snapshot_records
+      await tx.$executeRaw`INSERT INTO relay_records (entity, entity_id, branch_id, min_role, user_id, op, data, pc_seq)
+        SELECT entity, entity_id, branch_id, min_role, user_id, op, data, ${state.snapshotPcSeq} FROM relay_snapshot_records
         WHERE snapshot_id = ${snapshotId}::uuid ORDER BY entity, entity_id
         ON CONFLICT (entity, entity_id) DO UPDATE SET branch_id = EXCLUDED.branch_id, op = EXCLUDED.op,
-          min_role = EXCLUDED.min_role, data = EXCLUDED.data, pc_seq = EXCLUDED.pc_seq`;
+          min_role = EXCLUDED.min_role, user_id = COALESCE(EXCLUDED.user_id, relay_records.user_id), data = EXCLUDED.data, pc_seq = EXCLUDED.pc_seq`;
       await tx.relayWorker.update({ where: { id: 1 }, data: { lastPcSeq: state.snapshotPcSeq,
         snapshotId: null, snapshotPcSeq: null, completedSnapshotId: snapshotId, lastSeenAt: new Date() } });
       await tx.relaySnapshotRecord.deleteMany({ where: { snapshotId } });
@@ -126,7 +129,12 @@ export class RelayStore {
     }, { timeout: 30000 });
   }
 
-  async readRecords(branchIds: string[], after: string, limit: number, options: { fullCopy?: boolean; snapshotHorizon?: string; role?: string } = {}) {
+  /**
+   * `userId` is the paired phone's user. A user-scoped record reaches only that
+   * user's phones; a reader without a user never receives one.
+   */
+  async readRecords(branchIds: string[], after: string, limit: number, options: { fullCopy?: boolean; snapshotHorizon?: string; role?: string; userId?: string } = {}) {
+    const reader = options.userId ?? null;
     const page = await this.db.$transaction(async tx => {
       const state = await tx.relayWorker.findUniqueOrThrow({ where: { id: 1 }, select: { prunedThroughRev: true } });
       const revision = BigInt(after);
@@ -137,7 +145,7 @@ export class RelayStore {
       }
       const scope = { OR: [
         { branchId: null }, { branchId: { in: branchIds } }, { previousBranchIds: { hasSome: branchIds } },
-      ] };
+      ], AND: [{ OR: [{ userId: null }, ...(reader ? [{ userId: reader }] : [])] }] };
       // Sizes first, so a page can hold up to `limit` small records while a
       // few large reports still never load more than one page's worth into
       // memory. (A fixed 25-record cap made a full copy take ~100 round trips.)
@@ -145,6 +153,7 @@ export class RelayStore {
         SELECT rev, octet_length(data::text) AS size FROM relay_records
         WHERE rev > ${BigInt(after)} AND (branch_id IS NULL OR branch_id = ANY(${branchIds}::uuid[])
           OR previous_branch_ids && ${branchIds}::uuid[])
+          AND (user_id IS NULL OR user_id = ${reader}::uuid)
         ORDER BY rev ASC LIMIT ${limit + 1}`;
       let budget = 0, count = 0;
       for (const row of sized.slice(0, limit)) {
@@ -161,7 +170,9 @@ export class RelayStore {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     const { rows, more, horizon } = page;
     const records=[];let bytes=0;
-    for(const {entityId,previousBranchIds,...row} of rows){
+    for(const {entityId,previousBranchIds,userId,...row} of rows){
+      // Never another user's record, not even as a tombstone.
+      if(userId!=null&&userId!==reader)continue;
       const visible=(row.branchId===null||branchIds.includes(row.branchId))&&(row.minRole!=='ADMIN'||options.role==='ADMIN');
       const record={...row,id:entityId,rev:row.rev.toString(),op:visible?row.op:'delete',data:visible?withoutAccountingFields(row.entity==='product'?deviceStockProjection(row.data,branchIds,options.role??'EMPLOYEE'):projectCostVisibility(row.data,options.role)):null};
       const size=Buffer.byteLength(JSON.stringify(record),'utf8');

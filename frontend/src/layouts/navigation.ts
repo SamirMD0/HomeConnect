@@ -30,6 +30,7 @@ import {
   Repeat,
   Building2,
   Smartphone,
+  Printer,
   DatabaseBackup,
   Download,
   Stethoscope,
@@ -134,6 +135,7 @@ export const NAVIGATION: readonly NavigationSection[] = [
       { key: 'place-stock', label: { en: 'Place Stock', ar: 'توزيع المخزون' }, path: '/inventory/place-stock', icon: PackagePlus },
       { key: 'pricing-presets', label: { en: 'Price Rules', ar: 'قواعد التسعير' }, path: '/pricing-presets', icon: Calculator },
       { key: 'labels', label: { en: 'Labels', ar: 'الملصقات' }, path: '/products/labels', icon: Barcode },
+      { key: 'print-requests', label: { en: 'Phone Print Requests', ar: 'طلبات الطباعة من الهاتف' }, path: '/print-requests', icon: Printer },
     ],
   },
   {

@@ -1,6 +1,6 @@
 import { api } from '../../../services/api';
 import {
-  CreateServiceJobInput, PaginationMeta, ServiceAudit, ServiceJob,
+  CreateServiceJobInput, PaginationMeta, ServiceAudit, ServiceJob, ServiceJobPhoto,
   ServiceJobFilters, ServiceJobStatus, ServiceSummary, UpdateServiceJobInput,
 } from '../types/service.types';
 
@@ -27,5 +27,8 @@ export const serviceJobsApi = {
   cancel: async (id: string, input: { reason?: string }): Promise<ServiceJob> => (await api.post(`/service-jobs/${id}/cancel`, input)).data.data,
   reopen: async (id: string, input: { status: ServiceJobStatus; reason?: string }): Promise<ServiceJob> => (await api.post(`/service-jobs/${id}/reopen`, input)).data.data,
   audit: async (id: string): Promise<ServiceAudit[]> => (await api.get(`/service-jobs/${id}/audit`)).data.data,
+  photos: async (id: string): Promise<ServiceJobPhoto[]> => (await api.get(`/service-jobs/${id}/photos`)).data.data,
+  photo: async (id: string, photoId: string): Promise<Blob> =>
+    (await api.get<Blob>(`/service-jobs/${id}/photos/${photoId}`, { responseType: 'blob' })).data,
   summary: async (): Promise<ServiceSummary> => (await api.get('/service-jobs/summary')).data.data,
 };

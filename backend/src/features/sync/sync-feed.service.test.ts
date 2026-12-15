@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: mocks.db }));
 vi.mock('../service/products/products.service', () => ({ ProductsService: { getCatalogRecord: mocks.product } }));
+vi.mock('./card-status', () => ({ loadCardStatus: vi.fn().mockResolvedValue({ status: 'NEVER_PRINTED' }) }));
 vi.mock('../../services/customers.service', () => ({ CustomersService: { getCustomerWithFinancial: mocks.customer } }));
 vi.mock('../sales/sales-orders/sales-orders.service', () => ({ SalesOrdersService: { get: mocks.order } }));
 vi.mock('../suppliers/suppliers/suppliers.service', () => ({ SuppliersService: { get: mocks.supplier } }));

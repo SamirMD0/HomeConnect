@@ -30,9 +30,30 @@ export const methodLabels = [
   ['CASH', 'Cash'],
   ['CARD', 'Card'],
   ['BANK_TRANSFER', 'Bank'],
-  ['CHECK', 'Check'],
   ['OTHER', 'Other'],
 ] as const satisfies readonly (readonly [PaymentForm['paymentMethod'], string])[];
+
+/**
+ * Cheques are not a payment method on the phone: the PC needs the cheque's
+ * bank, number and dates, which only "Take a cheque" collects. The link keeps
+ * the customer, and the debt or plan already chosen here.
+ */
+export function takeChequeRoute(customerId: string, form: Pick<PaymentForm, 'targetType' | 'targetId'>) {
+  return {
+    pathname: '/(tabs)/sell/customer/[id]/cheque' as const,
+    params: { id: customerId, ...(form.targetId ? { targetType: form.targetType, targetId: form.targetId } : {}) },
+  };
+}
+
+/**
+ * Only an admin chooses a payment's date: the PC accepts staff payments dated
+ * today only, and the shop PC dates a staff payment on the day it arrives.
+ */
+export const canChoosePaymentDate = (role: string | undefined) => role === 'ADMIN';
+/** The form as sent: a staff payment is always today's, even from an older draft. */
+export function datedPaymentForm(form: PaymentForm, role: string | undefined, today: string): PaymentForm {
+  return canChoosePaymentDate(role) ? form : { ...form, paymentDate: today };
+}
 
 const METHOD_NAMES: Record<string, string> = { CASH: 'Cash', CARD: 'Card', BANK_TRANSFER: 'Bank transfer', CHECK: 'Check', OTHER: 'Other' };
 /** Receipt method in words ("BANK_TRANSFER" → "Bank transfer"). */

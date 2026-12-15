@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { BoxSelect } from './ExtrasUI';
-import { ChequeList } from './ChequesPage';
+import { ChequeList, ChequePhotos } from './ChequesPage';
 import { ExchangeDetail } from './CurrencyExchangesPage';
 import { ExpenseList, recordableCategories } from './ExpensesPage';
 import { HeldFunds } from './NativeBalances';
@@ -69,6 +69,16 @@ describe('treasury extra screens', () => {
     expect(html).toContain('02/01/2020');
     expect(html).toContain('Overdue');
     expect(render(<ChequeList {...props} canWrite={false} />)).not.toContain('Clear /');
+  });
+  it('offers to load each cheque photo side the PC holds, and says when there are none', () => {
+    const base = { id: 'c', number: 'TEST-002', amount: '50.00', currency: 'USD' } as ChequeRecord;
+    const both = render(<ChequePhotos cheque={{ ...base, photos: [{ side: 'FRONT' }, { side: 'BACK' }] }} />);
+    expect(both).toContain('Front /');
+    expect(both).toContain('Back /');
+    expect(both.match(/Load photo/g)).toHaveLength(2);
+    const back = render(<ChequePhotos cheque={{ ...base, photos: [{ side: 'BACK' }] }} />);
+    expect(back).not.toContain('Front /');
+    expect(render(<ChequePhotos cheque={base} />)).toContain('No cheque photos');
   });
   it('links both single-currency exchange vouchers and displays saved rates', () => {
     const exchange = {

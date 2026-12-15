@@ -16,6 +16,9 @@ vi.mock('../features/suppliers/hooks/useUnlinkedBillsCount', () => ({ useUnlinke
 const returnsWaiting = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../features/sales-orders/hooks/useReturnsWaitingCount', () => ({ useReturnsWaitingCount: () => returnsWaiting.count }));
 
+const printWaiting = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../features/print-jobs/usePrintJobs', () => ({ usePrintJobsWaitingCount: () => printWaiting.count }));
+
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', role: authState.role, fullName: authState.fullName } }),
 }));

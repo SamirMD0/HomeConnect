@@ -407,6 +407,8 @@ model User {
   expensesCreated Expense[] @relation("ExpenseCreatedBy")
   expensesReversed Expense[] @relation("ExpenseReversedBy")
   chequesCreated Cheque[]
+  chequePhotosAdded ChequePhoto[]
+  serviceJobPhotosAdded ServiceJobPhoto[]
   chequeStatusChanges ChequeStatusChange[]
   currencyExchangesCreated CurrencyExchange[] @relation("ExchangeCreatedBy")
   currencyExchangesReversed CurrencyExchange[] @relation("ExchangeReversedBy")
@@ -432,6 +434,9 @@ model User {
   transfersSent StockTransfer[] @relation("TransferSentBy")
   transfersReceived StockTransfer[] @relation("TransferReceivedBy")
   transfersCancelled StockTransfer[] @relation("TransferCancelledBy")
+  printJobsRequested PrintJob[] @relation("PrintJobRequestedBy")
+  printJobsPrinted PrintJob[] @relation("PrintJobPrintedBy")
+  printJobsDismissed PrintJob[] @relation("PrintJobDismissedBy")
   stockActionReceipts StockActionReceipt[]
   branchStockOpenings ProductBranchStock[] @relation("BranchStockOpenedBy")
   id                  String    @id @default(uuid()) @db.Uuid
@@ -539,6 +544,7 @@ model Branch {
   paymentPromises PaymentPromise[]
   transfersFrom StockTransfer[] @relation("TransferFrom")
   transfersTo StockTransfer[] @relation("TransferTo")
+  printJobs PrintJob[]
   productStock ProductBranchStock[]
   stockMovements StockMovement[]
   id          String   @id @default(uuid()) @db.Uuid
@@ -1089,6 +1095,7 @@ model Product {
   costBackfilledAt DateTime @default(now())
   costAdjustments InventoryCostAdjustment[]
   transferLines StockTransferLine[]
+  printJobItems PrintJobItem[]
   unassignedQuantity Int @default(0)
   unassignedStartingQuantity Int @default(0)
   branchStock ProductBranchStock[]
@@ -1120,6 +1127,8 @@ model Product {
   customDownPaymentPercent       Decimal?                @db.Decimal(6, 3)
   customInstallmentMonths        Int?
   customCalculationMode          PricingCalculationMode?
+  /// A phone's "add product" action id (M4): a repeat returns the same product.
+  idempotencyKey                 String?                 @unique @db.VarChar(128)
   imageUrl                       String?                 @db.Text
   isActive                       Boolean                 @default(true)
   notes                          String?                 @db.Text
@@ -1471,6 +1480,7 @@ model PricingCardTemplate {
   shopDefaultFor    ShopProfile[]      @relation("ShopDefaultCardTemplate")
   assignedProducts  Product[]          @relation("ProductPricingCardTemplate")
   pricingCardPrints PricingCardPrint[]
+  printJobs         PrintJob[]
 
   @@index([isActive])
   @@map("pricing_card_templates")
@@ -1499,6 +1509,54 @@ model PricingCardPrint {
   @@index([templateId, generatedAt])
   @@index([generatedAt])
   @@map("pricing_card_prints")
+}
+
+/// A phone's request to print pricing cards or labels (M6). The shop PC renders and prints; this is only the queue.
+/// status: WAITING | PRINTED | DISMISSED. kind: PRICING_CARD | LABEL.
+model PrintJob {
+  id                 String              @id @default(uuid()) @db.Uuid
+  /// The phone action id: a repeat of the same request returns the same job.
+  idempotencyKey     String              @unique
+  requestFingerprint String
+  kind               String
+  status             String              @default("WAITING")
+  branchId           String              @db.Uuid
+  branch             Branch              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  /// Optional template override; empty means each product's own, then the category's, then the shop default.
+  templateId         String?             @db.Uuid
+  template           PricingCardTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  copies             Int                 @default(1)
+  note               String?
+  requestedById      String              @db.Uuid
+  requestedBy        User                @relation("PrintJobRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  createdAt          DateTime            @default(now())
+  printedAt          DateTime?
+  printedById        String?             @db.Uuid
+  printedBy          User?               @relation("PrintJobPrintedBy", fields: [printedById], references: [id], onDelete: Restrict)
+  dismissedAt        DateTime?
+  dismissedById      String?             @db.Uuid
+  dismissedBy        User?               @relation("PrintJobDismissedBy", fields: [dismissedById], references: [id], onDelete: Restrict)
+  dismissReason      String?
+  items              PrintJobItem[]
+
+  @@index([branchId, status, createdAt])
+  @@index([requestedById, createdAt])
+  @@map("print_jobs")
+}
+
+model PrintJobItem {
+  id               String   @id @default(uuid()) @db.Uuid
+  jobId            String   @db.Uuid
+  job              PrintJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  productId        String   @db.Uuid
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  /// What the card showed when the job was printed (the price the shop's "changed since last print" compares with).
+  printedPrice     Decimal? @db.Decimal(12, 2)
+  printedCurrency  String?
+
+  @@unique([jobId, productId])
+  @@index([productId])
+  @@map("print_job_items")
 }
 
 model PricingPreset {
@@ -1590,6 +1648,12 @@ model ServiceJob {
   manualProductModel String?
   manualProductBrand String?
   manualProductNotes String?  @db.Text
+  /// The device's own serial number, as written on it (M3, any user).
+  serialNumber        String? @db.VarChar(120)
+  /// What the customer left with the device: charger, box, remote... (M3, any user).
+  accessoriesReceived String? @db.Text
+  /// A phone's action id: a repeated create returns this job instead of a second one.
+  idempotencyKey      String? @unique @db.VarChar(128)
 
   requestType       ServiceRequestType
   issueDescription  String             @db.Text
@@ -1634,6 +1698,7 @@ model ServiceJob {
   cancelledReason String?   @db.Text
 
   audits ServiceAudit[]
+  photos ServiceJobPhoto[]
 
   @@index([customerId])
   @@index([productId])
@@ -1644,6 +1709,32 @@ model ServiceJob {
   @@index([requestType])
   @@index([branchId])
   @@map("service_jobs")
+}
+
+enum ServiceJobPhotoStage {
+  INTAKE
+  DELIVERY
+}
+
+/// Photos of a service job (M3): several per stage, stored like cheque photos
+/// (PC disk, or `data` in hosted mode), served only through the authed route.
+model ServiceJobPhoto {
+  id           String               @id @default(uuid()) @db.Uuid
+  serviceJobId String               @db.Uuid
+  serviceJob   ServiceJob           @relation(fields: [serviceJobId], references: [id], onDelete: Restrict)
+  stage        ServiceJobPhotoStage
+  filename     String               @db.VarChar(64)
+  mime         String               @db.VarChar(64)
+  bytes        Int
+  data         Bytes?
+  /// The uploader's key (a phone's action id): a repeated upload returns this photo.
+  clientKey    String?              @unique @db.VarChar(128)
+  createdById  String               @db.Uuid
+  createdBy    User                 @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt    DateTime             @default(now())
+
+  @@index([serviceJobId, stage])
+  @@map("service_job_photos")
 }
 
 model ServiceAudit {
@@ -2525,6 +2616,18 @@ model SyncChange {
 }
 
 model SyncWorkerState {
+  /// The relay sends user-scoped records only to their user (M1 funds box).
+  userRecordsSupported Boolean @default(false) @map("user_records_supported")
+  /// Vouchers created before this have had their phone copies expired.
+  voucherExpiryThrough DateTime? @map("voucher_expiry_through") @db.Timestamptz(6)
+  /// Service jobs closed before this have had their phone copies expired (M3).
+  serviceJobExpiryThrough DateTime? @map("service_job_expiry_through") @db.Timestamptz(6)
+  /// Stock transfers closed before this have had their phone copies expired (M4).
+  stockTransferExpiryThrough DateTime? @map("stock_transfer_expiry_through") @db.Timestamptz(6)
+  /// Print requests closed before this have had their phone copies expired (M6).
+  printJobExpiryThrough DateTime? @map("print_job_expiry_through") @db.Timestamptz(6)
+  /// Sales returns and return requests decided before this have had their phone copies expired (M5).
+  salesReturnExpiryThrough DateTime? @map("sales_return_expiry_through") @db.Timestamptz(6)
   customerAdvancesSupported Boolean @default(false) @map("customer_advances_supported")
   inventoryCostSupported Boolean @default(false) @map("inventory_cost_supported")
   branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")
@@ -2741,9 +2844,32 @@ model Cheque {
   createdAt DateTime @default(now())
   version Int @default(0)
   history ChequeStatusChange[]
+  photos ChequePhoto[]
   @@index([branchId, direction, duplicateKey])
   @@index([branchId, status, dueDate])
   @@map("cheques")
+}
+
+enum ChequePhotoSide {
+  FRONT
+  BACK
+}
+
+/// One optional photo per cheque side, stored like expense photos (PC disk, or `data` in hosted mode).
+model ChequePhoto {
+  id String @id @default(uuid()) @db.Uuid
+  chequeId String @db.Uuid
+  cheque Cheque @relation(fields: [chequeId], references: [id], onDelete: Restrict)
+  side ChequePhotoSide
+  filename String @db.VarChar(64)
+  mime String @db.VarChar(64)
+  bytes Int
+  data Bytes?
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  @@unique([chequeId, side])
+  @@map("cheque_photos")
 }
 
 model ChequeStatusChange {

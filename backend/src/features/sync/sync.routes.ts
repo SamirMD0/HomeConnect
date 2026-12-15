@@ -18,7 +18,7 @@ syncRoutes.use(requireRole(['ADMIN']), branchScopeMiddleware);
 syncRoutes.get('/changes', validate(changesQuery, 'query'), async (req, res, next) => {
   try {
     const query = req.query as unknown as z.output<typeof changesQuery>;
-    res.json({ success: true, data: await readChanges(query.after, query.limit, req.branchScope!) });
+    res.json({ success: true, data: await readChanges(query.after, query.limit, req.branchScope!, { userRecords: { userId: req.user!.userId } }) });
   } catch (error) {
     next(error);
   }

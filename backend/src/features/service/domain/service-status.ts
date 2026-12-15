@@ -62,6 +62,15 @@ export function isRoutineForwardTransition(current: ServiceJobStatus, target: Se
   return STATUS_RANK[target] >= STATUS_RANK[current];
 }
 
+/**
+ * Handing a repaired device back: staff who work the job may move it from
+ * ready for pickup to returned to customer (owner decision, M3). Every other
+ * move to a final status stays admin-only.
+ */
+export function isStaffHandBack(current: ServiceJobStatus, target: ServiceJobStatus): boolean {
+  return current === ServiceJobStatus.READY_FOR_PICKUP && target === ServiceJobStatus.DELIVERED_TO_CUSTOMER;
+}
+
 export function requiredDateForTransition(
   current: ServiceJobStatus,
   target: ServiceJobStatus

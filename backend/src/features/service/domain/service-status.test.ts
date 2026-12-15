@@ -4,6 +4,7 @@ import {
   assertServiceDateOrder,
   assertStatusTransitionAllowed,
   isRoutineForwardTransition,
+  isStaffHandBack,
   requiredDateForTransition,
 } from './service-status';
 
@@ -18,6 +19,10 @@ describe('service status rules', () => {
     expect(isRoutineForwardTransition(ServiceJobStatus.RECEIVED, ServiceJobStatus.IN_WORKSHOP_REPAIR)).toBe(true);
     expect(isRoutineForwardTransition(ServiceJobStatus.READY_FOR_PICKUP, ServiceJobStatus.RECEIVED)).toBe(false);
     expect(isRoutineForwardTransition(ServiceJobStatus.READY_FOR_PICKUP, ServiceJobStatus.DELIVERED_TO_CUSTOMER)).toBe(false);
+    expect(isStaffHandBack(ServiceJobStatus.READY_FOR_PICKUP, ServiceJobStatus.DELIVERED_TO_CUSTOMER)).toBe(true);
+    for (const target of [ServiceJobStatus.PRODUCT_EXCHANGE, ServiceJobStatus.NOT_REPAIRABLE, ServiceJobStatus.CANCELLED])
+      expect(isStaffHandBack(ServiceJobStatus.READY_FOR_PICKUP, target)).toBe(false);
+    expect(isStaffHandBack(ServiceJobStatus.IN_WORKSHOP_REPAIR, ServiceJobStatus.DELIVERED_TO_CUSTOMER)).toBe(false);
   });
 
   it('returns required transition dates', () => {

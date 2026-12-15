@@ -33,7 +33,7 @@ describe('isolated relay routes', () => {
     const app = makeApp();
     expect((await request(app).get('/relay/v1/worker/capabilities').set('Authorization', deviceAuth)).status).toBe(401);
     const response = await request(app).get('/relay/v1/worker/capabilities').set('Authorization', workerAuth);
-    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true });
+    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true });
     expect(store.touchWorker).not.toHaveBeenCalled();
     expect(store.upkeep).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe('isolated relay routes', () => {
     const response = await request(makeApp()).get('/relay/v1/device/records?after=9007199254740993&limit=1&branchId=' + otherBranch)
       .set('Authorization', deviceAuth);
     expect(response.status).toBe(200);
-    expect(store.readRecords).toHaveBeenCalledWith([branchId], '9007199254740993', 1, { role: 'EMPLOYEE' });
+    expect(store.readRecords).toHaveBeenCalledWith([branchId], '9007199254740993', 1, { role: 'EMPLOYEE', userId: paired.userId });
     expect(store.touchDevice).not.toHaveBeenCalled();
   });
 
@@ -220,10 +220,10 @@ describe('isolated relay routes', () => {
     const first = await request(app).get('/relay/v1/device/records?after=0&fullCopy=true&limit=1').set('Authorization', deviceAuth);
     expect(first.status).toBe(200);
     expect(first.body.snapshotHorizon).toBe('100');
-    expect(store.readRecords).toHaveBeenLastCalledWith([branchId], '0', 1, { role: 'EMPLOYEE', fullCopy: true, snapshotHorizon: undefined });
+    expect(store.readRecords).toHaveBeenLastCalledWith([branchId], '0', 1, { role: 'EMPLOYEE', userId: paired.userId, fullCopy: true, snapshotHorizon: undefined });
     const next = await request(app).get('/relay/v1/device/records?after=3&fullCopy=true&snapshotHorizon=100&limit=1').set('Authorization', deviceAuth);
     expect(next.status).toBe(200);
-    expect(store.readRecords).toHaveBeenLastCalledWith([branchId], '3', 1, { role: 'EMPLOYEE', fullCopy: true, snapshotHorizon: '100' });
+    expect(store.readRecords).toHaveBeenLastCalledWith([branchId], '3', 1, { role: 'EMPLOYEE', userId: paired.userId, fullCopy: true, snapshotHorizon: '100' });
   });
 
   it.each(['after=1&fullCopy=true', 'snapshotHorizon=1', 'fullCopy=invalid', 'after=1&fullCopy=true&snapshotHorizon=-1'])(

@@ -52,8 +52,10 @@ describe('service mutation policy', () => {
   });
 
   it('keeps routine service notes and manual text non-sensitive', () => {
-    expect(Object.keys(SERVICE_JOB_FIELD_POLICY)).toHaveLength(25);
+    expect(Object.keys(SERVICE_JOB_FIELD_POLICY)).toHaveLength(27);
     expect(containsSensitiveServiceJobFields(['notes', 'requestedPartName'])).toBe(false);
+    // M3: the device serial and the accessories received are routine intake details.
+    expect(containsSensitiveServiceJobFields(['serialNumber', 'accessoriesReceived'])).toBe(false);
     expect(containsSensitiveServiceJobFields(['notes', 'finalPrice'])).toBe(true);
   });
 });

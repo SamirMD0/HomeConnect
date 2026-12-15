@@ -110,6 +110,34 @@ export async function requireCurrentAdmin(
   await log(AdminVerificationOutcome.SUCCESS);
 }
 
+/**
+ * The same read-again check for staff roles, for a paired phone that was unlocked
+ * with its PIN instead of typing the account password. A refusal here is logged
+ * but does not count towards the wrong-password lock.
+ */
+export async function requireCurrentStaff(
+  userId: string,
+  context: AdminPasswordContext,
+  tx?: Prisma.TransactionClient
+): Promise<void> {
+  const log = (outcome: AdminVerificationOutcome) => logAttempt({
+    userId, attemptedAt: Date.now(), outcome, action: context.action, ipAddress: context.ipAddress ?? null,
+  }, tx);
+  const user = await (tx ?? prisma).user.findUnique({
+    where: { id: userId },
+    select: { role: true, deletedAt: true, isActive: true },
+  });
+  if (!user || user.deletedAt || !user.isActive) {
+    await log(AdminVerificationOutcome.FAILURE);
+    throw new AuthenticationError('This account can no longer confirm changes');
+  }
+  if (!(context.allowedRoles ?? [Role.ADMIN]).includes(user.role)) {
+    await log(AdminVerificationOutcome.FAILURE);
+    throw new AuthorizationError(`Only administrators can perform ${context.domainLabel ?? 'financial corrections'}`);
+  }
+  await log(AdminVerificationOutcome.SUCCESS);
+}
+
 export function resetAdminPasswordAttemptsForTests(): void {
   attempts.length = 0;
 }

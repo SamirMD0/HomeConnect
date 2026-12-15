@@ -32,14 +32,14 @@ describe('PC sync inspection route', () => {
     const response = await request(app).get('/api/v1/sync/changes').set('Authorization', auth());
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ success: true, data: { records: [], nextSeq: '0', hasMore: false } });
-    expect(mocks.readChanges).toHaveBeenCalledWith(0n, 500, { mode: 'all', branchIds: [branchId] });
+    expect(mocks.readChanges).toHaveBeenCalledWith(0n, 500, { mode: 'all', branchIds: [branchId] }, { userRecords: { userId: expect.any(String) } });
   });
 
   it('preserves large integer cursors and a selected branch', async () => {
     const response = await request(app).get('/api/v1/sync/changes?after=9007199254740993&limit=1')
       .set('Authorization', auth()).set('X-Branch-Scope', branchId);
     expect(response.status).toBe(200);
-    expect(mocks.readChanges).toHaveBeenCalledWith(9007199254740993n, 1, { mode: 'single', branchIds: [branchId] });
+    expect(mocks.readChanges).toHaveBeenCalledWith(9007199254740993n, 1, { mode: 'single', branchIds: [branchId] }, { userRecords: { userId: expect.any(String) } });
   });
 
   it.each(['after=-1', 'after=1.5', 'after=1e3', 'after=', 'after=abc', 'after=9223372036854775808',

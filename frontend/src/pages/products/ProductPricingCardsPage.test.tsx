@@ -12,6 +12,7 @@ vi.mock('../../features/pricing-card/hooks/usePricingCardTemplates', () => ({
   usePricingCardTemplates: () => ({ data: [template], isLoading: false }),
 }));
 vi.mock('../../features/pricing-card/hooks/usePricingCard', () => ({ usePricingCards: () => state.cards }));
+vi.mock('../../features/print-jobs/usePrintJobRun', () => ({ usePrintJobRun: () => ({ jobId: null, banner: null }), copiesFromParams: () => 1 }));
 
 const template: PricingCardTemplate = {
   id: 'template-compact', name: 'Compact Legacy', description: null, paperMode: 'SINGLE_STICKER', paperSize: null,

@@ -27,6 +27,13 @@ describe('worker push', () => {
     request.mockImplementation(async path => path === '/capabilities' ? {} : path === '/state' ? { lastPcSeq: '5' } : { completed: false });
     await run(); expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ customerAdvancesSupported: false, snapshotDone: false }));
   });
+  it('sends vouchers, in the snapshot and the feed, only once the relay keeps user records apart', async () => {
+    request.mockImplementation(async path => path === '/capabilities' ? { userRecords: true } : path === '/state' ? { lastPcSeq: '5' } : { completed: false });
+    await run();
+    expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ userRecordsSupported: true, snapshotDone: false }));
+    expect(deps.page.mock.calls.map(call => call[0])).toContain('treasury_voucher');
+    expect(deps.feed).toHaveBeenLastCalledWith(expect.anything(), 500, expect.anything(), expect.objectContaining({ userRecords: 'all' }));
+  });
   it('replaces the snapshot once when cost support is gained or lost', async () => {
     state.branchStockSupported = true;
     request.mockImplementation(async path => path === '/capabilities' ? {branchStock: true, inventoryCostUsd: true} : path === '/state' ? {lastPcSeq: '5'} : {completed: false});
@@ -55,7 +62,11 @@ describe('worker push', () => {
     expect(deps.cursor.mock.invocationCallOrder[0]).toBeLessThan(deps.page.mock.invocationCallOrder[0]);
     expect(deps.cursor.mock.invocationCallOrder[0]).toBeLessThan(deps.scope.mock.invocationCallOrder[0]);
     expect(request).toHaveBeenCalledWith('/snapshot/begin', expect.objectContaining({ pcSeq: '10', expectedPcSeq: '100' }));
-    expect(deps.page.mock.calls.map(call => call[0])).toEqual(['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order']);
+    expect(deps.page.mock.calls.map(call => call[0])).toEqual(['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order',
+      'treasury_box', 'expense_category', 'cheque', 'service_job',
+      'transfer_branch', 'stock_transfer_out', 'stock_transfer_in', 'sales_return', 'sales_return_request_all']);
+    // An older relay never receives user-scoped vouchers.
+    expect(deps.page.mock.calls.map(call => call[0])).not.toContain('treasury_voucher');
     expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ snapshotDone: true, lastPushedSeq: '10' }));
     expect(request.mock.invocationCallOrder[request.mock.calls.findIndex(call => call[0] === '/snapshot/finish')])
       .toBeLessThan(deps.save.mock.invocationCallOrder[deps.save.mock.calls.findIndex(call => call[0].snapshotDone)]);

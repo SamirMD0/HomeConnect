@@ -84,6 +84,11 @@ describe('numberRows', () => {
     expect(rows[0]![1]!.value).toBe('4');
     expect(rows[1]![1]!.href).toBe('/(tabs)/suppliers');
   });
+  it('opens the repairs list from the job counts on a cloud phone only', () => {
+    const jobs = [{ key: 'openServiceJobs', value: 3, valueKind: 'count' as const }, { key: 'readyForPickup', value: 1, valueKind: 'count' as const }];
+    expect(numberRows(jobs, false, true)[0]!.map((tile) => tile.href)).toEqual(['/(tabs)/home/repairs', '/(tabs)/home/repairs?filter=ready']);
+    expect(numberRows(jobs, false)[0]!.map((tile) => tile.href)).toEqual([undefined, undefined]);
+  });
   it('never leaves a lone tile on the last row', () => {
     const seven = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((key) => ({ key, value: 1, valueKind: 'count' as const }));
     expect(numberRows(seven, false).map((row) => row.length)).toEqual([3, 2, 2]);
