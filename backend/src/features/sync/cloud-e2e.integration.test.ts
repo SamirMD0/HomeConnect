@@ -1372,6 +1372,74 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect(await data(phone, 'sales_order', recent.orderId).then((order) => order.items[0].returnedQuantity)).toBe(0);
       for (const device of [accountantPhone, staffPhone, phone]) expect(device.engine.getStatus().error).toBeNull();
     });
+    scenario('4g price cards: staff scan three products and ask for cards, the desktop prints them, the phone shows printed, a price change says needs a new card', async () => {
+      const settle = async (device: any, actions: any[]) => {
+        await device.sync();
+        await cycle();
+        await cycle();
+        await device.sync();
+        const rows = await device.rows();
+        for (const action of actions) {
+          const done = rows.find((r: any) => r.id === action.id);
+          expect(done.local_status, JSON.stringify({ type: done.type, result: done.result })).toBe('applied');
+        }
+      };
+      const data = async (device: any, entity: string, id: string) => JSON.parse((await row(device, entity, id)).data);
+      // A card template the shop prints with, and three products with prices.
+      const template = await pc.pricingCardTemplate.create({ data: { name: 'E2E card ' + randomUUID(), paperMode: 'SINGLE_STICKER', cardWidthMm: 148, cardHeightMm: 105, config: {} } });
+      const shop = await pc.shopProfile.findFirst();
+      if (shop) await pc.shopProfile.update({ where: { id: shop.id }, data: { defaultPricingCardTemplateId: template.id } });
+      else await pc.shopProfile.create({ data: { defaultPricingCardTemplateId: template.id } });
+      const cardProducts = await Promise.all([30, 40, 50].map((price, index) => pc.product.create({ data: { id: randomUUID(), sku: 'CARD-' + randomUUID(),
+        name: 'Card product ' + index, model: 'C-' + index, barcode: 'CARD' + randomUUID().slice(0, 8), price: String(price), costPrice: '7.77', createdById: userId } })));
+      await cycle();
+      await staffPhone.sync();
+      await phone.sync();
+      // Nothing printed yet: every product has a template and no card on record.
+      expect((await data(staffPhone, 'product', cardProducts[0]!.id)).cardStatus).toMatchObject({ status: 'NEVER_PRINTED', hasTemplate: true, templateName: template.name });
+      expect(JSON.stringify((await data(staffPhone, 'product', cardProducts[0]!.id)).cardStatus)).not.toContain('7.77');
+
+      // Staff scan three products and ask the shop PC for cards.
+      const ask = await staffPhone.queue({ branchId, submissionKey: randomUUID(), summary: 'Price cards', type: 'print_job.create',
+        payload: { kind: 'PRICING_CARD', productIds: cardProducts.map((product) => product.id), copies: 2 } });
+      await settle(staffPhone, [ask]);
+      const job = await pc.printJob.findFirstOrThrow({ where: { idempotencyKey: ask.id }, include: { items: true } });
+      expect([job.status, job.copies, job.items.length, job.requestedById]).toEqual(['WAITING', 2, 3, staffId]);
+      // The same action again is the same request.
+      expect(await pc.printJob.count({ where: { idempotencyKey: ask.id } })).toBe(1);
+
+      // The desktop inbox lists the three waiting products.
+      const inbox = await pcRequest('/print-jobs?status=WAITING');
+      expect(inbox.find((entry: any) => entry.id === job.id).items).toHaveLength(3);
+      expect((await pcRequest('/print-jobs/summary')).waiting).toBeGreaterThanOrEqual(1);
+      // The requester sees it waiting; no other phone does; nothing carries cost.
+      await cycle();
+      await staffPhone.sync();
+      await phone.sync();
+      expect(await data(staffPhone, 'print_job', job.id)).toMatchObject({ status: 'WAITING', kind: 'PRICING_CARD', copies: 2, items: expect.any(Array) });
+      expect((await data(staffPhone, 'print_job', job.id)).items).toHaveLength(3);
+      expect(await row(phone, 'print_job', job.id)).toBeUndefined();
+      expect(JSON.stringify(await data(staffPhone, 'print_job', job.id))).not.toMatch(/cost|7\.77/i);
+
+      // The desktop prints it and the phone shows printed, with the products now current.
+      await pcRequest(`/print-jobs/${job.id}/printed`, {});
+      await cycle();
+      await staffPhone.sync();
+      expect(await data(staffPhone, 'print_job', job.id)).toMatchObject({ status: 'PRINTED', printedByName: expect.any(String) });
+      for (const product of cardProducts) {
+        expect((await data(staffPhone, 'product', product.id)).cardStatus).toMatchObject({ status: 'CURRENT', lastPrintedVia: 'PHONE_REQUEST', lastPrintedAt: expect.any(String) });
+      }
+      expect((await data(staffPhone, 'product', cardProducts[0]!.id)).cardStatus.lastPrintedPrice).toBe(String((await data(staffPhone, 'product', cardProducts[0]!.id)).cardStatus.currentPrice));
+
+      // An admin changes one price: that product needs a new card, the others do not.
+      await pc.product.update({ where: { id: cardProducts[1]!.id }, data: { price: '45.00' } });
+      await cycle();
+      await staffPhone.sync();
+      expect((await data(staffPhone, 'product', cardProducts[1]!.id)).cardStatus).toMatchObject({ status: 'PRICE_CHANGED', currentPrice: '45.00' });
+      expect((await data(staffPhone, 'product', cardProducts[0]!.id)).cardStatus.status).toBe('CURRENT');
+      expect((await data(staffPhone, 'product', cardProducts[2]!.id)).cardStatus.status).toBe('CURRENT');
+      expect(staffPhone.engine.getStatus().error).toBeNull();
+    });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(
         staffWire.filter(
