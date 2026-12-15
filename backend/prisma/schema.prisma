@@ -2570,6 +2570,8 @@ model SyncWorkerState {
   serviceJobExpiryThrough DateTime? @map("service_job_expiry_through") @db.Timestamptz(6)
   /// Stock transfers closed before this have had their phone copies expired (M4).
   stockTransferExpiryThrough DateTime? @map("stock_transfer_expiry_through") @db.Timestamptz(6)
+  /// Sales returns and return requests decided before this have had their phone copies expired (M5).
+  salesReturnExpiryThrough DateTime? @map("sales_return_expiry_through") @db.Timestamptz(6)
   customerAdvancesSupported Boolean @default(false) @map("customer_advances_supported")
   inventoryCostSupported Boolean @default(false) @map("inventory_cost_supported")
   branchStockSupported  Boolean   @default(false) @map("branch_stock_supported")

@@ -23,6 +23,7 @@ import { isUserScopedEntity } from '../../../../shared/user-scoped-records';
 import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
 import { loadServiceJob } from './service-job-records';
 import { loadStockTransfer } from './stock-transfer-records';
+import { loadReturnRequest, loadSalesReturn } from './sales-return-records';
 
 /** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
 export type SyncRecord =
@@ -116,6 +117,12 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
     case 'stock_transfer_in':
       return loadStockTransfer(id, 'to', scope);
     // Branch names for the transfer destination picker, like GET /inventory/transfers/branches.
+    case 'sales_return':
+      return loadSalesReturn(id, scope);
+    // The same request, once for its requester (user-scoped) and once for every administrator.
+    case 'sales_return_request':
+    case 'sales_return_request_all':
+      return loadReturnRequest(id, scope);
     case 'transfer_branch':
       return prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } });
     case 'user':
@@ -129,7 +136,7 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
 }
 
 /** Records only administrators' phones receive (tombstones included). */
-const ADMIN_ENTITIES = new Set(['user', 'cheque']);
+const ADMIN_ENTITIES = new Set(['user', 'cheque', 'sales_return_request_all']);
 
 /** Per supplier, on the phone: enough to link a bill, small enough for the free relay. */
 const RECENT_SUPPLIER_ENTRIES = 30;
@@ -140,6 +147,10 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
     if (change.entity === 'treasury_voucher') {
       const voucher = await loadTreasuryVoucher(change.entityId, scope);
       return voucher && { entity: change.entity, id: change.entityId, branchId: voucher.data.branchId, minRole: null, userId: voucher.userId, op: 'upsert', data: voucher.data };
+    }
+    if (change.entity === 'sales_return_request') {
+      const request = await loadReturnRequest(change.entityId, scope);
+      return request && { entity: change.entity, id: change.entityId, branchId: request.branchId, minRole: null, userId: request.requestedById, op: 'upsert', data: request };
     }
     const data = await loadRecord(change, scope);
     if (data === null) return null;

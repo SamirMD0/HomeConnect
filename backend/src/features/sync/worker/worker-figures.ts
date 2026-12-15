@@ -9,10 +9,10 @@ import { readReport, REPORT_LIMIT } from './report-read';
 import { businessClock, isOpening } from './worker-push';
 import { saveProgress } from './worker-source';
 import type { WorkerRelay } from './relay-client';
-import { loadMyCash, loadOwnerToday, loadTreasurySummary } from './treasury-figures';
+import { loadApprovals, loadMyCash, loadOwnerToday, loadTreasurySummary } from './treasury-figures';
 import { isAdminOnlyEntity } from '../../../../../shared/admin-only-records';
 interface Task {
-  entity: 'dashboard' | 'receivables_summary' | 'report' | 'treasury_summary' | 'my_cash' | 'owner_today';
+  entity: 'dashboard' | 'receivables_summary' | 'report' | 'treasury_summary' | 'my_cash' | 'owner_today' | 'approvals';
   branchId: string;
   period?: string;
   reportId?: string;
@@ -99,7 +99,7 @@ export function figureTasks(branchIds: string[], reports = true, owners: CashOwn
       })),
       { entity: 'receivables_summary' as const, branchId },
       // The owner's money view needs the relay that M1's funds box needs.
-      ...(owners ? [{ entity: 'treasury_summary' as const, branchId }, { entity: 'owner_today' as const, branchId }] : []),
+      ...(owners ? [{ entity: 'treasury_summary' as const, branchId }, { entity: 'owner_today' as const, branchId }, { entity: 'approvals' as const, branchId }] : []),
     ]),
     ...(owners ?? [])
       .filter((owner) => branchIds.includes(owner.branchId))
@@ -137,6 +137,7 @@ export async function loadFigure(task: Task, date: string, read: (path: string) 
   if (task.entity === 'my_cash') return loadMyCash(task.userId!, read);
   if (task.entity === 'treasury_summary') return loadTreasurySummary(read);
   if (task.entity === 'owner_today') return loadOwnerToday(read);
+  if (task.entity === 'approvals') return loadApprovals(read);
   if (task.entity === 'dashboard')
     return read(`/dashboard/overview?range=${task.period}&includeArchived=false`);
   if (task.entity === 'receivables_summary') {

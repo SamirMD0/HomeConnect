@@ -80,3 +80,21 @@ export async function loadOwnerToday(read: Read) {
   return { currency: report.currency, netSales, costOfGoods, grossProfit, expenses, netProfit,
     estimated: report.costBasis !== 'ACTUAL' };
 }
+
+type Shortage = { id: string; amount: string; currency: string; source: string; reason: string; createdAt: string;
+  user?: { fullName: string } | null; branch?: { name: string } | null };
+/**
+ * The admin's approvals inbox figures (M5): what waits on returns (the PC's own
+ * count of requests to decide and accountant returns to review) and the staff
+ * shortages still open, read-only. The requests and returns themselves are
+ * records; handovers waiting are in the treasury summary.
+ */
+export async function loadApprovals(read: Read) {
+  const [returns, shortages] = await Promise.all([
+    read('/sales-returns/counts') as Promise<{ pendingRequests: number; awaitingReview: number; total: number }>,
+    read('/treasury/shortages') as Promise<Shortage[]>,
+  ]);
+  return { returns: { pendingRequests: returns.pendingRequests, awaitingReview: returns.awaitingReview, total: returns.total },
+    shortages: shortages.map((shortage) => ({ id: shortage.id, userName: shortage.user?.fullName ?? null, branchName: shortage.branch?.name ?? null,
+      currency: shortage.currency, amount: shortage.amount, source: shortage.source, reason: shortage.reason, createdAt: shortage.createdAt })) };
+}
