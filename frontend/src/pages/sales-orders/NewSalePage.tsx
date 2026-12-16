@@ -7,13 +7,12 @@ import { Badge, Button, Card, FormField, IconButton, Input, PageHeader, Select }
 import { useAuth } from '../../hooks/useAuth';
 import { useBranchScope } from '../../features/branches/scope/BranchScopeProvider';
 import { CustomerPicker } from '../../features/customers/components/CustomerPicker';
-import { useExchangeRates } from '../../features/exchange-rates/hooks/useExchangeRates';
 import { ProductPicker } from '../../features/products/components/ProductPicker';
 import { useCreateProduct, useProduct } from '../../features/products/hooks/useProducts';
 import type { Product } from '../../features/products/types/product.types';
 import { productSellingPrice } from '../../features/sales-orders/utils/quick-order-payload';
 import { useBusyLock } from '../../features/updates/UpdateBusyContext';
-import { useCheckout, useSaleBoxes, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
+import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
 import {
   buildNewSalePayload, dueIn, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate,
   type PaymentMethod, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
@@ -43,8 +42,8 @@ export function NewSalePage() {
   const canInvoice = user?.role === 'ADMIN' || user?.role === 'ACCOUNTANT';
   const [draft, setDraft] = useState<SaleDraft | null>(null);
   const saleKey = useRef(key());
-  const rates = useExchangeRates();
-  const lbpRate = todaysRate(rates.data);
+  const rate = useSaleRate();
+  const lbpRate = todaysRate(rate.data ? [rate.data] : []);
   const checkout = useCheckout();
   const stock = useSaleStock(useMemo(() => (draft?.lines ?? []).flatMap((line) => line.productId && line.trackStock ? [line.productId] : []), [draft?.lines]));
   const prefill = useProduct(params.get('productId') ?? '');

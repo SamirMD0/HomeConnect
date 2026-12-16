@@ -140,6 +140,10 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
     // A Missing or Not sellable entry (M9): an ordinary branch record, without cost.
     case 'stock_exception':
       return loadStockException(id, scope);
+    // The day's USD to LBP rate (M10): the phone checks a split payment with it; the PC converts again.
+    case 'exchange_rate':
+      return prisma.exchangeRate.findUnique({ where: { id }, select: { id: true, fromCurrency: true, toCurrency: true, rate: true, effectiveFrom: true } })
+        .then((rate) => rate && { ...rate, rate: rate.rate.toFixed(6), effectiveFrom: rate.effectiveFrom.toISOString() });
     case 'transfer_branch':
       return prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } });
     case 'user':
@@ -180,7 +184,7 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
     const data = await loadRecord(change, scope);
     if (data === null) return null;
     const ownBranch = (data as { branchId?: string }).branchId;
-    const branchId = ['product', 'category', 'user', 'expense_category', 'transfer_branch'].includes(change.entity) ? null :
+    const branchId = ['product', 'category', 'user', 'expense_category', 'transfer_branch', 'exchange_rate'].includes(change.entity) ? null :
       change.entity === 'branch' || change.entity === 'activity_feed' ? change.entityId : ownBranch ?? change.branchId;
     // Owner withdrawals and capital are admin-only categories. The PC shows its
     // cheque register (amounts, parties, banks) to administrators only.

@@ -11,6 +11,8 @@ export const newSaleApi = {
   checkout: async (input: ReturnType<typeof buildNewSalePayload>): Promise<SalesOrder> => (await api.post('/sales-orders/new-sale', input)).data.data,
   boxes: async (currency: SaleCurrency, method: PaymentMethod): Promise<SaleBoxOption[]> =>
     (await api.get('/sales-orders/new-sale/boxes', { params: { currency, method } })).data.data,
+  rate: async (): Promise<{ rate: string; effectiveFrom: string } | null> =>
+    (await api.get('/sales-orders/new-sale/rate')).data.data,
   stock: async (productIds: string[]): Promise<ProductStock[]> =>
     (await api.get('/sales-orders/new-sale/stock', { params: { productIds: productIds.join(',') } })).data.data,
 };
@@ -19,6 +21,9 @@ export const newSaleApi = {
 export const useSaleBoxes = (branchId: string | null, currency: SaleCurrency, method: PaymentMethod) => useQuery({
   queryKey: ['new-sale', 'boxes', branchId, currency, method], queryFn: () => newSaleApi.boxes(currency, method), enabled: Boolean(branchId), retry: false,
 });
+
+/** Today's USD to LBP rate, readable by every seller. */
+export const useSaleRate = () => useQuery({ queryKey: ['new-sale', 'rate'], queryFn: newSaleApi.rate, staleTime: 60_000 });
 
 export const useSaleStock = (productIds: string[]) => useQuery({
   queryKey: ['new-sale', 'stock', [...productIds].sort().join(',')], queryFn: () => newSaleApi.stock(productIds), enabled: productIds.length > 0,

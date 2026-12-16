@@ -59,7 +59,8 @@ export async function resolveSaleBox(tx: TreasuryTx, userId: string, branchId: s
   }
   if (method === 'CARD' || method === 'BANK_TRANSFER') {
     const fallback = await TreasuryService.bank(tx, branchId, currency);
-    if (!boxId || boxId === fallback.id) return fallback;
+    // `bank-default:` is the phone's name for the PC's default bank box (it cannot tell which is first).
+    if (!boxId || boxId === fallback.id || boxId.startsWith('bank-default:')) return fallback;
     if (actor.role !== 'ADMIN') throw new AuthorizationError('Only an admin may choose another bank box');
     await treasuryAdmin(tx, actor.id, 'TREASURY_CHOOSE_BANK', boxId);
     const box = await tx.cashBox.findFirst({ where: { id: boxId, branchId, currency, isActive: true } });

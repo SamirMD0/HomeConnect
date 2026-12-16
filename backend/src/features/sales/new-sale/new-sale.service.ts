@@ -71,6 +71,13 @@ export class NewSaleService {
   }
 
   /** Sellable stock of each product in every active branch (the warehouse is a branch). */
+  /** Today's USD to LBP rate for any seller (the admin rate list is admin only), or null when none is set. */
+  static async rate() {
+    const record = await prisma.exchangeRate.findFirst({ where: { fromCurrency: 'USD', toCurrency: 'LBP', effectiveFrom: { lte: new Date() } },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }], select: { rate: true, effectiveFrom: true } });
+    return record && { fromCurrency: 'USD' as const, toCurrency: 'LBP' as const, rate: record.rate.toFixed(6), effectiveFrom: record.effectiveFrom.toISOString() };
+  }
+
   static async stock(productIds: string[]) {
     const [branches, rows] = await Promise.all([
       prisma.branch.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } }),

@@ -7,6 +7,7 @@ import { runFinancialTransaction } from '../../financial/infrastructure/transact
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { newSaleSchema } from './new-sale.validator';
 import { NewSaleService } from './new-sale.service';
+import { buildSyncRecord } from '../../sync/sync-feed.service';
 
 /**
  * M10 New sale against a real database: split payments land in the right boxes,
@@ -105,6 +106,21 @@ database('M10 New sale: payments, cash boxes and stock', () => {
     expect(await balance(boxes.unkeptUsd)).toBe('0.00');
   });
 
+  it('takes the phone\'s bank-default id as the PC\'s default bank box, and refuses staff another bank', async () => {
+    const productId = await product({ [a]: 2 });
+    const banks = async () => Object.fromEntries((await db.cashBox.findMany({ where: { id: { in: [boxes.bankUsd, boxes.bankUsd2] } } })).map((box) => [box.id, Number(box.balance)]));
+    const before = await banks();
+    const order = await NewSaleService.checkout(sale({ items: [{ productId, quantity: 1, unitPrice: '10.00' }], payments: [{ method: 'CARD', currency: 'USD', amount: '10.00', boxId: `bank-default:${a}:USD` }] }), staff, {}, scope(a));
+    expect(order.paymentStatus).toBe('PAID');
+    const after = await banks();
+    const moved = Object.keys(after).filter((id) => after[id] !== before[id]);
+    expect(moved).toHaveLength(1);
+    expect(after[moved[0]!]! - before[moved[0]!]!).toBe(10);
+    const other = Object.keys(after).find((id) => id !== moved[0])!;
+    await expect(NewSaleService.checkout(sale({ items: [{ productId, quantity: 1, unitPrice: '10.00' }], payments: [{ method: 'CARD', currency: 'USD', amount: '10.00', boxId: other }] }), staff, {}, scope(a)))
+      .rejects.toThrow(/Only an admin may choose another bank box/);
+  });
+
   it('keeps staff to quick sales paid in full', async () => {
     const productId = await product({ [a]: 2 });
     await expect(NewSaleService.checkout(sale({ mode: 'INVOICE', customerId, items: [{ productId, quantity: 1, unitPrice: '10.00' }] }), staff, {}, scope(a)))
@@ -173,5 +189,23 @@ database('M10 New sale: payments, cash boxes and stock', () => {
     const cheque = await db.cheque.findUniqueOrThrow({ where: { paymentId: payment.id }, include: { walletBox: true } });
     expect(cheque).toMatchObject({ status: 'ON_HAND', direction: 'IN' });
     expect(cheque.walletBox?.kind).toBe('CHEQUE_WALLET');
+  });
+
+  it('sends a new USD to LBP rate to every phone', async () => {
+    const effectiveFrom = new Date('2019-01-0' + (1 + Math.floor(Math.random() * 8)) + 'T00:00:00Z');
+    const rate = await db.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate: '89000', effectiveFrom: new Date(effectiveFrom.getTime() + Math.floor(Math.random() * 3600) * 1000), createdById: admin.userId } });
+    try {
+      expect(await db.syncChange.count({ where: { entity: 'exchange_rate', entityId: rate.id } })).toBe(1);
+      const record = await buildSyncRecord({ entity: 'exchange_rate', entityId: rate.id, branchId: null }, scope(a));
+      expect(record).toMatchObject({ entity: 'exchange_rate', branchId: null, minRole: null, op: 'upsert',
+        data: { id: rate.id, fromCurrency: 'USD', toCurrency: 'LBP', rate: '89000.000000' } });
+    } finally {
+      await db.exchangeRate.delete({ where: { id: rate.id } });
+    }
+  });
+
+  it('gives every seller today\'s rate, the one the PC converts with', async () => {
+    const today = await db.exchangeRate.findFirstOrThrow({ where: { fromCurrency: 'USD', toCurrency: 'LBP', effectiveFrom: { lte: new Date() } }, orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }] });
+    expect(await NewSaleService.rate()).toEqual({ fromCurrency: 'USD', toCurrency: 'LBP', rate: today.rate.toFixed(6), effectiveFrom: today.effectiveFrom.toISOString() });
   });
 });

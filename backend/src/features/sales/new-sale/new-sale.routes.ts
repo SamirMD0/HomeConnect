@@ -22,6 +22,9 @@ newSaleRoutes.get('/boxes', validate(newSaleBoxesQuerySchema, 'query'), async (r
     res.json({ success: true, data: await NewSaleService.boxes(req.user!.userId, req.branchScope!, query.currency, query.method) });
   } catch (error) { next(error); }
 });
+newSaleRoutes.get('/rate', async (_req: Request, res: Response, next: NextFunction) => {
+  try { res.json({ success: true, data: await NewSaleService.rate() }); } catch (error) { next(error); }
+});
 newSaleRoutes.get('/stock', validate(newSaleStockQuerySchema, 'query'), async (req: Request, res: Response, next: NextFunction) => {
   try { res.json({ success: true, data: await NewSaleService.stock((req.query as unknown as { productIds: string[] }).productIds) }); } catch (error) { next(error); }
 });
