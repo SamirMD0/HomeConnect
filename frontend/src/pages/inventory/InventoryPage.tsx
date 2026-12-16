@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ClipboardCheck, PackagePlus, PackageSearch, PackageX, ScanLine, Search, Warehouse } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Pagination } from '../../components/ui/Pagination';
 import { ProductStockBadge } from '../../features/products/components/ProductStockBadge';
 import { useProducts } from '../../features/products/hooks/useProducts';
@@ -25,7 +25,9 @@ export const InventoryPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('ALL');
   const [page, setPage] = useState(1);
-  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  // A stock exception's "count it" link opens the product's stock here.
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(() => searchParams.get('product'));
   const pageSize = 25;
   const summary = useInventorySummary();
   const lowStock = useLowStockProducts({ search, page, pageSize });

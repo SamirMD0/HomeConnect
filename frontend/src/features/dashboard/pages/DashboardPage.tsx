@@ -1,4 +1,5 @@
 import { ChequeAlerts } from '../../treasury/ChequeAlerts';
+import { StockExceptionAlerts } from '../../inventory/components/StockExceptionAlerts';
 import { Zap } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { dashboardLabels } from '../config/dashboard-labels';
@@ -52,6 +53,7 @@ export function DashboardPage() {
       generatedAt={overview.data?.meta.generatedAt}
     >
       {user?.role === 'ADMIN' && <ChequeAlerts />}
+      {user?.role === 'ADMIN' && <StockExceptionAlerts />}
       <div className="grid gap-4 xl:grid-cols-[22rem_minmax(0,1fr)]">
         <TodayRail
           businessDate={businessDate}

@@ -34,6 +34,7 @@ vi.mock('../components/charts/SalesByDayChart', () => ({ SalesByDayChart: () => 
 vi.mock('../../inventory/components/InventoryDashboardCards', () => ({ InventoryDashboardCards: () => <section>Inventory cards section</section> }));
 
 vi.mock('../../treasury/ChequeAlerts', () => ({ ChequeAlerts: () => <section>Cheque alerts</section> }));
+vi.mock('../../inventory/components/StockExceptionAlerts', () => ({ StockExceptionAlerts: () => <section>Stock exception alerts</section> }));
 vi.mock('../components/QuickActions', () => ({ QuickActions: () => <div>Quick actions</div> }));
 vi.mock('../components/layout/TodayRail', () => ({ TODAY_KPI_KEYS: [], TodayRail: () => <aside>Today rail</aside> }));
 vi.mock('../components/layout/TodayBanner', () => ({ TodayBanner: () => <div>Today banner</div> }));

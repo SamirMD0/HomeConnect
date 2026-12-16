@@ -30,6 +30,10 @@ vi.mock('./hooks/useInventory', () => ({
   useVerifyOpeningCount: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useBatchOnboarding: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
+vi.mock('./hooks/useStockExceptions', () => ({
+  useHeldForProduct: (id: string) => ({ data: id === 'p1' ? [{ branchId: 'b1', kind: 'MISSING', quantity: 2, entries: 1 }] : [] }),
+  useStockExceptionSummary: () => ({ data: undefined }),
+}));
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'ADMIN' } }) }));
 vi.mock('../products/hooks/useProducts', () => ({
   useProducts: () => ({ data: { items: [
@@ -40,6 +44,7 @@ vi.mock('../products/hooks/useProducts', () => ({
 vi.mock('../scanner/hooks/useScannerLookup', () => ({ useScannerLookup: () => ({ submit: vi.fn(), clear: vi.fn(), result: null, isLooking: false, isError: false }) }));
 vi.mock('../scanner/hooks/useScannerEvents', () => ({ useScannerEvents: vi.fn() }));
 vi.mock('./components/InventoryProductDrawer', () => ({ InventoryProductDrawer: () => null }));
+vi.mock('./components/ReportStockExceptionDialog', () => ({ ReportStockExceptionDialog: () => null }));
 
 const movement = {
   id: 'm1', productId: 'p1', movementType: 'MANUAL_ADD' as const, quantityChange: 2, quantityBefore: 1, quantityAfter: 3,
@@ -78,25 +83,29 @@ describe('inventory frontend', () => {
   });
 
   it('renders the product inventory panel, history, and all five action choices', () => {
-    const html = renderToStaticMarkup(<ProductInventoryPanel productId="p1" />);
+    const html = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="p1" /></MemoryRouter>);
     for (const label of ['Add / إضافة', 'Remove / إزالة', 'Count / جرد', 'Damage/loss / تلف أو فقدان', 'Return / إعادة']) expect(html).toContain(label);
     expect(html).toContain('Movement history / سجل الحركات');
     expect(html).toContain('1 → 3');
+    expect(html).toContain('Report missing / تسجيل ناقص');
+    expect(html).toContain('Not sellable / غير صالح للبيع');
+    expect(html).toContain('Missing – to check / ناقص: 2');
+    expect(html).toContain('/inventory/stock-exceptions?tab=MISSING&amp;product=p1');
   });
 
   it('shows the opening-count action in the pending warning and unlocks actions after onboarding', () => {
-    const pending = renderToStaticMarkup(<ProductInventoryPanel productId="pending" />);
+    const pending = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="pending" /></MemoryRouter>);
     expect(pending).toContain('This branch needs a verified count');
     expect(pending).toContain('Verify Opening Count / تأكيد الجرد الافتتاحي');
     expect(pending).toContain('disabled=""');
 
-    const onboarded = renderToStaticMarkup(<ProductInventoryPanel productId="p1" />);
+    const onboarded = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="p1" /></MemoryRouter>);
     expect(onboarded).not.toContain('This branch needs a verified count');
     expect(onboarded).not.toContain('disabled=""');
   });
 
   it('shows NOT_IN_INVENTORY as neutral instead of pending and still lets admins start onboarding', () => {
-    const html = renderToStaticMarkup(<ProductInventoryPanel productId="not-in" />);
+    const html = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="not-in" /></MemoryRouter>);
     expect(html).toContain('This product is not in inventory');
     expect(html).not.toContain('needs a verified opening count');
     expect(html).toContain('Verify Opening Count / تأكيد الجرد الافتتاحي');
