@@ -46,19 +46,22 @@ const branchQuantity = async (externalCode: string) => {
     await prisma.branch.updateMany({ where: { id: branchId }, data: { isActive: false } });
   });
 
-  it('previews the organized file, imports rows without cost, and fixes a negative quantity', async () => {
+  it('previews the organized file, imports rows without cost, and turns a negative quantity into Missing (M9)', async () => {
     const preview = await draft(file([2, 3, -1]));
     expect(preview.layout).toBe('ORGANIZED');
-    expect(preview.counts).toMatchObject({ total: 3, invalid: 1, costMissing: 3, needsReview: 1 });
-    const invalid = preview.rows.find((row) => row.status === 'INVALID')!;
-    expect(invalid).toMatchObject({ externalCode: code('HRF'), quantityFixable: true, fileQuantity: '-1' });
+    expect(preview.counts).toMatchObject({ total: 3, invalid: 0, costMissing: 3, needsReview: 1, missing: 1, missingUnits: 1 });
+    const short = preview.rows.find((row) => row.externalCode === code('HRF'))!;
+    expect(short).toMatchObject({ quantity: 0, missingQuantity: 1, quantityFixable: false });
+    expect(short.status).not.toBe('INVALID');
 
-    await expect(ProductImportService.commit(preview.id, { decisions: suggested(preview) }, user, context)).rejects.toMatchObject({ code: 'PRODUCT_IMPORT_UNRESOLVED' });
-    const result = await ProductImportService.commit(preview.id, { decisions: [...suggested(preview), { rowNumber: invalid.rowNumber, action: 'CREATE', quantity: 4 }] }, user, context);
-    expect(result).toMatchObject({ summary: { created: 3, openingCounts: 3, costMissing: 3 } });
+    const result = await ProductImportService.commit(preview.id, { decisions: suggested(preview) }, user, context);
+    expect(result).toMatchObject({ summary: { created: 3, openingCounts: 3, costMissing: 3, missingEntries: 1, missingUnits: 1 } });
 
     expect(await branchQuantity(code('MZBL2C'))).toBe(2);
-    expect(await branchQuantity(code('HRF'))).toBe(4);
+    expect(await branchQuantity(code('HRF'))).toBe(0);
+    const fridge = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode: code('HRF') } });
+    const missing = await prisma.stockException.findMany({ where: { productId: fridge.productId } });
+    expect(missing).toEqual([expect.objectContaining({ kind: 'MISSING', status: 'OPEN', branchId, quantity: 1, heldQuantity: 0, source: 'IMPORT', importId: preview.id })]);
     const blender = await prisma.product.findFirstOrThrow({ where: { model: code('MZBL2C') } });
     expect(blender).toMatchObject({ brand: 'Marzotti', costPrice: null, costBasis: 'MISSING', specificationNotes: '350W; Black' });
     expect(blender.specifications).toEqual([{ label: 'Power', value: '350 W' }, { label: 'Capacity', value: '1.8 L' }, { label: 'Color', value: 'Black' }]);
@@ -70,12 +73,14 @@ const branchQuantity = async (externalCode: string) => {
     expect(again.previousCommittedImport).not.toBeNull();
     expect(again.rows.map((row) => row.matchBucket)).toEqual(['SAME', 'SAME', 'SAME']);
     expect(again.rows.map((row) => row.suggestedDecision?.action)).toEqual(['MERGE', 'MERGE', 'MERGE']);
-    const invalid = again.rows.find((row) => row.status === 'INVALID')!;
-    const result = await ProductImportService.commit(again.id, { decisions: [...suggested(again).filter((item) => item.rowNumber !== invalid.rowNumber), { ...invalid.suggestedDecision!, rowNumber: invalid.rowNumber, quantity: 4 }] }, user, context);
-    expect(result).toMatchObject({ summary: { created: 0, merged: 3, openingCounts: 0 } });
+    const result = await ProductImportService.commit(again.id, { decisions: suggested(again) }, user, context);
+    expect(result).toMatchObject({ summary: { created: 0, merged: 3, openingCounts: 0, missingEntries: 0 } });
     expect(await productsOf()).toEqual(before);
     expect(await branchQuantity(code('MZBL2C'))).toBe(2);
-    expect(await branchQuantity(code('HRF'))).toBe(4);
+    expect(await branchQuantity(code('HRF'))).toBe(0);
+    // Keeping the stock keeps the one Missing entry: no second one.
+    const fridge = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode: code('HRF') } });
+    expect(await prisma.stockException.count({ where: { productId: fridge.productId } })).toBe(1);
   }, 60_000);
 
   it('a changed file with the same codes merges instead of duplicating', async () => {

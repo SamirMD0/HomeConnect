@@ -325,7 +325,9 @@ export class ProductImportService {
           requestId: context.requestId,
           ipAddress: context.ipAddress,
         }, tx);
-        await recordMissing(targetId);
+        // Only a row that sets the stock records its shortage: a merge that keeps the
+        // current stock (importing the same file again) adds no second Missing entry.
+        if (inventoryAction === 'OPENING' || inventoryAction === 'RECONCILE') await recordMissing(targetId);
         summary.merged += 1;
         items.push({ rowNumber: row.rowNumber, action, productId: targetId });
       }
