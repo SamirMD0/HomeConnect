@@ -81,6 +81,14 @@ describe('existing screen APIs backed by phone SQLite', () => {
     expect(receivables.summary).toBeNull();
     expect(receivables.items[0]).toMatchObject({ outstanding: money, overdueAmount: '99.01', tier: 'LATE' });
   });
+  it('finds customers by Arabic name whatever the hamza, teh marbuta or tashkeel, and by phone digits (M10)', async () => {
+    await applyRecords(db, 'records', [{ entity: 'customer', id: 'arabic', branchId: 'a', op: 'upsert', rev: '1',
+      data: { id: 'arabic', branchId: 'a', name: 'أحمد فاطمة', phone: '03 456 789', isActive: true } }]);
+    for (const search of ['احمد', 'إحمد', 'فاطمه', 'أَحْمَد', '03456789', '456 789'])
+      expect((await listCustomers(client, search)).items.map((item) => item.id)).toEqual(['arabic']);
+    expect((await listCustomers(client, 'Mira')).items.map((item) => item.id)).toEqual(['customer']);
+    expect((await listCustomers(client, 'Other branch')).items).toEqual([]);
+  });
   it('enforces branch visibility for details even when their JSON ID matches', async () => {
     await expect(getCustomer(client, 'secret')).rejects.toThrow('not in your phone data');
     await expect(source.read('https://relay.example/api/v1/customers', { headers: { 'X-Branch-Scope': 'b' } })).rejects.toThrow('not paired');

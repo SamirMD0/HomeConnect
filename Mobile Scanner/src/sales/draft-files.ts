@@ -11,20 +11,23 @@ import type {
 import type { QueryScope } from '../query/keys';
 import { initialOrder, initialPayment } from './payloads';
 import {openLocalDb} from '../offline/expo-db';
+import { localDate } from '../lookup/filters';
+import { emptySale, type PhoneSale, type PhoneSalePayload } from './new-sale-phone';
 export type OrderStore = DraftStore<OrderForm, OrderPayload, SalesResult>;
 export type PaymentStore = DraftStore<PaymentForm, PaymentPayload, SalesResult>;
-const stores = new Map<string, Promise<OrderStore | PaymentStore>>();
+export type SaleStore = DraftStore<PhoneSale, PhoneSalePayload, SalesResult>;
+const stores = new Map<string, Promise<OrderStore | PaymentStore | SaleStore>>();
 const cloudStores = new Set<string>();
 export function draftScope(scope: QueryScope, kind: string) {
   return JSON.stringify([scope.server, scope.userId, scope.branchId, kind]);
 }
 export async function openDraft(
   scope: QueryScope,
-  kind: 'order' | 'payment',
+  kind: 'order' | 'payment' | 'sale',
   customerId = '',
   cloud = false
-): Promise<OrderStore | PaymentStore> {
-  const identity = draftScope(scope, kind === 'order' ? kind : `${kind}:${customerId}`);
+): Promise<OrderStore | PaymentStore | SaleStore> {
+  const identity = draftScope(scope, kind === 'payment' ? `${kind}:${customerId}` : kind);
   const existing = stores.get(identity);
   if (existing) return existing;
   const opening = (async () => {
@@ -46,6 +49,13 @@ export async function openDraft(
       write: (slot: 0 | 1, value: string) =>
         FileSystem.writeAsStringAsync(`${directory}${digest}.${slot}.json`, value),
     };
+    if (kind === 'sale')
+      return DraftStore.open<PhoneSale, PhoneSalePayload, SalesResult>(
+        storage,
+        identity,
+        () => ({ ...emptySale(localDate()), customerName: '' }),
+        Crypto.randomUUID
+      );
     return kind === 'order'
       ? DraftStore.open<OrderForm, OrderPayload, SalesResult>(
           storage,

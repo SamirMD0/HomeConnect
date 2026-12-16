@@ -5,6 +5,7 @@ import {copyEncryptedPhoto,readEncryptedPhoto,removeEncryptedPhoto} from './encr
 export type ActionType =
   | 'report.request'
   | 'sales_order.create'
+  | 'sales_order.new_sale'
   | 'customer_payment.create'
   | 'supplier_payment.create'
   | 'supplier_bill.upload'
@@ -162,7 +163,7 @@ export async function saveAction(
     const photo = input.photo ? options.files?await files.copy(input.photo.uri,id,input.photo.mime):await copyEncryptedPhoto(tx,input.photo.uri,id) : null;
     const now = (options.now ?? (() => new Date()))().toISOString();
     const payload = { ...input.payload };
-    if (input.type === 'sales_order.create' || input.type === 'customer_payment.create')
+    if (input.type === 'sales_order.create' || input.type === 'sales_order.new_sale' || input.type === 'customer_payment.create')
       payload.idempotencyKey = id;
     await tx.exec(
       `INSERT INTO outbox(id,owner,submission_key,type,branch_id,payload,photo_path,photo_mime,photo_size,local_status,created_at,updated_at,summary)
