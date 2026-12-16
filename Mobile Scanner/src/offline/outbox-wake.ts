@@ -17,6 +17,13 @@ export const FRESH_RESULT_CHECK_MS = 15_000;
 export const RECENT_RESULT_CHECK_MS = 60_000;
 const FRESH_FOR_MS = 2 * 60_000;
 const RECENT_FOR_MS = 10 * 60_000;
+/**
+ * The PC answers an action first and pushes the changed records (the payment,
+ * the balance, the bell) a moment later. One extra sync this long after an
+ * answer arrives picks them up: at most one per answer burst, never a loop.
+ */
+export const FOLLOW_UP_MS = 20_000;
+const FOLLOW_UP_WITHIN_MS = 2 * 60_000;
 
 /** Not on the relay yet: the phone must send these. */
 const NOT_SENT = new Set(['queued', 'awaiting_photo']);
@@ -30,7 +37,7 @@ export interface WakeState {
   lastResultCheckAt: number;
 }
 
-export type WakeReason = 'send' | 'results' | null;
+export type WakeReason = 'send' | 'results' | 'records' | null;
 
 /**
  * Decide whether the foreground outbox loop should sync now.
@@ -45,7 +52,19 @@ export function outboxWakeReason(rows: OutboxRow[], now: number, state: WakeStat
   if (sendDue && now - state.lastSendWakeAt >= SEND_RETRY_MIN_MS) return 'send';
   const waiting = live.filter((row) => WAITING_FOR_PC.has(row.local_status));
   if (waiting.length && now - state.lastResultCheckAt >= resultCheckEvery(waiting, now)) return 'results';
+  if (followUpDue(live, now, state.lastResultCheckAt)) return 'records';
   return null;
+}
+
+/** An answer came in recently and no sync has run since it settled. */
+function followUpDue(rows: OutboxRow[], now: number, lastCheck: number) {
+  const answered = rows
+    .filter((row) => row.local_status === 'applied' || row.local_status === 'refused')
+    .map((row) => Date.parse(row.updated_at ?? '') || 0)
+    .filter((at) => now - at < FOLLOW_UP_WITHIN_MS);
+  if (!answered.length) return false;
+  const due = Math.max(...answered) + FOLLOW_UP_MS;
+  return now >= due && lastCheck < due;
 }
 
 /** Newest wait first: an action sent seconds ago is checked far more often. */
