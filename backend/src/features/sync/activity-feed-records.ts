@@ -16,19 +16,22 @@ export const ACTIVITY_SOURCE_ENTITIES = new Set(['customer', 'supplier', 'servic
  * payments and debts, supplier payments and debts. Read with staff rules, so
  * admin-only rows (products, pricing presets, the legacy log) never appear, and
  * no row carries a cost field. One record per branch (its id is the branch id),
- * so every role's phone in that branch reads the same list.
+ * so every role's phone in that branch reads the same list. The record only
+ * depends on its rows (updatedAt is the newest row's time, never "now"), so an
+ * unchanged feed reads the same and the relay does not store it again.
  */
-export async function loadActivityFeed(branchId: string, now = new Date()) {
+export async function loadActivityFeed(branchId: string) {
   const branch = await prisma.branch.findUnique({ where: { id: branchId }, select: { id: true, isActive: true } });
   if (!branch?.isActive) return null;
   const { items } = await DashboardActivityService.get(ACTIVITY_FEED_ITEMS + 10, 'EMPLOYEE', { mode: 'single', branchIds: [branchId] });
-  return {
-    branchId,
-    updatedAt: now.toISOString(),
-    items: items.filter((item) => item.kind !== 'other').slice(0, ACTIVITY_FEED_ITEMS).map((item) => ({
-      id: item.id, kind: item.kind, action: item.action, entityId: item.entityId, title: item.title,
-      amount: item.amount ?? null, currency: item.currency ?? null, actor: item.actor, occurredAt: item.occurredAt, route: item.route,
-    })),
-  };
+  const rows = items.filter((item) => item.kind !== 'other').slice(0, ACTIVITY_FEED_ITEMS).map((item) => ({
+    id: item.id, kind: item.kind, action: item.action, entityId: item.entityId, title: item.title,
+    amount: item.amount ?? null, currency: item.currency ?? null, actor: item.actor, occurredAt: item.occurredAt, route: item.route,
+  }));
+  const newest = rows.reduce<string | null>((max, row) => {
+    const at = new Date(row.occurredAt).toISOString();
+    return !max || at > max ? at : max;
+  }, null);
+  return { branchId, updatedAt: newest, items: rows };
 }
 export type ActivityFeedSyncData = NonNullable<Awaited<ReturnType<typeof loadActivityFeed>>>;
