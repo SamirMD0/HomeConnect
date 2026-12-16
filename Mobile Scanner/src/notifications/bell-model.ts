@@ -130,8 +130,13 @@ export function phoneHref(route: string | null, kind?: string, entityType?: stri
   if (kind === 'HANDOVER_WAITING') return '/(tabs)/home/handovers-waiting';
   if (kind === 'HANDOVER_CONFIRMED' || kind === 'HANDOVER_REJECTED') return '/(tabs)/home/my-cash';
   if ((kind === 'RETURN_APPROVED' || kind === 'RETURN_REJECTED') && entityId) return `/(tabs)/home/return/${entityId}?kind=request`;
+  if (entityType === 'stock_exception' && entityId) return `/(tabs)/stock/exception/${entityId}`;
   if (!route) return null;
   const path = route.split('?')[0]!;
+  if (path === '/inventory/stock-exceptions') {
+    const entry = /[?&]entry=([^&]+)/.exec(route)?.[1];
+    return entry ? `/(tabs)/stock/exception/${entry}` : '/(tabs)/stock/exceptions';
+  }
   const match = (pattern: RegExp) => pattern.exec(path)?.[1];
   const customer = match(/^\/customers\/([^/]+)$/);
   if (customer) return `/(tabs)/sell/customer/${customer}`;
