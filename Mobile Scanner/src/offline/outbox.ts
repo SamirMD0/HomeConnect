@@ -96,7 +96,7 @@ export function actionMessage(row: OutboxRow) {
   if (row.local_status === 'applied') {
     // A return the PC kept for an admin is not "done": say so, with the PC's reasons.
     const answer = row.type === 'sales_return.create' ? returnAnswer(row.result) : null;
-    return answer ? returnAnswerText(answer) : 'Done';
+    return answer ? returnAnswerText(answer) : 'Received on PC';
   }
   if (row.local_status === 'failed') return row.last_error ?? FAILED_MESSAGE;
   if (row.local_status === 'refused') {
@@ -107,11 +107,11 @@ export function actionMessage(row: OutboxRow) {
     }
   }
   return {
-    queued: 'Saved. Waiting for the shop PC',
-    sent: 'Sent. Waiting for the shop PC',
-    awaiting_photo: 'Waiting to send the photo',
-    pending: 'Waiting for the shop PC',
-    claimed: 'The shop PC is checking this',
+    queued: 'Saved. Sends as soon as the phone is online',
+    sent: 'Sent',
+    awaiting_photo: 'Sent. Sending the photo',
+    pending: 'Sent',
+    claimed: 'Sent. The shop PC is checking it',
   }[row.local_status];
 }
 export async function listOutbox(db: LocalDb, owner?: string) {

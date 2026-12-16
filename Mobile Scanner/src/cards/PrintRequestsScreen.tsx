@@ -47,7 +47,7 @@ function Requests() {
           <RowGroup>{jobs.map((job) => <JobRow key={job.id} job={job} />)}</RowGroup>
         ) : (
           <View className="py-6">
-            <Text className="text-center text-sm text-muted-foreground">{cards.data ? 'No print requests yet' : 'Waiting for the shop PC'}</Text>
+            <Text className="text-center text-sm text-muted-foreground">{cards.data ? 'No print requests yet' : 'Not synced yet'}</Text>
           </View>
         )}
         <Text className="text-xs text-muted-foreground">Requests stay here for 30 days after the shop prints or dismisses them.</Text>

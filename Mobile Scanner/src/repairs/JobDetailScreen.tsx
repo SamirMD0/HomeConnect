@@ -41,7 +41,7 @@ function Detail() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
   const repairs = useRepairs();
   const job = repairs.data?.find((row) => row.id === id);
-  if (!repairs.data) return <Text className="p-4 text-sm text-muted-foreground">Waiting for the shop PC</Text>;
+  if (!repairs.data) return <Text className="p-4 text-sm text-muted-foreground">Not synced yet</Text>;
   if (!job) return <EmptyState title="Repair" message="This job is not on this phone." />;
   return <Job job={job} role={repairs.role} />;
 }

@@ -56,7 +56,7 @@ export function OutboxStatus({ id }: { id: string }) {
               ? 'warning'
               : 'info'
         }
-        message={row ? actionMessage(row) : 'Saved. Open Waiting for this action’s status.'}
+        message={row ? actionMessage(row) : 'Sent'}
       />
       {row?.type === 'customer_payment.create' && !result.receipt && row.local_status !== 'refused' && row.local_status !== 'failed' && (
         <StatusBanner
@@ -86,7 +86,7 @@ export function OutboxStatus({ id }: { id: string }) {
         />
       )}
       <AppButton
-        label="Open Waiting list"
+        label="See sent items"
         variant="secondary"
         onPress={() => router.push('/(tabs)/suppliers/pending-bills')}
       />

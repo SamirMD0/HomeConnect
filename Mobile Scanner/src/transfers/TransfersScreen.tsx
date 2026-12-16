@@ -51,7 +51,7 @@ function Transfers() {
             </RowGroup>
           ) : (
             <View className="py-6">
-              <Text className="text-center text-sm text-muted-foreground">{query.data ? 'No transfers here' : 'Waiting for the shop PC'}</Text>
+              <Text className="text-center text-sm text-muted-foreground">{query.data ? 'No transfers here' : 'Not synced yet'}</Text>
             </View>
           )}
         </ScrollView>

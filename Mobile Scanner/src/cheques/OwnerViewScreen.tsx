@@ -45,7 +45,7 @@ function Owner() {
         contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}
         refreshControl={<RefreshControl refreshing={false} tintColor={colors.primary} onRefresh={() => void refreshFromUser()} />}
       >
-        {!data ? <Text className="text-sm text-muted-foreground">Waiting for the shop PC</Text> : null}
+        {!data ? <Text className="text-sm text-muted-foreground">Not synced yet</Text> : null}
 
         <View className="gap-2">
           <SectionHeader title="Today" />
@@ -118,7 +118,7 @@ export function OwnerTile() {
           testID="home-owner"
           icon={Briefcase}
           name="Owner view"
-          meta={summary ? `${overdue} overdue · ${week} due this week` : 'Waiting for the shop PC'}
+          meta={summary ? `${overdue} overdue · ${week} due this week` : 'Not synced yet'}
           pill={overdue ? { label: 'Overdue', tone: 'danger' } : undefined}
           onPress={() => router.push('/(tabs)/home/owner')}
         />

@@ -41,7 +41,7 @@ const money = (value: string | null, currency: string | null) => (value ? format
 export function cardSummary(status: CardStatusRecord | null | undefined): {
   known: boolean; label: string; tone: KitTone; needsNewCard: boolean; canPrintCard: boolean; rows: [string, string | null][];
 } {
-  if (!status) return { known: false, label: 'Waiting for the shop PC', tone: 'neutral', needsNewCard: false, canPrintCard: true, rows: [] };
+  if (!status) return { known: false, label: 'Not synced yet', tone: 'neutral', needsNewCard: false, canPrintCard: true, rows: [] };
   const rows: [string, string | null][] = [
     ['Price on the card', money(status.currentPrice, status.currentCurrency)],
     ['Template', status.templateName],

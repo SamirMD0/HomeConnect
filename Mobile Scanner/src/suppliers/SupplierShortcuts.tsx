@@ -30,7 +30,7 @@ export function SupplierShortcuts() {
         />
       )}
       <ListRow
-        title={session.mode === 'cloud' ? 'Waiting for the shop PC' : 'Pending uploads'}
+        title={session.mode === 'cloud' ? 'Sent to the PC' : 'Pending uploads'}
         icon="cloud-upload-outline"
         onPress={() => router.push('/(tabs)/suppliers/pending-bills')}
       />

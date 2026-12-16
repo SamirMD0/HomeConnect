@@ -38,6 +38,8 @@ export function buildAttention(input: {
   unsentBills?: number;
   /** Phone actions the PC has not applied yet (cloud mode). */
   waiting?: number;
+  /** Of those, the ones the PC refused or could not apply. */
+  failed?: number;
   /** Cloud copy: the Stock list cannot filter by status there, so open the report. */
   cloud?: boolean;
 }): AttentionItem[] {
@@ -69,7 +71,7 @@ export function buildAttention(input: {
       items.push({ key: 'stock', tone: 'warning', title: 'Low stock', href: stockLink, state: 'loading' });
     else if (lowStock.data?.cloudMissing)
       // Cloud mode before the PC has sent its first stock snapshot: say so.
-      items.push({ key: 'stock', tone: 'warning', title: 'Low stock', meta: 'Waiting for the PC', href: stockLink });
+      items.push({ key: 'stock', tone: 'warning', title: 'Low stock', meta: 'Not synced yet', href: stockLink });
     else if (count > 0 || out > 0)
       items.push({
         key: 'stock',
@@ -93,8 +95,8 @@ export function buildAttention(input: {
     items.push({
       key: 'waiting',
       tone: 'brand',
-      title: 'Waiting for the PC',
-      meta: plural(input.waiting, 'action'),
+      title: 'Sent to the PC',
+      meta: input.failed ? `${input.failed} failed – tap to see why` : plural(input.waiting, 'action'),
       value: String(input.waiting),
       href: billsHref,
     });

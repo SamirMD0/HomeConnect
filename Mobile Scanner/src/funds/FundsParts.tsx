@@ -22,7 +22,7 @@ export function CloudOnly({ children }: { children: ReactNode }) {
 
 /** "As of" for a PC figure: when the shop PC read it. */
 export function AsOf({ at }: { at?: string | null }) {
-  return <Text className="text-xs text-muted-foreground">{at ? `As of ${formatDateTime(at)}` : 'Waiting for the shop PC'}</Text>;
+  return <Text className="text-xs text-muted-foreground">{at ? `As of ${formatDateTime(at)}` : 'Not synced yet'}</Text>;
 }
 
 export function ChoiceChips<T extends string>({ label, options, value, onChange }: {

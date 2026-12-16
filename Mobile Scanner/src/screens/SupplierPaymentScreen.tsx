@@ -347,7 +347,7 @@ export function SupplierPaymentScreen({
               <Check size={32} color={colors['emerald-600']} />
             </View>
           ) : null}
-          <Text className="text-center font-sans-bold text-xl">{cloudId ? 'Saved. Waiting for the shop PC' : 'Payment recorded'}</Text>
+          <Text className="text-center font-sans-bold text-xl">{cloudId ? 'Sent' : 'Payment recorded'}</Text>
           {supplier ? (
             <Text className="text-center text-sm text-muted-foreground" style={{ writingDirection: 'auto' }}>
               {`${formatMoney(String(numericAmount), currency)} · ${supplier.name}`}

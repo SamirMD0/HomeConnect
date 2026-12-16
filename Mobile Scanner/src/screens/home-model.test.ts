@@ -51,9 +51,9 @@ describe('buildAttention', () => {
     expect(low).toEqual(expect.objectContaining({ tone: 'warning', meta: '5 to reorder' }));
   });
 
-  it('shows "Waiting for the PC" when the cloud has no stock snapshot yet', () => {
+  it('shows "Not synced yet" when the cloud has no stock snapshot yet', () => {
     expect(buildAttention({ hidden: false, lowStock: { data: { cloudMissing: true } } })).toEqual([
-      expect.objectContaining({ key: 'stock', meta: 'Waiting for the PC', href: stockHref }),
+      expect.objectContaining({ key: 'stock', meta: 'Not synced yet', href: stockHref }),
     ]);
     expect(buildAttention({ hidden: false, lowStock: { data: { count: 0, outOfStock: 0, cloudMissing: false } } })).toEqual([]);
   });
@@ -64,6 +64,11 @@ describe('buildAttention', () => {
       ['bills', '3', billsHref],
       ['waiting', '2', billsHref],
     ]);
+    expect(items[1]).toMatchObject({ title: 'Sent to the PC', meta: '2 actions' });
+  });
+  it('points at failed actions on the Sent row', () => {
+    const [item] = buildAttention({ hidden: false, waiting: 3, failed: 1 });
+    expect(item).toMatchObject({ key: 'waiting', meta: '1 failed – tap to see why' });
   });
 });
 

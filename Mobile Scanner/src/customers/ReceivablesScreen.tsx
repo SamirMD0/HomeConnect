@@ -78,7 +78,7 @@ export function ReceivablesScreen() {
           }))}
         />
       ) : session.mode === 'cloud' && !receivables.isPending ? (
-        <Text className="text-sm text-muted-foreground">Waiting for the PC</Text>
+        <Text className="text-sm text-muted-foreground">Not synced yet</Text>
       ) : null}
       {first?.tierCounts ? (
         <View className="gap-2">

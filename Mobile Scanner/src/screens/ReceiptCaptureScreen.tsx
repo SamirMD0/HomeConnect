@@ -153,7 +153,7 @@ export function ReceiptCaptureScreen({ connection, token, onDone, onSessionInval
           setCloudIds((ids) => [...ids, entry.id]);
           setPages((items) => items.filter((page) => page !== uri));
         }
-        setMessage('Saved. Waiting for the shop PC');
+        setMessage('Sent');
         setStep('done');
         return;
       }

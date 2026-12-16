@@ -31,7 +31,7 @@ function Detail() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
   const query = useTransfers();
   const transfer = query.data?.transfers.find((row) => row.id === id);
-  if (!query.data) return <Text className="p-4 text-sm text-muted-foreground">Waiting for the shop PC</Text>;
+  if (!query.data) return <Text className="p-4 text-sm text-muted-foreground">Not synced yet</Text>;
   if (!transfer) return <EmptyState title="Transfer" message="This transfer is not on this phone." />;
   return <Transfer transfer={transfer} branchId={query.branchId} role={query.role} />;
 }

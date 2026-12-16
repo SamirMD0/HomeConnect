@@ -44,7 +44,7 @@ export function RepairsTile() {
         testID="home-repairs"
         icon={Wrench}
         name="Repairs"
-        meta={repairs.data ? [`${open} open`, counts.ready ? `${counts.ready} ready for pickup` : null].filter(Boolean).join(' · ') : 'Waiting for the shop PC'}
+        meta={repairs.data ? [`${open} open`, counts.ready ? `${counts.ready} ready for pickup` : null].filter(Boolean).join(' · ') : 'Not synced yet'}
         onPress={() => router.push('/(tabs)/home/repairs')}
       />
     </RowGroup>

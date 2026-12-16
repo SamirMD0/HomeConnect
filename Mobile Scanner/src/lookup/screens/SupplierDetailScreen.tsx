@@ -24,6 +24,7 @@ import { monthsBack } from '../../customers/customer-model';
 import { balanceView, paidProgress, tabFromParam, type SupplierTab } from '../../suppliers/supplier-model';
 import { SupplierBills, SupplierPurchases, SupplierStatementTab } from '../../suppliers/SupplierTabs';
 import { openContact } from './CustomersScreen';
+import { SentRows } from '../../offline/SentRows';
 import { useStatementExport } from './StatementScreen';
 
 /**
@@ -147,6 +148,8 @@ export function SupplierDetailScreen() {
         </MoneyHero>
 
         <ActionRow actions={actions} />
+
+        <SentRows type="supplier_payment.create" match={(payload) => payload.supplierId === id} />
         {exporter.exportError ? <InlineError message={exporter.exportError} /> : null}
 
         <Tabs<SupplierTab>

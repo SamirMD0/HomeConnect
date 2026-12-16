@@ -32,7 +32,7 @@ export function ReturnsTile() {
   return (
     <RowGroup>
       <EntityRow testID="home-returns" icon={RotateCcw} name="Returns"
-        meta={data ? (waiting ? `${waiting} waiting for an admin` : 'Nothing waiting') : 'Waiting for the shop PC'}
+        meta={data ? (waiting ? `${waiting} waiting for an admin` : 'Nothing waiting') : 'Not synced yet'}
         onPress={() => router.push('/(tabs)/home/returns')} />
     </RowGroup>
   );

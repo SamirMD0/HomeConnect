@@ -39,7 +39,7 @@ function Inbox() {
   const [windowReason, setWindowReason] = useState('');
   const [error, setError] = useState('');
   const keys = useRef(new Map<string, string>());
-  if (!query.data) return <Text className="p-4 text-sm text-muted-foreground">Waiting for the shop PC</Text>;
+  if (!query.data) return <Text className="p-4 text-sm text-muted-foreground">Not synced yet</Text>;
   if (!query.data.approver) return <EmptyState title="Approvals" message="Only admins can decide these." />;
   const { inbox, handovers, approvals } = query.data;
   const shortages = approvals?.response.shortages ?? [];

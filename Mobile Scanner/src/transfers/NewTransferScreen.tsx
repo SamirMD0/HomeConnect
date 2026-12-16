@@ -107,7 +107,7 @@ function NewTransfer() {
           {destinations.length ? (
             <ChoiceChips label="To" options={destinations.map((branch) => ({ value: branch.id, label: branch.name }))} value={toBranchId} onChange={setTo} />
           ) : (
-            <Text className="text-sm text-muted-foreground">{query.data ? 'No other branch' : 'Waiting for the shop PC'}</Text>
+            <Text className="text-sm text-muted-foreground">{query.data ? 'No other branch' : 'Not synced yet'}</Text>
           )}
           {lines.length ? (
             <View className="overflow-hidden rounded-2xl border border-border bg-card">

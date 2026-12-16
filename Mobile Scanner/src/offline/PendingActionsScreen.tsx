@@ -36,7 +36,7 @@ export function PendingActionsScreen({ archivesOnly = false }: { archivesOnly?: 
       contentContainerStyle={{ padding: 16, gap: 16 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
     >
-      <PageTitle title="Waiting for the shop PC" />
+      <PageTitle title="Sent to the shop PC" />
       {(error || rows.error) && (
         <StatusBanner
           tone="warning"
@@ -44,7 +44,7 @@ export function PendingActionsScreen({ archivesOnly = false }: { archivesOnly?: 
         />
       )}
       {rows.isPending && <Text>Loading saved actions…</Text>}
-      {rows.data?.length === 0 && <Text>Nothing waiting.</Text>}
+      {rows.data?.length === 0 && <Text>Nothing sent lately.</Text>}
       {rows.data?.map((row) => (
         <View
           key={row.id}
