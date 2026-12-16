@@ -6,6 +6,7 @@ import { chequeSnapshotWhere, voucherCutoff } from '../treasury-records';
 import { serviceJobSnapshotWhere } from '../service-job-records';
 import { stockTransferSnapshotWhere } from '../stock-transfer-records';
 import { printJobSnapshotWhere } from '../print-job-records';
+import { stockExceptionSnapshotWhere } from '../stock-exception-records';
 import { returnRequestSnapshotWhere, salesReturnSnapshotWhere } from '../sales-return-records';
 import { isUserScopedEntity } from '../../../../../shared/user-scoped-records';
 import { notificationCutoff } from '../../notifications/notifications.service';
@@ -15,7 +16,9 @@ export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bi
   'transfer_branch', 'stock_transfer_out', 'stock_transfer_in',
   'sales_return', 'sales_return_request', 'sales_return_request_all', 'print_job',
   // M8, last so a snapshot already in progress keeps its place.
-  'notification', 'activity_feed'] as const;
+  'notification', 'activity_feed',
+  // M9, after M8 for the same reason.
+  'stock_exception'] as const;
 /** User-scoped records (vouchers, a user's own return requests) go only to a relay that keeps them to their user. */
 export const snapshotEntitiesFor = (userRecords: boolean) =>
   snapshotEntities.filter(entity => userRecords || !isUserScopedEntity(entity));
@@ -69,6 +72,7 @@ export async function sourcePage(entity: string, after: string, cutoff: string, 
     case 'print_job': rows = await prisma.printJob.findMany({ ...base, where: { ...base.where, ...printJobSnapshotWhere() }, select: { id: true, branchId: true } }); break;
     case 'notification': rows = await prisma.userNotification.findMany({ ...base, where: { ...base.where, createdAt: { gte: notificationCutoff() } }, select: { id: true } }); break;
     case 'activity_feed': rows = (await prisma.branch.findMany({ ...base, where: { ...base.where, isActive: true }, select: { id: true } })).map(row => ({ id: row.id, branchId: row.id })); break;
+    case 'stock_exception': rows = await prisma.stockException.findMany({ ...base, where: { ...base.where, ...stockExceptionSnapshotWhere() }, select: selected }); break;
     default: throw new Error('Unsupported snapshot entity');
   }
   const records = [];

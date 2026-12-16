@@ -96,10 +96,17 @@ describe('organized product CSV layout', () => {
     expect(arabic).toMatchObject({ externalCode: 'نبريش', description: 'نربيش غسالة - نبريش', brand: null, issues: [] });
   });
 
-  it('never needs a cost, and keeps a negative quantity as a fixable issue', () => {
+  it('never needs a cost, and reads a negative quantity as a Missing shortage (M9)', () => {
     const rows = parseProductInventoryCsv(`${header}\n${lines.join('\n')}`);
     expect(rows.every((row) => row.costUsd === null)).toBe(true);
-    expect(rows[3]).toMatchObject({ quantity: 0, fileQuantity: '-1', issues: ['Quantity must be a whole number between 0 and 100,000'] });
+    expect(rows[3]).toMatchObject({ quantity: 0, missingQuantity: 1, issues: [] });
+    expect(rows[3]).not.toHaveProperty('fileQuantity');
+  });
+
+  it('still refuses a quantity that is not a whole number', () => {
+    const bad = lines[3]!.replace(',-1,', ',-1.5,');
+    expect(bad).not.toBe(lines[3]);
+    expect(parseProductInventoryCsv(`${header}\n${bad}`)[0]).toMatchObject({ quantity: 0, fileQuantity: '-1.5', issues: ['Quantity must be a whole number between 0 and 100,000'] });
   });
 
   it('still reads the old report layout when the header is absent', () => {

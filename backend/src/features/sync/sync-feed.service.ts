@@ -24,6 +24,7 @@ import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher }
 import { loadServiceJob } from './service-job-records';
 import { loadStockTransfer } from './stock-transfer-records';
 import { loadPrintJob } from './print-job-records';
+import { loadStockException } from './stock-exception-records';
 import { loadCardStatus } from './card-status';
 import { isProductCostMissing } from '../../../../shared/product-cost-missing';
 import { loadReturnRequest, loadSalesReturn } from './sales-return-records';
@@ -136,6 +137,9 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
     case 'activity_feed':
       if (!scope.branchIds.includes(id)) return null;
       return (await loadActivityFeed(id)) ?? null;
+    // A Missing or Not sellable entry (M9): an ordinary branch record, without cost.
+    case 'stock_exception':
+      return loadStockException(id, scope);
     case 'transfer_branch':
       return prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } });
     case 'user':

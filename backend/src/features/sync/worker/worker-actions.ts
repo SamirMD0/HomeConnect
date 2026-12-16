@@ -54,7 +54,8 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sup
   'stock_transfer.create', 'stock_transfer.send', 'stock_transfer.receive', 'stock_transfer.cancel',
   'product.create', 'product.update', 'product.pricing', 'product.image',
   'sales_return.create', 'sales_return.review', 'sales_return.reverse',
-  'print_job.create']);
+  'print_job.create',
+  'stock_exception.report', 'stock_exception.status', 'stock_exception.close']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -161,6 +162,15 @@ const returnReverse = z.object({ salesReturnId: id, reason: z.string().trim().mi
 // print queue, with the action id as its repeat key. Who may print, and where, stay the PC's rules.
 const printJobCreate = z.object({ kind: z.enum(['PRICING_CARD', 'LABEL']), productIds: z.array(id).min(1).max(100),
   copies: z.number().int().min(1).max(20), templateId: id.optional(), note: z.string().trim().min(1).max(500).optional() }).strict();
+// Stock exceptions (M9). Branch access, stock levels, who may move or close an entry, and
+// the write-off rules stay in the PC's stock-exception routes; these only shape the request.
+// The action id is the PC's repeat key for a report; a status move or close repeated is a no-op.
+const exceptionReport = z.object({ productId: id, kind: z.enum(['MISSING', 'NOT_SELLABLE']), quantity: units.min(1),
+  reason: text(1000), notes: text(2000).optional(), status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER']).optional() }).strict();
+const exceptionStatus = z.object({ exceptionId: id, status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER', 'BACK_TO_STOCK', 'WRITTEN_OFF']),
+  note: text(2000).optional() }).strict();
+/** A phone closes a Missing entry as found or lost; "it was a sale" needs the PC's sale page. */
+const exceptionClose = z.object({ exceptionId: id, reason: z.enum(['FOUND', 'LOST']), note: text(2000).optional() }).strict();
 /** Follow-ups: the payload field naming the parent action, and the parent's type. */
 const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
   'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
@@ -361,6 +371,16 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
     case 'print_job.create': {
       const job = printJobCreate.parse(action.payload);
       return { path: '/print-jobs', body: { ...job, productIds: [...new Set(job.productIds)], idempotencyKey: action.id } };
+    }
+    case 'stock_exception.report':
+      return { path: '/inventory/stock-exceptions', body: { ...exceptionReport.parse(action.payload), idempotencyKey: action.id } };
+    case 'stock_exception.status': {
+      const { exceptionId, ...move } = exceptionStatus.parse(action.payload);
+      return { path: `/inventory/stock-exceptions/${exceptionId}/status`, body: move };
+    }
+    case 'stock_exception.close': {
+      const { exceptionId, ...close } = exceptionClose.parse(action.payload);
+      return { path: `/inventory/stock-exceptions/${exceptionId}/close`, body: close };
     }
     case 'sales_return.reverse': {
       const { salesReturnId, ...reversal } = returnReverse.parse(action.payload);
