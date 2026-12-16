@@ -115,4 +115,21 @@ const branchQuantity = async (externalCode: string) => {
     const again = await draft(text);
     expect(again.rows.slice(0, 2).map((row) => row.matchBucket)).toEqual(['SAME', 'SAME']);
   }, 60_000);
+
+  it('nets combined rows: 5 + (-3) is 2 sellable and nothing missing; 2 + (-5) is 0 sellable and 3 missing (M9)', async () => {
+    const kettle = (sku: string, quantity: number) => `Small Appliances,Beverage Preparation,Kettles,Master Chef Kettle 2200W - ${sku},${sku},${quantity},Master Chef,,2200,,,,,,,,Source only,,SMALL,K,9`;
+    const text = [header, kettle(code('KT406'), 5), kettle(code('KT-406'), -3), kettle(code('KB507'), 2), kettle(code('KB-507'), -5)].join('\n');
+    const preview = await draft(text);
+    expect(preview.rows.map((row) => row.suggestedDecision?.action)).toEqual(['CREATE', 'COMBINE', 'CREATE', 'COMBINE']);
+    const result = await ProductImportService.commit(preview.id, { decisions: suggested(preview) }, user, context);
+    expect(result).toMatchObject({ summary: { created: 2, combined: 2, missingEntries: 1, missingUnits: 3 } });
+    const missingOf = async (externalCode: string) => {
+      const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode } });
+      return prisma.stockException.findMany({ where: { productId: identifier.productId }, select: { kind: true, quantity: true, heldQuantity: true, branchId: true } });
+    };
+    expect(await branchQuantity(code('KT406'))).toBe(2);
+    expect(await missingOf(code('KT406'))).toEqual([]);
+    expect(await branchQuantity(code('KB507'))).toBe(0);
+    expect(await missingOf(code('KB507'))).toEqual([{ kind: 'MISSING', quantity: 3, heldQuantity: 0, branchId }]);
+  }, 60_000);
 });

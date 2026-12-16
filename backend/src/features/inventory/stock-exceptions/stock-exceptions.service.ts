@@ -5,7 +5,7 @@ import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
 import type { BranchScope } from '../../branches/branch-scope';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { NotificationsService } from '../../notifications/notifications.service';
-import { deductStockInTransaction } from '../../sales/sales-orders/sales-order-inventory.service';
+import { deductConflict, deductStockInTransaction } from '../../sales/sales-orders/sales-order-inventory.service';
 import { SalesOrderInventoryRepository } from '../../sales/sales-orders/sales-order-inventory.repository';
 import { BranchStockService } from '../branch-stock.service';
 import { StockReadService } from '../stock-read.service';
@@ -274,7 +274,9 @@ export class StockExceptionsService {
         }
         if (!itemId) throw new ValidationError(`The sale needs a line of ${row.heldQuantity} × this product whose stock is not deducted yet`);
         await release(tx, row, user.userId, why, ip);
-        await deductStockInTransaction(tx, order.id, row.branchId, { itemIds: [itemId], note: `Late sale for Missing #${shortId(row.id)}` }, { userId: user.userId, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [row.branchId] }, ipAddress: context.ipAddress ?? undefined, requestId: context.requestId });
+        // As the normal deduct route: a line deducted meanwhile is a conflict, not a database error.
+        await deductStockInTransaction(tx, order.id, row.branchId, { itemIds: [itemId], note: `Late sale for Missing #${shortId(row.id)}` }, { userId: user.userId, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [row.branchId] }, ipAddress: context.ipAddress ?? undefined, requestId: context.requestId })
+          .catch((error: unknown) => { throw deductConflict(error); });
         salesOrderId = order.id;
       }
       const moved = await tx.stockException.updateMany({ where: { id: row.id, status: 'OPEN' }, data: {

@@ -358,6 +358,11 @@ async function audit(
   }, tx);
 }
 
+/** A second deduction of the same line (unique active fulfillment) reads as already deducted. */
+export function deductConflict(error: unknown): unknown {
+  return isActiveFulfillmentCollision(error) ? new SalesConflictError(ALREADY_DEDUCTED) : error;
+}
+
 function isActiveFulfillmentCollision(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
   const target = error.meta?.target;

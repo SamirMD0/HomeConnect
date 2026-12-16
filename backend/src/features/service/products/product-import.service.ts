@@ -172,7 +172,7 @@ export class ProductImportService {
       if (fixedElsewhere) throw unresolved(fixedElsewhere, 'Only a row with an invalid quantity takes a typed quantity');
       const combinedQuantities = new Map(preview.rows.map((row) => [row.rowNumber, quantityOf(row)]));
       const combinedCodes = new Map<number, string[]>();
-      // M9: a negative file quantity becomes a Missing entry; combined rows add theirs to the target's.
+      // M9: a negative file quantity becomes a Missing entry. Combined rows are netted below.
       const combinedMissing = new Map(preview.rows.map((row) => [row.rowNumber, row.missingQuantity ?? 0]));
       for (const decision of input.decisions.filter((item) => item.action === 'COMBINE')) {
         const source = preview.rows.find((row) => row.rowNumber === decision.rowNumber);
@@ -188,6 +188,13 @@ export class ProductImportService {
         // The combined row's own code is kept as another import code of the
         // product, so importing the file again finds it instead of duplicating.
         if (!sameCode) combinedCodes.set(target.rowNumber, [...(combinedCodes.get(target.rowNumber) ?? []), source.externalCode]);
+      }
+      // Net each row's signed total (units minus shortage): 5 + (-3) is 2 sellable and
+      // nothing missing; 2 + (-5) is 0 sellable and 3 missing. Never both.
+      for (const [rowNumber, quantity] of combinedQuantities) {
+        const net = quantity - (combinedMissing.get(rowNumber) ?? 0);
+        combinedQuantities.set(rowNumber, Math.max(net, 0));
+        combinedMissing.set(rowNumber, Math.max(-net, 0));
       }
 
       for (const row of preview.rows) {
