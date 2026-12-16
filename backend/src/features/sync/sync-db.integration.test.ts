@@ -135,6 +135,8 @@ const productData = (id: string) => ({ id, sku: `SYNC-${id}`, name: `Sync ${id}`
         ...sharedProduct, exactMatch: false, lowStockThreshold: null,
         branchQuantities: [], unassignedQuantity: 0, inTransitQuantity: 0,
         averageCostUsd: null, inventoryValueUsd: '0.000000', valuedQuantity: 0, costBasis: 'MISSING',
+        // Admin-only flag; the relay strips it for other roles with the other cost fields.
+        costMissing: true,
         // M6: the phone's price card status rides on the product record (sync only, never cost).
         cardStatus: expect.objectContaining({ status: 'NEVER_PRINTED', currentPrice: '19.99', lastPrintedAt: null }),
         inventory: {...sharedInventory, product: {...sharedInventory.product, averageCostUsd: null, inventoryValueUsd: '0', valuedQuantity: 0, costBasis: 'MISSING'}},
