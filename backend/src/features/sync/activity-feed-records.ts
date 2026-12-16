@@ -27,7 +27,7 @@ export async function loadActivityFeed(branchId: string, now = new Date()) {
     updatedAt: now.toISOString(),
     items: items.filter((item) => item.kind !== 'other').slice(0, ACTIVITY_FEED_ITEMS).map((item) => ({
       id: item.id, kind: item.kind, action: item.action, entityId: item.entityId, title: item.title,
-      amount: item.amount ?? null, currency: item.currency ?? null, actor: item.actor, occurredAt: item.occurredAt,
+      amount: item.amount ?? null, currency: item.currency ?? null, actor: item.actor, occurredAt: item.occurredAt, route: item.route,
     })),
   };
 }
