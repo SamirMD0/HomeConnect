@@ -5,6 +5,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 /** What the phone user did, as the bell says it. Lookups and photo follow-ups stay quiet. */
 const ACTION_LABELS: Record<string, string> = {
   'sales_order.create': 'Sale',
+  'sales_order.new_sale': 'Sale',
   'customer_payment.create': 'Customer payment',
   'supplier_payment.create': 'Supplier payment',
   'supplier_bill.upload': 'Supplier bill photo',

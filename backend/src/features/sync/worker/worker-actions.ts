@@ -44,7 +44,7 @@ const defaults = {
   failed: (action: ClaimedAction) => notifyAction(prisma, action, 'failed', { reason: 'PC_ERROR' }),
 };
 export type ActionDependencies = typeof defaults;
-const supported = new Set(['customer_payment.create', 'sales_order.create', 'supplier_payment.create', 'supplier_bill.upload','report.request',
+const supported = new Set(['customer_payment.create', 'sales_order.create', 'sales_order.new_sale', 'supplier_payment.create', 'supplier_bill.upload','report.request',
   'stock_movement.create', 'stock_receiving.create', 'supplier_purchase.create', 'prepaid.create',
   'supplier_bill.link', 'supplier_bill.delete', 'supplier_bill.replace',
   'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo',
@@ -391,6 +391,8 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
   const body: Record<string, unknown> = { ...payload, idempotencyKey: action.id };
   switch (action.type) {
     case 'sales_order.create': return { path: '/sales-orders', body };
+    // M10 New sale: the action id is the sale's idempotency key, so a replay is the same sale.
+    case 'sales_order.new_sale': return { path: '/sales-orders/new-sale', body };
     case 'customer_payment.create': {
       const { targetType, targetId, ...payment } = body;
       const target = id.parse(targetId);
