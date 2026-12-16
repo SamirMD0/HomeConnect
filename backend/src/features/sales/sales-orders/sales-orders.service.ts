@@ -72,6 +72,15 @@ import type {
   UpdateSalesOrderItemInput,
 } from './sales-orders.validator';
 
+export interface SaleCheckoutHook {
+  fingerprintInput: unknown;
+  /** Quick sale: a walk-in paid in full needs no customer, whatever the role. */
+  walkIn: boolean;
+  /** Runs once the engine has the totals, before any debt or customer rule. */
+  checkTotals(remainingAmount: string): void;
+  record(tx: Prisma.TransactionClient, order: SalesOrderRecord, fingerprint: string): Promise<{ paymentIds: string[]; stockPlan: Prisma.InputJsonValue }>;
+}
+
 const INVENTORY_DEDUCTIBLE_STATUSES = new Set<SalesOrderFulfillmentStatus>([
   SalesOrderFulfillmentStatus.CONFIRMED,
   SalesOrderFulfillmentStatus.PREPARING,
@@ -84,7 +93,12 @@ const INVENTORY_DEDUCTIBLE_STATUSES = new Set<SalesOrderFulfillmentStatus>([
 const CANCEL_REASON = 'Cancelled by admin';
 
 export class SalesOrdersService {
-  static async create(input: CreateSalesOrderInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
+  /**
+   * `checkout` (M10 New sale) replaces the single counter cash receipt: it records
+   * the split payments and the stock plan inside the same transaction, and its
+   * fingerprint covers the whole New sale request.
+   */
+  static async create(input: CreateSalesOrderInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope, checkout?: SaleCheckoutHook) {
     writeBranch(scope);
     if (input.exchangeRate && user.role !== Role.ADMIN) {
       throw new AuthorizationError('Only an admin may set a custom exchange rate / فقط المسؤول يمكنه تحديد سعر صرف خاص');
@@ -94,7 +108,9 @@ export class SalesOrdersService {
     if (compareMoney(input.paidAmount, ZERO_MONEY, currency) > 0) treasuryWriteBranch(scope);
     const key = normalizeIdempotencyKey(input.idempotencyKey);
     if (compareMoney(input.paidAmount, ZERO_MONEY, currency) > 0 && !key) throw new ValidationError('Idempotency key is required for a counter receipt');
-    const fingerprint = createIdempotencyFingerprint({ input: { ...input, accountPassword: undefined }, userId: user.userId });
+    const fingerprint = createIdempotencyFingerprint(checkout
+      ? { checkout: checkout.fingerprintInput, userId: user.userId }
+      : { input: { ...input, accountPassword: undefined }, userId: user.userId });
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -133,7 +149,8 @@ export class SalesOrdersService {
           );
           const totals = calculateVatAwareOrderTotals(preparedItems, deliveryVat, input.paidAmount, currency);
           const paymentStatus = deriveSalesOrderPaymentStatus(totals.paidAmount, totals.totalAmount);
-          validateCustomerRequirement(input.customerId, totals.remainingAmount, user.role === Role.ADMIN);
+          checkout?.checkTotals(totals.remainingAmount);
+          validateCustomerRequirement(input.customerId, totals.remainingAmount, user.role === Role.ADMIN || Boolean(checkout?.walkIn));
           validateCreateDebtTerms(input, totals.remainingAmount);
           const orderNumber = await SalesOrdersRepository.nextOrderNumber(Number(input.orderDate.slice(0, 4)), tx);
           const created = await SalesOrdersRepository.create({
@@ -176,6 +193,19 @@ export class SalesOrdersService {
               }, user, context, tx)
             : created;
 
+          if (checkout) {
+            const recorded = await checkout.record(tx, finalOrder, fingerprint);
+            await auditMutation(finalOrder, {
+              action: SalesAuditAction.CREATE,
+              reason: 'Sales order created (New sale)',
+              beforeValues: {},
+              afterValues: {
+                ...orderSnapshot(finalOrder), counterPaymentIds: recorded.paymentIds, stockPlan: recorded.stockPlan,
+                adminOverrides: overridesSnapshot(input.overrideReason, rateOverride, belowFloor),
+              },
+            }, user, context, tx);
+            return serializeSalesOrder(await requiredOrder(finalOrder.id, tx));
+          }
           const payment = compareMoney(totals.paidAmount, ZERO_MONEY, currency) > 0
             ? await recordCounterPayment(tx, {
               sale: finalOrder, customerId: finalOrder.customerId, amount: totals.paidAmount, paymentDate: input.orderDate,
@@ -1286,7 +1316,7 @@ function overridesSnapshot(
   };
 }
 
-function counterReceiptSnapshot(order: SalesOrderRecord): Prisma.InputJsonObject {
+export function counterReceiptSnapshot(order: SalesOrderRecord): Prisma.InputJsonObject {
   const serialized = serializeSalesOrder(order);
   return {
     ...orderSnapshot(order), salesOrderId: order.id,

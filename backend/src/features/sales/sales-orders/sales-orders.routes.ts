@@ -4,6 +4,7 @@ import { requireRole } from '../../../middleware/role.middleware';
 import { validate } from '../../../middleware/validate.middleware';
 import { requireSalesAdmin } from '../authorization/sales-policy';
 import { SalesOrdersController } from './sales-orders.controller';
+import { newSaleRoutes } from '../new-sale/new-sale.routes';
 import {
   addSalesOrderItemSchema,
   cancelSalesOrderSchema,
@@ -31,6 +32,8 @@ import {
 export const salesOrdersRoutes = Router();
 export const customerSalesOrdersRoutes = Router();
 
+// M10 New sale (PC page and phone). Before the /:salesOrderId routes.
+salesOrdersRoutes.use('/new-sale', newSaleRoutes);
 salesOrdersRoutes.get('/summary', validate(salesOrderSummaryQuerySchema, 'query'), SalesOrdersController.summary);
 salesOrdersRoutes.get('/', validate(salesOrderListQuerySchema, 'query'), SalesOrdersController.list);
 salesOrdersRoutes.post('/', validate(createSalesOrderSchema), SalesOrdersController.create);

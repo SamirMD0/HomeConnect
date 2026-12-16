@@ -270,6 +270,18 @@ enum SalesOrderStockFulfillmentStatus {
   REVERSED
 }
 
+/// M10: where a New sale line takes its stock from.
+enum SaleLineStockSource {
+  /// Deducted from the selling branch when the sale was made.
+  HERE
+  /// Another branch sold it straight away: moved to the selling branch and deducted in one step.
+  FROM_BRANCH
+  /// A transfer request to the selling branch; deducted after the transfer arrives.
+  TRANSFER
+  /// No stock anywhere: the customer waits for the supplier (M9 "Waiting for stock").
+  WAITING
+}
+
 enum LabelBarcodeSource {
   AUTO
   SKU
@@ -537,6 +549,7 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  saleLineStockSources SalesOrderItem[] @relation("SaleLineStockSourceBranch")
   stockExceptions StockException[]
   expenses Expense[]
   cheques Cheque[]
@@ -1368,6 +1381,7 @@ model StockTransfer {
   cancelledAt DateTime?
   cancelReason String?
   items StockTransferLine[]
+  saleLines SalesOrderItem[]
 
   @@index([fromBranchId, status])
   @@index([toBranchId, status])
@@ -1922,6 +1936,13 @@ model SalesOrderItem {
   lineTotalIncVat    Decimal  @db.Decimal(12, 2)
   notes              String?  @db.Text
 
+  /// M10 New sale only; null on lines from older screens.
+  stockSource         SaleLineStockSource?
+  stockSourceBranchId String?              @db.Uuid
+  stockSourceBranch   Branch?              @relation("SaleLineStockSourceBranch", fields: [stockSourceBranchId], references: [id], onDelete: Restrict)
+  stockTransferId     String?              @db.Uuid
+  stockTransfer       StockTransfer?       @relation(fields: [stockTransferId], references: [id], onDelete: Restrict)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1930,6 +1951,7 @@ model SalesOrderItem {
 
   @@index([salesOrderId])
   @@index([productId])
+  @@index([stockTransferId])
   @@map("sales_order_items")
 }
 

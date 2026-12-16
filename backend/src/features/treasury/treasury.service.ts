@@ -297,7 +297,7 @@ export class TreasuryService {
  * The owner hears about every customer payment taken by someone else: who paid, how much,
  * and which box holds it. Inside the payment's transaction; one per payment and admin.
  */
-async function notifyPaymentRecorded(tx: TreasuryTx, payment: Payment, voucher: unknown) {
+export async function notifyPaymentRecorded(tx: TreasuryTx, payment: Payment, voucher: unknown) {
   const boxId = (voucher as { toBoxId?: string | null; walletBoxId?: string | null } | null)?.toBoxId ?? null;
   const [customer, actor, box] = await Promise.all([
     payment.customerId ? tx.customer.findUnique({ where: { id: payment.customerId }, select: { name: true } }) : null,
