@@ -47,6 +47,7 @@ stockExceptionsRoutes.get('/', validate(listSchema, 'query'), async (req, res, n
 stockExceptionsRoutes.get('/summary', action((req) => StockExceptionsService.summary(req.user!, req.branchScope!)));
 stockExceptionsRoutes.get('/products/:productId', validate(productParams, 'params'), action((req) => StockExceptionsService.heldForProduct(req.params.productId, req.user!, req.branchScope!)));
 stockExceptionsRoutes.post('/', validate(reportStockExceptionSchema), action((req) => StockExceptionsService.report(req.body, req.user!, req.branchScope, context(req)), 201));
+stockExceptionsRoutes.get('/:exceptionId/sale-candidates', validate(params, 'params'), action((req) => StockExceptionsService.saleCandidates(req.params.exceptionId, req.user!, req.branchScope!)));
 stockExceptionsRoutes.get('/:exceptionId', validate(params, 'params'), action((req) => StockExceptionsService.get(req.params.exceptionId, req.user!, req.branchScope!)));
 stockExceptionsRoutes.post('/:exceptionId/status', validate(params, 'params'), validate(stockExceptionStatusSchema), action((req) => StockExceptionsService.changeStatus(req.params.exceptionId, req.body, req.user!, req.branchScope, context(req))));
 stockExceptionsRoutes.post('/:exceptionId/close', validate(params, 'params'), validate(closeMissingSchema), action((req) => StockExceptionsService.closeMissing(req.params.exceptionId, req.body, req.user!, req.branchScope, context(req))));

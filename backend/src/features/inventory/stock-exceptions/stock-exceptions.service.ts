@@ -322,6 +322,27 @@ export class StockExceptionsService {
       toStatusLabel: STATUS_LABEL[event.toStatus] ?? event.toStatus, note: event.note, byName: event.by.fullName, at: event.at.toISOString() })) };
   }
 
+  /**
+   * Sales the admin may pick for "it was a sale": in the entry's branch, not
+   * cancelled, with a line of exactly the held quantity of this product whose
+   * stock is not deducted yet. Newest first.
+   */
+  static async saleCandidates(id: string, user: ExceptionUser, scope: BranchScope) {
+    const policy = await StockReadService.policy(user, scope);
+    if (!policy.admin) throw new AppError('Only an admin closes a Missing entry', 403, 'FORBIDDEN');
+    const row = await prisma.stockException.findFirst({ where: { id, branchId: { in: policy.branchIds } } });
+    if (!row) throw new NotFoundError('Stock exception not found');
+    if (row.kind !== 'MISSING' || row.closedAt || row.heldQuantity === 0) return [];
+    const orders = await prisma.salesOrder.findMany({
+      where: { branchId: row.branchId, fulfillmentStatus: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_DELIVERY', 'OUT_FOR_DELIVERY', 'DELIVERED'] },
+        items: { some: { productId: row.productId, quantity: row.heldQuantity, stockFulfillments: { none: { status: 'ACTIVE' } } } } },
+      select: { id: true, orderNumber: true, orderDate: true, totalAmount: true, currency: true, customer: { select: { name: true } } },
+      orderBy: [{ createdAt: 'desc' }], take: 10,
+    });
+    return orders.map((order) => ({ id: order.id, orderNumber: order.orderNumber, orderDate: order.orderDate.toISOString().slice(0, 10),
+      total: order.totalAmount.toFixed(2), currency: order.currency, customerName: order.customer?.name ?? null }));
+  }
+
   /** The dashboard tile: open Missing entries and how many are past seven days. */
   static async summary(user: ExceptionUser, scope: BranchScope) {
     const policy = await StockReadService.policy(user, scope);
