@@ -9,7 +9,7 @@ const descriptions: Record<InventoryCostCheckKey, string> = {
   INVENTORY_VALUE_EQUALS_LEDGER: 'Inventory USD value equals its starting value plus movement costs and inventory adjustments',
   INVENTORY_AVERAGE_EQUALS_VALUE: 'Average USD cost equals value divided by valued quantity, rounded HALF_UP to six decimals; empty stock has no average',
   INVENTORY_VALUE_REQUIRES_QUANTITY: 'Inventory value cannot remain without valued units',
-  VALUED_QUANTITY_EQUALS_STOCK: 'Valued units equal on-hand units plus goods in transit',
+  VALUED_QUANTITY_EQUALS_STOCK: 'Valued units equal on-hand units plus goods in transit plus units held in stock exceptions',
   NEW_FULFILLMENTS_HAVE_COST: 'New sale stock deductions have saved total cost, unit cost and basis',
   NEW_SELLABLE_RETURNS_HAVE_COST: 'New sellable return items have saved total cost, unit cost and basis',
   MISSING_COST_STOCK: 'Products with valued stock still need a purchase cost',
@@ -39,10 +39,12 @@ export async function inventoryCostChecks(client: Client, productIds?: string[])
       SELECT p."id" AS "productId", p."sku", p."name", p."valuedQuantity", p."inventoryValueUsd"
       FROM "products" p WHERE p."valuedQuantity" = 0 AND p."inventoryValueUsd" > 0 ${products}`),
     client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
-      SELECT p."id" AS "productId", p."sku", p."name", p."valuedQuantity", p."stockQuantity", COALESCE(t.quantity, 0) AS "inTransitQuantity"
+      SELECT p."id" AS "productId", p."sku", p."name", p."valuedQuantity", p."stockQuantity", COALESCE(t.quantity, 0) AS "inTransitQuantity",
+        COALESCE(h.quantity, 0) AS "heldQuantity"
       FROM "products" p LEFT JOIN LATERAL (SELECT SUM(l.quantity) AS quantity FROM "stock_transfer_lines" l
         JOIN "stock_transfers" s ON s.id = l."transferId" WHERE l."productId" = p.id AND s.status = 'SENT') t ON true
-      WHERE p."valuedQuantity" <> p."stockQuantity" + COALESCE(t.quantity, 0) ${products}`),
+      LEFT JOIN LATERAL (SELECT SUM(e."heldQuantity") AS quantity FROM "stock_exceptions" e WHERE e."productId" = p.id) h ON true
+      WHERE p."valuedQuantity" <> p."stockQuantity" + COALESCE(t.quantity, 0) + COALESCE(h.quantity, 0) ${products}`),
     client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
       SELECT f."id" AS "fulfillmentId", f."salesOrderId" AS "orderId", p."id" AS "productId", p."sku", p."name", f.quantity, f."createdAt"
       FROM "sales_order_stock_fulfillments" f JOIN "products" p ON p.id = f."productId"

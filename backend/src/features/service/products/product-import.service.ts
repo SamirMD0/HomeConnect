@@ -26,6 +26,7 @@ import type {
 } from './product-import.validator';
 import { ALL_PRODUCT_IMPORT_BRANDS, detectProductBrand, productImportRowBrand } from './product-catalog-defaults';
 import { detectProductCategory, productCategoryGroup } from './product-category-detection';
+import { StockExceptionsService } from '../../inventory/stock-exceptions/stock-exceptions.service';
 
 type DbClient = Prisma.TransactionClient;
 type ImportDraft = Prisma.ProductImportGetPayload<Record<string, never>>;
@@ -163,7 +164,7 @@ export class ProductImportService {
       }
 
       const actor = await tx.user.findUniqueOrThrow({ where: { id: user.userId }, select: { fullName: true, username: true } });
-      const summary = { created: 0, merged: 0, combined: 0, excluded: 0, openingCounts: 0, reconciled: 0, costMissing: 0 };
+      const summary = { created: 0, merged: 0, combined: 0, excluded: 0, openingCounts: 0, reconciled: 0, costMissing: 0, missingEntries: 0, missingUnits: 0 };
       const items: Array<{ rowNumber: number; action: string; productId?: string }> = [];
       // A typed quantity fixes a row whose only issue is the file's quantity.
       const quantityOf = (row: ProductImportPreviewRow) => (row.quantityFixable ? decisions.get(row.rowNumber)?.quantity : undefined) ?? row.quantity;
@@ -171,6 +172,8 @@ export class ProductImportService {
       if (fixedElsewhere) throw unresolved(fixedElsewhere, 'Only a row with an invalid quantity takes a typed quantity');
       const combinedQuantities = new Map(preview.rows.map((row) => [row.rowNumber, quantityOf(row)]));
       const combinedCodes = new Map<number, string[]>();
+      // M9: a negative file quantity becomes a Missing entry; combined rows add theirs to the target's.
+      const combinedMissing = new Map(preview.rows.map((row) => [row.rowNumber, row.missingQuantity ?? 0]));
       for (const decision of input.decisions.filter((item) => item.action === 'COMBINE')) {
         const source = preview.rows.find((row) => row.rowNumber === decision.rowNumber);
         const target = preview.rows.find((row) => row.rowNumber === decision.targetRowNumber);
@@ -181,6 +184,7 @@ export class ProductImportService {
         if (brandKey(source.brand) && brandKey(target.brand) && brandKey(source.brand) !== brandKey(target.brand)) throw unresolved(source, 'Only rows with the same brand can be combined');
         if (decisions.get(target.rowNumber)?.action === 'COMBINE') throw unresolved(source, 'The target CSV row must create, merge, or exclude the combined product');
         combinedQuantities.set(target.rowNumber, (combinedQuantities.get(target.rowNumber) ?? quantityOf(target)) + quantityOf(source));
+        combinedMissing.set(target.rowNumber, (combinedMissing.get(target.rowNumber) ?? 0) + (source.missingQuantity ?? 0));
         // The combined row's own code is kept as another import code of the
         // product, so importing the file again finds it instead of duplicating.
         if (!sameCode) combinedCodes.set(target.rowNumber, [...(combinedCodes.get(target.rowNumber) ?? []), source.externalCode]);
@@ -211,6 +215,14 @@ export class ProductImportService {
         const normalizedCode = normalizeExternalCode(externalCode);
         const name = (decision?.name ?? row.description).trim();
         const importQuantity = combinedQuantities.get(row.rowNumber) ?? row.quantity;
+        const recordMissing = async (productId: string) => {
+          const missing = combinedMissing.get(row.rowNumber) ?? 0;
+          if (missing <= 0) return;
+          await StockExceptionsService.createFromImport(tx, { productId, branchId, quantity: missing, userId: user.userId, importId: draft.id,
+            fileName: draft.fileName, rowNumber: row.rowNumber, externalCode });
+          summary.missingEntries += 1;
+          summary.missingUnits += missing;
+        };
         if (!externalCode || !name) throw unresolved(row, 'Code and name are required');
         if (action === 'CREATE' && row.status === 'CONFLICT') {
           const codeChanged = normalizedCode !== normalizeExternalCode(row.externalCode);
@@ -261,6 +273,7 @@ export class ProductImportService {
             requestId: context.requestId,
             ipAddress: context.ipAddress,
           }, tx);
+          await recordMissing(product.id);
           summary.created += 1;
           if (row.costUsd == null) summary.costMissing += 1;
           summary.openingCounts += 1;
@@ -312,6 +325,7 @@ export class ProductImportService {
           requestId: context.requestId,
           ipAddress: context.ipAddress,
         }, tx);
+        await recordMissing(targetId);
         summary.merged += 1;
         items.push({ rowNumber: row.rowNumber, action, productId: targetId });
       }
@@ -523,6 +537,9 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       conflicts: previewRows.filter((row) => row.status === 'CONFLICT').length,
       invalid: previewRows.filter((row) => row.status === 'INVALID').length,
       quantity: previewRows.reduce((sum, row) => sum + row.quantity, 0),
+      // M9: rows with a negative quantity, and their units, that become Missing entries.
+      missing: previewRows.filter((row) => (row.missingQuantity ?? 0) > 0).length,
+      missingUnits: previewRows.reduce((sum, row) => sum + (row.missingQuantity ?? 0), 0),
       costMissing: previewRows.filter((row) => row.costMissing).length,
       needsReview: previewRows.filter((row) => /review/i.test(row.reviewStatus ?? '')).length,
       buckets: { same: bucketCount('SAME'), possible: bucketCount('POSSIBLE'), different: bucketCount('DIFFERENT'), new: bucketCount('NEW') },

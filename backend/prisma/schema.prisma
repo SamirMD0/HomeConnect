@@ -324,6 +324,12 @@ enum StockMovementType {
   PURCHASE_RECEIPT_REVERSAL
   /// Units taken back out when an admin reverses a posted sales return.
   SALE_RETURN_REVERSAL
+  /// M9: units set aside from sellable stock into a stock exception (Missing
+  /// or Not sellable). Still owned: a location move, never a value change.
+  EXCEPTION_HOLD
+  /// M9: held units back to sellable stock (found, repaired, back from the
+  /// supplier), or released just before a write-off or late sale uses them.
+  EXCEPTION_RELEASE
 }
 
 /// A posted receiving is never edited or deleted. Voiding it writes compensating
@@ -404,6 +410,9 @@ enum RepairStatus {
 }
 
 model User {
+  stockExceptionsReported StockException[] @relation("StockExceptionReportedBy")
+  stockExceptionsClosed StockException[] @relation("StockExceptionClosedBy")
+  stockExceptionEvents StockExceptionEvent[]
   expensesCreated Expense[] @relation("ExpenseCreatedBy")
   expensesReversed Expense[] @relation("ExpenseReversedBy")
   chequesCreated Cheque[]
@@ -528,6 +537,7 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  stockExceptions StockException[]
   expenses Expense[]
   cheques Cheque[]
   currencyExchanges CurrencyExchange[]
@@ -1096,6 +1106,7 @@ model Product {
   costBackfilledAt DateTime @default(now())
   costAdjustments InventoryCostAdjustment[]
   transferLines StockTransferLine[]
+  stockExceptions StockException[]
   printJobItems PrintJobItem[]
   unassignedQuantity Int @default(0)
   unassignedStartingQuantity Int @default(0)
@@ -1793,6 +1804,7 @@ model ServiceAudit {
 
 /// Raw SQL branch closure: sales_orders_customerId_branchId_fkey.
 model SalesOrder {
+  stockExceptions StockException[]
   advanceApplications CustomerAdvanceApplication[]
   branchId String @db.Uuid
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -3468,4 +3480,68 @@ model AccountingValuationPool {
   exactUsd Decimal @db.Decimal(24, 6)
   postedUsd Decimal @db.Decimal(18, 2)
   @@map("accounting_valuation_pools")
+}
+
+/// M9: units that left sellable stock with a reason, instead of a negative
+/// quantity. MISSING (sold but never entered, or not on the shelf) is closed
+/// only by an admin; NOT_SELLABLE (broken, at repair, at the supplier) ends
+/// back in stock or written off. Never deleted (a trigger refuses DELETE).
+model StockException {
+  id             String                @id @default(uuid()) @db.Uuid
+  /// MISSING | NOT_SELLABLE
+  kind           String
+  /// MISSING: OPEN | CLOSED. NOT_SELLABLE: WAITING_REPAIR | SENT_TO_SUPPLIER | BACK_TO_STOCK | WRITTEN_OFF.
+  status         String
+  productId      String                @db.Uuid
+  product        Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+  branchId       String                @db.Uuid
+  branch         Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  quantity       Int
+  /// Units this entry holds out of sellable stock now (EXCEPTION_HOLD minus
+  /// EXCEPTION_RELEASE). 0 once closed, and 0 for an import entry whose units
+  /// were never in stock.
+  heldQuantity   Int
+  /// REPORT (PC or phone) | IMPORT (a negative quantity in a product CSV import)
+  source         String                @default("REPORT")
+  reason         String                @db.Text
+  notes          String?               @db.Text
+  idempotencyKey String?               @unique
+  importId       String?               @db.Uuid
+  reportedById   String                @db.Uuid
+  reportedBy     User                  @relation("StockExceptionReportedBy", fields: [reportedById], references: [id], onDelete: Restrict)
+  reportedAt     DateTime              @default(now())
+  /// MISSING only: FOUND | SALE | LOST
+  closeReason    String?
+  closeNote      String?               @db.Text
+  closedById     String?               @db.Uuid
+  closedBy       User?                 @relation("StockExceptionClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  closedAt       DateTime?
+  /// The late sale that consumed the held units (close reason SALE).
+  salesOrderId   String?               @db.Uuid
+  salesOrder     SalesOrder?           @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  updatedAt      DateTime              @updatedAt
+  events         StockExceptionEvent[]
+
+  @@index([branchId, kind, status])
+  @@index([productId])
+  @@index([kind, status, reportedAt])
+  @@map("stock_exceptions")
+}
+
+/// Every change of a stock exception: append-only.
+model StockExceptionEvent {
+  id          String         @id @default(uuid()) @db.Uuid
+  exceptionId String         @db.Uuid
+  exception   StockException @relation(fields: [exceptionId], references: [id], onDelete: Restrict)
+  /// REPORTED | STATUS | CLOSED
+  action      String
+  fromStatus  String?
+  toStatus    String
+  note        String?        @db.Text
+  byId        String         @db.Uuid
+  by          User           @relation(fields: [byId], references: [id], onDelete: Restrict)
+  at          DateTime       @default(now())
+
+  @@index([exceptionId, at])
+  @@map("stock_exception_events")
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, HandCoins, Printer, Receipt, Truck, Undo2, Wallet, Wrench,
+  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, HandCoins, PackageX, Printer, Receipt, Truck, Undo2, Wallet, Wrench,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { formatDateTime, formatMoney } from '../customer-financial/utils/financial-format';
@@ -31,6 +31,8 @@ const KIND_LOOK: Record<NotificationKind, { icon: React.ComponentType<{ classNam
   HANDOVER_REJECTED: { icon: Wallet, tone: 'danger' },
   PRINT_DONE: { icon: Printer, tone: 'money' },
   PRINT_DISMISSED: { icon: Printer, tone: 'neutral' },
+  STOCK_MISSING_REPORTED: { icon: PackageX, tone: 'danger' },
+  STOCK_EXCEPTION_UPDATED: { icon: PackageX, tone: 'brand' },
 };
 
 const ACTIVITY_LOOK: Record<ActivityItem['kind'], { icon: React.ComponentType<{ className?: string }>; tone: Tone }> = {
