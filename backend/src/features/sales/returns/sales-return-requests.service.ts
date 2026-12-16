@@ -20,6 +20,7 @@ import { SalesConflictError } from '../domain/sales-errors';
 import type { SalesMutationUser, SalesRequestContext } from '../domain/sales-types';
 import { returnSalesOrderSchema, type ReturnSalesOrderInput } from '../sales-orders/sales-orders.validator';
 import { refreshReturnAlerts } from './sales-return-counts';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { returnApprovalReasons } from './return-policy';
 import { SalesReturnsRepository } from './sales-returns.repository';
 import {
@@ -255,6 +256,16 @@ async function decide(
     data: { status, decisionReason: reason, decidedById: userId, decidedByName: name, decidedAt: new Date(), salesReturnId },
   });
   if (changed.count !== 1) throw new SalesConflictError('This return request was already decided');
+  // The requester hears the answer (on the desktop bell and on their phone).
+  const request = await tx.salesReturnRequest.findUniqueOrThrow({ where: { id }, select: { requestedById: true, salesOrderId: true,
+    salesOrder: { select: { orderNumber: true, branchId: true } } } });
+  const approved = status === SalesReturnRequestStatus.APPROVED;
+  await NotificationsService.notify(tx, [request.requestedById], {
+    kind: approved ? 'RETURN_APPROVED' : 'RETURN_REJECTED',
+    title: `Return for ${request.salesOrder.orderNumber} ${approved ? 'approved' : 'rejected'}`,
+    body: reason ? `${name}: ${reason}` : `By ${name}`, branchId: request.salesOrder.branchId,
+    entityType: 'sales_return_request', entityId: id, route: `/sales-orders/${request.salesOrderId}`, dedupeKey: `return-request:${id}:decided`,
+  }, { except: userId });
 }
 
 function verify(user: SalesMutationUser, action: string, id: string, context: SalesRequestContext, tx: Prisma.TransactionClient) {

@@ -149,6 +149,13 @@ export const globalRouteGroups = [
   "GET /api/v1/system/local-status",
   "GET /api/v1/system/client-compat"
 ] },
+  { group: "notifications", reason: "Each user's own bell; rows are filtered by the signed-in user, never by branch.", routes: [
+  "GET /api/v1/notifications",
+  "GET /api/v1/notifications/unread-count",
+  "POST /api/v1/notifications/read-all",
+  "POST /api/v1/notifications/read",
+  "POST /api/v1/notifications/:notificationId/read"
+] },
   { group: "business-settings", reason: "Singleton shop/document settings.", routes: [
   "GET /api/v1/business-settings",
   "PUT /api/v1/business-settings"

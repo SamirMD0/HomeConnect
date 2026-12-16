@@ -10,7 +10,7 @@ export class DashboardAnalyticsController {
   static productSummary = handler((req, options) => DashboardAnalyticsService.productSummary(req.query as unknown as DashboardQueryInput, options, req.branchScope!));
   static salesSummary = handler((req, options) => DashboardAnalyticsService.salesSummary(req.query as unknown as DashboardQueryInput, options, req.branchScope!));
   static alerts = handler((req, options) => DashboardAnalyticsService.alerts(req.query as unknown as DashboardQueryInput, options, req.branchScope!));
-  static activity = handler((req, options) => DashboardAnalyticsService.activity((req.query as unknown as DashboardActivityQueryInput).limit, options, req.branchScope!));
+  static activity = handler((req, options) => DashboardAnalyticsService.activity((req.query as unknown as DashboardActivityQueryInput).limit, options, req.branchScope!, (req.query as unknown as DashboardActivityQueryInput).type));
   static monthEnd = handler((req, options) => DashboardAnalyticsService.monthEnd((req.query as unknown as DashboardMonthEndQueryInput).month, options, req.branchScope!));
 }
 

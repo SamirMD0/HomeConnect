@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
     branch: { findFirst: vi.fn() }, user: { findUnique: vi.fn() },
   },
   inventory: vi.fn(), financialSummary: vi.fn(), product: vi.fn(), customer: vi.fn(), order: vi.fn(), supplier: vi.fn(), purchases: vi.fn(), transactions: vi.fn(),
-  bill: vi.fn(), category: vi.fn(), guard: vi.fn(), document: vi.fn(),
+  bill: vi.fn(), category: vi.fn(), guard: vi.fn(), document: vi.fn(), activity: vi.fn(), notification: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: mocks.db }));
 vi.mock('../service/products/products.service', () => ({ ProductsService: { getCatalogRecord: mocks.product } }));
@@ -24,6 +24,8 @@ vi.mock('../categories/categories.service', () => ({ CategoriesService: { get: m
 vi.mock('../branches/parent-branch', () => ({ assertRecordInScope: mocks.guard }));
 vi.mock('../documents/document-branch', () => ({ documentBranch: mocks.document }));
 
+vi.mock('./activity-feed-records', async (original) => ({ ...await original<typeof import('./activity-feed-records')>(), loadActivityFeed: mocks.activity }));
+vi.mock('../notifications/notifications.service', () => ({ NotificationsService: { loadForSync: mocks.notification } }));
 vi.mock('../inventory/inventory.service', () => ({ InventoryService: { getProductInventory: mocks.inventory } }));
 vi.mock('../financial/customer-summary/customer-financial-summary.service', () => ({ CustomerFinancialSummaryService: { getCustomerFinancialSummary: mocks.financialSummary } }));
 
@@ -246,4 +248,36 @@ describe('sync feed', () => {
       expect(mocks.db.syncChange.findMany).not.toHaveBeenCalled();
     }
   );
+
+  it('re-sends the recent activity of the branches a payment, debt or repair touched (M8)', async () => {
+    mocks.db.syncChange.findMany.mockResolvedValue([change(1, 'customer', 'c', 'branch-a'), change(2, 'customer', 'c', 'branch-a'), change(3, 'product', 'p')]);
+    mocks.customer.mockResolvedValue({ id: 'c', branchId: 'branch-a', financial: { outstanding: '0' } });
+    mocks.inventory.mockResolvedValue({ product: { stockQuantity: 7 }, recentMovements: [] });
+    mocks.activity.mockResolvedValue({ branchId: 'branch-a', updatedAt: 'now', items: [{ id: 'payment:1', kind: 'customer_payment' }] });
+    const feed = await readChanges(0, 500, scope);
+    const activity = feed.records.filter((record) => record.entity === 'activity_feed');
+    expect(activity).toEqual([{ entity: 'activity_feed', id: 'branch-a', branchId: 'branch-a', minRole: null, op: 'upsert',
+      data: { branchId: 'branch-a', updatedAt: 'now', items: [{ id: 'payment:1', kind: 'customer_payment' }] } }]);
+    expect(mocks.activity).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends no activity for a batch without payments, debts or repairs', async () => {
+    mocks.db.syncChange.findMany.mockResolvedValue([change(1, 'product', 'p')]);
+    mocks.inventory.mockResolvedValue({ product: { stockQuantity: 7 }, recentMovements: [] });
+    const feed = await readChanges(0, 500, scope);
+    expect(feed.records.some((record) => record.entity === 'activity_feed')).toBe(false);
+    expect(mocks.activity).not.toHaveBeenCalled();
+  });
+
+  it('sends a notification only to its owner: the worker tags it, a Wi-Fi phone of another user reads it as gone', async () => {
+    mocks.db.syncChange.findMany.mockResolvedValue([change(1, 'notification', 'n1', null)]);
+    mocks.notification.mockResolvedValue({ id: 'n1', userId: 'user-1', kind: 'PAYMENT_RECORDED', title: 'Payment from A' });
+    const worker = await readChanges(0, 500, scope, { userRecords: 'all' });
+    expect(worker.records).toEqual([{ entity: 'notification', id: 'n1', branchId: null, minRole: null, userId: 'user-1', op: 'upsert',
+      data: { id: 'n1', userId: 'user-1', kind: 'PAYMENT_RECORDED', title: 'Payment from A' } }]);
+    const other = await readChanges(0, 500, scope, { userRecords: { userId: 'user-2' } });
+    expect(other.records).toEqual([{ entity: 'notification', id: 'n1', branchId: null, minRole: null, op: 'delete' }]);
+    // An older relay cannot keep users apart: nothing at all.
+    expect((await readChanges(0, 500, scope)).records).toEqual([]);
+  });
 });

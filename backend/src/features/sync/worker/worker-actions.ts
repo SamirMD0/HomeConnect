@@ -10,6 +10,7 @@ import { getBusinessTimezone, timestampToBusinessDate, todayInBusinessTimezone }
 import { isTerminalServiceStatus, requiredDateForTransition } from '../../service/domain/service-status';
 import type { ServiceJobStatus } from '@prisma/client';
 import { approvalReasonWords } from '../../sales/returns/return-policy';
+import { notifyAction } from './action-notifications';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
@@ -31,9 +32,16 @@ const defaults = {
    */
   chequeFor: (paymentId: string | null, actionId: string) => prisma.cheque.findFirst({
     where: paymentId ? { paymentId } : { payment: { idempotencyKey: actionId } }, select: { id: true, paymentId: true } }),
-  remember: (action: ClaimedAction, outcome: Outcome) => prisma.$transaction(tx => tx.syncAppliedAction.upsert({
-    where: { actionId: action.id }, create: { actionId: action.id, type: action.type, ...outcome }, update: {},
-  })),
+  remember: (action: ClaimedAction, outcome: Outcome) => prisma.$transaction(async tx => {
+    const stored = await tx.syncAppliedAction.upsert({
+      where: { actionId: action.id }, create: { actionId: action.id, type: action.type, ...outcome }, update: {},
+    });
+    // The bell (M8): the phone user hears the outcome, in the same transaction.
+    await notifyAction(tx, action, stored.status, stored.result);
+    return stored;
+  }),
+  /** The PC gave up on an action after several tries: tell its user (the phone also shows it failed). */
+  failed: (action: ClaimedAction) => notifyAction(prisma, action, 'failed', { reason: 'PC_ERROR' }),
 };
 export type ActionDependencies = typeof defaults;
 const supported = new Set(['customer_payment.create', 'sales_order.create', 'supplier_payment.create', 'supplier_bill.upload','report.request',
@@ -438,6 +446,11 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
   const report = (outcome: { status: string; result: unknown }) => relay.request(`/outbox/${action.id}/result`, outcome);
   const previous = await deps.previous(action.id);
   if (previous) { await report({ status: previous.status, result: previous.result }); return; }
+  const reportFailed = async () => {
+    await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+    // Older test doubles and callers may not pass it; a lost note never blocks the result.
+    try { await deps.failed?.(action); } catch { /* the phone still shows it failed */ }
+  };
   const remember = async (outcome: Outcome) => {
     const stored = await deps.remember(action, outcome);
     await report({ status: stored.status, result: stored.result });
@@ -458,7 +471,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }catch(error){
       if(error instanceof CycleExpired)throw error;
       if(error instanceof PcReadError&&error.status>=400&&error.status<500)await remember({status:'refused',result:{code:error.code,message:error.pcMessage}});
-      else if(action.attempts>=5)await report({status:'failed',result:{reason:'PC_ERROR'}});
+      else if(action.attempts>=5)await reportFailed();
     }
     return;
   }
@@ -472,7 +485,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     } catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
     }
     return;
   }
@@ -508,7 +521,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
       return;
     }
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
@@ -522,7 +535,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
       return;
     }
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
@@ -537,7 +550,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
       return;
     }
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
@@ -583,7 +596,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
       await send();
     }
   } catch {
-    if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+    if (action.attempts >= 5) await reportFailed();
     return;
   }
   if (response.ok) {
@@ -608,7 +621,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
         const settings=await pcRead('/business-settings',action.branchId,user,deadline,deps.fetch);
         const business=Object.fromEntries(['shopName','address','phone','email','taxNumber'].map(key=>[key,settings[key]??null]));
         result.receipt=JSON.parse(JSON.stringify({payment,business,updatedAt:new Date().toISOString()}));
-      }catch(error){if(error instanceof CycleExpired)throw error;if(action.attempts>=5)await report({status:'failed',result:{reason:'PC_ERROR'}});return;}
+      }catch(error){if(error instanceof CycleExpired)throw error;if(action.attempts>=5)await reportFailed();return;}
     }
     if (action.type === 'sales_return.create') {
       // The PC either posted the return (201) or kept it as a request for an admin (202), with its reasons.
@@ -645,7 +658,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
       code: typeof data.error?.code === 'string' ? data.error.code : 'PC_REFUSED',
       message: typeof data.error?.message === 'string' ? data.error.message : 'The shop PC refused this action.',
     } });
-  } else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+  } else if (action.attempts >= 5) await reportFailed();
 }
 
 export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, deadline: number, deps = defaults) {

@@ -437,6 +437,7 @@ model User {
   printJobsRequested PrintJob[] @relation("PrintJobRequestedBy")
   printJobsPrinted PrintJob[] @relation("PrintJobPrintedBy")
   printJobsDismissed PrintJob[] @relation("PrintJobDismissedBy")
+  notifications UserNotification[] @relation("UserNotifications")
   stockActionReceipts StockActionReceipt[]
   branchStockOpenings ProductBranchStock[] @relation("BranchStockOpenedBy")
   id                  String    @id @default(uuid()) @db.Uuid
@@ -1513,6 +1514,35 @@ model PricingCardPrint {
 
 /// A phone's request to print pricing cards or labels (M6). The shop PC renders and prints; this is only the queue.
 /// status: WAITING | PRINTED | DISMISSED. kind: PRICING_CARD | LABEL.
+/// Something addressed to one user (M8 bell): a phone action the PC applied or refused, an approval
+/// decided, a payment recorded, a handover waiting, a print request done. Read state is per user.
+/// A user-scoped sync record: only that user's phones receive it.
+model UserNotification {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  user       User      @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  kind       String
+  title      String
+  body       String?
+  /// Formatted money, e.g. "25.00", with its currency; never a cost field.
+  amount     String?
+  currency   String?
+  branchId   String?   @db.Uuid
+  entityType String?
+  entityId   String?
+  /// Where the desktop opens it.
+  route      String?
+  /// One notification per event and user: a repeated event is ignored.
+  dedupeKey  String
+  createdAt  DateTime  @default(now())
+  readAt     DateTime?
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("user_notifications")
+}
+
 model PrintJob {
   id                 String              @id @default(uuid()) @db.Uuid
   /// The phone action id: a repeat of the same request returns the same job.
@@ -2626,6 +2656,7 @@ model SyncWorkerState {
   stockTransferExpiryThrough DateTime? @map("stock_transfer_expiry_through") @db.Timestamptz(6)
   /// Print requests closed before this have had their phone copies expired (M6).
   printJobExpiryThrough DateTime? @map("print_job_expiry_through") @db.Timestamptz(6)
+  notificationExpiryThrough DateTime? @map("notification_expiry_through") @db.Timestamptz(6)
   /// Sales returns and return requests decided before this have had their phone copies expired (M5).
   salesReturnExpiryThrough DateTime? @map("sales_return_expiry_through") @db.Timestamptz(6)
   customerAdvancesSupported Boolean @default(false) @map("customer_advances_supported")

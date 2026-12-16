@@ -10,6 +10,7 @@ import { closeDay, closePreview } from './treasury-close';
 import { createBox, seedBranchBoxes, setKeeper, updateBox } from './treasury-admin';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
 import { businessDateToPrisma } from '../financial/domain/business-date';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export interface TreasuryReceipt extends TreasuryMovement {
   method: PaymentMethod;
@@ -88,6 +89,13 @@ export class TreasuryService {
     return voucher;
   }
   static async receivePayment(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string; cheque?: ChequeDetails; legacyBankChequeSourceId?: string } = {}) {
+    const voucher = await this.postPaymentReceipt(tx, payment, options);
+    // A correction re-posts an existing payment: the owner already heard about it.
+    if (voucher && !options.correctingUserId) await notifyPaymentRecorded(tx, payment, voucher);
+    return voucher;
+  }
+
+  private static async postPaymentReceipt(tx: TreasuryTx, payment: Payment, options: { boxId?: string; enforceStaffDate?: boolean; correctingUserId?: string; cheque?: ChequeDetails; legacyBankChequeSourceId?: string }) {
     if (payment.treasuryExcludedReason) return null;
     if (payment.paymentMethod === 'CHECK') {
       const sourceId = options.legacyBankChequeSourceId ?? payment.id;
@@ -283,4 +291,26 @@ export class TreasuryService {
       requireCashOnHand: Boolean(input.requireCashOnHand) || box.kind === 'CUSTODY',
       custodyCashMessage: actor.role === 'ADMIN' ? ADMIN_CUSTODY_CASH_MESSAGE : undefined });
   }
+}
+
+/**
+ * The owner hears about every customer payment taken by someone else: who paid, how much,
+ * and which box holds it. Inside the payment's transaction; one per payment and admin.
+ */
+async function notifyPaymentRecorded(tx: TreasuryTx, payment: Payment, voucher: unknown) {
+  const boxId = (voucher as { toBoxId?: string | null; walletBoxId?: string | null } | null)?.toBoxId ?? null;
+  const [customer, actor, box] = await Promise.all([
+    payment.customerId ? tx.customer.findUnique({ where: { id: payment.customerId }, select: { name: true } }) : null,
+    tx.user.findUnique({ where: { id: payment.createdById }, select: { fullName: true } }),
+    boxId ? tx.cashBox.findUnique({ where: { id: boxId }, select: { name: true } }) : null,
+  ]);
+  const who = customer?.name ?? 'Walk-in customer';
+  await NotificationsService.notify(tx, await NotificationsService.adminIds(tx), {
+    kind: 'PAYMENT_RECORDED', title: `Payment from ${who}`,
+    body: [box ? `Into ${box.name}` : payment.paymentMethod === 'CHECK' ? 'Cheque' : null, actor ? `by ${actor.fullName}` : null].filter(Boolean).join(' · ') || null,
+    amount: payment.totalAmount.toFixed(2), currency: payment.currency, branchId: payment.branchId,
+    entityType: 'customer', entityId: payment.customerId ?? payment.id,
+    route: payment.customerId ? `/customers/${payment.customerId}` : '/ledger?view=payments',
+    dedupeKey: `payment:${payment.id}`,
+  }, { except: payment.createdById });
 }

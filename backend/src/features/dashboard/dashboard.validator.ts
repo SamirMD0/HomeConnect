@@ -1,3 +1,4 @@
+import { ACTIVITY_KINDS } from './activity/dashboard-activity.types';
 import { z } from 'zod';
 
 const businessDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must use YYYY-MM-DD');
@@ -32,6 +33,8 @@ export const dashboardMonthEndQuerySchema = z.object({
 
 export const dashboardActivityQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(15),
+  /** The bell's filter (M8); none or "all" keeps the dashboard's mixed list. */
+  type: z.enum(['all', ...ACTIVITY_KINDS]).optional().transform((value) => (value === 'all' ? undefined : value)),
 });
 
 export type DashboardQueryInput = z.infer<typeof dashboardQuerySchema>;
