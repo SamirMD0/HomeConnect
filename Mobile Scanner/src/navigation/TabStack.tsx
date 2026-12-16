@@ -29,6 +29,7 @@ const titles: Record<string, string> = {
   'print-requests': 'My print requests',
   'print-bulk': 'Print at shop',
   'cards-needed': 'Needs new card',
+  notifications: 'Notifications',
 };
 export function TabStack() {
   const colors = useColors();
