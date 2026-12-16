@@ -207,6 +207,8 @@ export const productListQuerySchema = z.object({
   hasBarcode: z.enum(['true', 'false']).optional().transform((value) => value === undefined ? undefined : value === 'true'),
   trackStock: z.enum(['true', 'false']).optional().transform((value) => value === undefined ? undefined : value === 'true'),
   stockStatus: z.enum(PRODUCT_STOCK_FILTERS).optional(),
+  /** Admin only: products with no cost (see isProductCostMissing). Ignored for other roles. */
+  costMissing: z.preprocess((value) => value === 'true' ? true : undefined, z.literal(true).optional()),
   sortBy: z.enum(['name', 'model', 'brand', 'price', 'stock', 'createdAt', 'updatedAt']).default('name'),
   sortOrder: z.enum(['asc', 'desc']).default('asc'),
   page: z.coerce.number().int().positive().default(1),

@@ -5,6 +5,8 @@ import {
   importCategoryGroups,
   importFamilySections,
   suggestedCategoryMappings,
+  suggestedImportDecisions,
+  invalidRowResolved,
 } from './ProductCsvImportDialog';
 import type { Category } from '../../categories/categories';
 import type { ProductImportPreview, ProductImportPreviewRow } from '../types/product.types';
@@ -162,5 +164,55 @@ describe('product CSV conflict decisions', () => {
         ],
       })
     ).toBe(true);
+  });
+});
+
+describe('organized CSV helpers', () => {
+  const categories = [
+    { id: 'home', name: 'Home Appliances', parentId: null, assignable: false },
+    { id: 'kitchen', name: 'Kitchenware', parentId: null, assignable: false },
+    { id: 'ac', name: 'Air Conditioners', parentId: 'home', assignable: true },
+    { id: 'fridge', name: 'Refrigerators', parentId: 'home', assignable: true },
+    { id: 'cool-home', name: 'Heating & Cooling', parentId: 'home', assignable: true },
+    { id: 'pots-home', name: 'Pots', parentId: 'home', assignable: true },
+    { id: 'pots-kitchen', name: 'Pots', parentId: 'kitchen', assignable: true },
+  ] as Category[];
+  const organized = (description: string, categoryCandidates: string[]) =>
+    ({ ...conflictRow, description, categoryCandidates, layout: 'ORGANIZED' }) as ProductImportPreviewRow;
+
+  it('tries category, then sub-family, then family, then the guessed type', () => {
+    const preview = {
+      rows: [
+        organized('Haier Refrigerator', ['Refrigerators', 'Refrigeration', 'Home Appliances']),
+        organized('Fan heater', ['Patio Heaters', 'Heating & Cooling', 'Home Appliances']),
+        organized('Midea Split AC 12000 BTU', ['Split Air Conditioners', 'Climate', 'Home Appliances']),
+        organized('Mystery item', ['Needs Identification', 'Unspecified', 'Home Appliances']),
+      ],
+    } as ProductImportPreview;
+    expect(suggestedCategoryMappings(preview, categories)).toEqual({
+      'csv:Refrigerators > Refrigeration > Home Appliances': 'fridge',
+      'csv:Patio Heaters > Heating & Cooling > Home Appliances': 'cool-home',
+      'csv:Split Air Conditioners > Climate > Home Appliances': 'ac',
+    });
+  });
+
+  it('prefers the category under the file family when names repeat', () => {
+    const preview = { rows: [organized('Steel pot', ['Pots', 'Cookware', 'Kitchenware'])] } as ProductImportPreview;
+    expect(suggestedCategoryMappings(preview, categories)).toEqual({ 'csv:Pots > Cookware > Kitchenware': 'pots-kitchen' });
+  });
+
+  it('prefills the preview suggestions and accepts an excluded or corrected invalid row', () => {
+    const rows = [
+      { ...conflictRow, suggestedDecision: { action: 'MERGE', targetProductId: 'p', inventoryAction: 'KEEP' } },
+      { ...conflictRow, rowNumber: 2, suggestedDecision: null },
+    ] as ProductImportPreviewRow[];
+    expect(suggestedImportDecisions({ rows } as ProductImportPreview)).toEqual({
+      1: { rowNumber: 1, action: 'MERGE', targetProductId: 'p', inventoryAction: 'KEEP' },
+    });
+    const invalid = { ...conflictRow, status: 'INVALID', quantityFixable: true } as ProductImportPreviewRow;
+    expect(invalidRowResolved(invalid)).toBe(false);
+    expect(invalidRowResolved(invalid, { rowNumber: 1, action: 'EXCLUDE' })).toBe(true);
+    expect(invalidRowResolved(invalid, { rowNumber: 1, action: 'CREATE', quantity: 3 })).toBe(true);
+    expect(invalidRowResolved({ ...invalid, quantityFixable: false }, { rowNumber: 1, action: 'CREATE', quantity: 3 })).toBe(false);
   });
 });

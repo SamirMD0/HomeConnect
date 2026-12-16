@@ -78,6 +78,9 @@ const productBrandNormalizeSelect = {
   brand: true,
 } satisfies Prisma.ProductSelect;
 
+/** Mirrors isProductCostMissing: no valued cost and no saved cost price. */
+const costMissingWhere: Prisma.ProductWhereInput = { costBasis: 'MISSING', OR: [{ costPrice: null }, { costPrice: 0 }] };
+
 export class ProductsRepository {
   static groupBrandSpellings() {
     return prisma.product.groupBy({
@@ -210,6 +213,7 @@ export class ProductsRepository {
     hasBarcode?: boolean;
     trackStock?: boolean;
     stockStatus?: ProductStockFilter;
+    costMissing?: boolean;
     stockQuery?: StockSelectionSql;
     sortBy: ProductListSortBy;
     sortOrder: 'asc' | 'desc';
@@ -225,6 +229,7 @@ export class ProductsRepository {
       if (params.categoryIds !== undefined) conditions.push(params.categoryIds === null ? Prisma.sql`p."categoryId" IS NULL` : Prisma.sql`p."categoryId" IN (${uuidList(params.categoryIds)})`);
       if (params.hasBarcode !== undefined) conditions.push(params.hasBarcode ? Prisma.sql`p.barcode IS NOT NULL` : Prisma.sql`p.barcode IS NULL`);
       if (params.trackStock !== undefined) conditions.push(Prisma.sql`p."trackStock"=${params.trackStock}`);
+      if (params.costMissing) conditions.push(Prisma.sql`p."costBasis"='MISSING' AND (p."costPrice" IS NULL OR p."costPrice"=0)`);
       if (searchMatchIds) conditions.push(Prisma.sql`p.id IN (${uuidList(searchMatchIds)})`);
       // Identifiers and direction come only from this fixed allowlist. Values
       // (including search, branch IDs and paging) remain bound parameters.
@@ -243,6 +248,7 @@ export class ProductsRepository {
       ...(params.hasBarcode === undefined ? {} : params.hasBarcode ? { barcode: { not: null } } : { barcode: null }),
       ...(params.trackStock === undefined ? {} : { trackStock: params.trackStock }),
       ...(params.stockStatus ? productStockStatusWhere(params.stockStatus) : {}),
+      ...(params.costMissing ? costMissingWhere : {}),
       ...(searchMatchIds ? { id: { in: searchMatchIds } } : {}),
     };
     const [exact, total] = await Promise.all([

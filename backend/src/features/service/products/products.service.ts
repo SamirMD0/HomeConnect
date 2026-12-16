@@ -70,6 +70,7 @@ import { PrintSnapshotService } from '../../pricing-card/print-snapshot/print-sn
 import { RecordPrintSnapshotInput } from '../../pricing-card/print-snapshot/print-snapshot.validator';
 import { resolvePricingCardTemplate } from '../../pricing-card/template-resolver';
 import { DEFAULT_PRODUCT_BRANDS } from './product-catalog-defaults';
+import { isProductCostMissing } from '../../../../../shared/product-cost-missing';
 
 export interface ProductScanPayload {
   id: string;
@@ -352,6 +353,8 @@ export class ProductsService {
       hasBarcode: query.hasBarcode,
       trackStock: query.trackStock,
       stockStatus: query.stockStatus,
+      // Whether a product has a cost is cost information: admins only.
+      costMissing: viewer?.role === Role.ADMIN ? query.costMissing : undefined,
       ...stockSelection,
       sortBy: query.sortBy,
       sortOrder: query.sortOrder,
@@ -1521,6 +1524,7 @@ function serializeProduct(product: ProductRecord, defaultPreset: Prisma.PricingP
     ...(isAdmin ? {averageCostUsd: product.averageCostUsd?.toFixed(6) ?? null,
       inventoryValueUsd: product.inventoryValueUsd?.toFixed(6) ?? '0.000000',
       valuedQuantity: product.valuedQuantity ?? 0, costBasis: product.costBasis ?? 'MISSING',
+      costMissing: isProductCostMissing(product),
       costPrice: product.costPrice ? moneyToApiString(product.costPrice, product.priceCurrency) : null} : {}),
     id: product.id,
     name: product.name,

@@ -24,6 +24,19 @@ describe('branch stock rollout', () => {
     await relay.request('/snapshot/page', {records: [record]});
     expect(JSON.parse((fetcher.mock.calls[1] as any)[1].body).records).toEqual([record]);
   });
+  it.each([
+    [{ branchStock: true, inventoryCostUsd: true }, false],
+    [{ branchStock: true, inventoryCostUsd: true, costMissingFlag: 'true' }, false],
+    [{ branchStock: true, inventoryCostUsd: true, costMissingFlag: true }, true],
+  ])('sends the admin-only cost missing flag only to a relay that projects it: %j', async (reply, sent) => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(reply)));
+    const relay = new WorkerRelay('https://relay.example', 'secret', Date.now() + 120000, fetcher);
+    await relay.request('/capabilities');
+    await relay.request('/records', {records: [{entity: 'product', data: {name: 'Blender', costBasis: 'MISSING', costMissing: true}}]});
+    const data = JSON.parse((fetcher.mock.calls[1] as any)[1].body).records[0].data;
+    expect('costMissing' in data).toBe(sent);
+    expect(data.costBasis).toBe('MISSING');
+  });
   const product = { stockQuantity: 14, unassignedQuantity: 2, inTransitQuantity: 3,
     branchQuantities: [{ branchId: 'a', quantity: 14 }], inventory: { recentMovements: [{ branchId: 'a', quantityAfter: 14 }] } };
   it.each([undefined, {}, { branchStock: false }])('new PC sends only legacy stock until an affirmative capability reply: %j', async reply => {

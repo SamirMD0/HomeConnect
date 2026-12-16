@@ -244,6 +244,8 @@ export class CloudDataSource {
         conditions.push("json_extract(data,'$.isActive')=?");
         values.push(q.get('isActive') === 'true' ? 1 : 0);
       }
+      // Admin only: other roles never receive the flag, so the filter finds nothing for them.
+      if (q.get('costMissing') === 'true') conditions.push("json_extract(data,'$.costMissing')=1");
       if (q.has('brand')) {
         conditions.push("json_extract(data,'$.brand')=?");
         values.push(q.get('brand')!);

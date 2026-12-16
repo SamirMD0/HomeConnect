@@ -7,7 +7,7 @@ const hiddenCostFields = new Set([
   'unitCost', 'costOfGoods', 'grossProfit', 'marginPercent', 'stockValue', 'retailValue',
   'potentialProfit', 'inTransitValue', 'totalInventoryValue', 'estimatedSalesValue',
   'estimatedLineCount', 'missingCostProducts', 'productsWithoutCost', 'estimatedCost',
-  'fxDifferenceUsd', 'fxOpeningRate', 'gainUsd', 'exchangeDifferences', 'netProfit',
+  'fxDifferenceUsd', 'fxOpeningRate', 'gainUsd', 'exchangeDifferences', 'netProfit', 'costMissing',
   ...accountingFieldNames(),
 ]);
 

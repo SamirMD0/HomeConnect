@@ -189,11 +189,42 @@ export function detectProductCategory(description: string): string | null {
   return rules.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
 }
 
+export interface ProductCategoryGroup {
+  key: string;
+  label: string;
+  suggestedCategory: string | null;
+  /** The app's own family for the suggested category, checked on commit. */
+  family: string | null;
+  /** Organized CSV only: category names to try in order (category, sub-family, family, detected type). */
+  candidates?: string[];
+  /** Organized CSV only: the file's own family, for display. */
+  sourceFamily?: string;
+  /** Organized CSV only: family › sub-family › category as written in the file. */
+  path?: string;
+}
+
 export function productCategoryGroup(row: {
   family: string;
   description?: string;
   productType?: string | null;
-}) {
+  categoryCandidates?: string[];
+}): ProductCategoryGroup {
+  if (row.categoryCandidates?.length) {
+    // Organized CSV: the file names its own category. The admin's mapping (or
+    // the fallback chain in the browser) decides the app category, so no app
+    // family is enforced for these groups.
+    const detected = detectProductCategory(row.description ?? '');
+    const label = row.categoryCandidates[0];
+    return {
+      key: `csv:${row.categoryCandidates.join(' > ')}`,
+      label,
+      suggestedCategory: label,
+      family: null,
+      candidates: [...new Set([...row.categoryCandidates, ...(detected ? [detected] : [])])],
+      sourceFamily: row.categoryCandidates[row.categoryCandidates.length - 1],
+      path: [...row.categoryCandidates].reverse().join(' › '),
+    };
+  }
   const productType =
     row.productType === undefined ? detectProductCategory(row.description ?? '') : row.productType;
   return productType

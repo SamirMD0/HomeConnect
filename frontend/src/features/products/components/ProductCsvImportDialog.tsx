@@ -26,17 +26,20 @@ interface ProductCsvImportDialogProps {
 const control =
   'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
 export const ALL_BRANDS_VALUE = '__ALL_BRANDS__';
-export const importCategoryGroups = (preview: ProductImportPreview) =>
-  preview.rows?.length
-    ? [
-        ...new Map(
-          preview.rows.map((row) => {
-            const group = productCategoryGroup(row);
-            return [group.key, group] as const;
-          })
-        ).values(),
-      ]
-    : (preview.categoryGroups ?? []);
+export const importCategoryGroups = (preview: ProductImportPreview) => {
+  if (!preview.rows?.length) return preview.categoryGroups ?? [];
+  const groups = new Map<string, ReturnType<typeof productCategoryGroup>>();
+  for (const row of preview.rows) {
+    const group = productCategoryGroup(row);
+    const known = groups.get(group.key);
+    // Rows of one CSV category may guess different types from their names:
+    // keep every guess, after the file's own names.
+    if (known?.candidates && group.candidates)
+      known.candidates = [...new Set([...known.candidates, ...group.candidates])];
+    else if (!known) groups.set(group.key, group);
+  }
+  return [...groups.values()];
+};
 
 export function importFamilySections(preview: ProductImportPreview) {
   const families = new Map<
@@ -45,7 +48,7 @@ export function importFamilySections(preview: ProductImportPreview) {
   >();
   for (const row of preview.rows) {
     const group = productCategoryGroup(row);
-    const family = group.family ?? 'Needs classification';
+    const family = group.family ?? group.sourceFamily ?? 'Needs classification';
     const groups = families.get(family) ?? new Map();
     groups.set(group.key, { ...group, rowCount: (groups.get(group.key)?.rowCount ?? 0) + 1 });
     families.set(family, groups);
@@ -59,6 +62,24 @@ export function suggestedCategoryMappings(preview: ProductImportPreview, categor
   return Object.fromEntries(
     importCategoryGroups(preview).flatMap((group) => {
       if (!group.suggestedCategory) return [];
+      if (group.candidates?.length) {
+        // Organized CSV: try the file's category, then its sub-family, then its
+        // family, then the type guessed from the name. A name shared by several
+        // app categories prefers the one under the file's own family.
+        for (const candidate of group.candidates) {
+          const named = categories.filter(
+            (category) => category.assignable && normalize(category.name) === normalize(candidate)
+          );
+          const match =
+            named.find(
+              (category) =>
+                category.parentId &&
+                normalize(byId.get(category.parentId)?.name) === normalize(group.sourceFamily)
+            ) ?? (named.length === 1 ? named[0] : undefined);
+          if (match) return [[group.key, match.id]];
+        }
+        return [];
+      }
       const family = productCategoryGroup({
         family: '',
         productType: group.suggestedCategory,
@@ -75,6 +96,21 @@ export function suggestedCategoryMappings(preview: ProductImportPreview, categor
   );
 }
 
+/** The preview's own suggestions: merge the same product, combine repeated codes, add look-alikes as new. */
+export function suggestedImportDecisions(preview: ProductImportPreview): Record<number, ProductImportDecision> {
+  return Object.fromEntries(
+    preview.rows.flatMap((row) =>
+      row.suggestedDecision ? [[row.rowNumber, { rowNumber: row.rowNumber, ...row.suggestedDecision }]] : []
+    )
+  );
+}
+
+/** An invalid row never blocks the import once it is excluded or its quantity typed. */
+export function invalidRowResolved(row: ProductImportPreviewRow, decision?: ProductImportDecision) {
+  if (decision?.action === 'EXCLUDE') return true;
+  return Boolean(row.quantityFixable && decision?.quantity !== undefined && decision.quantity >= 0);
+}
+
 export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   open,
   onClose,
@@ -89,7 +125,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const [sourceSystem, setSourceSystem] = useState('legacy-inventory');
   const [preview, setPreview] = useState<ProductImportPreview | null>(null);
   const [mappings, setMappings] = useState<Record<string, string | null>>({});
-  const [classificationFamilies, setClassificationFamilies] = useState<Record<number, string>>({});
+  const [classificationFamilies, setClassificationFamilies] = useState<Record<string, string>>({});
   const [classificationDirty, setClassificationDirty] = useState(false);
   const [decisions, setDecisions] = useState<Record<number, ProductImportDecision>>({});
   const [error, setError] = useState('');
@@ -130,6 +166,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
       const analyzed = await updateImport.mutateAsync({ id: data.id, categoryMappings: suggested });
       setPreview(analyzed);
       setMappings(suggested);
+      setDecisions(suggestedImportDecisions(analyzed));
       setClassificationDirty(false);
     } catch (cause) {
       setError(messageOf(cause));
@@ -141,7 +178,10 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     const missing = preview.rows.filter((row) => {
       const group = productCategoryGroup(row);
       const key = group.suggestedCategory ? group.key : `row:${row.rowNumber}`;
-      return !Object.prototype.hasOwnProperty.call(mappings, key);
+      return (
+        !Object.prototype.hasOwnProperty.call(mappings, key) &&
+        !Object.prototype.hasOwnProperty.call(mappings, `row:${row.rowNumber}`)
+      );
     });
     if (missing.length) {
       setError(
@@ -156,7 +196,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     try {
       const data = await updateImport.mutateAsync({ id: preview.id, categoryMappings: mappings });
       setPreview(data);
-      setDecisions({});
+      setDecisions(suggestedImportDecisions(data));
       setClassificationDirty(false);
     } catch (cause) {
       setError(messageOf(cause));
@@ -171,11 +211,10 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const allConflictsResolved =
     !hasPendingCategoryMappings &&
     conflictRows.every((row) => validProductImportDecision(row, decisions[row.rowNumber]));
-  const canCommit = Boolean(
-    preview &&
-    invalidRows.length === 0 &&
-    allConflictsResolved
+  const invalidResolved = invalidRows.every((row) =>
+    invalidRowResolved(row, decisions[row.rowNumber])
   );
+  const canCommit = Boolean(preview && invalidResolved && allConflictsResolved);
 
   const commit = async () => {
     if (!preview || !canCommit) return;
@@ -194,26 +233,78 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     }
   };
 
-  const chooseRowFamily = (rowNumber: number, familyId: string) => {
+  /** key is a mapping key: `row:<n>` for one product, or a category group key. */
+  const chooseFamily = (key: string, familyId: string) => {
     setClassificationDirty(true);
-    setClassificationFamilies((current) => ({ ...current, [rowNumber]: familyId }));
+    setClassificationFamilies((current) => ({ ...current, [key]: familyId }));
     setMappings((current) => {
       const next = { ...current };
-      if (familyId === '__none__') next[`row:${rowNumber}`] = null;
-      else delete next[`row:${rowNumber}`];
+      if (familyId === '__none__') next[key] = null;
+      else delete next[key];
       return next;
     });
   };
 
-  const chooseRowCategory = (rowNumber: number, categoryId: string) => {
+  const chooseCategory = (key: string, categoryId: string) => {
     setClassificationDirty(true);
     setMappings((current) => {
       const next = { ...current };
-      if (categoryId) next[`row:${rowNumber}`] = categoryId;
-      else delete next[`row:${rowNumber}`];
+      if (categoryId) next[key] = categoryId;
+      else delete next[key];
       return next;
     });
   };
+
+  const familyOptions = (categories.data ?? []).filter(
+    (category) => category.isActive && category.parentId === null && category.childCount > 0
+  );
+  const categoryLabel = (id: string | null | undefined) => {
+    const category = (categories.data ?? []).find((item) => item.id === id);
+    const parent = (categories.data ?? []).find((item) => item.id === category?.parentId);
+    return category ? (parent ? `${parent.name} → ${category.name}` : category.name) : 'Mapped category';
+  };
+  const classificationPicker = (key: string) => (
+    <div className="grid gap-3 md:grid-cols-2">
+      <label className="text-sm">
+        Family
+        <select
+          className={`${control} mt-1`}
+          value={classificationFamilies[key] ?? ''}
+          onChange={(event) => chooseFamily(key, event.target.value)}
+        >
+          <option value="">Choose family…</option>
+          <option value="__none__">Uncategorized</option>
+          {familyOptions.map((category) => (
+            <option key={category.id} value={category.id}>
+              {category.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {classificationFamilies[key] && classificationFamilies[key] !== '__none__' && (
+        <label className="text-sm">
+          Category
+          <select
+            className={`${control} mt-1`}
+            value={mappings[key] ?? ''}
+            onChange={(event) => chooseCategory(key, event.target.value)}
+          >
+            <option value="">Choose category…</option>
+            {(categories.data ?? [])
+              .filter(
+                (category) =>
+                  category.assignable && category.parentId === classificationFamilies[key]
+              )
+              .map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
 
   return (
     <Modal
@@ -347,11 +438,24 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                                 ({group.rowCount} products)
                               </span>
                             </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                              {mappings[group.key]
-                                ? `${family} → ${group.label}`
-                                : 'Category unavailable. Refresh the import after adding this category.'}
-                            </p>
+                            {group.path && (
+                              <p className="text-xs text-slate-500">File: {group.path}</p>
+                            )}
+                            {mappings[group.key] ? (
+                              <p className="mt-1 text-xs text-emerald-700">
+                                → {categoryLabel(mappings[group.key])}
+                              </p>
+                            ) : Object.prototype.hasOwnProperty.call(mappings, group.key) ? (
+                              <p className="mt-1 text-xs text-slate-500">Uncategorized</p>
+                            ) : (
+                              <div className="mt-2">
+                                <p className="mb-1 text-xs text-amber-800">
+                                  No matching category. Choose one for these products, or leave them
+                                  uncategorized.
+                                </p>
+                                {classificationPicker(group.key)}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -371,59 +475,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                         <p className="mb-2 text-sm font-medium">
                           {row.externalCode} — {row.description}
                         </p>
-                        <div className="grid gap-3 md:grid-cols-2">
-                          <label className="text-sm">
-                            Family
-                            <select
-                              className={`${control} mt-1`}
-                              value={classificationFamilies[row.rowNumber] ?? ''}
-                              onChange={(event) =>
-                                chooseRowFamily(row.rowNumber, event.target.value)
-                              }
-                            >
-                              <option value="">Choose family…</option>
-                              <option value="__none__">Uncategorized</option>
-                              {(categories.data ?? [])
-                                .filter(
-                                  (category) =>
-                                    category.isActive &&
-                                    category.parentId === null &&
-                                    category.childCount > 0
-                                )
-                                .map((category) => (
-                                  <option key={category.id} value={category.id}>
-                                    {category.name}
-                                  </option>
-                                ))}
-                            </select>
-                          </label>
-                          {classificationFamilies[row.rowNumber] &&
-                            classificationFamilies[row.rowNumber] !== '__none__' && (
-                              <label className="text-sm">
-                                Category
-                                <select
-                                  className={`${control} mt-1`}
-                                  value={mappings[`row:${row.rowNumber}`] ?? ''}
-                                  onChange={(event) =>
-                                    chooseRowCategory(row.rowNumber, event.target.value)
-                                  }
-                                >
-                                  <option value="">Choose category…</option>
-                                  {(categories.data ?? [])
-                                    .filter(
-                                      (category) =>
-                                        category.assignable &&
-                                        category.parentId === classificationFamilies[row.rowNumber]
-                                    )
-                                    .map((category) => (
-                                      <option key={category.id} value={category.id}>
-                                        {category.name}
-                                      </option>
-                                    ))}
-                                </select>
-                              </label>
-                            )}
-                        </div>
+                        {classificationPicker(`row:${row.rowNumber}`)}
                       </div>
                     ))}
                 </div>
@@ -454,13 +506,26 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                   <ShieldAlert className="h-4 w-4" />
                   Invalid rows
                 </h3>
+                <p className="text-xs text-slate-500">
+                  These rows do not block the import: exclude them, or type the right quantity.
+                </p>
                 {invalidRows.map((row) => (
                   <RowShell key={row.rowNumber} row={row}>
                     <ul className="list-disc pl-5 text-sm text-red-700">
                       {row.issues.map((issue) => (
-                        <li key={issue}>{issue}</li>
+                        <li key={issue}>
+                          {issue}
+                          {row.fileQuantity !== undefined && ` (the file says ${row.fileQuantity})`}
+                        </li>
                       ))}
                     </ul>
+                    <InvalidRowDecision
+                      row={row}
+                      decision={decisions[row.rowNumber]}
+                      onChange={(decision) =>
+                        setDecisions((current) => ({ ...current, [row.rowNumber]: decision }))
+                      }
+                    />
                   </RowShell>
                 ))}
               </section>
@@ -511,22 +576,95 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   );
 };
 
-const ImportSummary: React.FC<{ preview: ProductImportPreview }> = ({ preview }) => (
-  <div className="grid gap-3 sm:grid-cols-5">
-    {[
-      ['Rows', preview.counts.total, 'text-slate-800'],
-      ['Units', preview.counts.quantity, 'text-slate-800'],
-      ['Ready', preview.counts.ready, 'text-emerald-700'],
-      ['Conflicts', preview.counts.conflicts, 'text-amber-700'],
-      ['Invalid', preview.counts.invalid, 'text-red-700'],
-    ].map(([label, value, color]) => (
-      <div key={String(label)} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-        <p className="text-xs text-slate-500">{label}</p>
-        <p className={`text-2xl font-bold ${color}`}>{value}</p>
+const ImportSummary: React.FC<{ preview: ProductImportPreview }> = ({ preview }) => {
+  const extra: Array<[string, number, string]> = [];
+  if (preview.counts.costMissing) extra.push(['Cost missing', preview.counts.costMissing, 'text-red-700']);
+  if (preview.counts.needsReview) extra.push(['Needs review (file)', preview.counts.needsReview, 'text-amber-700']);
+  const buckets = preview.counts.buckets;
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-5">
+        {([
+          ['Rows', preview.counts.total, 'text-slate-800'],
+          ['Units', preview.counts.quantity, 'text-slate-800'],
+          ['Ready', preview.counts.ready, 'text-emerald-700'],
+          ['Conflicts', preview.counts.conflicts, 'text-amber-700'],
+          ['Invalid', preview.counts.invalid, 'text-red-700'],
+          ...extra,
+        ] as Array<[string, number, string]>).map(([label, value, color]) => (
+          <div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <p className="text-xs text-slate-500">{label}</p>
+            <p className={`text-2xl font-bold ${color}`}>{value}</p>
+          </div>
+        ))}
       </div>
-    ))}
-  </div>
-);
+      {buckets && (
+        <p className="text-xs text-slate-600" data-testid="import-buckets">
+          Matching: <strong>{buckets.same}</strong> same product (merge suggested) ·{' '}
+          <strong>{buckets.possible}</strong> possible match (added as new unless you merge) ·{' '}
+          <strong>{buckets.different}</strong> look-alike but different (always new) ·{' '}
+          <strong>{buckets.new}</strong> new
+        </p>
+      )}
+    </div>
+  );
+};
+
+const bucketLabel: Record<string, string> = {
+  SAME: 'Same product',
+  POSSIBLE: 'Possible match',
+  DIFFERENT: 'Look-alike, different',
+  NEW: 'New',
+};
+
+const InvalidRowDecision: React.FC<{
+  row: ProductImportPreviewRow;
+  decision?: ProductImportDecision;
+  onChange: (decision: ProductImportDecision) => void;
+}> = ({ row, decision, onChange }) => {
+  const mode = decision?.action === 'EXCLUDE' ? 'EXCLUDE' : decision?.quantity !== undefined ? 'FIX' : '';
+  return (
+    <div className="mt-3 grid gap-3 md:grid-cols-3">
+      <label className="text-xs font-medium text-slate-700">
+        Resolve
+        <select
+          className={`${control} mt-1`}
+          value={mode}
+          onChange={(event) =>
+            onChange(
+              event.target.value === 'EXCLUDE'
+                ? { rowNumber: row.rowNumber, action: 'EXCLUDE' }
+                : {
+                    rowNumber: row.rowNumber,
+                    ...(row.suggestedDecision ?? { action: 'CREATE' as const }),
+                    quantity: 0,
+                  }
+            )
+          }
+        >
+          <option value="">Choose…</option>
+          <option value="EXCLUDE">Exclude this row</option>
+          {row.quantityFixable && <option value="FIX">Use a corrected quantity</option>}
+        </select>
+      </label>
+      {mode === 'FIX' && (
+        <label className="text-xs font-medium text-slate-700">
+          Quantity
+          <input
+            className={`${control} mt-1`}
+            type="number"
+            min={0}
+            step={1}
+            value={decision?.quantity ?? 0}
+            onChange={(event) =>
+              onChange({ ...decision!, quantity: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+            }
+          />
+        </label>
+      )}
+    </div>
+  );
+};
 
 const RowShell: React.FC<{ row: ProductImportPreviewRow; children?: React.ReactNode }> = ({
   row,
@@ -540,8 +678,37 @@ const RowShell: React.FC<{ row: ProductImportPreviewRow; children?: React.ReactN
         </p>
         <p className="text-xs text-slate-500">
           Row {row.rowNumber} · {row.family} · Brand {row.brand ?? 'not identified'} · Qty{' '}
-          {row.quantity} · Cost {row.costUsd ?? 'not supplied'}
+          {row.fileQuantity ?? row.quantity}
+          {!row.costMissing && <> · Cost {row.costUsd ?? 'not supplied'}</>}
         </p>
+        <div className="mt-1 flex flex-wrap gap-2 text-xs">
+          {row.costMissing && (
+            <span className="rounded bg-red-100 px-2 py-0.5 font-semibold text-red-700">
+              Cost missing
+            </span>
+          )}
+          {row.matchBucket && row.matchBucket !== 'NEW' && (
+            <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
+              {bucketLabel[row.matchBucket]}
+            </span>
+          )}
+          {row.reviewStatus && /review/i.test(row.reviewStatus) && (
+            <span className="rounded bg-amber-100 px-2 py-0.5 text-amber-800">
+              {row.reviewStatus}
+              {row.reviewNotes ? `: ${row.reviewNotes}` : ''}
+            </span>
+          )}
+        </div>
+        {!!row.differentFrom?.length && (
+          <p className="mt-1 text-xs text-slate-500">
+            Looks like{' '}
+            {row.differentFrom
+              .slice(0, 2)
+              .map((item) => `${item.label} (${item.reasons.join('; ')})`)
+              .join(', ')}
+            , but it is a different product.
+          </p>
+        )}
       </div>
       {row.status === 'READY' && (
         <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
@@ -583,6 +750,12 @@ const ConflictRow: React.FC<{
               key={match.id}
               className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs"
             >
+              {match.bucket && (
+                <p className={match.bucket === 'SAME' ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-700'}>
+                  {bucketLabel[match.bucket]}
+                  {match.reasons?.length ? ` — ${match.reasons.join('; ')}` : ''}
+                </p>
+              )}
               <p className="font-semibold">
                 {match.sku} — {match.name}
               </p>
@@ -593,6 +766,25 @@ const ConflictRow: React.FC<{
                 Stock {match.stockQuantity} ·{' '}
                 {match.hasOpeningBalance ? 'Onboarded' : 'No opening balance'}
               </p>
+            </div>
+          ))}
+        </div>
+      )}
+      {!!row.similarRows?.length && (
+        <div className="mb-3 grid gap-2 md:grid-cols-2">
+          {row.similarRows.map((similar) => (
+            <div
+              key={similar.rowNumber}
+              className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-xs"
+            >
+              <p className="font-semibold text-amber-800">
+                {similar.bucket === 'SAME' ? 'Same model in this file' : 'Possibly the same, in this file'}
+                {similar.reasons.length ? ` — ${similar.reasons.join('; ')}` : ''}
+              </p>
+              <p>
+                Row {similar.rowNumber}: {similar.externalCode} — {similar.description}
+              </p>
+              <p>{similar.brand ?? 'No brand'}</p>
             </div>
           ))}
         </div>
@@ -614,7 +806,7 @@ const ConflictRow: React.FC<{
             <option value="">Choose…</option>
             <option value="CREATE">Create separately</option>
             {canMergeProductImportRow(row) && <option value="MERGE">Merge into existing</option>}
-            {row.conflicts.some((conflict) => conflict.kind === 'FILE_CODE') && (
+            {row.conflicts.some((conflict) => ['FILE_CODE', 'FILE_SIMILAR'].includes(conflict.kind)) && (
               <option value="COMBINE">Combine with another CSV row</option>
             )}
             <option value="EXCLUDE">Exclude manually</option>
@@ -680,7 +872,7 @@ const ConflictRow: React.FC<{
             <div className="md:col-span-3">
               <p className="mb-1 text-xs font-medium text-slate-700">Fields to take from CSV</p>
               <div className="flex flex-wrap gap-3">
-                {(['name', 'model', 'brand', 'category'] as const).map((field) => (
+                {(['name', 'model', 'brand', 'category', 'specifications'] as const).map((field) => (
                   <label key={field} className="inline-flex items-center gap-2 text-xs">
                     <input
                       type="checkbox"
@@ -717,8 +909,9 @@ const ConflictRow: React.FC<{
                 .filter(
                   (candidate) =>
                     candidate.rowNumber !== row.rowNumber &&
-                    candidate.externalCode.trim().toLowerCase() ===
-                      row.externalCode.trim().toLowerCase()
+                    (candidate.externalCode.trim().toLowerCase() ===
+                      row.externalCode.trim().toLowerCase() ||
+                      Boolean(row.similarRows?.some((item) => item.rowNumber === candidate.rowNumber)))
                 )
                 .map((candidate) => (
                   <option key={candidate.rowNumber} value={candidate.rowNumber}>

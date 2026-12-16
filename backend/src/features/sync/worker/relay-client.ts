@@ -1,6 +1,7 @@
 import { legacyStockProjection } from '../../../../../shared/branch-stock-projection';
 import { projectCostVisibility, withoutAccountingFields } from '../../../../../shared/cost-visibility';
 import { projectCustomerAdvances } from '../../../../../shared/customer-advance-projection';
+import { withoutCostMissingFlag } from '../../../../../shared/product-cost-missing';
 export class RelayFailure extends Error {
   constructor(readonly status: number, readonly code?: string) { super('Cloud sync request failed'); }
 }
@@ -13,15 +14,18 @@ export class WorkerRelay {
   private branchStock = false;
   private inventoryCost = false;
   private customerAdvances = false;
+  /** A relay older than the "Cost missing" flag would pass it to staff phones. */
+  private costMissingFlag = false;
   constructor(private readonly url: string, private readonly secret: string,
     private readonly deadline: number, private readonly fetcher: typeof fetch = fetch,
     private readonly wait: (ms: number) => Promise<void> = defaultWait) {}
 
   async request(path: string, body?: unknown, raw = false, waits = 0): Promise<any> {
-    if (path === '/capabilities') { this.branchStock = false; this.inventoryCost = false; this.customerAdvances = false; }
+    if (path === '/capabilities') { this.branchStock = false; this.inventoryCost = false; this.customerAdvances = false; this.costMissingFlag = false; }
     // The books never leave the shop PC, for any role or device.
     body = withoutAccountingFields(body);
     body = projectCustomerAdvances(body, this.customerAdvances);
+    if (!this.costMissingFlag) body = withoutCostMissingFlag(body);
     body = projectCostVisibility(body, this.inventoryCost ? 'ADMIN' : undefined);
     const records = (body as { records?: any[] } | undefined)?.records;
     if (records && !this.branchStock) body = { ...(body as object), records: records.map(record => record.entity === 'product' ? { ...record, data: legacyStockProjection(record.data) } : record) };
@@ -59,7 +63,7 @@ export class WorkerRelay {
     }
     if (raw) return { bytes: await response.arrayBuffer(), mime: response.headers.get('content-type')?.split(';')[0] };
     const data = await response.json();
-    if (path === '/capabilities') { this.branchStock = data?.branchStock === true; this.inventoryCost = data?.inventoryCostUsd === true; this.customerAdvances = data?.customerAdvances === true; }
+    if (path === '/capabilities') { this.branchStock = data?.branchStock === true; this.inventoryCost = data?.inventoryCostUsd === true; this.customerAdvances = data?.customerAdvances === true; this.costMissingFlag = data?.costMissingFlag === true; }
     return data;
   }
 }
