@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     serviceAudit: { findFirst: vi.fn() },
   },
   get: vi.fn(), counts: vi.fn(), inScope: vi.fn(),
+  activity: vi.fn(async (branchId: string) => ({ branchId, items: [] })),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: mocks.db }));
 vi.mock('../branches/parent-branch', () => ({ assertRecordInScope: mocks.inScope, documentBranch: vi.fn() }));
@@ -26,6 +27,7 @@ vi.mock('../suppliers/receipts/receipts.service', () => ({ getUnlinkedBill: vi.f
 vi.mock('../categories/categories.service', () => ({ CategoriesService: {} }));
 vi.mock('../inventory/inventory.service', () => ({ InventoryService: {} }));
 vi.mock('../financial/customer-summary/customer-financial-summary.service', () => ({ CustomerFinancialSummaryService: {} }));
+vi.mock('./activity-feed-records', async (original) => ({ ...await original<typeof import('./activity-feed-records')>(), loadActivityFeed: mocks.activity }));
 
 import { NotFoundError } from '../../lib/errors';
 import { buildSyncRecord, readChanges } from './sync-feed.service';
@@ -100,8 +102,10 @@ describe('service job records', () => {
     mocks.inScope.mockImplementation(async (_kind: string, id: string) => { if (id === 'job-other') throw new NotFoundError('Service job not found'); });
     mocks.get.mockResolvedValueOnce(job({ id: 'job-old', status: 'NOT_REPAIRABLE', completedAt: new Date('2020-01-01T00:00:00Z') }));
     const feed = await readChanges(0, 500, scope, { system: true });
-    expect(feed.records).toEqual(['job-gone', 'job-other', 'job-old'].map((id) =>
+    expect(feed.records.filter((record) => record.entity === 'service_job')).toEqual(['job-gone', 'job-other', 'job-old'].map((id) =>
       ({ entity: 'service_job', id, branchId: 'branch-a', minRole: null, op: 'delete' })));
+    // A service job change refreshes the branch's recent-activity feed once.
+    expect(feed.records.filter((record) => record.entity === 'activity_feed')).toEqual([expect.objectContaining({ id: 'branch-a', op: 'upsert' })]);
   });
 
   it('snapshots open jobs and jobs closed since the cutoff, using the same closing time as the sweep', () => {
