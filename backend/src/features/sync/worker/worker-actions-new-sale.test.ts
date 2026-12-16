@@ -20,7 +20,6 @@ const calls = () => deps.fetch.mock.calls.map(([url, options]) => ({
 const writes = () => calls().filter((call) => call.method !== 'GET');
 const final = () => request.mock.calls.find(([path]) => String(path).endsWith('/result'))?.[1];
 const set = (type: string, payload: Record<string, unknown>) => { action = { ...action, type, payload }; };
-const asAdmin = () => deps.user.mockResolvedValue({ id: userId, role: 'ADMIN', isActive: true, deletedAt: null });
 
 beforeEach(() => {
   vi.resetAllMocks();

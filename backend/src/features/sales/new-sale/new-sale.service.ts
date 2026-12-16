@@ -7,7 +7,6 @@ import { writeBranch } from '../../branches/branch-scope';
 import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { compareMoney, parseMoney, toBaseAmount } from '../../financial/domain/money';
 import { ExchangeRatesService } from '../../financial/exchange-rates/exchange-rates.service';
-import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { recordReceivedCheque } from '../../treasury/cheques';
 import { receiveSalePayment, resolveSaleBox, saleBoxOptions, type SalePaymentMethod } from '../../treasury/sale-boxes';
