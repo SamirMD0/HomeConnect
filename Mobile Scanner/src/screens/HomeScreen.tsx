@@ -15,9 +15,11 @@ import {
   PackageOpen,
   PackageX,
   Receipt,
+  ShieldCheck,
   ShoppingCart,
   Tag,
   Wallet,
+  Wrench,
 } from 'lucide-react-native';
 import { REPORT_CATALOG } from '@shared/report-catalog';
 import { formatMoney } from '@shared/money-format';
@@ -50,7 +52,8 @@ import {
 import { buildAttention, overdueShare, plural, type AttentionKey } from './home-model';
 import { MyCashTile } from '../funds/MyCashScreen';
 import { OwnerTile } from '../cheques/OwnerViewScreen';
-import { RepairsTile } from '../repairs/RepairParts';
+import { useRepairs } from '../repairs/useRepairs';
+import { jobCounts } from '../repairs/repair-model';
 import { ApprovalsTile, ReturnsTile } from '../returns/ReturnParts';
 import { PrintRequestsTile } from '../cards/CardParts';
 
@@ -149,12 +152,18 @@ export function HomeScreen() {
     onRetry: item.key === 'late' ? () => void receivables.refetch() : item.key === 'stock' ? () => void lowStock.refetch() : undefined,
   }));
 
+  const repairs = useRepairs();
+  const readyRepairs = repairs.data ? jobCounts(repairs.data).ready : 0;
   const launchers: Launcher[] = [
     ...(session.can('orders.create')
       ? [{ key: 'order', label: 'New order', icon: ShoppingCart, onPress: () => router.push('/(tabs)/sell/new-order') }]
       : []),
     { key: 'payment', label: 'Payment', icon: Wallet, onPress: () => router.push('/(tabs)/sell/payment') },
     { key: 'orders', label: 'Orders', icon: Receipt, onPress: () => router.push('/(tabs)/sell/orders') },
+    // Repairs sit with the other everyday features (they work on cloud-paired phones).
+    { key: 'repairs', label: 'Repairs', icon: Wrench, badge: readyRepairs || undefined, onPress: () => router.push('/(tabs)/home/repairs') },
+    { key: 'repair-new', label: 'New repair', icon: Wrench, onPress: () => router.push('/(tabs)/home/repair-new') },
+    { key: 'warranty', label: 'Warranty', icon: ShieldCheck, onPress: () => router.push('/(tabs)/home/warranty') },
     { key: 'price', label: 'Price check', icon: Tag, onPress: () => router.push('/(tabs)/stock/price-check') },
     // Counting corrects stock totals (admin-only on the PC); employees get receiving.
     session.user?.role === 'ADMIN'
@@ -168,7 +177,6 @@ export function HomeScreen() {
       : []),
   ];
 
-  const owner = session.user?.role === 'ADMIN';
   const quickActions = (
     <View className="gap-2.5">
       <SectionHeader title="Quick actions" />
@@ -183,6 +191,9 @@ export function HomeScreen() {
       contentContainerClassName="gap-5 px-4 pb-28 pt-4"
       refreshControl={<RefreshControl refreshing={pending.isRefetching || receivables.isRefetching} tintColor={colors.primary} onRefresh={refresh} />}
     >
+      {/* Quick actions come first for everyone. */}
+      {quickActions}
+
       {canSell ? (
         <View className="gap-1.5">
           <MoneyHero
@@ -228,7 +239,6 @@ export function HomeScreen() {
 
       {cloud ? <MyCashTile hidden={hidden} hide={hiddenDashboardValue} /> : null}
       {cloud ? <OwnerTile /> : null}
-      {cloud ? <RepairsTile /> : null}
       {cloud ? <ReturnsTile /> : null}
       {cloud ? <ApprovalsTile /> : null}
       {cloud ? <PrintRequestsTile /> : null}
@@ -238,9 +248,7 @@ export function HomeScreen() {
         <AttentionFeed items={attention} />
       </View>
 
-      {/* The owner reads numbers first; staff act first (PRODUCT.md). */}
-      {owner ? numbers : quickActions}
-      {owner ? quickActions : numbers}
+      {numbers}
 
       {canReports ? (
         <View className="gap-2.5">
