@@ -87,7 +87,7 @@ function Warranty() {
     <>
       <Stack.Screen options={{ title: 'Warranty check' }} />
       <View className="flex-1 bg-background">
-        <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4"
+        <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-24 pt-4"
           contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
           {error ? <InlineError message={error} /> : null}
           {product ? (
@@ -101,15 +101,15 @@ function Warranty() {
           ) : (
             <View className="flex-row gap-3">
               <View className="flex-1">
-                <PrimaryButton label="Scan" icon={ScanLine} variant="outline" onPress={() => router.push({ pathname: '/scan', params: { purpose: 'warranty' } })} />
+                <PrimaryButton size="compact" label="Scan" icon={ScanLine} variant="outline" onPress={() => router.push({ pathname: '/scan', params: { purpose: 'warranty' } })} />
               </View>
               <View className="flex-1">
-                <PrimaryButton label="Find product" icon={Search} variant="outline" onPress={() => setPicker('product')} />
+                <PrimaryButton size="compact" label="Find product" icon={Search} variant="outline" onPress={() => setPicker('product')} />
               </View>
             </View>
           )}
           <AppInput label="Serial number" testID="warranty-serial" autoCapitalize="characters" value={serial} onChangeText={setSerial} />
-          <PrimaryButton label={customer?.name ?? 'Customer (for purchase dates)'} icon={UserRound} variant="outline" onPress={() => setPicker('customer')} />
+          <PrimaryButton size="compact" label={customer?.name ?? 'Customer (for purchase dates)'} icon={UserRound} variant="outline" onPress={() => setPicker('customer')} />
           {requestId && !result ? <OutboxStatus id={requestId} /> : null}
           {result && headline ? (
             <View className="gap-3">

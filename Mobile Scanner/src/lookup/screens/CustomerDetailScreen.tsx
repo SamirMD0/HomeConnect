@@ -40,6 +40,7 @@ import {
 } from '../../customers/customer-model';
 import { openContact } from './CustomersScreen';
 import { SentRows } from '../../offline/SentRows';
+import { useFeature } from '../../navigation/useFeature';
 
 type Tab = 'activity' | 'plans' | 'info';
 
@@ -71,8 +72,9 @@ export function CustomerDetailScreen() {
   const branchName =
     session.branch.branches.find((branch) => branch.id === data?.branchId)?.name ?? session.branch.selected?.name;
 
+  const available = useFeature();
   const actions: RowAction[] = [
-    ...(session.can('payments.create')
+    ...(available('customerPayment') && session.can('payments.create')
       ? [{ label: 'Pay', icon: Wallet, onPress: () => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id } }) }]
       : []),
     ...(session.mode === 'cloud' && session.can('payments.create')
@@ -81,13 +83,15 @@ export function CustomerDetailScreen() {
     ...(session.can('orders.create')
       ? [{ label: 'Order', icon: ShoppingCart, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/sell/new-order', params: { customerId: id } }) }]
       : []),
-    {
-      label: 'Statement',
-      icon: FileText,
-      tone: 'neutral' as const,
-      onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/statement', params: { id } }),
-    },
-    ...(session.user?.role === 'ADMIN'
+    ...(available('statement')
+      ? [{
+          label: 'Statement',
+          icon: FileText,
+          tone: 'neutral' as const,
+          onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/statement', params: { id } }),
+        }]
+      : []),
+    ...(session.user?.role === 'ADMIN' && available('prepaidNew')
       ? [
           {
             label: 'Prepaid',

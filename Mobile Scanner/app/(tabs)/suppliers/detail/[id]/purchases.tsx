@@ -1,3 +1,3 @@
 import { PurchasesScreen } from '../../../../../src/lookup/screens/PurchasesScreen';
-import { CloudWifiGuard } from '../../../../../src/offline/CloudWriteGuard';
-export default function Screen() { return <CloudWifiGuard><PurchasesScreen /></CloudWifiGuard>; }
+import { FeatureGate } from '../../../../../src/navigation/FeatureGate';
+export default function Screen() { return <FeatureGate feature="supplierPurchases" title="Purchases"><PurchasesScreen /></FeatureGate>; }

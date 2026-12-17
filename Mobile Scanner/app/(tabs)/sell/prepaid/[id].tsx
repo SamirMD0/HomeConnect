@@ -1,3 +1,3 @@
 import { PrepaidDetailScreen } from '../../../../src/prepaid/PrepaidDetailScreen';
-import { CloudWifiGuard } from '../../../../src/offline/CloudWriteGuard';
-export default function Screen() { return <CloudWifiGuard><PrepaidDetailScreen /></CloudWifiGuard>; }
+import { FeatureGate } from '../../../../src/navigation/FeatureGate';
+export default function Screen() { return <FeatureGate feature="prepaidList" title="Prepaid"><PrepaidDetailScreen /></FeatureGate>; }

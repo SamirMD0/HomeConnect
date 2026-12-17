@@ -1,3 +1,3 @@
 import { ReceiveScreen } from '../../../src/stock/ReceiveScreen';
-import { CloudWriteGuard } from '../../../src/offline/CloudWriteGuard';
-export default function Screen() { return <CloudWriteGuard><ReceiveScreen /></CloudWriteGuard>; }
+import { FeatureGate } from '../../../src/navigation/FeatureGate';
+export default function Screen() { return <FeatureGate feature="receive" title="Receive goods"><ReceiveScreen /></FeatureGate>; }

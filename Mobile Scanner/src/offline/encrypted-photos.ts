@@ -8,7 +8,13 @@ export async function copyEncryptedPhoto(db: LocalDb, source: string, id: string
   await db.exec('INSERT INTO cloud_photos(id,bytes) VALUES (?,?)', [id, bytes]);
   return { path: `cipher-photo:${id}`, size: bytes.byteLength };
 }
-export async function readEncryptedPhoto(db: LocalDb, path: string) {
+/**
+ * The saved photo's bytes, ready to send as a request body. Not a Blob: React
+ * Native's Blob refuses byte arrays ("Creating blobs from 'ArrayBuffer' and
+ * 'ArrayBufferView' are not supported"), which left every cloud photo waiting
+ * for its upload. Its fetch sends a Uint8Array body as is.
+ */
+export async function readEncryptedPhoto(db: LocalDb, path: string): Promise<Uint8Array<ArrayBuffer>> {
   if (!path.startsWith('cipher-photo:'))
     throw new Error('This saved photo needs secure storage migration.');
   const row = (
@@ -17,7 +23,7 @@ export async function readEncryptedPhoto(db: LocalDb, path: string) {
     ])
   )[0];
   if (!row) throw new Error('The saved bill photo is missing. Check it on the shop PC.');
-  return new Blob([Uint8Array.from(row.bytes)]);
+  return Uint8Array.from(row.bytes);
 }
 export const removeEncryptedPhoto = (db: LocalDb, path: string) =>
   db.exec('DELETE FROM cloud_photos WHERE id=?', [photoId(path)]);

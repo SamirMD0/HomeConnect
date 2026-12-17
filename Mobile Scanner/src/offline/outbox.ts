@@ -74,7 +74,8 @@ export interface OutboxRow {
 }
 export interface PhotoFiles {
   copy(source: string, id: string, mime: string): Promise<{ path: string; size: number }>;
-  read(path: string): Promise<Blob>;
+  /** The photo as a request body: bytes on the phone (see readEncryptedPhoto). */
+  read(path: string): Promise<Uint8Array<ArrayBuffer> | Blob>;
   remove(path: string): Promise<void>;
 }
 export const photoFiles: PhotoFiles = {

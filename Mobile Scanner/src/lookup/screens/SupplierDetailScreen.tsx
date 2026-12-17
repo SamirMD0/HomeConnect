@@ -26,6 +26,7 @@ import { SupplierBills, SupplierPurchases, SupplierStatementTab } from '../../su
 import { openContact } from './CustomersScreen';
 import { SentRows } from '../../offline/SentRows';
 import { useStatementExport } from './StatementScreen';
+import { useFeature } from '../../navigation/useFeature';
 
 /**
  * Supplier profile: identity with a call icon, the We owe / Credit hero with
@@ -36,7 +37,10 @@ export function SupplierDetailScreen() {
   const { id = '', tab: tabParam } = useLocalSearchParams<{ id: string; tab?: string }>(),
     { client, key, session } = useLookup(),
     router = useRouter();
-  const [tab, setTab] = useState<SupplierTab>(() => tabFromParam(tabParam));
+  const available = useFeature();
+  // Purchases and the statement are read on the PC: on a cloud phone those tabs are not offered.
+  const [wantedTab, setTab] = useState<SupplierTab>(() => tabFromParam(tabParam));
+  const tab: SupplierTab = (wantedTab === 'purchases' && !available('supplierPurchases')) || (wantedTab === 'statement' && !available('statement')) ? 'bills' : wantedTab;
   const cloud = session.mode === 'cloud';
   const supplier = useQuery({
     queryKey: key('supplier', { id }),
@@ -156,16 +160,13 @@ export function SupplierDetailScreen() {
           value={tab}
           onChange={setTab}
           tabs={[
-            { value: 'purchases', label: 'Purchases' },
-            { value: 'bills', label: 'Bills' },
-            { value: 'statement', label: 'Statement' },
-            { value: 'info', label: 'Info' },
+            ...(available('supplierPurchases') ? [{ value: 'purchases' as const, label: 'Purchases' }] : []),
+            { value: 'bills' as const, label: 'Bills' },
+            ...(available('statement') ? [{ value: 'statement' as const, label: 'Statement' }] : []),
+            { value: 'info' as const, label: 'Info' },
           ]}
         />
 
-        {cloud && (tab === 'purchases' || tab === 'statement') ? (
-          <Text className="py-8 text-center text-sm text-muted-foreground">Available on the shop Wi-Fi</Text>
-        ) : null}
         {tab === 'purchases' && !cloud ? <SupplierPurchases supplierId={id} /> : null}
         {tab === 'bills' ? <SupplierBills supplierId={id} /> : null}
         {tab === 'statement' && !cloud ? (

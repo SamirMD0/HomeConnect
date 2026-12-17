@@ -27,6 +27,7 @@ import {
   listUnlinkedBills,
   type InboxBill,
 } from './bills-inbox';
+import { useFeature } from '../navigation/useFeature';
 
 type Mode = 'menu' | 'purchase' | 'payment';
 type Message = { tone: 'success' | 'danger'; text: string };
@@ -46,7 +47,8 @@ async function takePhoto(): Promise<string | null> {
  */
 export function BillsInboxScreen() {
   const { client, key, scope, session } = useLookup(),
-    router = useRouter();
+    router = useRouter(),
+    available = useFeature();
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const [selected, setSelected] = useState<InboxBill | null>(null),
@@ -183,7 +185,7 @@ export function BillsInboxScreen() {
 
   /** One bill, four actions: purchase, link, page, delete (decided 2026-11-23). */
   const billActions = (bill: InboxBill): RowAction[] => [
-    ...(session.can('supplierInvoices.write')
+    ...(session.can('supplierInvoices.write') && available('supplierInvoice')
       ? [{
           label: 'Purchase',
           icon: FileText,

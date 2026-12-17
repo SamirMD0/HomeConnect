@@ -1,11 +1,11 @@
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ListRow } from '../components/ListRow';
-import { useSession } from '../session/SessionProvider';
+import { useFeature } from '../navigation/useFeature';
 
 /** Stock tab shortcuts. Counting corrects totals, which the PC allows administrators only. */
 export function StockActions() {
-  const session = useSession(),
+  const available = useFeature(),
     router = useRouter();
   return (
     <View style={{ gap: 8 }}>
@@ -14,12 +14,14 @@ export function StockActions() {
         icon="pricetag-outline"
         onPress={() => router.push('/(tabs)/stock/price-check')}
       />
-      <ListRow
-        title="Receive goods"
-        icon="cube-outline"
-        onPress={() => router.push('/(tabs)/stock/receive')}
-      />
-      {session.user?.role === 'ADMIN' && (
+      {available('receive') && (
+        <ListRow
+          title="Receive goods"
+          icon="cube-outline"
+          onPress={() => router.push('/(tabs)/stock/receive')}
+        />
+      )}
+      {available('count') && (
         <ListRow
           title="Stock count"
           icon="clipboard-outline"

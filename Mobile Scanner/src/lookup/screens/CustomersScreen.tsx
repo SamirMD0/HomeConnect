@@ -41,6 +41,7 @@ import {
 } from '../../kit';
 import { chipQuery, customerRow, hubChips, sortOptions, type HubChip } from '../../customers/customer-model';
 import { reportName } from '../../reports/reports-hub';
+import { useFeature } from '../../navigation/useFeature';
 
 type Selection = HubChip | 'owing';
 const sortDefault = { sort: 'name' };
@@ -62,6 +63,7 @@ export function CustomersScreen({ onSelect }: { onSelect?: (id: string, name: st
     colors = useColors();
   const cloud = session.mode === 'cloud';
   const hub = !onSelect;
+  const available = useFeature();
   const [search, setSearch] = useState(''),
     term = useDebouncedSearch(search),
     [selection, setSelection] = useState<Selection>('all'),
@@ -88,7 +90,7 @@ export function CustomersScreen({ onSelect }: { onSelect?: (id: string, name: st
       ? [{ label: 'New order', icon: ShoppingCart, onPress: () => router.push('/(tabs)/sell/new-order') }]
       : []),
     { label: 'Orders', icon: Receipt, onPress: () => router.push('/(tabs)/sell/orders') },
-    { label: 'Prepaid', icon: Clock, onPress: () => router.push('/(tabs)/sell/prepaid') },
+    ...(available('prepaidList') ? [{ label: 'Prepaid', icon: Clock, onPress: () => router.push('/(tabs)/sell/prepaid') }] : []),
     { label: 'Receivables', icon: Users, onPress: () => router.push('/(tabs)/sell/receivables') },
     ...(session.can('reports.read')
       ? (['receivables-aging', 'customers-not-paid', 'customers-paid', 'customer-debts'] as const).map((id) => ({
@@ -233,7 +235,7 @@ export function CustomersScreen({ onSelect }: { onSelect?: (id: string, name: st
           />
         }
       />
-      {hub ? (
+      {hub && available('customerPayment') && session.can('payments.create') ? (
         <Pressable
           testID="take-payment"
           accessibilityRole="button"
@@ -268,7 +270,8 @@ export function CustomersScreen({ onSelect }: { onSelect?: (id: string, name: st
 /** Long-press actions for a customer row (hub, Receivables): Pay, Call, WhatsApp, Statement. */
 export function useCustomerQuickActions() {
   const { session } = useLookup(),
-    router = useRouter();
+    router = useRouter(),
+    available = useFeature();
   return (customer: Pick<CustomerRead, 'id' | 'phone'>): QuickAction[] => [
     ...(session.can('payments.create')
       ? [{ label: 'Take payment', icon: Wallet, tone: 'success' as const, onPress: () => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id: customer.id } }) }]
@@ -279,11 +282,13 @@ export function useCustomerQuickActions() {
           { label: 'WhatsApp', icon: MessageCircle, onPress: () => openContact(`https://wa.me/${contactPhone(customer.phone)}`) },
         ]
       : []),
-    {
-      label: 'Statement',
-      icon: FileText,
-      tone: 'neutral' as const,
-      onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/statement', params: { id: customer.id } }),
-    },
+    ...(available('statement')
+      ? [{
+          label: 'Statement',
+          icon: FileText,
+          tone: 'neutral' as const,
+          onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/statement', params: { id: customer.id } }),
+        }]
+      : []),
   ];
 }

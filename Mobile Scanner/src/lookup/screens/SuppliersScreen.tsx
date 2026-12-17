@@ -39,6 +39,7 @@ import {
 import { chipQuery, sortParams, supplierChips, supplierRow, supplierSortOptions, type SupplierChip } from '../../suppliers/supplier-model';
 import { openContact } from './CustomersScreen';
 import { reportName } from '../../reports/reports-hub';
+import { useFeature } from '../../navigation/useFeature';
 
 const sortDefault = { sort: 'name' };
 // Same filters as Home's default so the dashboard answer is shared. The
@@ -54,6 +55,7 @@ const paidReport = REPORT_CATALOG.find((report) => report.id === 'suppliers-paid
 export function SuppliersScreen({ statement = false }: { statement?: boolean }) {
   const { client, key, session } = useLookup(),
     router = useRouter(),
+    available = useFeature(),
     colors = useColors();
   const cloud = session.mode === 'cloud';
   const hub = !statement;
@@ -116,7 +118,7 @@ export function SuppliersScreen({ statement = false }: { statement?: boolean }) 
       icon: CloudUpload,
       onPress: () => router.push('/(tabs)/suppliers/pending-bills'),
     },
-    ...(session.can('supplierInvoices.write')
+    ...(session.can('supplierInvoices.write') && available('supplierInvoice')
       ? [{ label: 'Supplier invoice', icon: FileText, onPress: () => router.push('/(tabs)/suppliers/invoice') }]
       : []),
     ...(canReports
@@ -226,7 +228,7 @@ export function SuppliersScreen({ statement = false }: { statement?: boolean }) 
                 actions={hub ? quickActions(item) : undefined}
                 onPress={() =>
                   router.push({
-                    pathname: statement ? '/(tabs)/suppliers/detail/[id]/statement' : '/(tabs)/suppliers/detail/[id]',
+                    pathname: statement && available('statement') ? '/(tabs)/suppliers/detail/[id]/statement' : '/(tabs)/suppliers/detail/[id]',
                     params: { id: item.id },
                   })
                 }
@@ -315,7 +317,8 @@ export function SuppliersScreen({ statement = false }: { statement?: boolean }) 
 /** Long-press actions for a supplier row: Pay, Bill photo, Call, Statement. */
 export function useSupplierQuickActions() {
   const { session } = useLookup(),
-    router = useRouter();
+    router = useRouter(),
+    available = useFeature();
   return (supplier: Pick<SupplierRead, 'id' | 'phone'>): QuickAction[] => [
     ...(session.can('supplierPayments.write')
       ? [{ label: 'Pay supplier', icon: Wallet, tone: 'success' as const, onPress: () => router.push({ pathname: '/(tabs)/suppliers/payment', params: { supplierId: supplier.id } }) }]
@@ -324,11 +327,13 @@ export function useSupplierQuickActions() {
       ? [{ label: 'Bill photo', icon: Camera, onPress: () => router.push({ pathname: '/(tabs)/suppliers/bill', params: { supplierId: supplier.id } }) }]
       : []),
     ...(supplier.phone ? [{ label: 'Call', icon: Phone, onPress: () => openContact(`tel:+${contactPhone(supplier.phone)}`) }] : []),
-    {
-      label: 'Statement',
-      icon: FileText,
-      tone: 'neutral' as const,
-      onPress: () => router.push({ pathname: '/(tabs)/suppliers/detail/[id]/statement', params: { id: supplier.id } }),
-    },
+    ...(available('statement')
+      ? [{
+          label: 'Statement',
+          icon: FileText,
+          tone: 'neutral' as const,
+          onPress: () => router.push({ pathname: '/(tabs)/suppliers/detail/[id]/statement', params: { id: supplier.id } }),
+        }]
+      : []),
   ];
 }

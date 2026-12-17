@@ -32,6 +32,7 @@ import { TransfersTile } from '../../transfers/TransferParts';
 import { ExceptionsTile } from '../../exceptions/ExceptionParts';
 import { useCanAddProducts } from '../../products/useCanAddProducts';
 import { chipFromParam, shelfPrice, sortOptions, stockChips, stockPill, type StockChip } from '../../stock/stock-model';
+import { useFeature } from '../../navigation/useFeature';
 
 const sheetDefaults = { brand: '', category: '', sort: 'name' };
 
@@ -44,6 +45,7 @@ const sheetDefaults = { brand: '', category: '', sort: 'name' };
 export function ProductListScreen() {
   const { client, key, session } = useLookup(),
     router = useRouter(),
+    available = useFeature(),
     colors = useColors();
   const { width } = useWindowDimensions();
   const cloud = session.mode === 'cloud';
@@ -105,9 +107,9 @@ export function ProductListScreen() {
         ]
       : []),
     { label: 'Price check', icon: Tag, onPress: () => router.push('/(tabs)/stock/price-check') },
-    { label: 'Receive goods', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') },
-    // Counting corrects totals, which the PC allows administrators only.
-    ...(session.user?.role === 'ADMIN' ? [{ label: 'Stock count', icon: ClipboardList, onPress: () => router.push('/(tabs)/stock/count') }] : []),
+    ...(available('receive') ? [{ label: 'Receive goods', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') }] : []),
+    // Counting corrects totals, which the PC allows administrators only (and needs the shop Wi-Fi).
+    ...(available('count') ? [{ label: 'Stock count', icon: ClipboardList, onPress: () => router.push('/(tabs)/stock/count') }] : []),
     ...(session.can('reports.read')
       ? [
           {

@@ -113,7 +113,7 @@ function NewJob() {
       <>
         <Stack.Screen options={{ title: 'New repair' }} />
         <View className="flex-1 bg-background">
-          <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-8 pt-4">
+          <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-24 pt-4">
             {error ? <InlineError message={error} /> : null}
             {queued.map((row) => (
               <OutboxStatus key={row} id={row} />
@@ -134,16 +134,16 @@ function NewJob() {
         <ScrollView
           className="flex-1"
           keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-4 px-4 pb-8 pt-4"
+          contentContainerClassName="gap-4 px-4 pb-24 pt-4"
           contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}
         >
           {error ? <InlineError message={error} /> : null}
           <View className="flex-row gap-3">
             <View className="flex-1">
-              <PrimaryButton testID="repair-customer" label={form.customerName || 'Choose customer'} icon={UserRound} variant="outline" onPress={() => setPicker('customer')} />
+              <PrimaryButton size="compact" testID="repair-customer" label={form.customerName || 'Choose customer'} icon={UserRound} variant="outline" onPress={() => setPicker('customer')} />
             </View>
             <View>
-              <PrimaryButton testID="repair-new-customer" label="New" icon={UserPlus} variant="outline" onPress={() => setPicker('newCustomer')} />
+              <PrimaryButton size="compact" testID="repair-new-customer" label="New" icon={UserPlus} variant="outline" onPress={() => setPicker('newCustomer')} />
             </View>
           </View>
           {form.customerActionId ? (
@@ -162,11 +162,11 @@ function NewJob() {
             <>
               <View className="flex-row gap-3">
                 <View className="flex-1">
-                  <PrimaryButton testID="repair-scan" label="Scan" icon={ScanLine} variant="outline"
+                  <PrimaryButton size="compact" testID="repair-scan" label="Scan" icon={ScanLine} variant="outline"
                     onPress={() => router.push({ pathname: '/scan', params: { purpose: 'repair' } })} />
                 </View>
                 <View className="flex-1">
-                  <PrimaryButton label="Find product" icon={Search} variant="outline" onPress={() => setPicker('product')} />
+                  <PrimaryButton size="compact" label="Find product" icon={Search} variant="outline" onPress={() => setPicker('product')} />
                 </View>
               </View>
               <AppInput label="Device" testID="repair-device" placeholder="Or type the device" value={form.deviceName} onChangeText={set('deviceName')} />
@@ -196,7 +196,7 @@ function NewJob() {
             ))}
           </View>
           {photos.length < MAX_NEW_PHOTOS ? (
-            <PrimaryButton testID="repair-photo" label={photos.length ? `Photo ${photos.length + 1}` : 'Photo of the device'} icon={Camera} variant="outline" onPress={() => void takePhoto()} />
+            <PrimaryButton size="compact" testID="repair-photo" label={photos.length ? `Photo ${photos.length + 1}` : 'Photo of the device'} icon={Camera} variant="outline" onPress={() => void takePhoto()} />
           ) : null}
         </ScrollView>
         <DockedBar>
