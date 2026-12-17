@@ -191,9 +191,6 @@ export function HomeScreen() {
       contentContainerClassName="gap-5 px-4 pb-28 pt-4"
       refreshControl={<RefreshControl refreshing={pending.isRefetching || receivables.isRefetching} tintColor={colors.primary} onRefresh={refresh} />}
     >
-      {/* Quick actions come first for everyone. */}
-      {quickActions}
-
       {canSell ? (
         <View className="gap-1.5">
           <MoneyHero
@@ -236,6 +233,9 @@ export function HomeScreen() {
           <FigureUpdated at={summary?.snapshotUpdatedAt} />
         </View>
       ) : null}
+
+      {/* Quick actions sit right under the money hero, for everyone. */}
+      {quickActions}
 
       {cloud ? <MyCashTile hidden={hidden} hide={hiddenDashboardValue} /> : null}
       {cloud ? <OwnerTile /> : null}
