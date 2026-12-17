@@ -10,6 +10,12 @@ export const createCustomerSchema = z.object({
   phone: z.string().min(5, 'Phone number must be at least 5 characters long').max(20, 'Phone number is too long'),
   address: userTextSchema({ field: 'Address', max: 255 }).optional(),
   notes: userTextSchema({ field: 'Notes', max: 1000 }).optional(),
+  /**
+   * The phone's quick add: a customer of this branch with the same phone digits is
+   * answered (200, `matched: true`) instead of refused as a duplicate. A credit limit
+   * sent with it is ignored (set it on the shop PC).
+   */
+  matchPhone: z.literal(true).optional(),
 });
 
 export const updateCustomerSchema = z.object({

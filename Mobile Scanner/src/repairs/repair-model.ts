@@ -6,6 +6,7 @@
  * never offered; the PC checks every action again.
  */
 import { cleanAmount } from '../funds/funds-model';
+import { customerRef } from '../customers/quick-customer';
 
 export type JobStatus =
   | 'RECEIVED' | 'INSPECTION_PENDING' | 'IN_WORKSHOP_REPAIR' | 'SENT_TO_COMPANY' | 'COMPANY_HOME_MAINTENANCE'
@@ -117,15 +118,18 @@ export function jobCounts(jobs: ServiceJobRecord[]) {
 
 export interface NewJobForm {
   customerId: string; customerName: string;
+  /** A customer quick-added on this phone and still queued: the job names that action. */
+  customerActionId: string;
   /** A product found by its barcode, or a device typed in. */
   productId: string; productName: string; deviceName: string; deviceModel: string;
   serialNumber: string; issue: string; accessories: string; requestType: RequestType; requestedPart: string;
   warrantyStatus: WarrantyStatus; estimate: string; notes: string;
 }
-export const emptyJobForm = (): NewJobForm => ({ customerId: '', customerName: '', productId: '', productName: '', deviceName: '', deviceModel: '',
+export const emptyJobForm = (): NewJobForm => ({ customerId: '', customerName: '', customerActionId: '', productId: '', productName: '', deviceName: '', deviceModel: '',
   serialNumber: '', issue: '', accessories: '', requestType: 'WORKSHOP_DROP_OFF', requestedPart: '', warrantyStatus: 'UNKNOWN', estimate: '', notes: '' });
 export interface CreateJobPayload {
-  customerId: string; productId?: string; manualProductName?: string; manualProductModel?: string; serialNumber?: string;
+  /** One of the two: the PC's customer, or the queued quick add the PC applies first. */
+  customerId?: string; customerActionId?: string; productId?: string; manualProductName?: string; manualProductModel?: string; serialNumber?: string;
   issueDescription: string; accessoriesReceived?: string; requestType: RequestType; requestedPartName?: string;
   warrantyStatus?: WarrantyStatus; estimatedPrice?: string; notes?: string;
 }
@@ -136,7 +140,7 @@ const optional = (value: string, max: number, label: string) => {
 };
 /** The service_job.create payload the worker accepts (the PC checks it again). */
 export function buildCreateJobPayload(form: NewJobForm): CreateJobPayload {
-  if (!form.customerId) throw new Error('Choose the customer.');
+  if (!form.customerId && !form.customerActionId) throw new Error('Choose the customer.');
   const deviceName = optional(form.deviceName, 200, 'The device name');
   if (!form.productId && !deviceName) throw new Error('Scan the product or name the device.');
   const issue = form.issue.trim();
@@ -147,7 +151,7 @@ export function buildCreateJobPayload(form: NewJobForm): CreateJobPayload {
   // cleanAmount refuses a bad amount with its own message; empty means no estimate.
   const estimate = cleanAmount(form.estimate) ?? undefined;
   const payload: CreateJobPayload = {
-    customerId: form.customerId,
+    ...customerRef(form),
     ...(form.productId ? { productId: form.productId } : { manualProductName: deviceName, manualProductModel: optional(form.deviceModel, 120, 'The model') }),
     serialNumber: optional(form.serialNumber, 120, 'The serial number'), issueDescription: issue,
     accessoriesReceived: optional(form.accessories, 1000, 'The accessories'), requestType: form.requestType,

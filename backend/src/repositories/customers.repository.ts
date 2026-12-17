@@ -16,6 +16,19 @@ export class CustomersRepository {
     });
   }
 
+  /**
+   * A live customer of the branch whose phone has the same digits ("03 123-456" is
+   * "03123456"). With older duplicates, an active one first, then the oldest.
+   */
+  static async findByPhoneDigits(digits: string, branchId: string, tx?: Prisma.TransactionClient) {
+    const db = tx ?? prisma;
+    const rows = await db.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM customers
+      WHERE "branchId" = ${branchId}::uuid AND "deletedAt" IS NULL AND hc_phone_normalize(phone) = ${digits}
+      ORDER BY "isActive" DESC, "createdAt" ASC, id ASC LIMIT 1`;
+    return rows[0] ? db.customer.findUnique({ where: { id: rows[0].id } }) : null;
+  }
+
   static async findLiveNames(scope: BranchScope) {
     return prisma.customer.findMany({
       where: { deletedAt: null, ...scopeWhere(scope) },
