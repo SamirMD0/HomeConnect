@@ -111,6 +111,7 @@ export interface PhoneSale extends SaleDraft {
 }
 export type PhoneSalePayload = ReturnType<typeof buildNewSalePayload>;
 
-export function buildPhoneSalePayload(sale: PhoneSale, idempotencyKey: string): PhoneSalePayload {
-  return buildNewSalePayload(sale, idempotencyKey);
+/** The sale as the PC takes it, with the rate this phone converted split payments at. */
+export function buildPhoneSalePayload(sale: PhoneSale, idempotencyKey: string, lbpRate = 0): PhoneSalePayload {
+  return buildNewSalePayload(sale, idempotencyKey, lbpRate);
 }

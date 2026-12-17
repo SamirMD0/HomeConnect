@@ -195,7 +195,8 @@ export function NewSaleScreen() {
       build: (value, key) => {
         const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.isAdmin, value.stock ?? {}, sellingBranchId)];
         if (found.length) throw new Error(found[0]);
-        return buildPhoneSalePayload({ ...value, orderDate: value.orderDate || localDate() }, key);
+        // The sale happens when it is confirmed: today's date, with the rate the screen showed (kept on retry).
+        return buildPhoneSalePayload({ ...value, orderDate: localDate() }, key, data.lbpRate);
       },
       send: async (payload, original) => {
         if (draft.session.mode === 'cloud') {

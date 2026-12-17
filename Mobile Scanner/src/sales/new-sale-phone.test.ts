@@ -101,7 +101,10 @@ describe('M10 phone New sale: stock and checks', () => {
     });
     expect(phoneSaleProblems(split, 89500, false, { p1: stock }, 'shop')).toEqual([]);
     expect(phoneSaleProblems(split, 0, false, { p1: stock }, 'shop')).toContain('Set today\'s exchange rate first.');
-    const payload = buildPhoneSalePayload(split, 'key-1');
+    const payload = buildPhoneSalePayload(split, 'key-1', 89500);
+    // The rate the phone used goes with the sale: the PC keeps it if it was in force that day, even after a change.
+    expect(payload.paymentRate).toBe('89500');
+    expect(buildPhoneSalePayload({ ...split, payments: split.payments.slice(0, 1) }, 'key-2', 89500).paymentRate).toBeUndefined();
     expect(payload).toMatchObject({
       idempotencyKey: 'key-1',
       mode: 'QUICK',

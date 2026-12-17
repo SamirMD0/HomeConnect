@@ -101,7 +101,7 @@ export function NewSalePage() {
   const submit = async () => {
     if (problems.length) return;
     try {
-      const order = await checkout.mutateAsync(buildNewSalePayload(draft, saleKey.current));
+      const order = await checkout.mutateAsync(buildNewSalePayload(draft, saleKey.current, lbpRate));
       toast.success(`Sale ${order.orderNumber} saved / تم حفظ البيع`);
       navigate(`/sales-orders/${order.id}`);
     } catch (error) {

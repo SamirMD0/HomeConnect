@@ -117,14 +117,21 @@ export function saleProblems(draft: SaleDraft, lbpRate: number, canInvoice: bool
   return problems;
 }
 
-/** The request the PC's New sale route takes (see the backend's new-sale.validator). */
-export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string) {
+/**
+ * The request the PC's New sale route takes (see the backend's new-sale.validator).
+ * `lbpRate` is the rate the screen converted split payments with: sent as
+ * `paymentRate` so a sale saved later (a queued phone sale) keeps what the
+ * customer was asked to pay, when that rate was in force that day.
+ */
+export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lbpRate = 0) {
+  const crossCurrency = draft.payments.some((payment) => payment.currency !== draft.currency);
   const delivery = draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT';
   return {
     idempotencyKey,
     mode: draft.mode,
     currency: draft.currency,
     orderDate: draft.orderDate,
+    ...(crossCurrency && lbpRate > 0 ? { paymentRate: String(lbpRate) } : {}),
     customerId: draft.customerId || null,
     salesChannel: draft.mode === 'QUICK' ? 'SHOP_DIRECT' : draft.salesChannel,
     ...(delivery ? {
