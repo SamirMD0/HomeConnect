@@ -7,7 +7,8 @@
  * phone's selected branch. The PC applies the same rule again when the action
  * reaches it, so two phones that add one number offline still get one customer.
  */
-import { phoneDigits } from '@shared/search-fold';
+// Relative, not @shared: the backend's cloud e2e loads the outbox, which loads this file.
+import { phoneDigits } from '../../../shared/search-fold';
 import type { OutboxRow } from '../offline/outbox';
 
 export interface QuickCustomerForm { name: string; phone: string; address: string; notes: string }
