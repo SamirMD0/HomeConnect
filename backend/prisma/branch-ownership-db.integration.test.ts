@@ -278,6 +278,9 @@ describe.runIf(enabled)('ownership migration on an isolated pre-Phase-2 database
       await tx.$executeRawUnsafe(migration);
       // Today's sales-order reads select this later column; the old schema lacks it.
       await tx.$executeRawUnsafe('ALTER TABLE "sales_returns" ADD COLUMN "reversesReturnId" UUID');
+      // Sale lines carry M10's stock source; the old schema lacks it too.
+      await tx.$executeRawUnsafe(`CREATE TYPE "SaleLineStockSource" AS ENUM ('HERE', 'FROM_BRANCH', 'TRANSFER', 'WAITING')`);
+      await tx.$executeRawUnsafe('ALTER TABLE "sales_order_items" ADD COLUMN "stockSource" "SaleLineStockSource", ADD COLUMN "stockSourceBranchId" UUID, ADD COLUMN "stockTransferId" UUID');
       const [a] = await tx.$queryRawUnsafe<Array<{ id: string }>>('SELECT id FROM branches');
       const b = await insertMigrationRow(tx, 'branches', {
         code: 'SECOND',
