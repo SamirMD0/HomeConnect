@@ -1,5 +1,6 @@
 import type { LocalDb } from './local-db';
 import { returnAnswer, returnAnswerText } from '../returns/return-answer';
+import { customerAnswerText } from '../customers/quick-customer';
 import {copyEncryptedPhoto,readEncryptedPhoto,removeEncryptedPhoto} from './encrypted-photos';
 
 export type ActionType =
@@ -46,7 +47,8 @@ export type ActionType =
   | 'sales_return.reverse'
   | 'print_job.create'
   | 'stock_exception.report'
-  | 'stock_exception.close';
+  | 'stock_exception.close'
+  | 'customer.create';
 export type ActionStatus =
   'queued' | 'sent' | 'awaiting_photo' | 'pending' | 'claimed' | 'applied' | 'refused' | 'failed';
 export interface OutboxRow {
@@ -72,7 +74,8 @@ export interface OutboxRow {
 }
 export interface PhotoFiles {
   copy(source: string, id: string, mime: string): Promise<{ path: string; size: number }>;
-  read(path: string): Promise<Blob>;
+  /** The photo as a request body: bytes on the phone (see readEncryptedPhoto). */
+  read(path: string): Promise<Uint8Array<ArrayBuffer> | Blob>;
   remove(path: string): Promise<void>;
 }
 export const photoFiles: PhotoFiles = {
@@ -99,7 +102,9 @@ export function actionMessage(row: OutboxRow) {
   if (row.local_status === 'applied') {
     // A return the PC kept for an admin is not "done": say so, with the PC's reasons.
     const answer = row.type === 'sales_return.create' ? returnAnswer(row.result) : null;
-    return answer ? returnAnswerText(answer) : 'Received on PC';
+    if (answer) return returnAnswerText(answer);
+    // A quick-added customer: new, or the existing customer with that phone.
+    return (row.type === 'customer.create' && customerAnswerText(row.result)) || 'Received on PC';
   }
   if (row.local_status === 'failed') return row.last_error ?? FAILED_MESSAGE;
   if (row.local_status === 'refused') {

@@ -40,6 +40,7 @@ const ACTION_LABELS: Record<string, string> = {
   'sales_return.review': 'Return decision',
   'sales_return.reverse': 'Return reversal',
   'print_job.create': 'Print request',
+  'customer.create': 'New customer',
   'stock_exception.report': 'Stock report', 'stock_exception.status': 'Not sellable update', 'stock_exception.close': 'Missing entry close',
 };
 

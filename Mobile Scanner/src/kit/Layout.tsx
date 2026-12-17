@@ -51,6 +51,7 @@ export function PrimaryButton({
   disabled,
   tone = 'brand',
   variant = 'solid',
+  size = 'regular',
   testID,
 }: {
   label: string;
@@ -60,10 +61,17 @@ export function PrimaryButton({
   disabled?: boolean;
   tone?: 'brand' | 'success' | 'danger';
   variant?: 'solid' | 'outline';
+  /**
+   * compact: for buttons inside a screen's content (action grids, pickers). A fixed
+   * 48 dp height at any font size; the label shrinks to one line instead of wrapping
+   * (a wrapped label grew the pill to about 105 dp at large font).
+   */
+  size?: 'regular' | 'compact';
   testID?: string;
 }) {
   const colors = useColors();
   const solid = variant === 'solid';
+  const compact = size === 'compact';
   const fill = tone === 'success' ? 'bg-emerald-600 active:bg-emerald-700' : tone === 'danger' ? 'bg-red-600 active:bg-red-700' : 'bg-primary active:bg-brand-700';
   const fg = solid ? colors['primary-foreground'] : colors.foreground;
   return (
@@ -74,13 +82,20 @@ export function PrimaryButton({
       disabled={disabled || loading}
       onPress={onPress}
       className={cn(
-        'h-14 min-h-14 flex-1 flex-row items-center justify-center gap-2 rounded-full px-5',
+        compact
+          ? 'h-12 max-h-12 min-h-12 flex-row items-center justify-center gap-1.5 rounded-2xl px-3'
+          : 'h-14 min-h-14 flex-1 flex-row items-center justify-center gap-2 rounded-full px-5',
         solid ? fill : 'border border-border bg-card active:bg-muted',
         (disabled || loading) && 'opacity-50'
       )}
     >
-      {loading ? <ActivityIndicator color={fg} /> : Icon ? <Icon size={20} color={fg} /> : null}
-      <Text className={cn('font-sans-bold text-base', solid ? 'text-primary-foreground' : 'text-foreground')}>{label}</Text>
+      {loading ? <ActivityIndicator color={fg} /> : Icon ? <Icon size={compact ? 18 : 20} color={fg} /> : null}
+      <Text
+        className={cn('font-sans-bold', compact ? 'shrink text-sm' : 'text-base', solid ? 'text-primary-foreground' : 'text-foreground')}
+        {...(compact ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7, maxFontSizeMultiplier: 1.3 } : {})}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }

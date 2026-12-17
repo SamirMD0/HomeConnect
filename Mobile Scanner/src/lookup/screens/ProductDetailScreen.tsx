@@ -30,6 +30,7 @@ import {
 import { PriceCardBlock } from '../../cards/CardParts';
 import { ProductExceptionBlock } from '../../exceptions/ExceptionParts';
 import { movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
+import { useFeature } from '../../navigation/useFeature';
 
 /**
  * One product: photo (tap to zoom), the cash price as the hero with the
@@ -55,13 +56,14 @@ export function ProductDetailScreen() {
   const lines = (movements.data?.pages.flatMap((page) => page.items) ?? []).map(movementLine);
   const photo = Math.min(width, 760) - 32;
 
+  const available = useFeature();
   const actions: RowAction[] = [
-    ...(stock?.trackStock
+    ...(stock?.trackStock && available('adjust')
       ? [{ label: 'Adjust', icon: SlidersHorizontal, onPress: () => router.push({ pathname: '/(tabs)/stock/adjust/[id]', params: { id } }) }]
       : []),
     // Counting corrects totals, which the PC allows administrators only.
-    ...(session.user?.role === 'ADMIN' ? [{ label: 'Count', icon: ClipboardList, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/stock/count', params: { productId: id } }) }] : []),
-    { label: 'Receive', icon: PackageOpen, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/stock/receive', params: { productId: id } }) },
+    ...(available('count') ? [{ label: 'Count', icon: ClipboardList, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/stock/count', params: { productId: id } }) }] : []),
+    ...(available('receive') ? [{ label: 'Receive', icon: PackageOpen, tone: 'neutral' as const, onPress: () => router.push({ pathname: '/(tabs)/stock/receive', params: { productId: id } }) }] : []),
     ...(session.mode === 'cloud' && data?.trackStock
       ? [{ label: 'Transfer', icon: ArrowLeftRight, tone: 'neutral' as const,
           onPress: () => router.push({ pathname: '/(tabs)/stock/transfer-new', params: { productId: id, productName: data.name } }) }]

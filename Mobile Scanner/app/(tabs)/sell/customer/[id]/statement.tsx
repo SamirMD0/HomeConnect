@@ -1,5 +1,5 @@
-import { CloudWifiGuard } from '../../../../../src/offline/CloudWriteGuard';
+import { FeatureGate } from '../../../../../src/navigation/FeatureGate';
 import { StatementScreen } from '../../../../../src/lookup/screens/StatementScreen';
 export default function CustomerStatement() {
-  return <CloudWifiGuard><StatementScreen party="customer" /></CloudWifiGuard>;
+  return <FeatureGate feature="statement" title="Statement"><StatementScreen party="customer" /></FeatureGate>;
 }

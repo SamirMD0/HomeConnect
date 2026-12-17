@@ -17,7 +17,9 @@ import {
   Receipt,
   ShoppingCart,
   Tag,
+  Users,
   Wallet,
+  Wrench,
 } from 'lucide-react-native';
 import { REPORT_CATALOG } from '@shared/report-catalog';
 import { formatMoney } from '@shared/money-format';
@@ -50,9 +52,11 @@ import {
 import { buildAttention, overdueShare, plural, type AttentionKey } from './home-model';
 import { MyCashTile } from '../funds/MyCashScreen';
 import { OwnerTile } from '../cheques/OwnerViewScreen';
-import { RepairsTile } from '../repairs/RepairParts';
+import { useRepairs } from '../repairs/useRepairs';
+import { jobCounts } from '../repairs/repair-model';
 import { ApprovalsTile, ReturnsTile } from '../returns/ReturnParts';
 import { PrintRequestsTile } from '../cards/CardParts';
+import { useFeature } from '../navigation/useFeature';
 
 const attentionIcon: Record<AttentionKey, Attention['icon']> = {
   late: AlertTriangle,
@@ -149,17 +153,33 @@ export function HomeScreen() {
     onRetry: item.key === 'late' ? () => void receivables.refetch() : item.key === 'stock' ? () => void lowStock.refetch() : undefined,
   }));
 
+  const repairs = useRepairs();
+  const readyRepairs = repairs.data ? jobCounts(repairs.data).ready : 0;
+  const available = useFeature();
+  // Only what works now, in this mode and role (owner rule: never a launcher to "unavailable").
   const launchers: Launcher[] = [
     ...(session.can('orders.create')
       ? [{ key: 'order', label: 'New order', icon: ShoppingCart, onPress: () => router.push('/(tabs)/sell/new-order') }]
       : []),
-    { key: 'payment', label: 'Payment', icon: Wallet, onPress: () => router.push('/(tabs)/sell/payment') },
+    ...(available('customerPayment') && session.can('payments.create')
+      ? [{ key: 'payment', label: 'Payment', icon: Wallet, onPress: () => router.push('/(tabs)/sell/payment') }]
+      : []),
     { key: 'orders', label: 'Orders', icon: Receipt, onPress: () => router.push('/(tabs)/sell/orders') },
+    // Repairs sit with the other everyday features (they work on cloud-paired phones).
+    ...(available('repairs')
+      ? [
+          { key: 'repairs', label: 'Repairs', icon: Wrench, badge: readyRepairs || undefined, onPress: () => router.push('/(tabs)/home/repairs') },
+          { key: 'repair-new', label: 'New repair', icon: Wrench, onPress: () => router.push('/(tabs)/home/repair-new') },
+        ]
+      : []),
+    // The money customers owe (the same screen the "Customers owe" card opens). Warranty stays inside Repairs.
+    ...(canSell ? [{ key: 'receivables', label: 'Receivables', icon: Users, onPress: () => router.push('/(tabs)/sell/receivables') }] : []),
     { key: 'price', label: 'Price check', icon: Tag, onPress: () => router.push('/(tabs)/stock/price-check') },
-    // Counting corrects stock totals (admin-only on the PC); employees get receiving.
-    session.user?.role === 'ADMIN'
-      ? { key: 'count', label: 'Count', icon: ClipboardList, onPress: () => router.push('/(tabs)/stock/count') }
-      : { key: 'receive', label: 'Receive', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') },
+    // Counting corrects stock totals (admin-only on the PC); employees get receiving. Both need the shop Wi-Fi.
+    ...(available('count') ? [{ key: 'count', label: 'Count', icon: ClipboardList, onPress: () => router.push('/(tabs)/stock/count') }] : []),
+    ...(session.user?.role !== 'ADMIN' && available('receive')
+      ? [{ key: 'receive', label: 'Receive', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') }]
+      : []),
     ...(session.can('supplierPayments.write')
       ? [{ key: 'pay-supplier', label: 'Pay supplier', icon: CreditCard, onPress: () => router.push('/(tabs)/suppliers/payment') }]
       : []),
@@ -168,7 +188,6 @@ export function HomeScreen() {
       : []),
   ];
 
-  const owner = session.user?.role === 'ADMIN';
   const quickActions = (
     <View className="gap-2.5">
       <SectionHeader title="Quick actions" />
@@ -226,9 +245,11 @@ export function HomeScreen() {
         </View>
       ) : null}
 
+      {/* Quick actions sit right under the money hero, for everyone. */}
+      {quickActions}
+
       {cloud ? <MyCashTile hidden={hidden} hide={hiddenDashboardValue} /> : null}
       {cloud ? <OwnerTile /> : null}
-      {cloud ? <RepairsTile /> : null}
       {cloud ? <ReturnsTile /> : null}
       {cloud ? <ApprovalsTile /> : null}
       {cloud ? <PrintRequestsTile /> : null}
@@ -238,9 +259,7 @@ export function HomeScreen() {
         <AttentionFeed items={attention} />
       </View>
 
-      {/* The owner reads numbers first; staff act first (PRODUCT.md). */}
-      {owner ? numbers : quickActions}
-      {owner ? quickActions : numbers}
+      {numbers}
 
       {canReports ? (
         <View className="gap-2.5">

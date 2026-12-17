@@ -19,7 +19,6 @@ import {
   type SaleLine,
   type SalePayment,
 } from '@shared/new-sale-model';
-import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
 import { Text } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
@@ -28,15 +27,14 @@ import { useColors } from '../theme/ThemeProvider';
 import { cn } from '../lib/utils';
 import { CustomersScreen } from '../lookup/screens/CustomersScreen';
 import { getProduct } from '../api/catalog-api';
-import { createCustomer, createNewSale } from '../api/sales-write-api';
+import { createNewSale } from '../api/sales-write-api';
 import { queryKeys } from '../query/keys';
-import { cloudMode } from '../offline/cloud-mode';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { localDate } from '../lookup/filters';
 import { ProductPicker } from './ProductPicker';
 import { useSalesDraft } from './useSalesDraft';
-import { buildCustomerPayload } from './payloads';
+import { QuickCustomerForm } from '../customers/QuickCustomerForm';
 import { channelLabels } from './new-order-model';
 import {
   buildPhoneSalePayload,
@@ -71,7 +69,6 @@ const METHODS: [PaymentMethod, string][] = [
   ['BANK_TRANSFER', 'Transfer'],
   ['CHECK', 'Cheque'],
 ];
-const emptyCustomer = { name: '', phone: '', address: '', notes: '' };
 
 /**
  * M10 New sale: Quick sale (walk-in, paid in full now) or Invoice (named
@@ -88,8 +85,6 @@ export function NewSaleScreen() {
     data = useNewSaleData();
   const { productId, scanKey, customerId: wantedCustomer } = useLocalSearchParams<{ productId?: string; scanKey?: string; customerId?: string }>();
   const [picker, setPicker] = useState<'customer' | 'product' | 'create' | null>(null),
-    [newCustomer, setNewCustomer] = useState(emptyCustomer),
-    [creating, setCreating] = useState(false),
     [reviewing, setReviewing] = useState(false),
     [adding, setAdding] = useState(false),
     scanInFlight = useRef('');
@@ -209,11 +204,13 @@ export function NewSaleScreen() {
           });
           return { kind: 'queued', actionId: action.id };
         }
+        // A customer queued away from the shop has no PC id yet: the PC must add them first.
+        if (payload.customerActionId) throw new Error('The new customer has not reached the shop PC yet. Choose them again once this phone has synced.');
         return { kind: 'order', order: await createNewSale(draft.client, payload) };
       },
     });
   const result = draft.record?.result;
-  const busy = adding || creating;
+  const busy = adding;
 
   /* ---------- After saving ---------- */
   if (result?.kind === 'queued' || result?.kind === 'order')
@@ -297,7 +294,7 @@ export function NewSaleScreen() {
                 </FormBlock>
 
                 <FormBlock title="Customer" hint={sale.mode === 'QUICK' ? 'Walk-in unless you choose' : 'Needed for an invoice'}>
-                  {sale.customerId ? (
+                  {sale.customerId || sale.customerActionId ? (
                     <View className="flex-row items-center gap-3">
                       <Avatar name={sale.customerName} />
                       <Text numberOfLines={1} className="min-w-0 flex-1 font-sans-semibold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
@@ -306,16 +303,19 @@ export function NewSaleScreen() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Remove customer"
-                        onPress={() => change({ customerId: null, customerName: '' })}
+                        onPress={() => change({ customerId: null, customerActionId: null, customerName: '' })}
                         className="h-10 w-10 items-center justify-center rounded-full active:bg-muted"
                       >
                         <X size={18} color={colors['slate-500']} />
                       </Pressable>
                     </View>
                   ) : null}
+                  {sale.customerActionId && !sale.customerId ? (
+                    <Text className="text-xs text-muted-foreground">New customer: the shop PC adds them first, then saves this sale.</Text>
+                  ) : null}
                   <View className="flex-row flex-wrap gap-2">
-                    <ChoiceChip label={sale.customerId ? 'Change' : 'Choose customer'} selected={false} onPress={() => setPicker('customer')} />
-                    {draft.session.can('customers.create') && !cloudMode() ? <ChoiceChip label="New customer" selected={false} onPress={() => setPicker('create')} /> : null}
+                    <ChoiceChip label={sale.customerId || sale.customerActionId ? 'Change' : 'Choose customer'} selected={false} onPress={() => setPicker('customer')} />
+                    {draft.session.can('customers.create') ? <ChoiceChip label="New customer" selected={false} onPress={() => setPicker('create')} /> : null}
                   </View>
                 </FormBlock>
 
@@ -509,9 +509,7 @@ export function NewSaleScreen() {
       <BottomSheet
         title={picker === 'product' ? 'Products' : picker === 'create' ? 'New customer' : 'Customers'}
         visible={Boolean(picker)}
-        onClose={() => {
-          if (!creating) setPicker(null);
-        }}
+        onClose={() => setPicker(null)}
         scrollable={picker === 'create'}
       >
         {draft.error ? <InlineError message={draft.error} /> : null}
@@ -524,54 +522,26 @@ export function NewSaleScreen() {
           <View style={{ height: Math.max(220, Math.min(560, height * 0.7)) }}>
             <CustomersScreen
               onSelect={(customerId, customerName) => {
-                change({ customerId, customerName });
+                change({ customerId, customerActionId: null, customerName });
                 setPicker(null);
               }}
             />
           </View>
         ) : null}
         {picker === 'create' ? (
-          <View className="gap-3">
-            {(['name', 'phone', 'address', 'notes'] as const).map((field) => (
-              <AppInput
-                key={field}
-                label={field.charAt(0).toUpperCase() + field.slice(1)}
-                value={newCustomer[field]}
-                editable={!creating}
-                keyboardType={field === 'phone' ? 'phone-pad' : 'default'}
-                onChangeText={(value) => setNewCustomer({ ...newCustomer, [field]: value })}
-              />
-            ))}
-            <AppButton
-              cloudWrite
-              label="Save customer"
-              icon="person-add-outline"
-              loading={creating}
-              onPress={() => {
-                let payload;
-                try {
-                  payload = buildCustomerPayload(newCustomer);
-                } catch (failure) {
-                  draft.setError((failure as Error).message);
-                  return;
-                }
-                setCreating(true);
-                void createCustomer(draft.client, payload)
-                  .then(async (customer) => {
-                    const current = draft.store?.current.form;
-                    if (current) await draft.store?.edit({ ...current, customerId: customer.id, customerName: customer.name });
-                    setNewCustomer(emptyCustomer);
-                    await queryClient.invalidateQueries({ queryKey: queryKeys.scope(draft.scope) });
-                    setPicker(null);
-                  })
-                  .catch((failure: Error) => {
-                    draft.setError(`${failure.message} Search customers before creating again if the response was interrupted.`);
-                    setPicker('customer');
-                  })
-                  .finally(() => setCreating(false));
-              }}
-            />
-          </View>
+          <QuickCustomerForm
+            context={{ cloud: draft.session.mode === 'cloud', client: draft.client }}
+            onPicked={(pick) => {
+              const current = draft.store?.current.form;
+              if (current)
+                void draft.store
+                  ?.edit({ ...current, customerName: pick.customerName,
+                    customerId: pick.kind === 'existing' ? pick.customerId : null, customerActionId: pick.kind === 'queued' ? pick.customerActionId : null })
+                  .then(() => (pick.kind === 'existing' ? queryClient.invalidateQueries({ queryKey: queryKeys.scope(draft.scope) }) : undefined))
+                  .catch((failure: Error) => draft.setError(failure.message));
+              setPicker(null);
+            }}
+          />
         ) : null}
       </BottomSheet>
     </>

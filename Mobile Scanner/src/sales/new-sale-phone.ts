@@ -86,8 +86,8 @@ export function sourceOptions(mode: SaleDraft['mode'], sellingBranchId: string, 
 }
 
 /** Problems the phone can see, plus the ones only the phone has (no rate, a box problem). */
-export function phoneSaleProblems(draft: SaleDraft, lbpRate: number, isAdmin: boolean, stock: Record<string, BranchStock[]>, sellingBranchId: string): string[] {
-  const problems = saleProblems(draft, lbpRate, isAdmin);
+export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string | null }, lbpRate: number, isAdmin: boolean, stock: Record<string, BranchStock[]>, sellingBranchId: string): string[] {
+  const problems = saleProblems(withQueuedCustomer(draft), lbpRate, isAdmin);
   for (const line of draft.lines) {
     if (!line.productId || !line.trackStock || line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER') continue;
     const from = line.stockSource === 'FROM_BRANCH' ? line.stockBranchId : sellingBranchId;
@@ -105,13 +105,24 @@ export function emptySale(orderDate: string): SaleDraft {
 /** The phone's draft: the shared sale plus the customer's name for the screen. */
 export interface PhoneSale extends SaleDraft {
   customerName: string;
+  /** A customer quick-added on this phone and still queued (away from the shop): the sale names that action. */
+  customerActionId?: string | null;
   lastScanKey?: string;
   /** Stock per place for each product, as the phone held it when the line was added. */
   stock?: Record<string, BranchStock[]>;
 }
-export type PhoneSalePayload = ReturnType<typeof buildNewSalePayload>;
+export type PhoneSalePayload = ReturnType<typeof buildNewSalePayload> & { customerActionId?: string };
 
-/** The sale as the PC takes it, with the rate this phone converted split payments at. */
+/** A queued quick-added customer counts as chosen (the PC applies it before the sale). */
+const withQueuedCustomer = (draft: SaleDraft & { customerActionId?: string | null }): SaleDraft =>
+  !draft.customerId && draft.customerActionId ? { ...draft, customerId: draft.customerActionId } : draft;
+
+/**
+ * The sale as the PC takes it, with the rate this phone converted split payments at.
+ * For a queued quick-added customer it names that action instead (customerActionId):
+ * the worker gives the sale the customer the PC created or matched.
+ */
 export function buildPhoneSalePayload(sale: PhoneSale, idempotencyKey: string, lbpRate = 0): PhoneSalePayload {
-  return buildNewSalePayload(sale, idempotencyKey, lbpRate);
+  const payload = buildNewSalePayload(sale, idempotencyKey, lbpRate);
+  return !sale.customerId && sale.customerActionId ? { ...payload, customerId: null, customerActionId: sale.customerActionId } : payload;
 }

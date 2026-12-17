@@ -7,7 +7,6 @@ import type {
   OrderPayload,
   PaymentPayload,
   PaymentResult,
-  OrderForm,
   PaymentForm,
 } from '../sales/contracts';
 import { authedHeaders, requestJson, type AuthedClient } from './hc-client';
@@ -26,8 +25,9 @@ export const createOrder = (client: SalesWriteClient, payload: OrderPayload) =>
 /** M10 New sale on the shop Wi-Fi: the same request the outbox sends away from the shop. */
 export const createNewSale = (client: SalesWriteClient, payload: object) =>
   post<SalesOrderRead>(client, '/sales-orders/new-sale', payload);
-export const createCustomer = (client: SalesWriteClient, payload: OrderForm['newCustomer']) =>
-  post<CustomerRead>(client, '/customers', payload);
+/** With matchPhone (the quick add), the same phone digits in the branch answer that customer (`matched`). */
+export const createCustomer = (client: SalesWriteClient, payload: { name: string; phone: string; address?: string; notes?: string; matchPhone?: true }) =>
+  post<CustomerRead & { matched?: boolean }>(client, '/customers', payload);
 export const recordPayment = (
   client: SalesWriteClient,
   form: Pick<PaymentForm, 'targetType' | 'targetId'>,

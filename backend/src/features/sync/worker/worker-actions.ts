@@ -55,7 +55,8 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sal
   'product.create', 'product.update', 'product.pricing', 'product.image',
   'sales_return.create', 'sales_return.review', 'sales_return.reverse',
   'print_job.create',
-  'stock_exception.report', 'stock_exception.status', 'stock_exception.close']);
+  'stock_exception.report', 'stock_exception.status', 'stock_exception.close',
+  'customer.create']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -91,11 +92,13 @@ const OPEN_STATUSES = ['RECEIVED', 'INSPECTION_PENDING', 'IN_WORKSHOP_REPAIR', '
   'WAITING_FOR_PART', 'WAITING_CUSTOMER_APPROVAL', 'READY_FOR_PICKUP'] as const;
 const optionalText = (max: number) => text(max).optional();
 const serviceJobCreate = z.object({
-  customerId: id, productId: id.optional(), manualProductName: optionalText(200), manualProductModel: optionalText(120), manualProductBrand: optionalText(120),
+  /** A customer the PC has, or the phone's quick add queued before this job (see FOLLOW_UPS). */
+  customerId: id.optional(), customerActionId: id.optional(), productId: id.optional(), manualProductName: optionalText(200), manualProductModel: optionalText(120), manualProductBrand: optionalText(120),
   serialNumber: optionalText(120), issueDescription: z.string().trim().min(3).max(2000), accessoriesReceived: optionalText(1000),
   requestType: z.enum(['ON_CALL', 'WORKSHOP_DROP_OFF', 'PART_REPLACEMENT']), requestedPartName: optionalText(200),
   warrantyStatus: z.enum(['UNDER_WARRANTY', 'NO_WARRANTY', 'UNKNOWN']).optional(), estimatedPrice: money.optional(), notes: optionalText(2000),
-}).strict().refine((job) => Boolean(job.productId) !== Boolean(job.manualProductName), 'Choose a product or name the device');
+}).strict().refine((job) => Boolean(job.productId) !== Boolean(job.manualProductName), 'Choose a product or name the device')
+  .refine((job) => Boolean(job.customerId) !== Boolean(job.customerActionId), 'Choose the customer');
 /** `fromStatus`: the status the phone saw. A job that moved on since is refused, not moved twice. */
 const serviceJobStatus = z.object({ serviceJobId: id, fromStatus: z.enum([...OPEN_STATUSES]),
   status: z.enum([...OPEN_STATUSES, 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE']) }).strict();
@@ -171,8 +174,18 @@ const exceptionStatus = z.object({ exceptionId: id, status: z.enum(['WAITING_REP
   note: text(2000).optional() }).strict();
 /** A phone closes a Missing entry as found or lost; "it was a sale" needs the PC's sale page. */
 const exceptionClose = z.object({ exceptionId: id, reason: z.enum(['FOUND', 'LOST']), note: text(2000).optional() }).strict();
+// Customers (quick add from New repair and New sale). The PC's own rule decides: the same phone
+// digits in the branch are the same customer, so the PC answers that customer instead of a
+// duplicate, also for two phones that queued the same number offline. The action's branch
+// (X-Branch-Scope) is the phone's selected branch, where a new customer is created.
+const customerCreate = z.object({ name: z.string().trim().min(2).max(100), phone: z.string().trim().min(5).max(20),
+  address: text(255).optional(), notes: text(1000).optional() }).strict();
+/** A repair or sale for a customer quick-added on the phone names that customer's action. */
+const customerParent = (what: string) => ({ parentField: 'customerActionId', parentType: 'customer.create', parent: 'new customer', photo: '', exists: '',
+  missing: `The new customer for this ${what} never reached the shop PC.`,
+  refused: `The shop PC refused the new customer, so this ${what} was not saved. Add the customer again, then redo the ${what}.` });
 /** Follow-ups: the payload field naming the parent action, and the parent's type. */
-const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
+const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string; missing?: string; refused?: string }> = {
   'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
   'cheque.photo': { parentField: 'chequeActionId', parentType: 'cheque.receive', parent: 'cheque', photo: 'cheque', exists: 'CHEQUE_PHOTO_EXISTS' },
   // A photo of a job the PC already has names serviceJobId instead and waits for nothing.
@@ -182,12 +195,19 @@ const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; pare
   'product.image': { parentField: 'productActionId', parentType: 'product.create', parent: 'product', photo: 'product', exists: 'PRODUCT_IMAGE_EXISTS' },
   // Not a photo: "Send now" on a new transfer waits for its create the same way.
   'stock_transfer.send': { parentField: 'transferActionId', parentType: 'stock_transfer.create', parent: 'transfer', photo: '', exists: '' },
+  // Only when the payload names customerActionId; with a customerId they wait for nothing.
+  'service_job.create': customerParent('repair'),
+  'sales_order.new_sale': customerParent('sale'),
 };
-const followUpMissing = (followUp: { parent: string; photo: string }) => followUp.photo
-  ? `The ${followUp.parent} for this ${followUp.photo} photo never reached the shop PC.` : `The ${followUp.parent} to send never reached the shop PC.`;
-const followUpRefused = (followUp: { parent: string; photo: string }) => followUp.photo
-  ? `The shop PC refused the ${followUp.parent}, so its ${followUp.photo} photo was not attached.` : `The shop PC refused the ${followUp.parent}, so it was not sent.`;
-const isFollowUp = (type: string) => type in FOLLOW_UPS;
+const followUpMissing = (followUp: { parent: string; photo: string; missing?: string }) => followUp.missing ?? (followUp.photo
+  ? `The ${followUp.parent} for this ${followUp.photo} photo never reached the shop PC.` : `The ${followUp.parent} to send never reached the shop PC.`);
+const followUpRefused = (followUp: { parent: string; photo: string; refused?: string }) => followUp.refused ?? (followUp.photo
+  ? `The shop PC refused the ${followUp.parent}, so its ${followUp.photo} photo was not attached.` : `The shop PC refused the ${followUp.parent}, so it was not sent.`);
+/** How many parents stand before an action: a job photo waits for its job, which may wait for its customer. */
+export const followUpDepth = (type: string): number => {
+  const followUp = FOLLOW_UPS[type];
+  return followUp ? 1 + followUpDepth(followUp.parentType) : 0;
+};
 /** Claims a follow-up may wait for its parent before it is refused (about 20 relay leases). */
 /**
  * How long a receipt photo waits for its expense. Time, not claims: an expense the PC
@@ -290,7 +310,9 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       return { path: `/treasury/cheques/${bounce.chequeId}/bounce`, body: { reason: bounce.reason, ...dated } };
     }
     case 'service_job.create': {
-      const job = serviceJobCreate.parse(action.payload);
+      const { customerActionId, ...job } = serviceJobCreate.parse(action.payload);
+      // A quick-added customer: the one the PC created or matched for that action.
+      if (customerActionId) job.customerId = id.parse(parentResult?.id);
       // Received on the day the phone recorded it; the action id makes a repeat return the same job.
       return { path: '/service-jobs', body: { ...job, serviceCreatedDate: businessDate ?? todayInBusinessTimezone(), status: 'RECEIVED',
         warrantyStatus: job.warrantyStatus ?? 'UNKNOWN', idempotencyKey: action.id } };
@@ -382,6 +404,9 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       const { exceptionId, ...close } = exceptionClose.parse(action.payload);
       return { path: `/inventory/stock-exceptions/${exceptionId}/close`, body: close };
     }
+    case 'customer.create':
+      // The same phone in the branch answers the existing customer (matched), never a duplicate.
+      return { path: '/customers', body: { ...customerCreate.parse(action.payload), matchPhone: true } };
     case 'sales_return.reverse': {
       const { salesReturnId, ...reversal } = returnReverse.parse(action.payload);
       return { path: `/sales-returns/${salesReturnId}/reverse`, body: reversal, salesReturn: { move: 'reverse', id: salesReturnId } };
@@ -389,6 +414,12 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
   }
   const payload = object.parse(action.payload);
   const body: Record<string, unknown> = { ...payload, idempotencyKey: action.id };
+  if (action.type === 'sales_order.new_sale' && 'customerActionId' in body) {
+    // A quick-added customer: the one the PC created or matched for that action.
+    const { customerActionId, ...sale } = body;
+    id.parse(customerActionId);
+    return { path: '/sales-orders/new-sale', body: { ...sale, customerId: id.parse(parentResult?.id) } };
+  }
   switch (action.type) {
     case 'sales_order.create': return { path: '/sales-orders', body };
     // M10 New sale: the action id is the sale's idempotency key, so a replay is the same sale.
@@ -663,6 +694,13 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
         if (typeof answer.reviewStatus === 'string') result.reviewStatus = answer.reviewStatus;
       }
     }
+    if (action.type === 'customer.create') {
+      // The phone shows who it is: a new customer, or the existing one with that phone.
+      const customer = data.data ?? {};
+      if (typeof customer.name === 'string') result.name = customer.name;
+      if (typeof customer.phone === 'string') result.phone = customer.phone;
+      result.matched = customer.matched === true;
+    }
     if (action.type === 'cheque.receive') {
       // The photos that follow need the cheque the PC recorded with this payment.
       const cheque = await deps.chequeFor(typeof data.data?.paymentId === 'string' ? data.data.paymentId : null, action.id);
@@ -686,8 +724,10 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
 export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, deadline: number, deps = defaults) {
   const claimed: ClaimedAction[] = await relay.request('/outbox/claim', { limit: 20 });
   // A follow-up and its parent can reach the relay in either order (same-millisecond
-  // phone rows), so follow-ups go last and find their parent already applied.
-  const actions = [...claimed.filter((a) => !isFollowUp(a.type)), ...claimed.filter((a) => isFollowUp(a.type))];
+  // phone rows), so follow-ups go after their parents and find them already applied:
+  // a quick-added customer, then its repair or sale, then that repair's photos.
+  const actions = [...claimed].map((action, index) => ({ action, index }))
+    .sort((a, b) => followUpDepth(a.action.type) - followUpDepth(b.action.type) || a.index - b.index).map(({ action }) => action);
   for (const action of actions) {
     if (Date.now() >= deadline) break;
     await applyAction(action, relay, deadline, deps);

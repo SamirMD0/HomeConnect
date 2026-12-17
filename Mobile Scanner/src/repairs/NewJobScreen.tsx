@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Image, ScrollView, View, useWindowDimensions } from 'react-native';
-import { Camera, Check, ScanLine, Search, UserRound, Wrench, X } from 'lucide-react-native';
+import { Camera, Check, ScanLine, Search, UserPlus, UserRound, Wrench, X } from 'lucide-react-native';
 import { AppInput } from '../components/AppInput';
 import { Text } from '../components/ui/text';
 import { OutboxStatus } from '../offline/OutboxStatus';
@@ -10,6 +10,9 @@ import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
 import { BottomSheet, DockedBar, InlineError, PrimaryButton } from '../kit';
 import { CustomersScreen } from '../lookup/screens/CustomersScreen';
+import { useLookup } from '../lookup/useLookup';
+import { QuickCustomerForm } from '../customers/QuickCustomerForm';
+import type { CustomerPick } from '../customers/quick-customer';
 import { ProductPicker } from '../sales/ProductPicker';
 import { ChoiceChips } from '../funds/FundsParts';
 import { PartialQueueError } from '../funds/funds-actions';
@@ -42,7 +45,14 @@ function NewJob() {
     { height } = useWindowDimensions();
   const [form, setForm] = useState<NewJobForm>(emptyJobForm);
   const [photos, setPhotos] = useState<string[]>([]);
-  const [picker, setPicker] = useState<'customer' | 'product' | null>(null);
+  const [picker, setPicker] = useState<'customer' | 'product' | 'newCustomer' | null>(null);
+  const lookup = useLookup();
+  const quickContext = { cloud: lookup.session.mode === 'cloud', client: { ...lookup.client, branchId: lookup.scope.branchId } };
+  const pickCustomer = (pick: CustomerPick) => {
+    setForm((current) => ({ ...current, customerName: pick.customerName,
+      customerId: pick.kind === 'existing' ? pick.customerId : '', customerActionId: pick.kind === 'queued' ? pick.customerActionId : '' }));
+    setPicker(null);
+  };
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [queued, setQueued] = useState<string[] | null>(null);
@@ -103,7 +113,7 @@ function NewJob() {
       <>
         <Stack.Screen options={{ title: 'New repair' }} />
         <View className="flex-1 bg-background">
-          <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-8 pt-4">
+          <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-24 pt-4">
             {error ? <InlineError message={error} /> : null}
             {queued.map((row) => (
               <OutboxStatus key={row} id={row} />
@@ -124,11 +134,21 @@ function NewJob() {
         <ScrollView
           className="flex-1"
           keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-4 px-4 pb-8 pt-4"
+          contentContainerClassName="gap-4 px-4 pb-24 pt-4"
           contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}
         >
           {error ? <InlineError message={error} /> : null}
-          <PrimaryButton testID="repair-customer" label={form.customerName || 'Choose customer'} icon={UserRound} variant="outline" onPress={() => setPicker('customer')} />
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <PrimaryButton size="compact" testID="repair-customer" label={form.customerName || 'Choose customer'} icon={UserRound} variant="outline" onPress={() => setPicker('customer')} />
+            </View>
+            <View>
+              <PrimaryButton size="compact" testID="repair-new-customer" label="New" icon={UserPlus} variant="outline" onPress={() => setPicker('newCustomer')} />
+            </View>
+          </View>
+          {form.customerActionId ? (
+            <Text className="text-xs text-muted-foreground">New customer: the shop PC adds them first, then opens this repair.</Text>
+          ) : null}
           {form.productId ? (
             <View className="flex-row items-center gap-2 rounded-2xl border border-border bg-card p-3">
               <Text className="flex-1 font-sans-semibold text-sm text-foreground" style={{ writingDirection: 'auto' }}>{form.productName}</Text>
@@ -142,11 +162,11 @@ function NewJob() {
             <>
               <View className="flex-row gap-3">
                 <View className="flex-1">
-                  <PrimaryButton testID="repair-scan" label="Scan" icon={ScanLine} variant="outline"
+                  <PrimaryButton size="compact" testID="repair-scan" label="Scan" icon={ScanLine} variant="outline"
                     onPress={() => router.push({ pathname: '/scan', params: { purpose: 'repair' } })} />
                 </View>
                 <View className="flex-1">
-                  <PrimaryButton label="Find product" icon={Search} variant="outline" onPress={() => setPicker('product')} />
+                  <PrimaryButton size="compact" label="Find product" icon={Search} variant="outline" onPress={() => setPicker('product')} />
                 </View>
               </View>
               <AppInput label="Device" testID="repair-device" placeholder="Or type the device" value={form.deviceName} onChangeText={set('deviceName')} />
@@ -176,14 +196,16 @@ function NewJob() {
             ))}
           </View>
           {photos.length < MAX_NEW_PHOTOS ? (
-            <PrimaryButton testID="repair-photo" label={photos.length ? `Photo ${photos.length + 1}` : 'Photo of the device'} icon={Camera} variant="outline" onPress={() => void takePhoto()} />
+            <PrimaryButton size="compact" testID="repair-photo" label={photos.length ? `Photo ${photos.length + 1}` : 'Photo of the device'} icon={Camera} variant="outline" onPress={() => void takePhoto()} />
           ) : null}
         </ScrollView>
         <DockedBar>
           <PrimaryButton testID="repair-save" label="Save repair" icon={Wrench} loading={saving} onPress={() => void save()} />
         </DockedBar>
       </View>
-      <BottomSheet title={picker === 'product' ? 'Products' : 'Customers'} visible={Boolean(picker)} onClose={() => setPicker(null)}>
+      <BottomSheet title={picker === 'product' ? 'Products' : picker === 'newCustomer' ? 'New customer' : 'Customers'} visible={Boolean(picker)}
+        onClose={() => setPicker(null)}>
+        {picker === 'newCustomer' ? <QuickCustomerForm context={quickContext} onPicked={pickCustomer} /> : null}
         {picker === 'product' ? (
           <View style={sheetHeight}>
             <ProductPicker onSelect={(product) => { pickDevice(product); setPicker(null); }} />
@@ -191,7 +213,7 @@ function NewJob() {
         ) : null}
         {picker === 'customer' ? (
           <View style={sheetHeight}>
-            <CustomersScreen onSelect={(customerId, customerName) => { setForm((current) => ({ ...current, customerId, customerName })); setPicker(null); }} />
+            <CustomersScreen onSelect={(customerId, customerName) => pickCustomer({ kind: 'existing', customerId, customerName })} />
           </View>
         ) : null}
       </BottomSheet>

@@ -1,3 +1,3 @@
 import { CountScreen } from '../../../src/stock/CountScreen';
-import { CloudWriteGuard } from '../../../src/offline/CloudWriteGuard';
-export default function Screen() { return <CloudWriteGuard><CountScreen /></CloudWriteGuard>; }
+import { FeatureGate } from '../../../src/navigation/FeatureGate';
+export default function Screen() { return <FeatureGate feature="count" title="Stock count"><CountScreen /></FeatureGate>; }

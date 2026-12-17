@@ -39,7 +39,7 @@ function Repairs() {
         <ScrollView
           className="flex-1"
           keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-4 px-4 pb-8 pt-4"
+          contentContainerClassName="gap-4 px-4 pb-24 pt-4"
           contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}
           refreshControl={<RefreshControl refreshing={false} tintColor={colors.primary} onRefresh={() => void refreshFromUser()} />}
         >

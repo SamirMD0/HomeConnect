@@ -1,3 +1,4 @@
+import { featureAvailable, unavailableMessage } from '../navigation/feature-availability';
 import type { ReactNode } from 'react';
 import { Wrench } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
@@ -11,7 +12,8 @@ import { useRepairs } from './useRepairs';
 /** Repairs reach the phone through the cloud pairing. */
 export function RepairsCloudOnly({ title, children }: { title: string; children: ReactNode }) {
   const session = useSession();
-  if (session.mode !== 'cloud') return <EmptyState title={title} message="Pair this phone with the cloud to use repairs." />;
+  if (!featureAvailable('repairs', { mode: session.mode, role: session.user?.role }))
+    return <EmptyState title={title} message={unavailableMessage('repairs', session.mode)} />;
   return <>{children}</>;
 }
 

@@ -5,7 +5,10 @@ import { AuthorizationError, NotFoundError, ValidationError } from '../lib/error
 import { Prisma } from '@prisma/client';
 import { ReceivablesService } from '../features/financial/receivables/receivables.service';
 import { findSearchMatchIds } from '../lib/search-query';
-import { normalizeSearchTerm } from '../lib/search-normalize';
+import { normalizePhoneTerm, normalizeSearchTerm } from '../lib/search-normalize';
+
+/** A quick-add phone needs this many digits to be matched (the form allows 5–20 characters). */
+export const MIN_PHONE_DIGITS = 5;
 
 export class CustomersService {
   static async createCustomer(data: { name: string; phone: string; address?: string | null; notes?: string | null; creditLimit?: string | null; createdBy: string }, scope: BranchScope, actor?: { role: string }) {
@@ -24,6 +27,33 @@ export class CustomersService {
         createdBy: data.createdBy,
         ...(data.creditLimit !== undefined ? { creditLimit: data.creditLimit } : {}),
       }, tx);
+    });
+  }
+
+  /**
+   * The phone's quick add (owner rule, 2026-12-17): the same phone number is the
+   * same customer. A phone that matches a customer of this branch, digits only,
+   * answers that customer (`matched: true`) instead of a duplicate; otherwise the
+   * customer is created in the branch. One lock per branch and number makes two
+   * phones adding the same number at once (or one replaying) meet the same row.
+   */
+  static async createOrMatchCustomer(data: { name: string; phone: string; address?: string | null; notes?: string | null; createdBy: string }, scope: BranchScope) {
+    const branchId = writeBranch(scope);
+    const digits = normalizePhoneTerm(data.phone);
+    if (digits.length < MIN_PHONE_DIGITS) throw new ValidationError(`Enter a phone number with at least ${MIN_PHONE_DIGITS} digits.`);
+    return runFinancialTransaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`customer-phone:${branchId}:${digits}`}))`;
+      const existing = await CustomersRepository.findByPhoneDigits(digits, branchId, tx);
+      if (existing) return { ...existing, matched: true as const };
+      const created = await CustomersRepository.create({
+        branchId,
+        name: data.name,
+        phone: data.phone,
+        address: data.address || null,
+        notes: data.notes || null,
+        createdBy: data.createdBy,
+      }, tx);
+      return { ...created, matched: false as const };
     });
   }
 

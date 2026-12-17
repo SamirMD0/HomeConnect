@@ -21,8 +21,9 @@ const adminOnly = new Set<Permission>([
  * roles (including future manager/cashier names) receive no admin write rights. */
 export function can(permission: Permission, user: { role: string } | null | undefined): boolean {
   if (!user) return false;
-  if (permission === 'payments.create') return ['ADMIN', 'EMPLOYEE', 'ACCOUNTANT'].includes(user.role);
-  if (permission === 'orders.create' || permission === 'customers.create')
+  // Owner rule (2026-12-17): every staff member may add a customer (the PC's POST /customers has no role guard).
+  if (permission === 'payments.create' || permission === 'customers.create') return ['ADMIN', 'EMPLOYEE', 'ACCOUNTANT'].includes(user.role);
+  if (permission === 'orders.create')
     return user.role === 'ADMIN' || user.role === 'EMPLOYEE';
   return !adminOnly.has(permission) || user.role === 'ADMIN';
 }

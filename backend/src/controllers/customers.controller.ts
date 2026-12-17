@@ -6,6 +6,13 @@ import { CustomerBranchTransferService } from '../features/customers/customer-br
 export class CustomersController {
   static async createCustomer(req: Request, res: Response, next: NextFunction) {
     try {
+      if (req.body.matchPhone === true) {
+        // A credit limit is the PC's to set: not taken from the quick add.
+        const { name, phone, address, notes } = req.body;
+        const customer = await CustomersService.createOrMatchCustomer({ name, phone, address, notes, createdBy: req.user!.userId }, req.branchScope!);
+        res.status(customer.matched ? 200 : 201).json({ success: true, data: customer, meta: { timestamp: new Date().toISOString() } });
+        return;
+      }
       const customer = await CustomersService.createCustomer({
         ...req.body,
         createdBy: req.user!.userId,

@@ -1,4 +1,4 @@
-import { CloudWifiGuard } from '../../../../../src/offline/CloudWriteGuard';
+import { FeatureGate } from '../../../../../src/navigation/FeatureGate';
 import { useLocalSearchParams } from 'expo-router';
 import { useSession } from '../../../../../src/session/SessionProvider';
 import { SupplierStatementScreen } from '../../../../../src/screens/SupplierStatementScreen';
@@ -6,7 +6,7 @@ export default function SupplierStatement() {
   const { id = '' } = useLocalSearchParams<{ id: string }>(),
     session = useSession();
   if (!session.connection || !session.token) return null;
-  return (<CloudWifiGuard>
+  return (<FeatureGate feature="statement" title="Statement">
     <SupplierStatementScreen
       supplierId={id}
       connection={session.connection}
@@ -14,5 +14,5 @@ export default function SupplierStatement() {
       onDone={() => {}}
       onSessionInvalid={() => session.invalidateToken(session.token!)}
     />
-  </CloudWifiGuard>);
+  </FeatureGate>);
 }

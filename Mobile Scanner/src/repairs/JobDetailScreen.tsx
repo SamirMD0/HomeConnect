@@ -136,7 +136,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
     <>
       <Stack.Screen options={{ title: job.jobNumber }} />
       <View className="flex-1 bg-background">
-        <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}>
+        <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-24 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}>
           <View className="gap-2">
             <Text className="font-sans-bold text-lg text-foreground" style={{ writingDirection: 'auto' }}>{job.customer.name}</Text>
             <Text className="text-sm text-muted-foreground" style={{ writingDirection: 'auto' }}>{deviceName(job)}</Text>
@@ -147,8 +147,8 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
           ))}
           {phone ? (
             <View className="flex-row gap-3">
-              <View className="flex-1"><PrimaryButton label="Call" icon={Phone} variant="outline" onPress={() => openContact(callUrl(phone))} /></View>
-              <View className="flex-1"><PrimaryButton label="WhatsApp" icon={MessageCircle} variant="outline" onPress={() => openContact(whatsAppUrl(phone))} /></View>
+              <View className="flex-1"><PrimaryButton label="Call" icon={Phone} variant="outline" size="compact" onPress={() => openContact(callUrl(phone))} /></View>
+              <View className="flex-1"><PrimaryButton label="WhatsApp" icon={MessageCircle} variant="outline" size="compact" onPress={() => openContact(whatsAppUrl(phone))} /></View>
             </View>
           ) : null}
           <InfoRows rows={[
@@ -164,16 +164,16 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
             ['Cancel reason', job.cancelledReason], ['Notes', job.notes],
             ['Photos', `${job.photos.intake} received · ${job.photos.delivery} handed back, on the shop PC`],
           ]} />
-          <View className="flex-row flex-wrap gap-3">
-            <View className="min-w-36 flex-1"><PrimaryButton label="Notes" icon={Pencil} variant="outline" onPress={() => open('edit')} /></View>
-            <View className="min-w-36 flex-1"><PrimaryButton label="Photos" icon={Camera} variant="outline" onPress={() => open('photos')} /></View>
+          <View className="flex-row flex-wrap gap-2">
+            <View className="min-w-32 flex-1"><PrimaryButton label="Notes" icon={Pencil} variant="outline" size="compact" onPress={() => open('edit')} /></View>
+            <View className="min-w-32 flex-1"><PrimaryButton label="Photos" icon={Camera} variant="outline" size="compact" onPress={() => open('photos')} /></View>
             {canPay ? (
-              <View className="min-w-36 flex-1">
-                <PrimaryButton testID="repair-pay" label="Take payment" icon={HandCoins} variant="outline"
+              <View className="min-w-32 flex-1">
+                <PrimaryButton testID="repair-pay" label="Take payment" icon={HandCoins} variant="outline" size="compact"
                   onPress={() => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id: job.customer.id } })} />
               </View>
             ) : null}
-            {canCancel(job.status, role) ? <View className="min-w-36 flex-1"><PrimaryButton label="Cancel job" icon={Ban} variant="outline" onPress={() => open('cancel')} /></View> : null}
+            {canCancel(job.status, role) ? <View className="min-w-32 flex-1"><PrimaryButton label="Cancel job" icon={Ban} variant="outline" size="compact" onPress={() => open('cancel')} /></View> : null}
           </View>
         </ScrollView>
         {moves.length || canHandBack(job.status, role) || canReopen(job.status, role) ? (
@@ -205,7 +205,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
                 {canPay ? 'The device goes back to the customer. Take any payment with Take payment.' : 'The device goes back to the customer.'}
               </Text>
               <Text className="text-sm text-muted-foreground">{photos.length ? `${photos.length} handed-back photo${photos.length === 1 ? '' : 's'} ready` : 'No handed-back photo'}</Text>
-              {photos.length < MAX_NEW_PHOTOS ? <PrimaryButton testID="repair-hand-back-photo" label="Take photo" icon={Camera} variant="outline" onPress={() => void takePhoto()} /> : null}
+              {photos.length < MAX_NEW_PHOTOS ? <PrimaryButton size="compact" testID="repair-hand-back-photo" label="Take photo" icon={Camera} variant="outline" onPress={() => void takePhoto()} /> : null}
             </>
           ) : null}
           {sheet === 'edit' ? (
@@ -221,7 +221,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
             <>
               <ChoiceChips<PhotoStage> label="Stage" options={[{ value: 'intake', label: 'Received' }, { value: 'delivery', label: 'Handed back' }]} value={stage} onChange={setStage} />
               <Text className="text-sm text-muted-foreground">{photos.length ? `${photos.length} photo${photos.length === 1 ? '' : 's'} ready` : 'No photo yet'}</Text>
-              {photos.length < MAX_NEW_PHOTOS ? <PrimaryButton label="Take photo" icon={Camera} variant="outline" onPress={() => void takePhoto()} /> : null}
+              {photos.length < MAX_NEW_PHOTOS ? <PrimaryButton size="compact" label="Take photo" icon={Camera} variant="outline" onPress={() => void takePhoto()} /> : null}
             </>
           ) : null}
           {sheet === 'cancel' || sheet === 'reopen' ? <AppInput label="Reason" value={reason} onChangeText={setReason} /> : null}
