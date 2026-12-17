@@ -65,6 +65,8 @@ export const newSaleSchema = z.object({
   mode: z.enum(['QUICK', 'INVOICE']),
   currency: z.nativeEnum(Currency).default(Currency.USD),
   exchangeRate: z.string().trim().regex(/^[0-9]+(?:\.[0-9]{1,6})?$/).optional(),
+  /** The USD to LBP rate the screen converted split payments with; the PC takes it only if it was in force that day. Any seller. */
+  paymentRate: z.string().trim().regex(/^[1-9][0-9]*(?:\.[0-9]{1,6})?$/).optional(),
   overrideReason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }).optional(),
   customerId: uuid.optional().nullable(),
   salesChannel: z.nativeEnum(SalesChannel).default(SalesChannel.SHOP_DIRECT),

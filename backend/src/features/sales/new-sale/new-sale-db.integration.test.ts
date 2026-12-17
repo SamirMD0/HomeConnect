@@ -191,6 +191,31 @@ database('M10 New sale: payments, cash boxes and stock', () => {
     expect(cheque.walletBox?.kind).toBe('CHEQUE_WALLET');
   });
 
+  it('honours the rate a queued phone sale used when the rate changed before delivery, and refuses one never in force', async () => {
+    // A made-up past day with its own rates: 88000 at the start, 90000 from midday.
+    const day = `2021-0${1 + Math.floor(Math.random() * 9)}-1${Math.floor(Math.random() * 9)}`;
+    const made = await Promise.all([['88000', `${day}T00:00:00Z`], ['90000', `${day}T12:00:00Z`]].map(([rate, at]) =>
+      db.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate, effectiveFrom: new Date(at), createdById: admin.userId } })));
+    try {
+      const split = (paymentRate: string | undefined, lbp: string) => sale({ orderDate: day, items: [{ manualProductName: 'Made-up kettle', quantity: 1, unitPrice: '40.00' }], ...(paymentRate ? { paymentRate } : {}),
+        payments: [{ method: 'CASH', currency: 'USD', amount: '20.00' }, { method: 'CASH', currency: 'LBP', amount: lbp }] });
+      // Queued at 88000; the PC now converts that day at 90000, but the phone's rate was in force that day.
+      const queued = await NewSaleService.checkout(split('88000', '1760000'), admin, {}, scope(a));
+      expect(queued.paymentStatus).toBe('PAID');
+      const lbp = await db.payment.findFirstOrThrow({ where: { salesOrderId: queued.id, currency: 'LBP' } });
+      expect([lbp.exchangeRate.toFixed(0), lbp.baseAmount.toFixed(2)]).toEqual(['88000', '20.00']);
+      // Without a screen rate, a past day converts at the rate in force by its end.
+      expect((await NewSaleService.checkout(split(undefined, '1800000'), admin, {}, scope(a))).paymentStatus).toBe('PAID');
+      expect(await NewSaleService.rate(day)).toMatchObject({ rate: '90000.000000' });
+      // A rate that was never in force that day is refused, and nothing is left behind.
+      const wrong = split('91000', '1820000');
+      await expect(NewSaleService.checkout(wrong, admin, {}, scope(a))).rejects.toThrow(/was not in force/);
+      expect(await db.salesOrder.count({ where: { idempotencyKey: wrong.idempotencyKey } })).toBe(0);
+    } finally {
+      await db.exchangeRate.deleteMany({ where: { id: { in: made.map((row) => row.id) } } }).catch(() => undefined);
+    }
+  });
+
   it('sends a new USD to LBP rate to every phone', async () => {
     const effectiveFrom = new Date('2019-01-0' + (1 + Math.floor(Math.random() * 8)) + 'T00:00:00Z');
     const rate = await db.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate: '89000', effectiveFrom: new Date(effectiveFrom.getTime() + Math.floor(Math.random() * 3600) * 1000), createdById: admin.userId } });

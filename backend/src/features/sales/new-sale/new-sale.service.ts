@@ -4,9 +4,8 @@ import { AppError, AuthorizationError, ValidationError } from '../../../lib/erro
 import { prisma } from '../../../lib/prisma';
 import type { BranchScope } from '../../branches/branch-scope';
 import { writeBranch } from '../../branches/branch-scope';
-import { businessDateToPrisma, todayInBusinessTimezone } from '../../financial/domain/business-date';
+import { todayInBusinessTimezone } from '../../financial/domain/business-date';
 import { compareMoney, parseMoney, toBaseAmount } from '../../financial/domain/money';
-import { ExchangeRatesService } from '../../financial/exchange-rates/exchange-rates.service';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { recordReceivedCheque } from '../../treasury/cheques';
 import { receiveSalePayment, resolveSaleBox, saleBoxOptions, type SalePaymentMethod } from '../../treasury/sale-boxes';
@@ -16,7 +15,8 @@ import { deductStockInTransaction } from '../sales-orders/sales-order-inventory.
 import type { SalesOrderRecord } from '../sales-orders/sales-orders.repository';
 import { counterReceiptSnapshot, SalesOrdersService } from '../sales-orders/sales-orders.service';
 import type { CreateSalesOrderInput } from '../sales-orders/sales-orders.validator';
-import { paidInSaleCurrency, paymentRate } from './new-sale-money';
+import { inSaleCurrency, paidInSaleCurrency, paymentRate } from './new-sale-money';
+import { conversionRate, saleDayRate } from './new-sale-rate';
 import type { NewSaleInput, NewSaleLine } from './new-sale.validator';
 
 type Tx = Prisma.TransactionClient;
@@ -35,10 +35,12 @@ export class NewSaleService {
     if (input.payments.length) treasuryWriteBranch(scope);
     if (input.mode === 'INVOICE' && !DEBT_ROLES.has(String(user.role))) throw new AuthorizationError(STAFF_QUICK_ONLY);
     // The day's rate converts split payments; a custom rate (admin only) is the engine's own check.
+    // Split payments in the other currency convert at the screen's rate when it was in force that day, else the day's rate (one rule: new-sale-rate).
+    const crossCurrency = input.payments.some((payment) => payment.currency !== input.currency);
     const lbpRate = input.exchangeRate && input.currency === Currency.LBP
       ? input.exchangeRate
-      : (await ExchangeRatesService.snapshotFor(Currency.LBP, businessDateToPrisma(input.orderDate)).catch(() => null))?.toFixed(6) ?? null;
-    if (input.payments.some((payment) => payment.currency !== input.currency) && !lbpRate) {
+      : await conversionRate(input.orderDate, crossCurrency ? input.paymentRate : undefined);
+    if (crossCurrency && !lbpRate) {
       throw new ValidationError('No USD to LBP exchange rate is set for today. Ask an admin to set the day\'s rate. / لا يوجد سعر صرف لليوم. اطلب من المسؤول تحديده.');
     }
     const paidAmount = paidInSaleCurrency(input.payments, input.currency, lbpRate ?? '1');
@@ -69,14 +71,13 @@ export class NewSaleService {
     return prisma.$transaction((tx) => saleBoxOptions(tx, userId, branchId, currency, method));
   }
 
-  /** Sellable stock of each product in every active branch (the warehouse is a branch). */
   /** Today's USD to LBP rate for any seller (the admin rate list is admin only), or null when none is set. */
-  static async rate() {
-    const record = await prisma.exchangeRate.findFirst({ where: { fromCurrency: 'USD', toCurrency: 'LBP', effectiveFrom: { lte: new Date() } },
-      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }], select: { rate: true, effectiveFrom: true } });
+  static async rate(orderDate = todayInBusinessTimezone()) {
+    const record = await saleDayRate(orderDate);
     return record && { fromCurrency: 'USD' as const, toCurrency: 'LBP' as const, rate: record.rate.toFixed(6), effectiveFrom: record.effectiveFrom.toISOString() };
   }
 
+  /** Sellable stock of each product in every active branch (the warehouse is a branch). */
   static async stock(productIds: string[]) {
     const [branches, rows] = await Promise.all([
       prisma.branch.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } }),
@@ -124,7 +125,7 @@ export function toEngineInput(input: NewSaleInput, paidAmount: string): CreateSa
   } as CreateSalesOrderInput;
 }
 
-async function recordPayments(tx: Tx, order: SalesOrderRecord, input: NewSaleInput, user: SalesMutationUser, fingerprint: string, lbpRate: string | null) {
+export async function recordPayments(tx: Tx, order: SalesOrderRecord, input: NewSaleInput, user: SalesMutationUser, fingerprint: string, lbpRate: string | null) {
   const ids: string[] = [];
   const snapshot = counterReceiptSnapshot(order);
   for (const [index, split] of input.payments.entries()) {
@@ -137,7 +138,10 @@ async function recordPayments(tx: Tx, order: SalesOrderRecord, input: NewSaleInp
       branchId: order.branchId, customerId: order.customerId, salesOrderId: order.id, totalAmount: amount,
       currency: split.currency, exchangeRate: rate, baseAmount: toBaseAmount(amount, split.currency, rate, Prisma.Decimal.ROUND_HALF_UP),
       paymentDate: order.orderDate, paymentMethod: method as PaymentMethod, reference: split.reference?.trim() || order.orderNumber,
-      sourceSnapshot: { ...snapshot, split: index + 1, splits: input.payments.length },
+      // What this split counts for in the sale's currency: the ledger credits the receivable with it (M10 review).
+      sourceSnapshot: { ...snapshot, split: index + 1, splits: input.payments.length,
+        saleCurrency: order.currency, saleAmount: inSaleCurrency(split, order.currency, lbpRate ?? '1').toFixed(order.currency === Currency.LBP ? 0 : 2),
+        conversionRate: split.currency === order.currency ? null : lbpRate },
       idempotencyKey: `counter-create:${input.idempotencyKey}:${index + 1}`, idempotencyFingerprint: fingerprint, createdById: user.userId,
     } });
     if (method === 'CHECK') await recordReceivedCheque(tx, payment, split.cheque, { enforceStaffDate: false });
