@@ -40,7 +40,7 @@ function Detail() {
   const [saving, setSaving] = useState(false);
   const [queued, setQueued] = useState<string | null>(null);
   const submission = useRef<Submission | null>(null);
-  if (!owner.data) return <Text className="p-4 text-sm text-muted-foreground">Waiting for the shop PC</Text>;
+  if (!owner.data) return <Text className="p-4 text-sm text-muted-foreground">Not synced yet</Text>;
   if (!cheque) return <EmptyState title="Cheque" message="This cheque is not on this phone." />;
   const status = chequeStatus(cheque.status);
   const decisions = chequeDecisions(cheque);

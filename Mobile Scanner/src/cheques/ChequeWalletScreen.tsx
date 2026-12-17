@@ -54,7 +54,7 @@ function Wallet() {
           </RowGroup>
         ) : (
           <View className="py-6">
-            <Text className="text-center text-sm text-muted-foreground">{owner.data ? 'No cheques here' : 'Waiting for the shop PC'}</Text>
+            <Text className="text-center text-sm text-muted-foreground">{owner.data ? 'No cheques here' : 'Not synced yet'}</Text>
           </View>
         )}
       </ScrollView>

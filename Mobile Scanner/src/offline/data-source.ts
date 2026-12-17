@@ -1,6 +1,7 @@
 import { deviceStockProjection, selectedBranchProduct } from '@shared/branch-stock-projection';
 import type { LocalDb, SqlValue } from './local-db';
 import { normalizeScanCode } from '@shared/scan-code';
+import { matchesSearch } from '@shared/search-fold';
 import { cloudReport, reportAtPath } from './cloud-figures';
 
 const unavailable = () => new Error('This detail is available on the shop Wi-Fi.');
@@ -238,8 +239,10 @@ export class CloudDataSource {
     };
     const entity = entities[path];
     if (entity) {
-      const conditions = searchWhere ? [searchWhere] : [],
-        values: SqlValue[] = [...searchValues];
+      // Customers (M10): Arabic-tolerant (أ/إ/ا, ة/ه, ى/ي, no tashkeel) and phone digits, like the PC.
+      const folded = entity === 'customer' && Boolean(search);
+      const conditions = searchWhere && !folded ? [searchWhere] : [],
+        values: SqlValue[] = folded ? [] : [...searchValues];
       if (q.has('isActive')) {
         conditions.push("json_extract(data,'$.isActive')=?");
         values.push(q.get('isActive') === 'true' ? 1 : 0);
@@ -276,6 +279,10 @@ export class CloudDataSource {
           values.push(...list);
         }
       }
+      if (folded)
+        return (await query(entity, conditions.join(' AND '), values))
+          .filter((item) => matchesSearch(search, item))
+          .slice((page - 1) * limit, page * limit);
       return query(
         entity,
         conditions.join(' AND '),

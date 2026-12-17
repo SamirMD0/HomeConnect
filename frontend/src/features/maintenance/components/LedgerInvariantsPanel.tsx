@@ -29,7 +29,7 @@ const CHECK_LABELS: Record<string, string> = {
   INVENTORY_VALUE_EQUALS_LEDGER: 'Inventory value matches its history / قيمة المخزون تطابق سجلها',
   INVENTORY_AVERAGE_EQUALS_VALUE: 'Average cost matches inventory value / متوسط التكلفة يطابق قيمة المخزون',
   INVENTORY_VALUE_REQUIRES_QUANTITY: 'Inventory value has matching units / قيمة المخزون لها وحدات مطابقة',
-  VALUED_QUANTITY_EQUALS_STOCK: 'Valued units match stock and goods in transit / الوحدات المقيّمة تطابق المخزون والبضاعة قيد النقل',
+  VALUED_QUANTITY_EQUALS_STOCK: 'Valued units match stock, goods in transit and held exceptions / الوحدات المقيّمة تطابق المخزون والبضاعة قيد النقل والمحجوز',
   NEW_FULFILLMENTS_HAVE_COST: 'New stock deductions have saved costs / إخراج المخزون الجديد له تكلفة محفوظة',
   NEW_SELLABLE_RETURNS_HAVE_COST: 'New sellable returns have saved costs / المرتجعات الصالحة الجديدة لها تكلفة محفوظة',
   MISSING_COST_STOCK: 'Stock still needs a purchase cost / مخزون يحتاج إلى تكلفة شراء',
@@ -38,6 +38,7 @@ const CHECK_LABELS: Record<string, string> = {
   UNASSIGNED_STOCK_EQUALS_MOVEMENTS: 'Unassigned quantity matches its history / الكمية غير الموزعة تطابق سجلها',
   IN_TRANSIT_EQUALS_MOVEMENTS: 'Goods in transit match transfer history / البضاعة قيد النقل تطابق سجل التحويلات',
   TRANSFER_HAS_MOVEMENTS: 'Every transfer has its stock movements / لكل تحويل حركات مخزون مطابقة',
+  EXCEPTION_HELD_EQUALS_MOVEMENTS: 'Held exception units match their history / الوحدات المحجوزة تطابق سجل حركاتها',
   UNASSIGNED_STOCK_REMAINS: 'Stock still needs a branch / مخزون يحتاج إلى توزيع على الفروع',
 };
 
@@ -51,7 +52,7 @@ const FIELD_LABELS: Record<string, string> = {
   inventoryValueUsd: 'Inventory value (USD) / قيمة المخزون بالدولار', expectedValueUsd: 'Expected value (USD) / القيمة المتوقعة بالدولار',
   costStartingValueUsd: 'Starting value (USD) / القيمة الافتتاحية بالدولار', movementCostUsd: 'Movement value (USD) / قيمة الحركات بالدولار',
   adjustmentCostUsd: 'Value adjustments (USD) / تسويات القيمة بالدولار', valuedQuantity: 'Valued units / الوحدات المقيّمة',
-  inTransitQuantity: 'Units in transit / الوحدات قيد النقل', costBasis: 'Cost basis / أساس التكلفة', createdAt: 'Recorded / سُجّل',
+  inTransitQuantity: 'Units in transit / الوحدات قيد النقل', heldQuantity: 'Units held / الوحدات المحجوزة', movementHeld: 'Held by movements / المحجوز حسب الحركات', costBasis: 'Cost basis / أساس التكلفة', createdAt: 'Recorded / سُجّل',
   branchId: 'Branch / الفرع', branchQuantity: 'Branches / الفروع', startingQuantity: 'Migration start / رصيد الترحيل',
   unassignedQuantity: 'Unassigned / غير موزع', unassignedStartingQuantity: 'Unassigned at migration / غير موزع عند الترحيل',
   movementQuantity: 'Movements / الحركات', expectedInTransit: 'Sent units / الوحدات المرسلة', movementInTransit: 'In transit / قيد النقل',

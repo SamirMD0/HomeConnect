@@ -39,6 +39,7 @@ import {
   tierTone,
 } from '../../customers/customer-model';
 import { openContact } from './CustomersScreen';
+import { SentRows } from '../../offline/SentRows';
 
 type Tab = 'activity' | 'plans' | 'info';
 
@@ -103,6 +104,7 @@ export function CustomerDetailScreen() {
   const openRows = rows.filter((row) => !row.done),
     paidRows = rows.filter((row) => row.done);
   const [showPaid, setShowPaid] = useState(false);
+  const targetIds = new Set([...(financial.data?.debts ?? []).map((debt) => debt.id), ...(financial.data?.installmentPlans ?? []).map((plan) => plan.id)]);
   const colors = useColors();
   const deposit = totals ? depositHeld(totals) : undefined;
   const activity =
@@ -180,6 +182,9 @@ export function CustomerDetailScreen() {
         </MoneyHero>
 
         <ActionRow actions={actions} />
+
+        {/* Payments sent from this phone, shown at once; the PC's figures follow. */}
+        <SentRows type="customer_payment.create" match={(payload) => targetIds.has(String(payload.targetId))} />
 
         <Tabs<Tab>
           value={tab}

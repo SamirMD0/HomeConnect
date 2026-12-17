@@ -1,0 +1,293 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, Banknote, Minus, PackagePlus, Plus, Receipt, ShoppingCart, Store, Trash2, Wallet, Zap } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { canCreateProducts } from '../../../../shared/product-permissions';
+import { Badge, Button, Card, FormField, IconButton, Input, PageHeader, Select } from '../../components/ui';
+import { useAuth } from '../../hooks/useAuth';
+import { useBranchScope } from '../../features/branches/scope/BranchScopeProvider';
+import { CustomerPicker } from '../../features/customers/components/CustomerPicker';
+import { ProductPicker } from '../../features/products/components/ProductPicker';
+import { useCreateProduct, useProduct } from '../../features/products/hooks/useProducts';
+import type { Product } from '../../features/products/types/product.types';
+import { productSellingPrice } from '../../features/sales-orders/utils/quick-order-payload';
+import { useBusyLock } from '../../features/updates/UpdateBusyContext';
+import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
+import {
+  buildNewSalePayload, dueIn, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate,
+  type PaymentMethod, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
+} from '../../features/sales-orders/new-sale/new-sale-model';
+
+const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+const key = () => crypto.randomUUID();
+const METHODS: [PaymentMethod, string][] = [['CASH', 'Cash / نقدًا'], ['CARD', 'Card / بطاقة'], ['BANK_TRANSFER', 'Bank transfer / تحويل'], ['CHECK', 'Cheque / شيك']];
+const BOX_KIND: Record<string, string> = { CUSTODY: 'My box', BRANCH_CASH: 'Branch cash', BANK: 'Bank', CHEQUE_WALLET: 'Cheque wallet' };
+
+const emptyDraft = (mode: SaleMode): SaleDraft => ({
+  mode, currency: 'USD', orderDate: today(), customerId: null, salesChannel: 'SHOP_DIRECT', deliveryDate: '', deliveryFee: '0',
+  deliveryAddress: '', debtDueDate: '', notes: '', lines: [], payments: [],
+});
+
+/**
+ * M10 New sale: one page for the counter (Quick sale: walk-in, paid now) and
+ * for invoices (named customer, partly paid or a debt, delivery, stock from
+ * another place). Built on the sales order engine; the PC checks everything.
+ */
+export function NewSalePage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const scope = useBranchScope();
+  const sellingBranchId = scope.selection?.kind === 'branch' ? scope.selection.branchId : null;
+  const canInvoice = user?.role === 'ADMIN' || user?.role === 'ACCOUNTANT';
+  const [draft, setDraft] = useState<SaleDraft | null>(null);
+  const saleKey = useRef(key());
+  const rate = useSaleRate();
+  const lbpRate = todaysRate(rate.data ? [rate.data] : []);
+  const checkout = useCheckout();
+  const stock = useSaleStock(useMemo(() => (draft?.lines ?? []).flatMap((line) => line.productId && line.trackStock ? [line.productId] : []), [draft?.lines]));
+  const prefill = useProduct(params.get('productId') ?? '');
+  const prefilled = useRef(false);
+  const createProduct = useCreateProduct();
+  const [newProduct, setNewProduct] = useState<{ name: string; model: string } | null>(null);
+  useBusyLock('sales-order-in-progress', Boolean(draft?.lines.length), 'Sale in progress');
+
+  const set = (patch: Partial<SaleDraft>) => setDraft((current) => current ? { ...current, ...patch } : current);
+  const stockFor = (productId: string | null) => stock.data?.find((row: ProductStock) => row.productId === productId)?.branches;
+
+  const addProduct = (product: Product | null) => {
+    if (!product || !draft) return;
+    if (!product.isActive) { toast.error('Archived products cannot be sold'); return; }
+    const existing = draft.lines.find((line) => line.productId === product.id);
+    if (existing) { set({ lines: draft.lines.map((line) => line === existing ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line) }); return; }
+    const price = priceIn(draft.currency, productSellingPrice(product), product.priceCurrency ?? 'USD', lbpRate);
+    set({ lines: [...draft.lines, { key: key(), productId: product.id, name: product.name, sku: product.sku, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
+  };
+
+  useEffect(() => {
+    if (prefilled.current || !draft || !prefill.data) return;
+    prefilled.current = true;
+    addProduct(prefill.data);
+  });
+
+  // A new line takes the best place for its stock once the figures arrive.
+  useEffect(() => {
+    if (!draft || !stock.data || !sellingBranchId) return;
+    let changed = false;
+    const lines = draft.lines.map((line) => {
+      if (!line.productId || !line.trackStock || line.placed) return line;
+      const branches = stockFor(line.productId);
+      if (!branches) return line;
+      changed = true;
+      const suggestion = suggestSource(line.quantity, sellingBranchId, branches);
+      return { ...line, ...(draft.mode === 'QUICK' && suggestion.stockSource === 'WAITING' ? { stockSource: 'HERE' as StockSource, stockBranchId: null } : suggestion), placed: true };
+    });
+    if (changed) set({ lines });
+  }, [stock.data, draft?.lines.length, sellingBranchId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!draft) return <ModeChooser canInvoice={canInvoice} onChoose={(mode) => setDraft(emptyDraft(mode))} />;
+
+  const delivery = draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT' ? draft.deliveryFee : '0';
+  const total = saleTotal(draft.lines, delivery);
+  const paid = paidTotal(draft.payments, draft.currency, lbpRate);
+  const remaining = total - paid;
+  const problems = [...(sellingBranchId ? [] : ['Choose the selling branch at the top of the screen.']), ...saleProblems(draft, lbpRate, canInvoice)];
+
+  const addPayment = (currency: SaleCurrency = draft.currency, method: PaymentMethod = 'CASH') => {
+    set({ payments: [...draft.payments, { key: key(), method, currency, amount: dueIn(currency, remaining, draft.currency, lbpRate), boxId: '' }] });
+  };
+  const changePayment = (payment: SalePayment, patch: Partial<SalePayment>) => set({ payments: draft.payments.map((item) => item.key === payment.key ? { ...item, ...patch } : item) });
+
+  const submit = async () => {
+    if (problems.length) return;
+    try {
+      const order = await checkout.mutateAsync(buildNewSalePayload(draft, saleKey.current, lbpRate));
+      toast.success(`Sale ${order.orderNumber} saved / تم حفظ البيع`);
+      navigate(`/sales-orders/${order.id}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The sale was not saved');
+    }
+  };
+
+  return <div className="space-y-5">
+    <PageHeader
+      title={draft.mode === 'QUICK' ? { en: 'Quick sale', ar: 'بيع سريع' } : { en: 'New invoice', ar: 'فاتورة جديدة' }}
+      description={draft.mode === 'QUICK' ? 'Walk-in, paid now, leaves now.' : 'Named customer: partly paid or a debt, delivery, stock from another place.'}
+      icon={draft.mode === 'QUICK' ? <Zap /> : <Receipt />}
+      actions={<div className="flex flex-wrap items-center gap-2">
+        <Select aria-label="Sale type" value={draft.mode} onChange={(event) => set({ mode: event.target.value as SaleMode, ...(event.target.value === 'QUICK' ? { salesChannel: 'SHOP_DIRECT', debtDueDate: '' } : {}) })}>
+          <option value="QUICK">Quick sale / بيع سريع</option>
+          <option value="INVOICE" disabled={!canInvoice}>Invoice / فاتورة{canInvoice ? '' : ' (accountant or admin)'}</option>
+        </Select>
+        <Select aria-label="Selling branch" value={sellingBranchId ?? ''} onChange={(event) => event.target.value && scope.select({ kind: 'branch', branchId: event.target.value })}>
+          <option value="">Selling branch…</option>
+          {scope.branches.filter((branch) => branch.isActive !== false).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+        </Select>
+        <Select aria-label="Currency" value={draft.currency} disabled={draft.lines.length > 0 || draft.payments.length > 0} title={draft.lines.length ? 'Start a new sale to change the currency' : undefined} onChange={(event) => set({ currency: event.target.value as SaleCurrency })}>
+          <option value="USD">USD</option><option value="LBP">LBP</option>
+        </Select>
+        <Badge tone={lbpRate ? 'info' : 'warning'}>{lbpRate ? `Today: 1 USD = ${lbpRate.toLocaleString('en-US')} LBP` : 'No rate for today'}</Badge>
+      </div>}
+    />
+
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="space-y-4">
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-slate-900">Products / المنتجات</h2>
+            {canCreateProducts(user?.role)
+              ? <Button size="sm" variant="ghost" icon={<PackagePlus />} onClick={() => setNewProduct((open) => open ? null : { name: '', model: '' })}>New product</Button>
+              : <span className="text-xs text-slate-500">Not in the list? Ask an admin to add it. / اطلب من المسؤول إضافته.</span>}
+          </div>
+          {newProduct && <div className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto]">
+            <Input aria-label="New product name" placeholder="Name *" userText value={newProduct.name} onChange={(event) => setNewProduct({ ...newProduct, name: event.target.value })} />
+            <Input aria-label="New product model" placeholder="Model *" userText value={newProduct.model} onChange={(event) => setNewProduct({ ...newProduct, model: event.target.value })} />
+            <Button size="sm" isLoading={createProduct.isPending} disabled={newProduct.name.trim().length < 2 || !newProduct.model.trim()} onClick={async () => {
+              try { addProduct(await createProduct.mutateAsync({ name: newProduct.name.trim(), model: newProduct.model.trim() })); setNewProduct(null); }
+              catch (error) { toast.error(error instanceof Error ? error.message : 'The product was not added'); }
+            }}>Add and sell</Button>
+          </div>}
+          <ProductPicker selectedProductId={null} onSelect={addProduct} />
+        </Card>
+
+        <Card className="space-y-3">
+          <h2 className="text-base font-semibold text-slate-900">Lines / البنود <span className="text-sm font-normal text-slate-500">({draft.lines.length})</span></h2>
+          {!draft.lines.length && <p className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">Search a product by name, code or barcode to start.</p>}
+          {draft.lines.map((line) => <LineRow key={line.key} line={line} mode={draft.mode} currency={draft.currency} sellingBranchId={sellingBranchId} branches={stockFor(line.productId)}
+            onChange={(patch) => set({ lines: draft.lines.map((item) => item.key === line.key ? { ...item, ...patch } : item) })}
+            onRemove={() => set({ lines: draft.lines.filter((item) => item.key !== line.key) })} />)}
+        </Card>
+      </div>
+
+      <div className="space-y-4">
+        <Card className="space-y-3">
+          <h2 className="text-base font-semibold text-slate-900">Customer / الزبون {draft.mode === 'QUICK' && <span className="text-sm font-normal text-slate-500">(optional)</span>}</h2>
+          <CustomerPicker value={draft.customerId ?? ''} onChange={(id) => set({ customerId: id || null })} />
+          {draft.mode === 'INVOICE' && <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Sale channel">{(field) => <Select {...field} value={draft.salesChannel} onChange={(event) => set({ salesChannel: event.target.value as SaleDraft['salesChannel'] })}>
+              <option value="SHOP_DIRECT">In shop</option><option value="SHOP_DELIVERY">Delivery</option><option value="PHONE_ORDER">Phone order</option>
+            </Select>}</FormField>
+            <FormField label="Debt due date" hint="When something is left to pay">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.debtDueDate} onChange={(event) => set({ debtDueDate: event.target.value })} />}</FormField>
+            {draft.salesChannel !== 'SHOP_DIRECT' && <>
+              <FormField label="Delivery date">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.deliveryDate} onChange={(event) => set({ deliveryDate: event.target.value })} />}</FormField>
+              <FormField label={`Delivery fee (${draft.currency})`}>{(field) => <Input {...field} numeric inputMode="decimal" value={draft.deliveryFee} onChange={(event) => set({ deliveryFee: event.target.value })} />}</FormField>
+              <FormField label="Delivery address" className="sm:col-span-2">{(field) => <Input {...field} userText value={draft.deliveryAddress} onChange={(event) => set({ deliveryAddress: event.target.value })} />}</FormField>
+            </>}
+          </div>}
+        </Card>
+
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between"><h2 className="text-base font-semibold text-slate-900">Payment / الدفع</h2>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" icon={<Plus />} disabled={remaining <= 0} onClick={() => addPayment(draft.currency)}>{draft.currency}</Button>
+              <Button size="sm" variant="secondary" icon={<Plus />} disabled={remaining <= 0 || !lbpRate} onClick={() => addPayment(draft.currency === 'USD' ? 'LBP' : 'USD')}>{draft.currency === 'USD' ? 'LBP' : 'USD'}</Button>
+            </div>
+          </div>
+          {!draft.payments.length && <p className="text-sm text-slate-500">{draft.mode === 'QUICK' ? 'Add how the customer pays. Split it across USD and LBP if needed.' : 'No payment yet: the whole invoice becomes a debt.'}</p>}
+          {draft.payments.map((payment) => <PaymentRow key={payment.key} payment={payment} branchId={sellingBranchId}
+            onChange={(patch) => changePayment(payment, patch)} onRemove={() => set({ payments: draft.payments.filter((item) => item.key !== payment.key) })} />)}
+          <dl className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
+            <div className="flex justify-between"><dt className="text-slate-600">Total</dt><dd className="font-semibold tabular-nums text-slate-900">{money(total, draft.currency)}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-600">Paid now</dt><dd className="tabular-nums text-emerald-700">{money(paid, draft.currency)}</dd></div>
+            <div className="flex justify-between border-t border-slate-200 pt-1"><dt className="font-medium text-slate-700">{remaining >= 0 ? (draft.mode === 'INVOICE' ? 'Left as debt' : 'Still due') : 'Too much'}</dt>
+              <dd className={`font-semibold tabular-nums ${remaining > 0 ? 'text-amber-700' : remaining < 0 ? 'text-red-700' : 'text-slate-900'}`}>{money(Math.abs(remaining), draft.currency)}</dd></div>
+          </dl>
+          {problems.length > 0 && <ul role="status" className="space-y-1 text-sm text-amber-800">{problems.map((problem) => <li key={problem} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{problem}</li>)}</ul>}
+          <Button className="w-full" size="lg" icon={<ShoppingCart />} isLoading={checkout.isPending} disabled={problems.length > 0} onClick={submit}>
+            {draft.mode === 'QUICK' ? 'Confirm sale / تأكيد البيع' : 'Save invoice / حفظ الفاتورة'}
+          </Button>
+        </Card>
+      </div>
+    </div>
+  </div>;
+}
+
+function ModeChooser({ canInvoice, onChoose }: { canInvoice: boolean; onChoose: (mode: SaleMode) => void }) {
+  return <div className="space-y-5">
+    <PageHeader title={{ en: 'New sale', ar: 'بيع جديد' }} description="Choose how this sale works." icon={<ShoppingCart />} />
+    <div className="grid gap-4 md:grid-cols-2">
+      <button type="button" onClick={() => onChoose('QUICK')} className="rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-sm transition hover:border-brand-400 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500">
+        <Zap className="h-8 w-8 text-brand-600" /><h2 className="mt-3 text-lg font-semibold text-slate-900">Quick sale / بيع سريع</h2>
+        <p className="mt-1 text-sm text-slate-600">Walk-in customer, paid in full now, the goods leave now.</p>
+      </button>
+      <button type="button" disabled={!canInvoice} onClick={() => onChoose('INVOICE')} className="rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-sm transition enabled:hover:border-brand-400 enabled:hover:shadow-md disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500">
+        <Receipt className="h-8 w-8 text-brand-600" /><h2 className="mt-3 text-lg font-semibold text-slate-900">Invoice / فاتورة</h2>
+        <p className="mt-1 text-sm text-slate-600">Named customer: partly paid or a debt with a due date, delivery, or stock from another branch or the warehouse.</p>
+        {!canInvoice && <p className="mt-2 text-xs font-medium text-amber-700">Accountants and admins make invoices.</p>}
+      </button>
+    </div>
+  </div>;
+}
+
+function LineRow({ line, mode, currency, sellingBranchId, branches, onChange, onRemove }: {
+  line: SaleLine; mode: SaleMode; currency: SaleCurrency; sellingBranchId: string | null; branches?: { id: string; name: string; quantity: number }[];
+  onChange: (patch: Partial<SaleLine>) => void; onRemove: () => void;
+}) {
+  const here = branches?.find((branch) => branch.id === sellingBranchId)?.quantity ?? 0;
+  const others = (branches ?? []).filter((branch) => branch.id !== sellingBranchId);
+  const sourceValue = line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER' ? `${line.stockSource}:${line.stockBranchId}` : line.stockSource;
+  return <div className="rounded-xl border border-slate-200 p-3">
+    <div className="flex flex-wrap items-start gap-3">
+      <div className="min-w-0 flex-1"><p className="truncate font-medium text-slate-900">{line.name}</p>{line.sku && <p className="text-xs text-slate-500">{line.sku}</p>}</div>
+      <div className="flex items-center gap-1">
+        <IconButton label="One less" icon={<Minus />} size="sm" variant="secondary" disabled={line.quantity <= 1} onClick={() => onChange({ quantity: line.quantity - 1 })} />
+        <Input aria-label="Quantity" numeric className="w-14" value={line.quantity} onChange={(event) => onChange({ quantity: Math.min(999, Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1)) })} />
+        <IconButton label="One more" icon={<Plus />} size="sm" variant="secondary" disabled={line.quantity >= 999} onClick={() => onChange({ quantity: line.quantity + 1 })} />
+      </div>
+      <Input aria-label="Unit price" numeric inputMode="decimal" className="w-28" value={line.unitPrice} onChange={(event) => onChange({ unitPrice: event.target.value })} />
+      <p className="w-28 pt-2 text-right font-semibold tabular-nums text-slate-900">{money(lineTotal(line), currency)}</p>
+      <IconButton label="Remove line" icon={<Trash2 />} size="sm" onClick={onRemove} />
+    </div>
+    {line.productId && line.trackStock && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      <Badge tone={here >= line.quantity ? 'success' : 'warning'} icon={<Store />}>Here: {here}</Badge>
+      {others.map((branch) => <Badge key={branch.id} tone="neutral">{branch.name}: {branch.quantity}</Badge>)}
+      <Select aria-label="Stock comes from" className="ml-auto h-8 text-xs" value={sourceValue} onChange={(event) => {
+        const [source, branchId] = event.target.value.split(':');
+        onChange({ stockSource: source as StockSource, stockBranchId: branchId ?? null });
+      }}>
+        <option value="HERE">From this branch</option>
+        {others.map((branch) => <option key={`f${branch.id}`} value={`FROM_BRANCH:${branch.id}`} disabled={branch.quantity < line.quantity}>Sell from {branch.name} ({branch.quantity})</option>)}
+        {mode === 'INVOICE' && others.map((branch) => <option key={`t${branch.id}`} value={`TRANSFER:${branch.id}`} disabled={branch.quantity < line.quantity}>Transfer here from {branch.name} first</option>)}
+        {mode === 'INVOICE' && <option value="WAITING">Waiting for stock (order from supplier)</option>}
+      </Select>
+    </div>}
+    {line.stockSource === 'WAITING' && <p className="mt-2 text-xs text-amber-700">Nothing to sell here: the line waits for stock. Sellable stock never goes below zero.</p>}
+  </div>;
+}
+
+function PaymentRow({ payment, branchId, onChange, onRemove }: { payment: SalePayment; branchId: string | null; onChange: (patch: Partial<SalePayment>) => void; onRemove: () => void }) {
+  const boxes = useSaleBoxes(branchId, payment.currency, payment.method);
+  const options = boxes.data ?? [];
+  // The box is never empty: the default (the cashier's own box) fills it.
+  useEffect(() => {
+    if (!options.length) return;
+    if (!options.some((box) => box.id === payment.boxId)) onChange({ boxId: (options.find((box) => box.isDefault) ?? options[0]).id });
+  }, [options, payment.boxId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cheque = payment.cheque ?? { number: '', bankName: '', partyName: '', issueDate: today(), dueDate: today() };
+  return <div className="space-y-2 rounded-xl border border-slate-200 p-3">
+    <div className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
+      <Select aria-label="Payment method" value={payment.method} onChange={(event) => onChange({ method: event.target.value as PaymentMethod, boxId: '' })}>
+        {METHODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </Select>
+      <Input aria-label={`Amount in ${payment.currency}`} numeric inputMode="decimal" className="w-32" value={payment.amount} onChange={(event) => onChange({ amount: event.target.value })} />
+      <span className="w-10 text-sm font-medium text-slate-600">{payment.currency}</span>
+    </div>
+    <div className="flex items-center gap-2">
+      {payment.method === 'CASH' ? <Banknote className="h-4 w-4 shrink-0 text-emerald-600" /> : <Wallet className="h-4 w-4 shrink-0 text-brand-600" />}
+      {boxes.isError
+        ? <p role="alert" className="flex-1 text-xs text-red-700">{boxes.error instanceof Error ? boxes.error.message : 'No box available'}</p>
+        : <Select aria-label="Box" className="h-9 flex-1 text-sm" value={payment.boxId} disabled={options.length <= 1} onChange={(event) => onChange({ boxId: event.target.value })}>
+          {!options.length && <option value="">Loading boxes…</option>}
+          {options.map((box) => <option key={box.id} value={box.id}>{box.name} · {BOX_KIND[box.kind] ?? box.kind}</option>)}
+        </Select>}
+      <IconButton label="Remove payment" icon={<Trash2 />} size="sm" onClick={onRemove} />
+    </div>
+    {payment.method === 'CHECK' && <div className="grid gap-2 sm:grid-cols-2">
+      <Input aria-label="Cheque number" placeholder="Cheque number" value={cheque.number} onChange={(event) => onChange({ cheque: { ...cheque, number: event.target.value } })} />
+      <Input aria-label="Bank" placeholder="Bank" userText value={cheque.bankName} onChange={(event) => onChange({ cheque: { ...cheque, bankName: event.target.value } })} />
+      <Input aria-label="Drawer" placeholder="Drawer (who wrote it)" userText className="sm:col-span-2" value={cheque.partyName} onChange={(event) => onChange({ cheque: { ...cheque, partyName: event.target.value } })} />
+      <FormField label="Issued">{(field) => <Input {...field} type="date" value={cheque.issueDate} onChange={(event) => onChange({ cheque: { ...cheque, issueDate: event.target.value } })} />}</FormField>
+      <FormField label="Due">{(field) => <Input {...field} type="date" value={cheque.dueDate} onChange={(event) => onChange({ cheque: { ...cheque, dueDate: event.target.value } })} />}</FormField>
+    </div>}
+  </div>;
+}

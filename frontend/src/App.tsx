@@ -145,6 +145,9 @@ const PricingPresetsPage = lazy(() =>
 const SalesOrdersPage = lazy(() =>
   import('./pages/sales-orders/SalesOrdersPage').then((m) => ({ default: m.SalesOrdersPage }))
 );
+const NewSalePage = lazy(() =>
+  import('./pages/sales-orders/NewSalePage').then((m) => ({ default: m.NewSalePage }))
+);
 const SalesOrderDetailsPage = lazy(() =>
   import('./pages/sales-orders/SalesOrderDetailsPage').then((m) => ({
     default: m.SalesOrderDetailsPage,
@@ -163,6 +166,9 @@ const StockTransferDetailPage = lazy(() =>
   import('./pages/inventory/StockTransfersPage').then((m) => ({
     default: m.StockTransferDetailPage,
   }))
+);
+const StockExceptionsPage = lazy(() =>
+  import('./pages/inventory/StockExceptionsPage').then((m) => ({ default: m.StockExceptionsPage }))
 );
 const InventoryPage = lazy(() =>
   import('./pages/inventory/InventoryPage').then((m) => ({ default: m.InventoryPage }))
@@ -288,6 +294,7 @@ const App: React.FC = () => {
                     <Route path="service" element={<ServiceJobsPage />} />
                     <Route path="service/:id" element={<ServiceJobDetailsPage />} />
                     <Route path="sales-orders" element={<SalesOrdersPage />} />
+                    <Route path="sales-orders/new" element={<NewSalePage />} />
                     <Route path="sales-orders/:id" element={<SalesOrderDetailsPage />} />
                     <Route path="sales-orders/:id/invoice" element={<SalesInvoicePage />} />
                     <Route path="sales-returns" element={<ReturnApprovalsPage />} />
@@ -316,6 +323,7 @@ const App: React.FC = () => {
                     <Route path="inventory" element={<InventoryPage />} />
                     <Route path="inventory/place-stock" element={<PlaceStockPage />} />
                     <Route path="inventory/transfers" element={<StockTransfersPage />} />
+                    <Route path="inventory/stock-exceptions" element={<StockExceptionsPage />} />
                     <Route path="inventory/transfers/new" element={<NewStockTransferPage />} />
                     <Route
                       path="inventory/transfers/:transferId"

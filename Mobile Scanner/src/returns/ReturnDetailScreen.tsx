@@ -30,7 +30,7 @@ export function ReturnDetailScreen() {
 function Detail() {
   const { id = '', kind = 'return' } = useLocalSearchParams<{ id: string; kind?: string }>();
   const query = useReturns();
-  if (!query.data) return <Text className="p-4 text-sm text-muted-foreground">Waiting for the shop PC</Text>;
+  if (!query.data) return <Text className="p-4 text-sm text-muted-foreground">Not synced yet</Text>;
   const record = kind === 'request' ? undefined : query.data.returns.find((row) => row.id === id);
   const request = record ? undefined : query.data.requests.find((row) => row.id === id);
   if (record) return <Posted record={record} approver={query.data.approver} />;

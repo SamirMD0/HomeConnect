@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { buildNewSalePayload, dueIn, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate, type SaleDraft, type SaleLine } from './new-sale-model';
+
+const rate = 89500;
+const line = (overrides: Partial<SaleLine> = {}): SaleLine => ({ key: 'l1', productId: 'p1', name: 'Fridge', sku: 'F1', trackStock: true, quantity: 1, unitPrice: '100.00', stockSource: 'HERE', stockBranchId: null, ...overrides });
+const draft = (overrides: Partial<SaleDraft> = {}): SaleDraft => ({ mode: 'QUICK', currency: 'USD', orderDate: '2027-01-04', customerId: null, salesChannel: 'SHOP_DIRECT',
+  deliveryDate: '', deliveryFee: '0', deliveryAddress: '', debtDueDate: '', notes: '', lines: [line()],
+  payments: [{ key: 'p', method: 'CASH', currency: 'USD', amount: '100.00', boxId: 'box' }], ...overrides });
+
+describe('New sale page model', () => {
+  it('adds USD and LBP cash at the day rate', () => {
+    expect(saleTotal([line(), line({ quantity: 2, unitPrice: '5.50' })])).toBe(11100);
+    expect(paidTotal([{ currency: 'USD', amount: '60' }, { currency: 'LBP', amount: '3580000' }], 'USD', rate)).toBe(10000);
+    expect(paidTotal([{ currency: 'USD', amount: '1' }], 'LBP', rate)).toBe(8950000);
+  });
+
+  it('shows what is still due in the currency being taken', () => {
+    expect(dueIn('USD', 4000, 'USD', rate)).toBe('40.00');
+    expect(dueIn('LBP', 4000, 'USD', rate)).toBe('3580000');
+    expect(dueIn('USD', 895000, 'LBP', rate)).toBe('0.10');
+    expect(dueIn('LBP', 0, 'USD', rate)).toBe('0');
+  });
+
+  it('suggests here, then the place with the most, then waiting', () => {
+    const stock = [{ id: 'shop', name: 'Shop', quantity: 1 }, { id: 'wh', name: 'Warehouse', quantity: 5 }, { id: 'b2', name: 'Branch 2', quantity: 2 }];
+    expect(suggestSource(1, 'shop', stock)).toEqual({ stockSource: 'HERE', stockBranchId: null });
+    expect(suggestSource(2, 'shop', stock)).toEqual({ stockSource: 'FROM_BRANCH', stockBranchId: 'wh' });
+    expect(suggestSource(9, 'shop', stock)).toEqual({ stockSource: 'WAITING', stockBranchId: null });
+  });
+
+  it('converts a product price into the sale currency', () => {
+    expect(priceIn('LBP', '10.00', 'USD', rate)).toBe('895000');
+    expect(priceIn('USD', '895000', 'LBP', rate)).toBe('10.00');
+    expect(priceIn('USD', '12.5', 'USD', rate)).toBe('12.50');
+  });
+
+  it('picks the latest rate already in effect', () => {
+    expect(todaysRate([{ rate: '89000', effectiveFrom: '2026-01-01' }, { rate: '89500', effectiveFrom: '2026-06-01' }, { rate: '90000', effectiveFrom: '2099-01-01' }], new Date('2027-01-04'))).toBe(89500);
+    expect(todaysRate([])).toBe(0);
+  });
+
+  it('keeps a quick sale paid in full and an invoice with a customer and due date', () => {
+    expect(saleProblems(draft(), rate, false)).toEqual([]);
+    expect(saleProblems(draft({ payments: [{ key: 'p', method: 'CASH', currency: 'USD', amount: '40', boxId: 'box' }] }), rate, false)).toContain('A quick sale is paid in full now.');
+    expect(saleProblems(draft({ payments: [{ key: 'p', method: 'CASH', currency: 'USD', amount: '100', boxId: '' }] }), rate, false)).toContain('Every payment needs a box.');
+    const invoice = draft({ mode: 'INVOICE', payments: [] });
+    expect(saleProblems(invoice, rate, false)).toContain('Only an accountant or an admin makes invoices.');
+    expect(saleProblems(invoice, rate, true)).toEqual(['Choose the customer for the invoice.', 'Set the due date for what is left.']);
+    expect(saleProblems(draft({ lines: [line({ stockSource: 'WAITING' })] }), rate, true)).toContain('A quick sale leaves now. Make an invoice for stock that is not here.');
+  });
+
+  it('builds the PC request with each line source and each payment box', () => {
+    const payload = buildNewSalePayload(draft({ mode: 'INVOICE', customerId: 'c1', debtDueDate: '2027-02-01', lines: [line({ stockSource: 'TRANSFER', stockBranchId: 'wh' }), line({ key: 'l2', productId: null, name: 'Cable', trackStock: false, stockSource: 'WAITING' })] }), 'key-12345678');
+    expect(payload).toMatchObject({ idempotencyKey: 'key-12345678', mode: 'INVOICE', customerId: 'c1', debtDueDate: '2027-02-01', salesChannel: 'SHOP_DIRECT' });
+    expect(payload.items).toEqual([
+      { productId: 'p1', manualProductName: null, quantity: 1, unitPrice: '100.00', stockSource: 'TRANSFER', stockBranchId: 'wh' },
+      { productId: null, manualProductName: 'Cable', quantity: 1, unitPrice: '100.00', stockSource: 'HERE', stockBranchId: null },
+    ]);
+    expect(payload.payments).toEqual([{ method: 'CASH', currency: 'USD', amount: '100.00', boxId: 'box' }]);
+    expect(payload).not.toHaveProperty('paymentRate');
+  });
+
+  it('sends the rate the screen converted a split payment with, so the PC counts it the same way', () => {
+    const split = draft({ payments: [{ key: 'p', method: 'CASH', currency: 'USD', amount: '50.00', boxId: 'box' }, { key: 'q', method: 'CASH', currency: 'LBP', amount: '4475000', boxId: 'lbp' }] });
+    expect(buildNewSalePayload(split, 'key-12345678', 89500).paymentRate).toBe('89500');
+    expect(buildNewSalePayload(split, 'key-12345678', 0)).not.toHaveProperty('paymentRate');
+  });
+});

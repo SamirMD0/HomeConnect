@@ -10,6 +10,7 @@ import { getBusinessTimezone, timestampToBusinessDate, todayInBusinessTimezone }
 import { isTerminalServiceStatus, requiredDateForTransition } from '../../service/domain/service-status';
 import type { ServiceJobStatus } from '@prisma/client';
 import { approvalReasonWords } from '../../sales/returns/return-policy';
+import { notifyAction } from './action-notifications';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
@@ -31,12 +32,19 @@ const defaults = {
    */
   chequeFor: (paymentId: string | null, actionId: string) => prisma.cheque.findFirst({
     where: paymentId ? { paymentId } : { payment: { idempotencyKey: actionId } }, select: { id: true, paymentId: true } }),
-  remember: (action: ClaimedAction, outcome: Outcome) => prisma.$transaction(tx => tx.syncAppliedAction.upsert({
-    where: { actionId: action.id }, create: { actionId: action.id, type: action.type, ...outcome }, update: {},
-  })),
+  remember: (action: ClaimedAction, outcome: Outcome) => prisma.$transaction(async tx => {
+    const stored = await tx.syncAppliedAction.upsert({
+      where: { actionId: action.id }, create: { actionId: action.id, type: action.type, ...outcome }, update: {},
+    });
+    // The bell (M8): the phone user hears the outcome, in the same transaction.
+    await notifyAction(tx, action, stored.status, stored.result);
+    return stored;
+  }),
+  /** The PC gave up on an action after several tries: tell its user (the phone also shows it failed). */
+  failed: (action: ClaimedAction) => notifyAction(prisma, action, 'failed', { reason: 'PC_ERROR' }),
 };
 export type ActionDependencies = typeof defaults;
-const supported = new Set(['customer_payment.create', 'sales_order.create', 'supplier_payment.create', 'supplier_bill.upload','report.request',
+const supported = new Set(['customer_payment.create', 'sales_order.create', 'sales_order.new_sale', 'supplier_payment.create', 'supplier_bill.upload','report.request',
   'stock_movement.create', 'stock_receiving.create', 'supplier_purchase.create', 'prepaid.create',
   'supplier_bill.link', 'supplier_bill.delete', 'supplier_bill.replace',
   'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo',
@@ -46,7 +54,8 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sup
   'stock_transfer.create', 'stock_transfer.send', 'stock_transfer.receive', 'stock_transfer.cancel',
   'product.create', 'product.update', 'product.pricing', 'product.image',
   'sales_return.create', 'sales_return.review', 'sales_return.reverse',
-  'print_job.create']);
+  'print_job.create',
+  'stock_exception.report', 'stock_exception.status', 'stock_exception.close']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
 const object = z.record(z.string(), z.unknown());
@@ -153,6 +162,15 @@ const returnReverse = z.object({ salesReturnId: id, reason: z.string().trim().mi
 // print queue, with the action id as its repeat key. Who may print, and where, stay the PC's rules.
 const printJobCreate = z.object({ kind: z.enum(['PRICING_CARD', 'LABEL']), productIds: z.array(id).min(1).max(100),
   copies: z.number().int().min(1).max(20), templateId: id.optional(), note: z.string().trim().min(1).max(500).optional() }).strict();
+// Stock exceptions (M9). Branch access, stock levels, who may move or close an entry, and
+// the write-off rules stay in the PC's stock-exception routes; these only shape the request.
+// The action id is the PC's repeat key for a report; a status move or close repeated is a no-op.
+const exceptionReport = z.object({ productId: id, kind: z.enum(['MISSING', 'NOT_SELLABLE']), quantity: units.min(1),
+  reason: text(1000), notes: text(2000).optional(), status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER']).optional() }).strict();
+const exceptionStatus = z.object({ exceptionId: id, status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER', 'BACK_TO_STOCK', 'WRITTEN_OFF']),
+  note: text(2000).optional() }).strict();
+/** A phone closes a Missing entry as found or lost; "it was a sale" needs the PC's sale page. */
+const exceptionClose = z.object({ exceptionId: id, reason: z.enum(['FOUND', 'LOST']), note: text(2000).optional() }).strict();
 /** Follow-ups: the payload field naming the parent action, and the parent's type. */
 const FOLLOW_UPS: Record<string, { parentField: string; parentType: string; parent: string; photo: string; exists: string }> = {
   'expense.photo': { parentField: 'expenseActionId', parentType: 'expense.create', parent: 'expense', photo: 'receipt', exists: 'EXPENSE_PHOTO_EXISTS' },
@@ -354,6 +372,16 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       const job = printJobCreate.parse(action.payload);
       return { path: '/print-jobs', body: { ...job, productIds: [...new Set(job.productIds)], idempotencyKey: action.id } };
     }
+    case 'stock_exception.report':
+      return { path: '/inventory/stock-exceptions', body: { ...exceptionReport.parse(action.payload), idempotencyKey: action.id } };
+    case 'stock_exception.status': {
+      const { exceptionId, ...move } = exceptionStatus.parse(action.payload);
+      return { path: `/inventory/stock-exceptions/${exceptionId}/status`, body: move };
+    }
+    case 'stock_exception.close': {
+      const { exceptionId, ...close } = exceptionClose.parse(action.payload);
+      return { path: `/inventory/stock-exceptions/${exceptionId}/close`, body: close };
+    }
     case 'sales_return.reverse': {
       const { salesReturnId, ...reversal } = returnReverse.parse(action.payload);
       return { path: `/sales-returns/${salesReturnId}/reverse`, body: reversal, salesReturn: { move: 'reverse', id: salesReturnId } };
@@ -363,6 +391,8 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
   const body: Record<string, unknown> = { ...payload, idempotencyKey: action.id };
   switch (action.type) {
     case 'sales_order.create': return { path: '/sales-orders', body };
+    // M10 New sale: the action id is the sale's idempotency key, so a replay is the same sale.
+    case 'sales_order.new_sale': return { path: '/sales-orders/new-sale', body };
     case 'customer_payment.create': {
       const { targetType, targetId, ...payment } = body;
       const target = id.parse(targetId);
@@ -438,6 +468,11 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
   const report = (outcome: { status: string; result: unknown }) => relay.request(`/outbox/${action.id}/result`, outcome);
   const previous = await deps.previous(action.id);
   if (previous) { await report({ status: previous.status, result: previous.result }); return; }
+  const reportFailed = async () => {
+    await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+    // Older test doubles and callers may not pass it; a lost note never blocks the result.
+    try { await deps.failed?.(action); } catch { /* the phone still shows it failed */ }
+  };
   const remember = async (outcome: Outcome) => {
     const stored = await deps.remember(action, outcome);
     await report({ status: stored.status, result: stored.result });
@@ -458,7 +493,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     }catch(error){
       if(error instanceof CycleExpired)throw error;
       if(error instanceof PcReadError&&error.status>=400&&error.status<500)await remember({status:'refused',result:{code:error.code,message:error.pcMessage}});
-      else if(action.attempts>=5)await report({status:'failed',result:{reason:'PC_ERROR'}});
+      else if(action.attempts>=5)await reportFailed();
     }
     return;
   }
@@ -472,7 +507,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     } catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
     }
     return;
   }
@@ -508,7 +543,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
       return;
     }
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
@@ -522,7 +557,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
       return;
     }
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
@@ -537,7 +572,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
-      else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+      else if (action.attempts >= 5) await reportFailed();
       return;
     }
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
@@ -583,7 +618,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
       await send();
     }
   } catch {
-    if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+    if (action.attempts >= 5) await reportFailed();
     return;
   }
   if (response.ok) {
@@ -608,7 +643,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
         const settings=await pcRead('/business-settings',action.branchId,user,deadline,deps.fetch);
         const business=Object.fromEntries(['shopName','address','phone','email','taxNumber'].map(key=>[key,settings[key]??null]));
         result.receipt=JSON.parse(JSON.stringify({payment,business,updatedAt:new Date().toISOString()}));
-      }catch(error){if(error instanceof CycleExpired)throw error;if(action.attempts>=5)await report({status:'failed',result:{reason:'PC_ERROR'}});return;}
+      }catch(error){if(error instanceof CycleExpired)throw error;if(action.attempts>=5)await reportFailed();return;}
     }
     if (action.type === 'sales_return.create') {
       // The PC either posted the return (201) or kept it as a request for an admin (202), with its reasons.
@@ -645,7 +680,7 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
       code: typeof data.error?.code === 'string' ? data.error.code : 'PC_REFUSED',
       message: typeof data.error?.message === 'string' ? data.error.message : 'The shop PC refused this action.',
     } });
-  } else if (action.attempts >= 5) await report({ status: 'failed', result: { reason: 'PC_ERROR' } });
+  } else if (action.attempts >= 5) await reportFailed();
 }
 
 export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, deadline: number, deps = defaults) {

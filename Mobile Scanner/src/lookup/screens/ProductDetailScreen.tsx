@@ -28,6 +28,7 @@ import {
   type RowAction,
 } from '../../kit';
 import { PriceCardBlock } from '../../cards/CardParts';
+import { ProductExceptionBlock } from '../../exceptions/ExceptionParts';
 import { movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
 
 /**
@@ -72,6 +73,9 @@ export function ProductDetailScreen() {
   ];
   // The branches this user may see, as the phone's copy holds them (staff: their own).
   const branches = data?.branchQuantities ?? [];
+  // Sellable units in the selected branch: a report can never take more.
+  const selectedBranchId = session.branch.selected?.id;
+  const sellableHere = branches.find((branch) => branch.branchId === selectedBranchId)?.quantity ?? (branches.length === 1 ? branches[0]!.quantity : null);
 
   const pill = data ? stockPill({ stockStatus: stock?.stockStatus ?? data.stockStatus, stockQuantity: stock?.stockQuantity ?? data.stockQuantity, trackStock: stock?.trackStock ?? data.trackStock }) : undefined;
   const gauge = stock ? stockGauge(stock.stockQuantity, stock.lowStockThreshold) : undefined;
@@ -174,6 +178,8 @@ export function ProductDetailScreen() {
             </View>
 
             <ActionRow actions={actions} />
+
+            {session.mode === 'cloud' && data.trackStock ? <ProductExceptionBlock productId={data.id} productName={data.name} sellable={sellableHere} /> : null}
 
             <SectionHeader title="Movements" />
             {movements.isError && !lines.length ? (

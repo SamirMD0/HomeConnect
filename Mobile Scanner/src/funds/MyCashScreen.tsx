@@ -58,7 +58,7 @@ function MyCash() {
               <EntityRow
                 icon={Inbox}
                 name="Handovers waiting"
-                meta={data?.summary || data?.myCash ? undefined : 'Waiting for the shop PC'}
+                meta={data?.summary || data?.myCash ? undefined : 'Not synced yet'}
                 pill={waiting ? { label: String(waiting), tone: 'warning' } : undefined}
                 onPress={() => router.push('/(tabs)/home/handovers-waiting')}
               />

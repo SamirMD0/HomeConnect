@@ -24,9 +24,12 @@ import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher }
 import { loadServiceJob } from './service-job-records';
 import { loadStockTransfer } from './stock-transfer-records';
 import { loadPrintJob } from './print-job-records';
+import { loadStockException } from './stock-exception-records';
 import { loadCardStatus } from './card-status';
 import { isProductCostMissing } from '../../../../shared/product-cost-missing';
 import { loadReturnRequest, loadSalesReturn } from './sales-return-records';
+import { NotificationsService } from '../notifications/notifications.service';
+import { ACTIVITY_SOURCE_ENTITIES, loadActivityFeed } from './activity-feed-records';
 
 /** `userId`: a user-scoped record, for that user's phones only (see shared/user-scoped-records). */
 export type SyncRecord =
@@ -130,6 +133,17 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
     case 'sales_return_request':
     case 'sales_return_request_all':
       return loadReturnRequest(id, scope);
+    // One branch's recent activity (M8); its id is the branch id.
+    case 'activity_feed':
+      if (!scope.branchIds.includes(id)) return null;
+      return (await loadActivityFeed(id)) ?? null;
+    // A Missing or Not sellable entry (M9): an ordinary branch record, without cost.
+    case 'stock_exception':
+      return loadStockException(id, scope);
+    // The day's USD to LBP rate (M10): the phone checks a split payment with it; the PC converts again.
+    case 'exchange_rate':
+      return prisma.exchangeRate.findUnique({ where: { id }, select: { id: true, fromCurrency: true, toCurrency: true, rate: true, effectiveFrom: true } })
+        .then((rate) => rate && { ...rate, rate: rate.rate.toFixed(6), effectiveFrom: rate.effectiveFrom.toISOString() });
     case 'transfer_branch':
       return prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } });
     case 'user':
@@ -159,6 +173,10 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
       const job = await loadPrintJob(change.entityId, scope);
       return job && { entity: change.entity, id: change.entityId, branchId: job.branchId, minRole: null, userId: job.requestedById, op: 'upsert', data: job };
     }
+    if (change.entity === 'notification') {
+      const notification = await NotificationsService.loadForSync(change.entityId);
+      return notification && { entity: change.entity, id: change.entityId, branchId: null, minRole: null, userId: notification.userId, op: 'upsert', data: notification };
+    }
     if (change.entity === 'sales_return_request') {
       const request = await loadReturnRequest(change.entityId, scope);
       return request && { entity: change.entity, id: change.entityId, branchId: request.branchId, minRole: null, userId: request.requestedById, op: 'upsert', data: request };
@@ -166,8 +184,8 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
     const data = await loadRecord(change, scope);
     if (data === null) return null;
     const ownBranch = (data as { branchId?: string }).branchId;
-    const branchId = ['product', 'category', 'user', 'expense_category', 'transfer_branch'].includes(change.entity) ? null :
-      change.entity === 'branch' ? change.entityId : ownBranch ?? change.branchId;
+    const branchId = ['product', 'category', 'user', 'expense_category', 'transfer_branch', 'exchange_rate'].includes(change.entity) ? null :
+      change.entity === 'branch' || change.entity === 'activity_feed' ? change.entityId : ownBranch ?? change.branchId;
     // Owner withdrawals and capital are admin-only categories. The PC shows its
     // cheque register (amounts, parties, banks) to administrators only.
     const adminOnly = ADMIN_ENTITIES.has(change.entity) || (change.entity === 'expense_category' && (data as { kind: string }).kind !== 'EXPENSE');
@@ -245,6 +263,20 @@ export async function readChanges(afterSeq: bigint | number, limit = 500, scope:
       if (!(error instanceof NotFoundError)) throw error;
       if (wasInScope) records.push(tombstone);
     }
+  }
+  // A payment, debt or repair changed: re-send the recent activity of the branches it touched (M8).
+  // At most one small record per branch per batch, and only with a source change in it.
+  const touched = new Set<string>();
+  for (const { change } of latest.values()) {
+    if (!ACTIVITY_SOURCE_ENTITIES.has(change.entity)) continue;
+    for (const branchId of change.branchId ? [change.branchId] : scope.branchIds) if (scope.branchIds.includes(branchId)) touched.add(branchId);
+  }
+  for (const branchId of [...touched].sort()) {
+    if (options.deadline !== undefined && Date.now() >= options.deadline) {
+      return { records: [], nextSeq: after.toString(), hasMore: false, busy: true as const };
+    }
+    const feed = await buildSyncRecord({ entity: 'activity_feed', entityId: branchId, branchId }, scope);
+    if (feed) records.push(feed);
   }
   // Decimal strings preserve PostgreSQL BIGSERIAL cursors in JSON and JS clients.
   return { records, nextSeq: next.toString(), hasMore };

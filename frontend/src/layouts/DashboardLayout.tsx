@@ -5,6 +5,7 @@ import { LocalStatusIndicator } from '../features/system/components/LocalStatusI
 import { Sidebar } from './Sidebar';
 import { PageJump } from './PageJump';
 import { UserAvatar } from './TopBarActions';
+import { NotificationBell } from '../features/notifications/NotificationBell';
 import { BranchScopeProvider, useBranchScope } from '../features/branches/scope/BranchScopeProvider';
 import { BranchSelector } from '../features/branches/scope/BranchSelector';
 
@@ -86,6 +87,7 @@ const DashboardShell: React.FC = () => {
               </span>
             </div>
 
+            <NotificationBell />
             <UserAvatar name={user?.fullName} />
           </div>
         </header>

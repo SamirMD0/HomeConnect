@@ -32,7 +32,7 @@ export function PrintRequestsTile() {
   const data = cards.data;
   const meta = data
     ? [waitingCount(data.jobs) ? `${waitingCount(data.jobs)} waiting at the shop` : null, data.needs.length ? `${data.needs.length} need a new card` : null].filter(Boolean).join(' · ') || 'Nothing waiting'
-    : 'Waiting for the shop PC';
+    : 'Not synced yet';
   return (
     <RowGroup>
       <EntityRow testID="home-print-requests" icon={Tag} name="Price cards and labels" meta={meta}

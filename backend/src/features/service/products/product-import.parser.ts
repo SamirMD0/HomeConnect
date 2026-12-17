@@ -25,11 +25,23 @@ export interface ParsedProductImportRow {
   reviewNotes?: string | null;
   /** The raw quantity text when it was invalid, so the preview can show it. */
   fileQuantity?: string;
+  /**
+   * M9: the file's quantity was negative (sold in the old system but never
+   * entered). The product starts at 0 sellable units and this many units go to
+   * a "Missing – to check" entry in the import's branch.
+   */
+  missingQuantity?: number;
 }
 
 export type ProductImportLayout = 'REPORT' | 'ORGANIZED';
 
 export const QUANTITY_ISSUE = 'Quantity must be a whole number between 0 and 100,000';
+
+/** A whole negative quantity down to −100,000 is a shortage, not an error. */
+export function negativeShortage(raw: string): number | null {
+  const value = Number(raw);
+  return raw.trim() !== '' && Number.isInteger(value) && value < 0 && value >= -100_000 ? -value : null;
+}
 
 export function normalizeExternalCode(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-US');
@@ -86,7 +98,8 @@ function parseReportRecord(record: string[], rowNumber: number): ParsedProductIm
   if (!description) issues.push('Product description is required');
   if (description.length > 200) issues.push('Product description cannot exceed 200 characters');
   if (!family) issues.push('Family is required');
-  if (!Number.isInteger(quantityNumber) || quantityNumber < 0 || quantityNumber > 100_000) {
+  const shortage = negativeShortage(rawQuantity);
+  if (shortage === null && (!Number.isInteger(quantityNumber) || quantityNumber < 0 || quantityNumber > 100_000)) {
     issues.push(QUANTITY_ISSUE);
   }
   if (rawCost && (!Number.isFinite(costNumber) || costNumber < 0)) issues.push('Cost USD must be a non-negative number');
@@ -96,7 +109,8 @@ function parseReportRecord(record: string[], rowNumber: number): ParsedProductIm
     family,
     externalCode,
     description,
-    quantity: Number.isInteger(quantityNumber) ? quantityNumber : 0,
+    quantity: Number.isInteger(quantityNumber) && quantityNumber > 0 ? quantityNumber : 0,
+    ...(shortage !== null ? { missingQuantity: shortage } : {}),
     // A zero cost in this report means "not supplied", not a free product.
     costUsd: Number.isFinite(costNumber) && costNumber > 0 ? costNumber.toFixed(2) : null,
     issues,
@@ -152,7 +166,8 @@ function parseOrganizedRecord(record: string[], header: OrganizedHeader, rowNumb
   if (externalCode.length > 120) issues.push('Product code cannot exceed 120 characters');
   if (!description) issues.push('Product description is required');
   if (description.length > 200) issues.push('Product description cannot exceed 200 characters');
-  if (!rawQuantity || !Number.isInteger(quantityNumber) || quantityNumber < 0 || quantityNumber > 100_000) issues.push(QUANTITY_ISSUE);
+  const shortage = negativeShortage(rawQuantity);
+  if (shortage === null && (!rawQuantity || !Number.isInteger(quantityNumber) || quantityNumber < 0 || quantityNumber > 100_000)) issues.push(QUANTITY_ISSUE);
 
   const specifications = SPECIFICATION_COLUMNS.flatMap(([column, label, unit]) => {
     const value = cell(column);
@@ -167,8 +182,9 @@ function parseOrganizedRecord(record: string[], header: OrganizedHeader, rowNumb
     externalCode,
     description,
     brand: cell('brand') || null,
-    quantity: issues.includes(QUANTITY_ISSUE) ? 0 : quantityNumber,
+    quantity: issues.includes(QUANTITY_ISSUE) || shortage !== null ? 0 : quantityNumber,
     ...(issues.includes(QUANTITY_ISSUE) ? { fileQuantity: rawQuantity } : {}),
+    ...(shortage !== null ? { missingQuantity: shortage } : {}),
     costUsd: null,
     issues,
     layout: 'ORGANIZED',

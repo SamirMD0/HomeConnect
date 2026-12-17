@@ -6,7 +6,7 @@ import { HcApiError } from '../api/hc-client';
 import { forgetDraft, openDraft } from './draft-files';
 import type { DraftStore } from './draft-store';
 import type { SalesResult } from './contracts';
-export function useSalesDraft<F, P>(kind: 'order' | 'payment', customerId = '') {
+export function useSalesDraft<F, P>(kind: 'order' | 'payment' | 'sale', customerId = '') {
   const lookup = useLookup(),
     { server, userId, branchId } = lookup.scope;
   const cloud = lookup.session.mode === 'cloud';
@@ -66,7 +66,7 @@ export function useSalesDraft<F, P>(kind: 'order' | 'payment', customerId = '') 
     await store.discard();
     forgetDraft(
       { ...lookup.scope, server: draftServer },
-      kind === 'order' ? kind : `${kind}:${customerId}`
+      kind === 'payment' ? `${kind}:${customerId}` : kind
     );
     setRevision((value) => value + 1);
     mutation.reset();

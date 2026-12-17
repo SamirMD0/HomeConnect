@@ -14,14 +14,16 @@ import { expireServiceJobs } from './service-job-expiry';
 import { expireStockTransfers } from './stock-transfer-expiry';
 import { expireSalesReturns } from './sales-return-expiry';
 import { expirePrintJobs } from './print-job-expiry';
+import { expireNotifications } from './notification-expiry';
 
-/** The daily expiry sweeps: vouchers past 30 days, service jobs closed more than 90 days ago. */
+/** The daily expiry sweeps: vouchers past 30 days, service jobs closed more than 90 days ago, notifications past 14 days. */
 async function expireRecords(state: SyncWorkerState, relay: Pick<WorkerRelay, 'request'>, deadline: number) {
   await expireVouchers(state, relay, deadline);
   await expireServiceJobs(state, relay, deadline);
   await expireStockTransfers(state, relay, deadline);
   await expireSalesReturns(state, relay, deadline);
   await expirePrintJobs(state, relay, deadline);
+  await expireNotifications(state, relay, deadline);
 }
 
 let lockClient: PrismaClient | undefined;

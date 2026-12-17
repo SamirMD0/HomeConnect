@@ -10,7 +10,14 @@ export async function paymentReceiptLines(ctx:SourceContext,payment:StoredRow,vo
   if(text(payment,'salesOrderId')){
     const sale=await ctx.get('sales_orders',text(payment,'salesOrderId'),phase);
     const key=sale&&text(sale,'fulfillmentStatus')!=='DRAFT'?'CUSTOMER_RECEIVABLE':'CUSTOMER_ADVANCES';
-    return [...result,...line(key,'CREDIT',dec(voucher,'baseUsd'),dec(payment,'totalAmount'),cur,rate,branch,'Counter receipt / قبض بيع مباشر',dimensions)];
+    if(!sale||currency(sale)===cur||key!=='CUSTOMER_RECEIVABLE')return [...result,...line(key,'CREDIT',dec(voucher,'baseUsd'),dec(payment,'totalAmount'),cur,rate,branch,'Counter receipt / قبض بيع مباشر',dimensions)];
+    // A draft sale's receipt stays an advance in the money received (salePosition converts it on release).
+    // A split payment in the other currency (M10 New sale) settles the sale in the sale's own currency and rate:
+    // the amount it counted for at checkout, else its USD value at the sale's rate. Any difference is exchange.
+    const saleCur=currency(sale),saleRate=dec(sale,'exchangeRate','1');
+    const native=countedInSale(payment,saleCur)??(saleCur==='USD'?dec(voucher,'baseUsd'):dec(voucher,'baseUsd').mul(saleRate).toDecimalPlaces(0));
+    result.push(...line(key,'CREDIT',nativeUsd(native,saleCur,saleRate),native,saleCur,saleRate,branch,'Counter receipt / قبض بيع مباشر',dimensions));
+    return receiptLeg?result:settlementFx(result,branch);
   }
   const allocations=(await ctx.list('payment_allocations','paymentId',text(payment,'id'),phase)).filter(row=>!row.voidedAt);
   let allocated=new D(0);
@@ -30,6 +37,14 @@ export async function paymentReceiptLines(ctx:SourceContext,payment:StoredRow,vo
   if(held.lt(0))throw accountingError('Payment allocations exceed their stored receipt','توزيعات الدفعة تتجاوز قيمة القبض المحفوظة');
   result.push(...line('CUSTOMER_ADVANCES','CREDIT',nativeUsd(held,cur,rate),held,cur,rate,branch,'Advance held / سلفة محتفظ بها',dimensions));
   return receiptLeg?result:settlementFx(result,branch);
+}
+
+/** The sale-currency amount a New sale split payment counted for, kept on the payment at checkout. */
+function countedInSale(payment:StoredRow,saleCur:'USD'|'LBP'){
+  const snapshot=payment.sourceSnapshot;
+  if(!snapshot||typeof snapshot!=='object'||Array.isArray(snapshot))return null;
+  const stored=snapshot as Record<string,unknown>;
+  return stored.saleCurrency===saleCur&&typeof stored.saleAmount==='string'&&/^\d+(?:\.\d+)?$/.test(stored.saleAmount)?new D(stored.saleAmount):null;
 }
 
 function settlementFx(lines:JournalLineInput[],branch:string):JournalLineInput[]{

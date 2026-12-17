@@ -15,6 +15,7 @@ import { theme } from '../theme';
 import { IconTile } from './Stats';
 import type { Tone } from './Badge';
 import { useOutbox } from '../offline/useOutbox';
+import { useBell } from '../notifications/useBell';
 
 interface Item {
   key: string;
@@ -34,6 +35,7 @@ export function ActionBell() {
   const { client, key, session } = useLookup();
   const [open, setOpen] = useState(false);
   const outbox = useOutbox();
+  const unread = useBell().notifications.data?.unread ?? 0;
   const canSuppliers = session.can('suppliers.read');
   const canCustomers = session.can('sell');
   const bills = useQuery({
@@ -58,6 +60,14 @@ export function ActionBell() {
     refetchInterval: 15_000,
   });
   const items: Item[] = [
+    {
+      key: 'notifications',
+      icon: 'notifications-outline',
+      tone: 'brand',
+      title: 'Notifications',
+      count: unread,
+      href: '/(tabs)/home/notifications',
+    },
     ...(canSuppliers
       ? [
           {
@@ -86,17 +96,18 @@ export function ActionBell() {
       key: 'pending',
       icon: 'cloud-upload-outline',
       tone: 'warning',
-      title: session.mode === 'cloud' ? 'Waiting for the shop PC' : 'Bill photos not sent yet',
+      title: session.mode === 'cloud' ? 'Sent to the PC' : 'Bill photos not sent yet',
       count: session.mode === 'cloud' ? outbox.count : (pending.data?.length ?? 0),
       href: '/(tabs)/suppliers/pending-bills',
     },
   ];
   const total = items.reduce((sum, item) => sum + item.count, 0);
+  const badge = unread > 99 ? '99+' : String(unread);
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={total ? `To do, ${total} items` : 'To do, nothing waiting'}
+        accessibilityLabel={unread ? `Notifications, ${unread} unread` : total ? `To do, ${total} items` : 'To do, nothing waiting'}
         onPress={() => setOpen(true)}
         hitSlop={4}
         style={({ pressed }) => [styles.bell, pressed && styles.pressed]}
@@ -107,7 +118,13 @@ export function ActionBell() {
           color={theme.colors.text}
           accessible={false}
         />
-        {total ? <View style={styles.dot} /> : null}
+        {unread ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{badge}</Text>
+          </View>
+        ) : total ? (
+          <View style={styles.dot} />
+        ) : null}
       </Pressable>
       <Sheet title="To do" visible={open} onClose={() => setOpen(false)}>
         <View style={styles.list}>
@@ -133,6 +150,19 @@ export function ActionBell() {
               />
             </Pressable>
           ))}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Recent activity"
+            onPress={() => {
+              setOpen(false);
+              router.push('/(tabs)/home/notifications?tab=activity' as Href);
+            }}
+            style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+          >
+            <IconTile icon="time-outline" tone="neutral" size={44} />
+            <Text style={styles.itemTitle}>Recent activity</Text>
+            <Ionicons name="chevron-forward" size={20} color={theme.colors.muted} accessible={false} />
+          </Pressable>
           {!total ? <Text style={styles.empty}>Nothing waiting.</Text> : null}
         </View>
       </Sheet>
@@ -160,6 +190,21 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: theme.colors.surface,
   },
+  badge: {
+    position: 'absolute',
+    top: 6,
+    right: 4,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.danger,
+    borderWidth: 2,
+    borderColor: theme.colors.surface,
+  },
+  badgeText: { color: '#fff', fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
   list: { padding: theme.spacing.sm },
   item: {
     flexDirection: 'row',

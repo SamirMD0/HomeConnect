@@ -34,7 +34,7 @@ export function NewReturnScreen() {
 function Loader() {
   const { orderId = '' } = useLocalSearchParams<{ orderId: string }>();
   const order = useQuery({ queryKey: ['return-order', orderId], queryFn: async () => readOrderForReturn(await openLocalDb(), orderId), enabled: Boolean(orderId) });
-  if (!order.data) return <Text className="p-4 text-sm text-muted-foreground">{order.isFetched ? 'This sale is not on this phone yet.' : 'Waiting for the shop PC'}</Text>;
+  if (!order.data) return <Text className="p-4 text-sm text-muted-foreground">{order.isFetched ? 'This sale is not on this phone yet.' : 'Not synced yet'}</Text>;
   if (!canStartReturn(order.data)) return <EmptyState title="Return" message="Nothing on this sale can be returned." />;
   return <Form order={order.data} />;
 }

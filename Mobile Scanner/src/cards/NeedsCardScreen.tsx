@@ -88,7 +88,7 @@ function Needs() {
               {error ? <InlineError message={error} /> : null}
             </>
           ) : (
-            <View className="py-6"><Text className="text-center text-sm text-muted-foreground">{cards.data ? 'Every printed card is up to date' : 'Waiting for the shop PC'}</Text></View>
+            <View className="py-6"><Text className="text-center text-sm text-muted-foreground">{cards.data ? 'Every printed card is up to date' : 'Not synced yet'}</Text></View>
           )}
         </ScrollView>
         {list.length && !queued ? (

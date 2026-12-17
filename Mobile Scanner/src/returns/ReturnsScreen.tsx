@@ -50,7 +50,7 @@ function Returns() {
           </RowGroup>
         ) : (
           <View className="py-6">
-            <Text className="text-center text-sm text-muted-foreground">{query.data ? 'No returns here' : 'Waiting for the shop PC'}</Text>
+            <Text className="text-center text-sm text-muted-foreground">{query.data ? 'No returns here' : 'Not synced yet'}</Text>
           </View>
         )}
         <Text className="text-xs text-muted-foreground">Start a return from a sale: open the sale and press Return.</Text>

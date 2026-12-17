@@ -54,7 +54,7 @@ function Repairs() {
             </RowGroup>
           ) : (
             <View className="py-6">
-              <Text className="text-center text-sm text-muted-foreground">{repairs.data ? 'No repairs here' : 'Waiting for the shop PC'}</Text>
+              <Text className="text-center text-sm text-muted-foreground">{repairs.data ? 'No repairs here' : 'Not synced yet'}</Text>
             </View>
           )}
         </ScrollView>

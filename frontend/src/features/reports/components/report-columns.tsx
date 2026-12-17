@@ -595,6 +595,8 @@ export function summariesFor(
       ['In transit (outside on-hand)', 'inTransitUnits'],
       ['Stock value (cost)', 'stockValue', true],
       ['In-transit value', 'inTransitValue', true],
+      ['Held in stock exceptions (units)', 'heldUnits'],
+      ['Held in stock exceptions (value)', 'heldValue', true],
       ['Total inventory value', 'totalInventoryValue', true],
       ['Retail value', 'retailValue', true],
       ['Potential profit', 'potentialProfit', true],

@@ -399,6 +399,15 @@ async function inventoryValuation(scope: BranchScope) {
     unitCost: line.product.costBasis === 'MISSING' ? null : line.product.averageCostUsd ? money(line.product.averageCostUsd) : null,
     stockValue: line.product.costBasis === 'MISSING' ? null : money(estimatedCost(line.product, line.quantity))}));
   const transitValue = sumCosts(transit.map(line => estimatedCost(line.product, line.quantity)));
+  // M9: units held in open stock exceptions (Missing, Not sellable) are still owned and valued.
+  const heldEntries = await prisma.stockException.findMany({ where: { closedAt: null, heldQuantity: { gt: 0 }, branchId: { in: scope.branchIds } },
+    select: { id: true, kind: true, status: true, heldQuantity: true, branchId: true, branch: { select: { name: true } }, productId: true,
+      product: { select: { name: true, sku: true, valuedQuantity: true, inventoryValueUsd: true, averageCostUsd: true, costBasis: true } } }, orderBy: { reportedAt: 'asc' } });
+  const heldRows = heldEntries.map(entry => ({ exceptionId: entry.id, kind: entry.kind, status: entry.status, branchId: entry.branchId, branchName: entry.branch.name,
+    productId: entry.productId, product: { name: entry.product.name, sku: entry.product.sku }, quantity: entry.heldQuantity, costBasis: entry.product.costBasis,
+    unitCost: entry.product.costBasis === 'MISSING' || !entry.product.averageCostUsd ? null : money(entry.product.averageCostUsd),
+    stockValue: entry.product.costBasis === 'MISSING' ? null : money(estimatedCost(entry.product, entry.heldQuantity))}));
+  const heldValue = sumCosts(heldEntries.map(entry => estimatedCost(entry.product, entry.heldQuantity)));
   const allProducts = [...locations, ...transit.map(line => ({...line.product, id: line.productId}))];
   const missingIds = new Set(allProducts.filter(row => row.costBasis === 'MISSING').map(row => row.id));
   const branchIds = [...new Set(rows.map(row => row.branchId))];
@@ -408,11 +417,12 @@ async function inventoryValuation(scope: BranchScope) {
       productCount: new Set(allProducts.map(row => row.id)).size, inTransitUnits: transit.reduce((sum,line) => sum + line.quantity, 0), unitsOnHand: rows.reduce((sum, row) => sum + row.onHand, 0),
       stockValue: money(stockValue), retailValue: money(retailValue),
       potentialProfit: rows.some(row => row.retailValue == null || row.missingCost) ? null : money(new CostDecimal(retailValue).minus(stockValue)),
-      inTransitValue: money(transitValue), totalInventoryValue: money(stockValue.plus(transitValue)),
+      inTransitValue: money(transitValue), heldUnits: heldEntries.reduce((sum, entry) => sum + entry.heldQuantity, 0), heldValue: money(heldValue),
+      totalInventoryValue: money(stockValue.plus(transitValue).plus(heldValue)),
       productsWithoutCost: missingIds.size,
       costBasis: reportBasis(allProducts.filter(row => row.costBasis === 'ACTUAL').length, allProducts.filter(row => row.costBasis !== 'ACTUAL').length),
     },
-    rows: rows.map(({exactValue, ...row}) => row), inTransit: transitRows,
+    rows: rows.map(({exactValue, ...row}) => row), inTransit: transitRows, held: heldRows,
     locations: branchIds.map(branchId => ({branchId, branchName: rows.find(row => row.branchId === branchId)!.branchName,
       unitsOnHand: rows.filter(row => row.branchId === branchId).reduce((sum, row) => sum + row.onHand, 0),
       stockValue: money(sumCosts(rows.filter(row => row.branchId === branchId).map(row => row.exactValue)))})),

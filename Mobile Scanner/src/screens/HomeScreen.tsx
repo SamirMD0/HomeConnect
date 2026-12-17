@@ -140,6 +140,7 @@ export function HomeScreen() {
     lowStock: canReports ? lowStock : undefined,
     unsentBills: !cloud && session.can('supplierBills.capture') ? (pending.data?.length ?? 0) : 0,
     waiting: cloud ? outbox.count : 0,
+    failed: cloud ? (outbox.data ?? []).filter((row) => row.local_status === 'refused' || row.local_status === 'failed').length : 0,
     cloud,
   }).map<Attention>((item) => ({
     ...item,
@@ -188,7 +189,7 @@ export function HomeScreen() {
             testID="home-hero"
             label="Customers owe"
             value={summary ? money(summary.totalOutstanding) : undefined}
-            error={receivables.isError ? (cloud ? 'Waiting for the PC' : 'Not loaded') : undefined}
+            error={receivables.isError ? (cloud ? 'Not synced yet' : 'Not loaded') : undefined}
             onPress={() => router.push('/(tabs)/sell/receivables')}
             trailing={
               <Pressable

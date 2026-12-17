@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OutboxRow } from './outbox';
 import {
+  FOLLOW_UP_MS,
   manualRefreshAllowed,
   outboxWakeReason,
   RESULT_CHECK_MS,
@@ -72,5 +73,26 @@ describe('outbox wake rules (protect the Neon free plan)', () => {
     expect(manualRefreshAllowed(T, 0)).toBe(true);
     expect(manualRefreshAllowed(T + 29_000, T)).toBe(false);
     expect(manualRefreshAllowed(T + 30_000, T)).toBe(true);
+  });
+});
+
+describe("follow-up sync after the PC answers", () => {
+  it("pulls the changed records once, 20 seconds after an answer arrives", () => {
+    const answered = row("applied", { updated_at: new Date(T).toISOString() });
+    const state = { lastSendWakeAt: 0, lastResultCheckAt: T };
+    let syncs = 0;
+    for (let now = T; now <= T + 10 * 60_000; now += 15_000) {
+      if (outboxWakeReason([answered], now, state) === "records") {
+        syncs += 1;
+        expect(now).toBeGreaterThanOrEqual(T + FOLLOW_UP_MS);
+        state.lastResultCheckAt = now;
+      }
+    }
+    expect(syncs).toBe(1);
+  });
+  it("skips the follow-up when a sync already ran after it was due, or the answer is old", () => {
+    const answered = row("refused", { updated_at: new Date(T).toISOString() });
+    expect(outboxWakeReason([answered], T + 30_000, { lastSendWakeAt: 0, lastResultCheckAt: T + 25_000 })).toBeNull();
+    expect(outboxWakeReason([answered], T + 3 * 60_000, { lastSendWakeAt: 0, lastResultCheckAt: T })).toBeNull();
   });
 });

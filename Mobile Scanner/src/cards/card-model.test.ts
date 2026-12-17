@@ -26,7 +26,7 @@ describe('card summary', () => {
     expect(rows[2]![1]).toContain('100');
   });
   it('waits for the PC when the product has no status yet', () => {
-    expect(cardSummary(null)).toMatchObject({ known: false, label: 'Waiting for the shop PC', needsNewCard: false });
+    expect(cardSummary(null)).toMatchObject({ known: false, label: 'Not synced yet', needsNewCard: false });
     expect(cardSummary(undefined).rows).toEqual([]);
   });
 });

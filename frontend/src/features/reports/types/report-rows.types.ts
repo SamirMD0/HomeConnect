@@ -45,6 +45,12 @@ export interface ReportRowsEnvelope<Row = ReportRow> {
     branchScope?: { mode: string; branchIds: string[]; includeUnassigned?: boolean };
     losses?: InventoryLossReport;
     missingCostProducts?: Array<{ id: string; name: string; sku: string }>;
+    /** M9: units held in open stock exceptions, still owned and valued. */
+    held?: Array<{
+      exceptionId: string; kind: string; status: string; branchId: string; branchName: string;
+      productId: string; product: { name: string; sku: string }; quantity: number;
+      stockValue?: string | null; unitCost?: string | null; costBasis?: string;
+    }>;
     inTransit?: Array<{
       productId: string;
       product: { name: string; sku: string };

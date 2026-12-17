@@ -8,6 +8,8 @@ import { useOutbox } from './useOutbox';
 import { refreshFromUser } from './sync-status';
 import { openLocalDb } from './expo-db';
 import { returnAnswer } from '../returns/return-answer';
+
+const isSale = (type: string) => type === 'sales_order.create' || type === 'sales_order.new_sale';
 export function ActionResultLink({row}:{row:OutboxRow}){
   const router=useRouter();if(row.local_status!=='applied'||row.archived)return null;
   let result:any;try{result=JSON.parse(row.result??'{}');}catch{return null;}
@@ -43,7 +45,7 @@ export function OutboxStatus({ id }: { id: string }) {
         ).length
       ),
     enabled:
-      row?.local_status === 'applied' && row.type === 'sales_order.create' && Boolean(recordId),
+      row?.local_status === 'applied' && isSale(row.type) && Boolean(recordId),
     refetchInterval: 2000,
   });
   return (
@@ -56,7 +58,7 @@ export function OutboxStatus({ id }: { id: string }) {
               ? 'warning'
               : 'info'
         }
-        message={row ? actionMessage(row) : 'Saved. Open Waiting for this action’s status.'}
+        message={row ? actionMessage(row) : 'Sent'}
       />
       {row?.type === 'customer_payment.create' && !result.receipt && row.local_status !== 'refused' && row.local_status !== 'failed' && (
         <StatusBanner
@@ -74,7 +76,7 @@ export function OutboxStatus({ id }: { id: string }) {
         <StatusBanner tone="warning" message={result.billMessage} />
       )}
       {row&&<ActionResultLink row={row}/>}
-      {row?.local_status === 'applied' && row.type === 'sales_order.create' && !order.data && (
+      {row?.local_status === 'applied' && isSale(row.type) && !order.data && (
         <StatusBanner tone="info" message="Done on the shop PC. Syncing the saved order…" />
       )}
       {order.data && recordId && (
@@ -86,7 +88,7 @@ export function OutboxStatus({ id }: { id: string }) {
         />
       )}
       <AppButton
-        label="Open Waiting list"
+        label="See sent items"
         variant="secondary"
         onPress={() => router.push('/(tabs)/suppliers/pending-bills')}
       />

@@ -5,6 +5,7 @@ import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates
 import { treasuryAmount, type TreasuryMoneyInput } from './treasury-money';
 import { activeBox, assertBoxDate, moveBox, postTreasuryVoucher, replayVoucher, treasuryFingerprint } from './treasury-posting';
 import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
+import { NotificationsService } from '../notifications/notifications.service';
 
 export interface TreasuryCommand { branchId: string; userId: string; businessDate: string }
 export interface OpeningCommand extends TreasuryCommand { boxId: string; countedBalance: TreasuryMoneyInput; reason?: string; expectedVersion?: number }
@@ -72,9 +73,19 @@ export async function transfer(tx: TreasuryTx, input: TransferCommand) {
     if (to.kind === 'CUSTODY') throw new ValidationError('Branch transfers require a branch cash or bank destination');
   }
   const date = parseBusinessDate(input.businessDate);
-  return postTreasuryVoucher(tx, { ...input, sourceType: 'BOX_TRANSFER', sourceId: input.requestId, type: 'TRANSFER', sourceDirection: 'TRANSFER',
+  const voucher = await postTreasuryVoucher(tx, { ...input, sourceType: 'BOX_TRANSFER', sourceId: input.requestId, type: 'TRANSFER', sourceDirection: 'TRANSFER',
     currency: from.currency, exchangeRate: await rateFor(tx, from, date), businessDate: date, status: handover ? 'PENDING' : 'POSTED' });
+  // A handover waits for the receiving box's keeper (or an admin): tell them.
+  if (handover && voucher.status === 'PENDING')
+    await NotificationsService.notify(tx, await NotificationsService.boxDeciders(tx, to.id), {
+      kind: 'HANDOVER_WAITING', title: `Handover waiting from ${actor.fullName}`, body: `Into ${to.name}`,
+      amount: voucher.amount.toFixed(2), currency: voucher.currency, branchId: voucher.branchId,
+      entityType: 'treasury_voucher', entityId: voucher.id, route: '/treasury', dedupeKey: handoverWaitingKey(voucher.id),
+    }, { except: actor.id });
+  return voucher;
 }
+
+const handoverWaitingKey = (voucherId: string) => `handover:${voucherId}:waiting`;
 
 /** A pending voucher receives its final date and entries only when confirmed. */
 export async function decideTransfer(tx: TreasuryTx, input: TransferDecision) {
@@ -120,6 +131,16 @@ export async function finalizePendingTransfer(tx: TreasuryTx, voucher: TreasuryV
     const changes = [{ box: from, delta: voucher.amount.negated() }, { box: to, delta: voucher.amount }].sort((a, b) => a.box.id.localeCompare(b.box.id));
     for (const { box, delta } of changes) await moveBox(tx, box, delta, date, true, false, 'The sender no longer holds enough spendable cash for this handover');
     await tx.treasuryEntry.createMany({ data: changes.map(({ box, delta }) => ({ branchId: voucher.branchId, voucherId: voucher.id, boxId: box.id, currency: voucher.currency, businessDate: businessDateToPrisma(date), amount: delta })) });
+  }
+  if (voucher.sourceType === 'BOX_TRANSFER' && from.kind === 'CUSTODY') {
+    // Decided: the keepers' "waiting" notes are done, and the sender hears the answer.
+    await NotificationsService.settle(tx, handoverWaitingKey(voucher.id));
+    await NotificationsService.notify(tx, [from.ownerUserId], {
+      kind: reject ? 'HANDOVER_REJECTED' : 'HANDOVER_CONFIRMED',
+      title: reject ? `Handover to ${to.name} rejected` : `Handover to ${to.name} confirmed`,
+      body: reject ? reason!.trim() : null, amount: voucher.amount.toFixed(2), currency: voucher.currency, branchId: voucher.branchId,
+      entityType: 'treasury_voucher', entityId: voucher.id, route: '/treasury', dedupeKey: `handover:${voucher.id}:decided`,
+    }, { except: userId });
   }
   return tx.treasuryVoucher.findUniqueOrThrow({ where: { id: voucher.id } });
 }

@@ -57,6 +57,7 @@ import { brandLogoRoutes } from './features/brand-logo/brand-logo.routes';
 import { featureIconRoutes } from './features/pricing-card/feature-icon/feature-icon.routes';
 import { pricingCardTemplateRoutes } from './features/pricing-card/template/template.routes';
 import { printJobsRoutes } from './features/print-jobs/print-jobs.routes';
+import { notificationsRoutes } from './features/notifications/notifications.routes';
 import { printSnapshotRoutes } from './features/pricing-card/print-snapshot/print-snapshot.routes';
 import { syncRoutes } from './features/sync/sync.routes';
 
@@ -156,6 +157,7 @@ app.use('/api/v1/pricing-card-feature-icons', requireAuth, featureIconRoutes);
 app.use('/api/v1/pricing-card-templates', requireAuth, pricingCardTemplateRoutes);
 app.use('/api/v1/pricing-card-prints', requireAuth, printSnapshotRoutes);
 app.use('/api/v1/print-jobs', requireAuth, branchScopeMiddleware, printJobsRoutes);
+app.use('/api/v1/notifications', requireAuth, notificationsRoutes);
 app.use('/api/v1/corrections', requireAuth, branchScopeMiddleware, correctionsRoutes);
 app.use('/api/v1/reports', requireAuth, branchScopeMiddleware, monthlyDebtsRoutes);
 app.use('/api/v1/reports', requireAuth, branchScopeMiddleware, monthlyReviewRoutes);

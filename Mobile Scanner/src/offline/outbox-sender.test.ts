@@ -199,7 +199,7 @@ describe('cloud outbox sender using real SQLite and a fake relay', () => {
       expect(row?.local_status).toBe(status);
       expect(actionMessage(row!)).toBe(
         status === 'applied'
-          ? 'Done'
+          ? 'Received on PC'
           : status === 'failed'
             ? FAILED_MESSAGE
             : 'Only 2 left in stock'

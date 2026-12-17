@@ -23,6 +23,9 @@ function post<T>(client: SalesWriteClient, path: string, payload: object): Promi
 }
 export const createOrder = (client: SalesWriteClient, payload: OrderPayload) =>
   post<SalesOrderRead>(client, '/sales-orders', payload);
+/** M10 New sale on the shop Wi-Fi: the same request the outbox sends away from the shop. */
+export const createNewSale = (client: SalesWriteClient, payload: object) =>
+  post<SalesOrderRead>(client, '/sales-orders/new-sale', payload);
 export const createCustomer = (client: SalesWriteClient, payload: OrderForm['newCustomer']) =>
   post<CustomerRead>(client, '/customers', payload);
 export const recordPayment = (

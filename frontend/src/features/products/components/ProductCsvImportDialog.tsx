@@ -225,7 +225,8 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
         decisions: Object.values(decisions),
       });
       toast.success(
-        `Import complete: ${result.summary.created} created, ${result.summary.merged} merged`
+        `Import complete: ${result.summary.created} created, ${result.summary.merged} merged` +
+          (result.summary.missingEntries ? `, ${result.summary.missingEntries} Missing – to check entries` : '')
       );
       close();
     } catch (cause) {
@@ -580,6 +581,7 @@ const ImportSummary: React.FC<{ preview: ProductImportPreview }> = ({ preview })
   const extra: Array<[string, number, string]> = [];
   if (preview.counts.costMissing) extra.push(['Cost missing', preview.counts.costMissing, 'text-red-700']);
   if (preview.counts.needsReview) extra.push(['Needs review (file)', preview.counts.needsReview, 'text-amber-700']);
+  if (preview.counts.missing) extra.push(['Missing – to check (units)', preview.counts.missingUnits ?? preview.counts.missing, 'text-red-700']);
   const buckets = preview.counts.buckets;
   return (
     <div className="space-y-3">
@@ -678,10 +680,15 @@ const RowShell: React.FC<{ row: ProductImportPreviewRow; children?: React.ReactN
         </p>
         <p className="text-xs text-slate-500">
           Row {row.rowNumber} · {row.family} · Brand {row.brand ?? 'not identified'} · Qty{' '}
-          {row.fileQuantity ?? row.quantity}
+          {row.missingQuantity ? `−${row.missingQuantity}` : row.fileQuantity ?? row.quantity}
           {!row.costMissing && <> · Cost {row.costUsd ?? 'not supplied'}</>}
         </p>
         <div className="mt-1 flex flex-wrap gap-2 text-xs">
+          {!!row.missingQuantity && (
+            <span className="rounded bg-red-100 px-2 py-0.5 font-semibold text-red-700" title="Sold in the old system but never entered. The product starts with 0 sellable units; an admin checks and closes the Missing entry.">
+              Missing – to check: {row.missingQuantity} · starts at 0
+            </span>
+          )}
           {row.costMissing && (
             <span className="rounded bg-red-100 px-2 py-0.5 font-semibold text-red-700">
               Cost missing

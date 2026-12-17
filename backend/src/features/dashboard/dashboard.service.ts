@@ -2,6 +2,7 @@ import { type BranchScope } from '../branches/branch-scope';
 import { withBranchBreakdown } from '../branches/branch-breakdown';
 import { todayInBusinessTimezone } from '../financial';
 import { DashboardActivityService } from './activity/dashboard-activity.service';
+import type { ActivityKind } from './activity/dashboard-activity.types';
 import { DashboardAlertsService } from './alerts/dashboard-alerts.service';
 import { DASHBOARD_CACHE_TTL_MS } from './dashboard.config';
 import type { DashboardQueryInput } from './dashboard.validator';
@@ -61,13 +62,13 @@ export class DashboardAnalyticsService {
     );
   }
 
-  static activity(limit: number, options: DashboardRequestOptions, scope: BranchScope) {
+  static activity(limit: number, options: DashboardRequestOptions, scope: BranchScope, kind?: ActivityKind) {
     const businessDate = todayInBusinessTimezone();
     const range = resolveDashboardRange({ range: 'month' }, businessDate);
-    const key = `activity:${limit}:${options.role}:${[...scope.branchIds].sort().join(',')}`;
+    const key = `activity:${limit}:${kind ?? 'all'}:${options.role}:${[...scope.branchIds].sort().join(',')}`;
     return dashboardCache.getOrCreate(key, DASHBOARD_CACHE_TTL_MS.activity, async () => ({
       meta: createDashboardMeta(range, businessDate),
-      data: await DashboardActivityService.get(limit, options.role, scope),
+      data: await DashboardActivityService.get(limit, options.role, scope, kind),
     }), options.bypassCache);
   }
 

@@ -37,7 +37,7 @@ beforeEach(() => {
   state.rows = [];
   state.sync.mockClear();
 });
-describe('Waiting for the shop PC', () => {
+describe('Sent to the shop PC', () => {
   it('lists all action types and their PC result, with dismissal only for refused/failed', () => {
     state.rows = [
       'sales_order.create',

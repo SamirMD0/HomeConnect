@@ -37,7 +37,7 @@ export function TransfersTile() {
   const waiting = [counts.receive ? `${counts.receive} to receive` : null, counts.send ? `${counts.send} to send` : null].filter(Boolean).join(' · ');
   return (
     <RowGroup>
-      <EntityRow testID="stock-transfers" icon={ArrowLeftRight} name="Transfers" meta={query.data ? waiting || 'Nothing waiting' : 'Waiting for the shop PC'}
+      <EntityRow testID="stock-transfers" icon={ArrowLeftRight} name="Transfers" meta={query.data ? waiting || 'Nothing waiting' : 'Not synced yet'}
         onPress={() => router.push('/(tabs)/stock/transfers')} />
     </RowGroup>
   );

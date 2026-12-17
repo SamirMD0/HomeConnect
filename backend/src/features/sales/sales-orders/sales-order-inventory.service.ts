@@ -59,97 +59,7 @@ export class SalesOrderInventoryService {
     assertDeductionRole(user);
     const selectedBranch = BranchStockService.writeBranch(context.branchScope);
     try {
-      return await runFinancialTransaction(async (tx) => {
-        const order = await SalesOrderInventoryRepository.findOrder(orderId, tx);
-        if (!order || order.branchId !== selectedBranch) throw new NotFoundError('Sales order not found');
-        if (!DEDUCTIBLE_STATUSES.has(order.fulfillmentStatus)) throw new SalesConflictError(ORDER_NOT_ELIGIBLE);
-
-        const itemById = new Map(order.items.map((item) => [item.id, item]));
-        const items = input.itemIds.map((itemId) => {
-          const item = itemById.get(itemId);
-          if (!item) throw new NotFoundError('Sales order item not found');
-          return item;
-        }).sort((left, right) =>
-          (left.productId ?? '').localeCompare(right.productId ?? '') || left.id.localeCompare(right.id)
-        );
-
-        // Validate the complete request before the first write. The running balance is
-        // deliberately tracked per product so repeated lines cannot each reuse one stale total.
-        const runningBalances = new Map<string, number>();
-        for (const item of items) {
-          if (!item.productId) throw new ValidationError(MANUAL_LINE);
-          const product = await InventoryRepository.findProduct(item.productId, tx);
-          if (!product) throw new NotFoundError('Product not found');
-          if (!product.trackStock) throw new ValidationError(STOCK_NOT_TRACKED);
-          const branchStock = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: item.productId, branchId: order.branchId } } });
-          const opening = branchStock?.openedAt ? { createdAt: branchStock.openedAt } : null;
-          if (!opening) throw new ValidationError(ONBOARDING_REQUIRED);
-          if (compareBusinessDates(
-            prismaDateToBusinessDate(order.orderDate),
-            timestampToBusinessDate(getBusinessTimezone(), opening.createdAt)
-          ) < 0) {
-            throw new SalesConflictError(PREDATES_OPENING_COUNT);
-          }
-          if (await SalesOrderInventoryRepository.findActiveFulfillmentForItem(item.id, tx)) {
-            throw new SalesConflictError(ALREADY_DEDUCTED);
-          }
-          const available = runningBalances.get(item.productId) ?? await BranchStockService.quantity(tx, item.productId, order.branchId);
-          if (available < item.quantity) throw insufficientStock(item.quantity, available);
-          runningBalances.set(item.productId, available - item.quantity);
-        }
-
-        const reason = normalizeRequiredReason(deductionReason(order.orderNumber));
-        const note = normalizeOptionalText(input.note);
-        const results: Array<{
-          itemId: string;
-          productId: string;
-          quantity: number;
-          quantityBefore: number;
-          quantityAfter: number;
-          movementId: string;
-          fulfillmentId: string;
-        }> = [];
-
-        for (const item of items) {
-          const productId = item.productId!;
-          const product = await InventoryRepository.findProduct(productId, tx);
-          if (!product) throw new NotFoundError('Product not found');
-          const result = await BranchStockService.change(tx, {
-            productId, branchId: order.branchId, quantityChange: -item.quantity,
-            valuation:{kind:'AVERAGE'},
-            movementType: StockMovementType.SALE_FULFILLMENT, userId: user.userId,
-            requireOpened: true, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: item.id,
-          });
-          const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
-          const fulfillment = await SalesOrderInventoryRepository.createFulfillment({
-            salesOrderId: order.id,
-            salesOrderItemId: item.id,
-            productId,
-            quantity: item.quantity,
-            status: SalesOrderStockFulfillmentStatus.ACTIVE,
-            stockMovementId: movement.id,
-            costUsd: movement.costUsd!.abs(),
-            unitCostUsd: movement.unitCostUsd,
-            costBasis: movement.costBasis,
-            createdById: user.userId,
-          }, tx);
-          results.push({
-            itemId: item.id,
-            productId,
-            quantity: item.quantity,
-            quantityBefore: before,
-            quantityAfter: after,
-            movementId: movement.id,
-            fulfillmentId: fulfillment.id,
-          });
-        }
-
-        await audit(order.id, SalesAuditAction.DEDUCT_STOCK, reason, results, user, context, tx);
-        return {
-          message: `Stock deducted for sales order ${order.orderNumber} / تم إخراج المخزون لطلب البيع ${order.orderNumber}`,
-          fulfillments: results,
-        };
-      });
+      return await runFinancialTransaction((tx) => deductStockInTransaction(tx, orderId, selectedBranch, input, user, context));
     } catch (error) {
       if (isActiveFulfillmentCollision(error)) throw new SalesConflictError(ALREADY_DEDUCTED);
       throw error;
@@ -284,6 +194,109 @@ async function restoreFulfillments(
   return results;
 }
 
+/**
+ * The deduction itself, inside the caller's transaction. A Missing entry closed
+ * as a late sale (M9) releases its held units and deducts them in one transaction.
+ */
+export async function deductStockInTransaction(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  selectedBranch: string,
+  input: DeductSalesOrderStockInput,
+  user: SalesMutationUser,
+  context: SalesRequestContext = {}
+) {
+    const order = await SalesOrderInventoryRepository.findOrder(orderId, tx);
+    if (!order || order.branchId !== selectedBranch) throw new NotFoundError('Sales order not found');
+    if (!DEDUCTIBLE_STATUSES.has(order.fulfillmentStatus)) throw new SalesConflictError(ORDER_NOT_ELIGIBLE);
+
+    const itemById = new Map(order.items.map((item) => [item.id, item]));
+    const items = input.itemIds.map((itemId) => {
+      const item = itemById.get(itemId);
+      if (!item) throw new NotFoundError('Sales order item not found');
+      return item;
+    }).sort((left, right) =>
+      (left.productId ?? '').localeCompare(right.productId ?? '') || left.id.localeCompare(right.id)
+    );
+
+    // Validate the complete request before the first write. The running balance is
+    // deliberately tracked per product so repeated lines cannot each reuse one stale total.
+    const runningBalances = new Map<string, number>();
+    for (const item of items) {
+      if (!item.productId) throw new ValidationError(MANUAL_LINE);
+      const product = await InventoryRepository.findProduct(item.productId, tx);
+      if (!product) throw new NotFoundError('Product not found');
+      if (!product.trackStock) throw new ValidationError(STOCK_NOT_TRACKED);
+      const branchStock = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: item.productId, branchId: order.branchId } } });
+      const opening = branchStock?.openedAt ? { createdAt: branchStock.openedAt } : null;
+      if (!opening) throw new ValidationError(ONBOARDING_REQUIRED);
+      if (compareBusinessDates(
+        prismaDateToBusinessDate(order.orderDate),
+        timestampToBusinessDate(getBusinessTimezone(), opening.createdAt)
+      ) < 0) {
+        throw new SalesConflictError(PREDATES_OPENING_COUNT);
+      }
+      if (await SalesOrderInventoryRepository.findActiveFulfillmentForItem(item.id, tx)) {
+        throw new SalesConflictError(ALREADY_DEDUCTED);
+      }
+      const available = runningBalances.get(item.productId) ?? await BranchStockService.quantity(tx, item.productId, order.branchId);
+      if (available < item.quantity) throw insufficientStock(item.quantity, available);
+      runningBalances.set(item.productId, available - item.quantity);
+    }
+
+    const reason = normalizeRequiredReason(deductionReason(order.orderNumber));
+    const note = normalizeOptionalText(input.note);
+    const results: Array<{
+      itemId: string;
+      productId: string;
+      quantity: number;
+      quantityBefore: number;
+      quantityAfter: number;
+      movementId: string;
+      fulfillmentId: string;
+    }> = [];
+
+    for (const item of items) {
+      const productId = item.productId!;
+      const product = await InventoryRepository.findProduct(productId, tx);
+      if (!product) throw new NotFoundError('Product not found');
+      const result = await BranchStockService.change(tx, {
+        productId, branchId: order.branchId, quantityChange: -item.quantity,
+        valuation:{kind:'AVERAGE'},
+        movementType: StockMovementType.SALE_FULFILLMENT, userId: user.userId,
+        requireOpened: true, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: item.id,
+      });
+      const before = result.quantityBefore, after = result.quantityAfter, movement = result.movement!;
+      const fulfillment = await SalesOrderInventoryRepository.createFulfillment({
+        salesOrderId: order.id,
+        salesOrderItemId: item.id,
+        productId,
+        quantity: item.quantity,
+        status: SalesOrderStockFulfillmentStatus.ACTIVE,
+        stockMovementId: movement.id,
+        costUsd: movement.costUsd!.abs(),
+        unitCostUsd: movement.unitCostUsd,
+        costBasis: movement.costBasis,
+        createdById: user.userId,
+      }, tx);
+      results.push({
+        itemId: item.id,
+        productId,
+        quantity: item.quantity,
+        quantityBefore: before,
+        quantityAfter: after,
+        movementId: movement.id,
+        fulfillmentId: fulfillment.id,
+      });
+    }
+
+    await audit(order.id, SalesAuditAction.DEDUCT_STOCK, reason, results, user, context, tx);
+    return {
+      message: `Stock deducted for sales order ${order.orderNumber} / تم إخراج المخزون لطلب البيع ${order.orderNumber}`,
+      fulfillments: results,
+    };
+}
+
 function assertDeductionRole(user: SalesMutationUser): void {
   if (!user?.userId) throw new AuthorizationError('User not authenticated');
   if (user.role !== Role.ADMIN && user.role !== Role.EMPLOYEE && user.role !== Role.ACCOUNTANT) {
@@ -343,6 +356,11 @@ async function audit(
     requestId: context.requestId,
     ipAddress: context.ipAddress,
   }, tx);
+}
+
+/** A second deduction of the same line (unique active fulfillment) reads as already deducted. */
+export function deductConflict(error: unknown): unknown {
+  return isActiveFulfillmentCollision(error) ? new SalesConflictError(ALREADY_DEDUCTED) : error;
 }
 
 function isActiveFulfillmentCollision(error: unknown): boolean {

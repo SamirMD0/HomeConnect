@@ -76,7 +76,7 @@ describe('saved cloud action presentation', () => {
     state.row = { ...state.row, type: 'customer_payment.create', local_status: 'pending', result: null };
     const html = renderToStaticMarkup(createElement(OutboxStatus, { id: 'action' }));
     expect(html).toContain('The receipt appears here as soon as the shop PC records the payment.');
-    expect(html).toContain('Open Waiting list');
+    expect(html).toContain('See sent items');
   });
 
   it('shows the new stock level and a bill that could not be attached', () => {

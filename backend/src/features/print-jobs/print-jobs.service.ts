@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma';
 import { AppError, NotFoundError, ValidationError } from '../../lib/errors';
 import { assertInScope, writeBranch, type BranchScope } from '../branches/branch-scope';
 import { assertIdempotentReplay, createIdempotencyFingerprint } from '../financial/infrastructure/idempotency';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ProductsService } from '../service/products/products.service';
 import type { ProductLabelsQueryInput } from '../service/products/products.validator';
 
@@ -107,6 +108,7 @@ export class PrintJobsService {
     await prisma.$transaction(async (tx) => {
       const moved = await tx.printJob.updateMany({ where: { id, status: 'WAITING' }, data: { status: 'PRINTED', printedAt: new Date(), printedById: user.userId } });
       if (!moved.count) return;
+      await notifyPrintJob(tx, job, 'PRINT_DONE', user.userId, null);
       for (const [productId, card] of prices) await tx.printJobItem.updateMany({ where: { jobId: id, productId },
         data: { printedPrice: card.price, printedCurrency: card.currency } });
     });
@@ -117,8 +119,11 @@ export class PrintJobsService {
     const job = await this.load(id, scope);
     if (job.status === 'DISMISSED') return serializePrintJob(job);
     if (job.status === 'PRINTED') throw conflict('This request was already printed', 'PRINT_JOB_PRINTED');
-    await prisma.printJob.updateMany({ where: { id, status: 'WAITING' }, data: { status: 'DISMISSED', dismissedAt: new Date(), dismissedById: user.userId,
-      dismissReason: input.reason?.trim() || null } });
+    await prisma.$transaction(async (tx) => {
+      const moved = await tx.printJob.updateMany({ where: { id, status: 'WAITING' }, data: { status: 'DISMISSED', dismissedAt: new Date(), dismissedById: user.userId,
+        dismissReason: input.reason?.trim() || null } });
+      if (moved.count) await notifyPrintJob(tx, job, 'PRINT_DISMISSED', user.userId, input.reason?.trim() || null);
+    });
     return serializePrintJob(await this.load(id, scope));
   }
 
@@ -133,4 +138,15 @@ export class PrintJobsService {
     for (const label of labels.labels) if (label.cashPrice != null) prices.set(label.id, { price: String(label.cashPrice), currency: currency.get(label.id) ?? 'USD' });
     return prices;
   }
+}
+
+/** The phone user who asked for cards or labels hears that they were printed, or why not. */
+async function notifyPrintJob(tx: Prisma.TransactionClient, job: { id: string; kind: string; branchId: string; requestedById: string; items: unknown[] },
+  kind: 'PRINT_DONE' | 'PRINT_DISMISSED', actorId: string, reason: string | null) {
+  const what = `${job.items.length} ${job.kind === 'PRICING_CARD' ? 'price card' : 'label'}${job.items.length === 1 ? '' : 's'}`;
+  await NotificationsService.notify(tx, [job.requestedById], {
+    kind, title: kind === 'PRINT_DONE' ? `Printed: ${what}` : `Not printed: ${what}`, body: reason,
+    branchId: job.branchId, entityType: 'print_job', entityId: job.id, route: '/print-requests',
+    dedupeKey: `print-job:${job.id}:${kind === 'PRINT_DONE' ? 'printed' : 'dismissed'}`,
+  }, { except: actorId });
 }

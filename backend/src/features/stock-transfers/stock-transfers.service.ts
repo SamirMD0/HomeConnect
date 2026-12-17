@@ -7,6 +7,7 @@ import type { BranchScope } from '../branches/branch-scope';
 import { todayInBusinessTimezone } from '../financial/domain/business-date';
 import { createIdempotencyFingerprint, assertIdempotentReplay } from '../financial/infrastructure/idempotency';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
+import { NotificationsService } from '../notifications/notifications.service';
 import { BranchStockService } from '../inventory/branch-stock.service';
 import { StockReadService } from '../inventory/stock-read.service';
 import { normalizeRequiredReason } from '../inventory/inventory.validator';
@@ -110,6 +111,7 @@ export class StockTransfersService {
         if(amount.shortQuantity>0)await BranchStockService.change(tx,{productId:line.productId,branchId:document.fromBranchId,originalMovementId:line.outMovementId??undefined,quantityChange:0,valuation:{kind:'TRANSFER_LOSS',quantity:amount.shortQuantity},movementType:'TRANSFER_OUT',userId:user.userId,reason:input.shortReason!.trim(),referenceType:'STOCK_TRANSFER_LINE',referenceId:line.id});
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { receivedQuantity: amount.receivedQuantity, shortQuantity: amount.shortQuantity, inMovementId: result?.movement?.id ?? null } });
       }
+      await notifyTransfer(tx, document, 'TRANSFER_RECEIVED', user.userId, short ? `Short: ${input.shortReason!.trim()}` : null);
       return load(tx, id);
     });
   }
@@ -130,6 +132,7 @@ export class StockTransfersService {
         const result = await BranchStockService.change(tx, { productId: line.productId, originalMovementId: line.outMovementId, quantityChange: line.quantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_CANCEL', userId: user.userId, reason, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { cancelMovementId: result.movement!.id } });
       }
+      await notifyTransfer(tx, document, 'TRANSFER_CANCELLED', user.userId, reason);
       return load(tx, id);
     });
   }
@@ -147,4 +150,16 @@ export class StockTransfersService {
     if (!document || !policy.branchIds.some((branchId) => [document.fromBranchId, document.toBranchId].includes(branchId))) throw new NotFoundError('Transfer not found');
     return document;
   }
+}
+
+/** Whoever made or sent the transfer hears that it arrived or was cancelled. */
+async function notifyTransfer(tx: Prisma.TransactionClient, document: { id: string; number: string; createdById: string; sentById?: string | null; fromBranchId: string; toBranchId: string },
+  kind: 'TRANSFER_RECEIVED' | 'TRANSFER_CANCELLED', actorId: string, body: string | null) {
+  const branches = await tx.branch.findMany({ where: { id: { in: [document.fromBranchId, document.toBranchId] } }, select: { id: true, name: true } });
+  const to = branches.find((branch) => branch.id === document.toBranchId)?.name ?? 'the other branch';
+  await NotificationsService.notify(tx, [document.createdById, document.sentById], {
+    kind, title: kind === 'TRANSFER_RECEIVED' ? `Transfer ${document.number} received at ${to}` : `Transfer ${document.number} cancelled`,
+    body, branchId: document.fromBranchId, entityType: 'stock_transfer', entityId: document.id, route: `/inventory/transfers/${document.id}`,
+    dedupeKey: `transfer:${document.id}:${kind === 'TRANSFER_RECEIVED' ? 'received' : 'cancelled'}`,
+  }, { except: actorId });
 }

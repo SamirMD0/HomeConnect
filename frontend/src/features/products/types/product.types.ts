@@ -321,6 +321,8 @@ export interface ProductImportPreviewRow {
   costMissing?: boolean;
   quantityFixable?: boolean;
   fileQuantity?: string;
+  /** M9: a negative file quantity; the product starts at 0 and this many units go to Missing – to check. */
+  missingQuantity?: number;
   layout?: 'REPORT' | 'ORGANIZED';
   categoryCandidates?: string[];
   specifications?: Array<{ label: string; value: string }>;
@@ -346,6 +348,8 @@ export interface ProductImportPreview {
   counts: {
     total: number; ready: number; conflicts: number; invalid: number; quantity: number;
     costMissing?: number; needsReview?: number;
+    /** M9: rows with a negative quantity and their units. */
+    missing?: number; missingUnits?: number;
     buckets?: { same: number; possible: number; different: number; new: number };
   };
   rows: ProductImportPreviewRow[];
@@ -367,7 +371,7 @@ export interface ProductImportDecision {
 
 export interface ProductImportCommitResult {
   importId: string;
-  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number };
+  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number; missingEntries?: number; missingUnits?: number };
   items: Array<{ rowNumber: number; action: string; productId?: string }>;
 }
 

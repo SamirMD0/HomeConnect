@@ -5,6 +5,7 @@ import {copyEncryptedPhoto,readEncryptedPhoto,removeEncryptedPhoto} from './encr
 export type ActionType =
   | 'report.request'
   | 'sales_order.create'
+  | 'sales_order.new_sale'
   | 'customer_payment.create'
   | 'supplier_payment.create'
   | 'supplier_bill.upload'
@@ -43,7 +44,9 @@ export type ActionType =
   | 'sales_return.create'
   | 'sales_return.review'
   | 'sales_return.reverse'
-  | 'print_job.create';
+  | 'print_job.create'
+  | 'stock_exception.report'
+  | 'stock_exception.close';
 export type ActionStatus =
   'queued' | 'sent' | 'awaiting_photo' | 'pending' | 'claimed' | 'applied' | 'refused' | 'failed';
 export interface OutboxRow {
@@ -96,7 +99,7 @@ export function actionMessage(row: OutboxRow) {
   if (row.local_status === 'applied') {
     // A return the PC kept for an admin is not "done": say so, with the PC's reasons.
     const answer = row.type === 'sales_return.create' ? returnAnswer(row.result) : null;
-    return answer ? returnAnswerText(answer) : 'Done';
+    return answer ? returnAnswerText(answer) : 'Received on PC';
   }
   if (row.local_status === 'failed') return row.last_error ?? FAILED_MESSAGE;
   if (row.local_status === 'refused') {
@@ -107,11 +110,11 @@ export function actionMessage(row: OutboxRow) {
     }
   }
   return {
-    queued: 'Saved. Waiting for the shop PC',
-    sent: 'Sent. Waiting for the shop PC',
-    awaiting_photo: 'Waiting to send the photo',
-    pending: 'Waiting for the shop PC',
-    claimed: 'The shop PC is checking this',
+    queued: 'Saved. Sends as soon as the phone is online',
+    sent: 'Sent',
+    awaiting_photo: 'Sent. Sending the photo',
+    pending: 'Sent',
+    claimed: 'Sent. The shop PC is checking it',
   }[row.local_status];
 }
 export async function listOutbox(db: LocalDb, owner?: string) {
@@ -160,7 +163,7 @@ export async function saveAction(
     const photo = input.photo ? options.files?await files.copy(input.photo.uri,id,input.photo.mime):await copyEncryptedPhoto(tx,input.photo.uri,id) : null;
     const now = (options.now ?? (() => new Date()))().toISOString();
     const payload = { ...input.payload };
-    if (input.type === 'sales_order.create' || input.type === 'customer_payment.create')
+    if (input.type === 'sales_order.create' || input.type === 'sales_order.new_sale' || input.type === 'customer_payment.create')
       payload.idempotencyKey = id;
     await tx.exec(
       `INSERT INTO outbox(id,owner,submission_key,type,branch_id,payload,photo_path,photo_mime,photo_size,local_status,created_at,updated_at,summary)

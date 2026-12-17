@@ -112,7 +112,7 @@ export function SuppliersScreen({ statement = false }: { statement?: boolean }) 
       onPress: () => router.push('/(tabs)/suppliers/inbox'),
     },
     {
-      label: cloud ? 'Waiting for the PC' : 'Pending bills',
+      label: cloud ? 'Sent to the PC' : 'Pending bills',
       icon: CloudUpload,
       onPress: () => router.push('/(tabs)/suppliers/pending-bills'),
     },
@@ -157,7 +157,7 @@ export function SuppliersScreen({ statement = false }: { statement?: boolean }) 
       ? [
           {
             key: 'unsent',
-            label: cloud ? 'Waiting for PC' : 'Unsent bills',
+            label: cloud ? 'Sent to PC' : 'Unsent bills',
             value: cloud || pending.data ? String(unsent) : undefined,
             tone: unsent ? ('danger' as const) : undefined,
             onPress: () => router.push('/(tabs)/suppliers/pending-bills'),
