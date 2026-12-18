@@ -5,11 +5,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProductBulkResult } from '../types/product.types';
 
-const { mutate, toast } = vi.hoisted(() => ({ mutate: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn() }) }));
+const { mutate, singleMutate, toast } = vi.hoisted(() => ({ mutate: vi.fn(), singleMutate: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn() }) }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
 vi.mock('../hooks/useProducts', async (original) => ({
   ...(await original<typeof import('../hooks/useProducts')>()),
   useBulkProductAction: () => ({ mutate, isPending: false }),
+  useArchiveProduct: () => ({ mutate: singleMutate, isPending: false }),
+  useRestoreProduct: () => ({ mutate: singleMutate, isPending: false }),
 }));
 vi.mock('../../pricing-card/hooks/useRolloutMode', () => ({ useRolloutMode: () => ({ pricingCardEnabled: true, legacyEnabled: true }) }));
 
@@ -18,6 +20,9 @@ import { bulkMatchingFilters } from '../../../pages/products/ProductsPage';
 import { bulkResultSummary } from '../utils/product-bulk';
 import { ProductBulkActionDialog, type ProductBulkActionRequest } from './ProductBulkActionDialog';
 import { ProductBulkActionsBar, type ProductBulkManage } from './ProductBulkActionsBar';
+import { ProductArchiveDialog } from './ProductArchiveDialog';
+import { ProductRestoreDialog } from './ProductRestoreDialog';
+import type { Product } from '../types/product.types';
 
 let host: HTMLDivElement;
 let root: Root;
@@ -136,5 +141,23 @@ describe('bulk helpers', () => {
     expect(matching).not.toHaveProperty('page');
     expect(bulkMatchingBody(matching)).toEqual({ search: 'fan', brand: 'Kozano', hasBarcode: 'false' });
     expect(bulkMatchingBody({ costMissing: true, stockStatus: 'LOW_STOCK' })).toEqual({ costMissing: 'true', stockStatus: 'LOW_STOCK' });
+  });
+});
+
+describe('single archive and restore', () => {
+  const product = { id: 'p1', name: 'Ceiling fan', isActive: true } as Product;
+
+  it.each([
+    ['archive', ProductArchiveDialog, 'Archive Ceiling fan?'],
+    ['restore', ProductRestoreDialog, 'Restore Ceiling fan?'],
+  ] as const)('%s is a plain confirm with no reason or password, and sends no reason', async (_name, Dialog, question) => {
+    singleMutate.mockImplementation((_variables, options: { onSuccess: () => void }) => options.onSuccess());
+    const onClose = vi.fn();
+    await render(<Dialog product={product} onClose={onClose} />);
+    expect(text()).toContain(question);
+    expect(document.body.querySelector('input, textarea')).toBeNull();
+    await act(async () => { document.body.querySelector('form')!.requestSubmit(); });
+    expect(singleMutate).toHaveBeenCalledWith({ id: 'p1', input: {} }, expect.any(Object));
+    expect(onClose).toHaveBeenCalled();
   });
 });

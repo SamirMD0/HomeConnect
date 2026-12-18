@@ -26,6 +26,8 @@ export const PRODUCT_AUDIT_REASONS = {
   sku: 'Product SKU updated / تم تحديث رمز المنتج',
   skuRegenerated: 'Product SKU regenerated / تم توليد رمز المنتج من جديد',
   stockSettings: 'Product stock settings updated / تم تحديث إعدادات مخزون المنتج',
+  archived: 'Product archived / تمت أرشفة المنتج',
+  restored: 'Product restored / تمت استعادة المنتج',
   bulkArchived: 'Archived with other selected products / تمت الأرشفة مع منتجات أخرى محددة',
   bulkDeleted: 'Deleted with other selected archived products / تم الحذف مع منتجات مؤرشفة أخرى محددة',
 } as const;

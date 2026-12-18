@@ -170,11 +170,12 @@ export const updateProductFeaturesSchema = z.object({
 }).strict();
 
 /**
- * Archive and restore stay in the strict tier: they are destructive-adjacent and
- * still demand an explicit justification and a fresh check that the user is an admin.
+ * Archive and restore: admin only, with a fresh check that the user is still an
+ * admin, but no typed reason and no password (owner decision, 2.10.x). The audit
+ * gets a fixed reason. An older client that still sends a reason is accepted.
  */
 export const productActionSchema = z.object({
-  reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }),
+  reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }).optional(),
   accountPassword: ignoredAccountPassword,
 });
 

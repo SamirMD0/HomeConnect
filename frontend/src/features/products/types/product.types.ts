@@ -386,8 +386,9 @@ export type UpdateProductInput = Partial<Omit<
 >>;
 
 /** Archive and restore stay strict: a typed reason. */
+/** Archive and restore: no typed reason; the server writes a fixed audit reason. */
 export interface ProductActionInput {
-  reason: string;
+  reason?: string;
 }
 
 export type ProductBulkAction = 'ARCHIVE' | 'DELETE';

@@ -913,7 +913,8 @@ export class ProductsService {
       await writeServiceAudit({
         recordType: ServiceAuditRecordType.PRODUCT, recordId: id, action,
         changedById: user.userId, changedByName: actor.fullName,
-        changedByUsername: actor.username, reason: input.reason,
+        changedByUsername: actor.username,
+        reason: input.reason ?? (isActive ? PRODUCT_AUDIT_REASONS.restored : PRODUCT_AUDIT_REASONS.archived),
         beforeValues: { isActive: existing.isActive }, afterValues: { isActive },
         requestId: context.requestId, ipAddress: context.ipAddress,
       }, tx);
