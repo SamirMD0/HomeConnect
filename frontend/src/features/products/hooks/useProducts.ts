@@ -5,6 +5,8 @@ import { productsApi } from '../api/products.api';
 import {
   CreateProductInput,
   ProductActionInput,
+  ProductBulkAction,
+  ProductBulkTarget,
   ProductBrandNormalizeInput,
   ProductDuplicateQuery,
   ProductFilters,
@@ -132,6 +134,16 @@ export function useArchiveProduct() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ProductActionInput }) => productsApi.archive(id, input),
     onSuccess: () => refreshProducts(queryClient),
+  });
+}
+
+/** Bulk archive or delete. The list is refreshed whatever happens: a refused count means it changed. */
+export function useBulkProductAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, target }: { action: ProductBulkAction; target: ProductBulkTarget }) =>
+      action === 'ARCHIVE' ? productsApi.bulkArchive(target) : productsApi.bulkDelete(target),
+    onSettled: () => refreshProducts(queryClient),
   });
 }
 

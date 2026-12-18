@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncWorkerState } from '@prisma/client';
-import { figureTasks, pushFigures, type FigureDependencies } from './worker-figures';
+import { figureTasks, pushFigures, pushMoneyFigures, type FigureDependencies } from './worker-figures';
 import { PcReadError } from './pc-read';
 
 const own = 'user-own', staff = 'user-staff';
 let state: SyncWorkerState;
 const deps = { now: () => new Date('2027-01-04T10:00:00Z'), date: () => '2027-01-04', scope: vi.fn(), save: vi.fn(), admin: vi.fn(),
-  read: vi.fn(), user: vi.fn(), owners: vi.fn() };
+  read: vi.fn(), user: vi.fn(), owners: vi.fn(), figureState: vi.fn() };
 const relay = { request: vi.fn() };
 const box = (id: string, ownerUserId: string | null, kind = 'CUSTODY', currency = 'USD') => ({ id, name: id, kind, currency, ownerUserId,
   balance: '120.00', reservedAmount: '20.00', spendableBalance: '100.00', notCountedYet: false, isActive: true, ownerUser: ownerUserId ? { fullName: 'Rami' } : null });
@@ -99,5 +99,35 @@ describe('handovers a non-admin may decide', () => {
     expect(theirs.data.response.pendingHandovers.map((h: { id: string }) => h.id)).toEqual(['2']);
     const mine = records().find(record => record.entity === 'my_cash' && record.userId === own);
     expect(mine.data.response.toDecide).toEqual([]);
+  });
+});
+
+describe('funds box figures right after a phone money action (2.10.2)', () => {
+  const now = (touched = [{ userId: staff, branchId: 'branch' }]) =>
+    pushMoneyFigures(state, relay, touched, Infinity, deps as unknown as FigureDependencies);
+
+  it("sends the taker's own cash and the branch summary at once, without waiting for the 15-minute pass", async () => {
+    // The full pass ran a minute ago: pushFigures itself would skip now.
+    state = { ...state, figureSnapshots: { hashes: {}, lastAt: '2027-01-04T09:59:00Z', lastSeq: '10', lastDate: '2027-01-04' } } as never;
+    deps.figureState.mockResolvedValue(state.figureSnapshots);
+    await now([{ userId: staff, branchId: 'branch' }, { userId: staff, branchId: 'branch' }]);
+    expect(records().map(record => [record.entity, record.userId ?? null])).toEqual([['my_cash', staff], ['treasury_summary', null]]);
+    expect(records()[0].data.response.boxes.map((b: { id: string }) => b.id)).toEqual(['c-staff']);
+    expect(records()[1].minRole).toBe('ADMIN');
+    // The hashes are saved, so the next full pass does not send the same figures again.
+    const saved = deps.save.mock.calls.at(-1)![0].figureSnapshots;
+    expect(Object.keys(saved.hashes).sort()).toEqual(['my_cash|branch|user-staff', 'treasury_summary|branch']);
+    expect(saved.lastAt).toBe('2027-01-04T09:59:00Z');
+  });
+
+  it('sends nothing when the figures did not change, and nothing on an old relay', async () => {
+    deps.figureState.mockImplementation(async () => state.figureSnapshots);
+    await now();
+    relay.request.mockClear();
+    await now();
+    expect(records()).toEqual([]);
+    state = { ...state, userRecordsSupported: false } as SyncWorkerState;
+    await pushMoneyFigures(state, relay, [{ userId: own, branchId: 'branch' }], Infinity, deps as unknown as FigureDependencies);
+    expect(relay.request).not.toHaveBeenCalled();
   });
 });

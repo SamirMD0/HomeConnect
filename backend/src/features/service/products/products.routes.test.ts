@@ -209,6 +209,15 @@ describe('product routes', () => {
     expect((await request(app).post(`/api/v1/products/${productId}/archive`).set('Authorization', `Bearer ${admin}`).send({ reason: 'Archive duplicate', accountPassword: 'pass' })).status).toBe(200);
     expect((await request(app).delete(`/api/v1/products/${productId}`).set('Authorization', `Bearer ${admin}`)).status).toBe(404);
   });
+  it('archives and restores with no typed reason, and still accepts one from an older client', async () => {
+    service.restore.mockResolvedValue(product);
+    for (const action of ['archive', 'restore']) {
+      expect((await request(app).post(`/api/v1/products/${productId}/${action}`).set('Authorization', `Bearer ${admin}`).send({})).status).toBe(200);
+      expect((await request(app).post(`/api/v1/products/${productId}/${action}`).set('Authorization', `Bearer ${admin}`).send({ reason: 'Older client reason' })).status).toBe(200);
+      expect((await request(app).post(`/api/v1/products/${productId}/${action}`).set('Authorization', `Bearer ${employee}`).send({})).status).toBe(403);
+    }
+    expect(service.archive).toHaveBeenCalledWith(productId, {}, expect.anything(), expect.anything());
+  });
   it('registers duplicate lookup before the product id route', async () => {
     const response = await request(app)
       .get('/api/v1/products/check-duplicate?name=Fan&model=F1')

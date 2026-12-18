@@ -2,9 +2,10 @@ import { StockReadService } from '../../inventory/stock-read.service';
 import { deriveProductStockStatus } from './product-stock';
 import { NextFunction, Request, Response } from 'express';
 import { ProductsService } from './products.service';
+import { ProductBulkService } from './product-bulk.service';
 import { assertProductImageBytes, assertProductImageMimeType } from './product-image';
 import {
-  CreateProductInput, ProductActionInput, ProductAuditQueryInput,
+  BulkProductActionInput, CreateProductInput, ProductActionInput, ProductAuditQueryInput,
   ProductDuplicateQueryInput, ProductListQueryInput, ProductParamsInput, ProductScanQueryInput,
   ProductServiceJobsQueryInput, UpdateProductInput,
   UpdateProductPricingInput, ProductPricingPreviewQueryInput,
@@ -98,6 +99,18 @@ export class ProductsController {
     try { res.json({ success: true, data: await withStock(req, await ProductsService.restore(req.params.productId, req.body, req.user!, contextFrom(req))) }); }
     catch (error) { next(error); }
   }
+  static async bulkArchive(req: Request<unknown, unknown, BulkProductActionInput>, res: Response, next: NextFunction) {
+    try {
+      const ids = await ProductBulkService.resolveIds('ARCHIVE', req.body, req.user!, await bulkStockSelection(req));
+      res.json({ success: true, data: await ProductBulkService.archive(ids, req.user!, contextFrom(req)) });
+    } catch (error) { next(error); }
+  }
+  static async bulkDelete(req: Request<unknown, unknown, BulkProductActionInput>, res: Response, next: NextFunction) {
+    try {
+      const ids = await ProductBulkService.resolveIds('DELETE', req.body, req.user!, await bulkStockSelection(req));
+      res.json({ success: true, data: await ProductBulkService.delete(ids, req.user!, contextFrom(req)) });
+    } catch (error) { next(error); }
+  }
   static async label(req: Request<ProductParamsInput>, res: Response, next: NextFunction) {
     try { res.json({ success: true, data: await withStock(req, await ProductsService.label(req.params.productId, req.query as unknown as ProductLabelQueryInput)) }); }
     catch (error) { next(error); }
@@ -180,4 +193,11 @@ async function withStock<T>(req: Request<any>, value: T): Promise<T> {
   const product = value as T & { id: string; stockQuantity: number; trackStock: boolean; lowStockThreshold: number | null };
   const stock = await StockReadService.get(product.id, req.user!, req.branchScope!);
   return { ...product, stockQuantity: stock.quantity, stockStatus: deriveProductStockStatus({ ...product, stockQuantity: stock.quantity }), stock };
+}
+
+/** The same stock view the list used, so "every matching product" matches what the admin saw. */
+async function bulkStockSelection(req: Request<unknown, unknown, BulkProductActionInput>) {
+  const status = req.body.matching?.stockStatus;
+  if (!status) return {};
+  return StockReadService.catalogSelection(req.user!, req.branchScope!, status, false);
 }

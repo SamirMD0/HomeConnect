@@ -30,6 +30,7 @@ vi.mock('./product-sku', () => ({ generateProductSku: vi.fn().mockResolvedValue(
 vi.mock('./product-internal-barcode', () => ({ generateInternalBarcode: vi.fn().mockResolvedValue('2000000000015') }));
 vi.mock('../../../lib/prisma', () => ({ prisma: {}, transactionModel: {}, activityLogModel: {} }));
 
+import { PRODUCT_AUDIT_REASONS } from '../audit/audit-reasons';
 import { ProductsService, summarizeProductBrands } from './products.service';
 
 const user = { userId: '11111111-1111-4111-8111-111111111111', role: Role.ADMIN, username: 'admin' };
@@ -465,6 +466,14 @@ describe('product edit security policy', () => {
     repository.findById.mockResolvedValue(productOf({ isActive: false }));
     await ProductsService.restore(productId, { reason: 'Back in catalogue' }, user, context);
     expect(verify).toHaveBeenCalledTimes(3);
+  });
+
+  it('archives and restores with no typed reason, auditing a fixed one', async () => {
+    await ProductsService.archive(productId, {}, user, context);
+    expect(writeAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'ARCHIVE', reason: PRODUCT_AUDIT_REASONS.archived }), expect.anything());
+    repository.findById.mockResolvedValue(productOf({ isActive: false }));
+    await ProductsService.restore(productId, {}, user, context);
+    expect(writeAudit).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'RESTORE', reason: PRODUCT_AUDIT_REASONS.restored }), expect.anything());
   });
 
   it('classifies every duplicate reason, excludes the subject, and serializes catalogue fields only', async () => {

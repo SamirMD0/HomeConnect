@@ -45,6 +45,8 @@ const defaults = {
     ).map((row) => row.id),
   }),
   save: saveProgress,
+  /** The saved figure state as it is now (the full pass may have moved on). */
+  figureState: async () => (await prisma.syncWorkerState.findUnique({ where: { id: 1 }, select: { figureSnapshots: true } }))?.figureSnapshots,
   admin: () =>
     prisma.user.findFirst({
       where: { role: 'ADMIN', isActive: true, deletedAt: null },
@@ -265,4 +267,66 @@ export async function pushFigures(
       lastAt: run.startedAt,
     } as unknown as Prisma.InputJsonValue,
   });
+}
+
+/** Phone actions that move money in or out of a funds box. */
+export const MONEY_ACTIONS = new Set(['customer_payment.create', 'cheque.receive', 'sales_order.new_sale', 'sales_order.create',
+  'supplier_payment.create', 'expense.create', 'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject',
+  'sales_return.create', 'sales_return.review', 'sales_return.reverse']);
+
+/**
+ * Right after the PC applies a phone's money action, the funds box figures it
+ * changed are rebuilt and sent at once: the user's own cash (my_cash) and the
+ * owner's branch view (treasury_summary). The regular figure pass runs at most
+ * every 15 minutes, so without this a payment taken on a phone left the phone's
+ * funds box unchanged for a quarter of an hour or more. Only figures whose
+ * content changed are sent; the saved hashes stay in step with the full pass.
+ */
+export async function pushMoneyFigures(
+  state: SyncWorkerState,
+  relay: Pick<WorkerRelay, 'request'>,
+  touched: CashOwner[],
+  deadline: number,
+  deps = defaults
+) {
+  // Funds box figures need a relay that keeps user records apart (M1).
+  if (!state.userRecordsSupported || !touched.length) return;
+  const admin = await deps.admin();
+  if (!admin) return;
+  const date = deps.date();
+  const seen = new Set<string>();
+  const tasks: Task[] = [];
+  for (const owner of touched) {
+    const mine = `my_cash|${owner.branchId}|${owner.userId}`;
+    if (!seen.has(mine)) { seen.add(mine); tasks.push({ entity: 'my_cash', branchId: owner.branchId, userId: owner.userId }); }
+    const branch = `treasury_summary|${owner.branchId}`;
+    if (!seen.has(branch)) { seen.add(branch); tasks.push({ entity: 'treasury_summary', branchId: owner.branchId }); }
+  }
+  const hashes: Record<string, string> = {};
+  const records: Record<string, unknown>[] = [];
+  for (const task of tasks) {
+    if (deps.now().getTime() >= deadline) break;
+    const reader = task.userId ? await deps.user(task.userId) : admin;
+    if (!reader) continue;
+    const key = [task.entity, task.branchId, task.reportId, task.period, task.userId].filter(Boolean).join('|');
+    const response = await loadFigure(task, date, (path) => deps.read(path, task.branchId, reader, deadline));
+    const hash = createHash('sha256')
+      .update(stableJson({ businessDate: date, response, ...(task.userId ? { userRole: reader.role } : {}) }))
+      .digest('hex');
+    const saved = (state.figureSnapshots as unknown as FigureState | undefined)?.hashes?.[key];
+    if (hash === saved) continue;
+    hashes[key] = hash;
+    records.push({
+      entity: task.entity, id: snapshotId(key), branchId: task.branchId,
+      minRole: isAdminOnlyEntity(task.entity) ? 'ADMIN' : null,
+      ...(task.userId ? { userId: task.userId } : {}),
+      op: 'upsert',
+      data: { ...task, ...(task.userId ? { userRole: reader.role } : {}), businessDate: date, updatedAt: deps.now().toISOString(), response },
+    });
+  }
+  if (!records.length) return;
+  await relay.request('/records', { pcSeq: state.lastPushedSeq, records });
+  // Re-read before saving: the full pass may have saved its own progress meanwhile.
+  const latest = ((await deps.figureState()) ?? state.figureSnapshots) as unknown as FigureState | undefined;
+  await deps.save({ figureSnapshots: { ...latest, hashes: { ...(latest?.hashes ?? {}), ...hashes } } as unknown as Prisma.InputJsonValue });
 }

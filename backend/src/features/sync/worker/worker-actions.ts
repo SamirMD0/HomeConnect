@@ -11,6 +11,7 @@ import { isTerminalServiceStatus, requiredDateForTransition } from '../../servic
 import type { ServiceJobStatus } from '@prisma/client';
 import { approvalReasonWords } from '../../sales/returns/return-policy';
 import { notifyAction } from './action-notifications';
+import { MONEY_ACTIONS, type CashOwner } from './worker-figures';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
@@ -728,10 +729,14 @@ export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, d
   // a quick-added customer, then its repair or sale, then that repair's photos.
   const actions = [...claimed].map((action, index) => ({ action, index }))
     .sort((a, b) => followUpDepth(a.action.type) - followUpDepth(b.action.type) || a.index - b.index).map(({ action }) => action);
+  const moved: CashOwner[] = [];
   for (const action of actions) {
     if (Date.now() >= deadline) break;
     await applyAction(action, relay, deadline, deps);
+    // Money moved in a box: the scheduler sends this user's and branch's funds figures at once.
+    if (MONEY_ACTIONS.has(action.type) && (await deps.previous(action.id))?.status === 'applied') moved.push({ userId: action.userId, branchId: action.branchId });
   }
+  return moved;
 }
 
 const STATUS_WORDS: Record<string, string> = {

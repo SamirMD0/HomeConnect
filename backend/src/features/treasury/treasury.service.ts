@@ -11,6 +11,7 @@ import { createBox, seedBranchBoxes, setKeeper, updateBox } from './treasury-adm
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
 import { businessDateToPrisma } from '../financial/domain/business-date';
 import { NotificationsService } from '../notifications/notifications.service';
+import { customerPaidTitle, customerRoute } from '../notifications/payment-words';
 
 export interface TreasuryReceipt extends TreasuryMovement {
   method: PaymentMethod;
@@ -299,18 +300,19 @@ export class TreasuryService {
  */
 export async function notifyPaymentRecorded(tx: TreasuryTx, payment: Payment, voucher: unknown) {
   const boxId = (voucher as { toBoxId?: string | null; walletBoxId?: string | null } | null)?.toBoxId ?? null;
-  const [customer, actor, box] = await Promise.all([
+  const [customer, actor, box, branch] = await Promise.all([
     payment.customerId ? tx.customer.findUnique({ where: { id: payment.customerId }, select: { name: true } }) : null,
     tx.user.findUnique({ where: { id: payment.createdById }, select: { fullName: true } }),
     boxId ? tx.cashBox.findUnique({ where: { id: boxId }, select: { name: true } }) : null,
+    tx.branch.findUnique({ where: { id: payment.branchId }, select: { name: true } }),
   ]);
-  const who = customer?.name ?? 'Walk-in customer';
   await NotificationsService.notify(tx, await NotificationsService.adminIds(tx), {
-    kind: 'PAYMENT_RECORDED', title: `Payment from ${who}`,
+    // Who paid and how much, in the currency paid: "Ahmad Khalil paid $150.00 · Barja".
+    kind: 'PAYMENT_RECORDED', title: customerPaidTitle({ customerName: customer?.name, amount: payment.totalAmount, currency: payment.currency, branchName: branch?.name }),
     body: [box ? `Into ${box.name}` : payment.paymentMethod === 'CHECK' ? 'Cheque' : null, actor ? `by ${actor.fullName}` : null].filter(Boolean).join(' · ') || null,
     amount: payment.totalAmount.toFixed(2), currency: payment.currency, branchId: payment.branchId,
     entityType: 'customer', entityId: payment.customerId ?? payment.id,
-    route: payment.customerId ? `/customers/${payment.customerId}` : '/ledger?view=payments',
+    route: payment.customerId ? customerRoute(payment.customerId) : '/ledger?view=payments',
     dedupeKey: `payment:${payment.id}`,
   }, { except: payment.createdById });
 }

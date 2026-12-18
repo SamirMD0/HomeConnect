@@ -1,3 +1,4 @@
+import { uncountedBoxes, unclosedDays } from './treasury-unclosed';
 import { Prisma, type CashBox } from '@prisma/client';
 import { AuthenticationError, AuthorizationError, NotFoundError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
@@ -132,20 +133,19 @@ export async function shortages(tx: TreasuryTx, userId: string, scope: BranchSco
 
 export async function badges(tx: TreasuryTx, userId: string, scope: BranchScope) {
   const { actor, where, branchIds } = await treasuryReadContext(tx, userId, scope);
-  const boxes = await tx.cashBox.findMany({ where, select: { id: true, name: true, kind: true, branchId: true, isActive: true, closedThrough: true } });
+  const boxes = await tx.cashBox.findMany({ where, select: { id: true, name: true, kind: true, currency: true, branchId: true, isActive: true, closedThrough: true, openedAt: true, balance: true, allowNegative: true,
+    branch: { select: { name: true } }, ownerUser: { select: { fullName: true } } } });
   const receivers = boxes.filter(box => box.kind !== 'CUSTODY').map(box => box.id);
   const pendingHandovers = await tx.treasuryVoucher.count({ where: { branchId: { in: branchIds }, status: 'PENDING', sourceType: { not: 'CHEQUE_DEPOSIT' }, toBoxId: { in: receivers } } });
-  const dates = actor.role === 'ADMIN' ? await tx.treasuryEntry.findMany({ where: { boxId: { in: boxes.filter(box => box.isActive).map(box => box.id) }, businessDate: { lt: businessDateToPrisma(todayInBusinessTimezone()) } },
-    distinct: ['boxId', 'businessDate'], select: { boxId: true, businessDate: true } }) : [];
-  const byId = new Map(boxes.map(box => [box.id, box]));
-  const unclosed = dates.filter(row => !byId.get(row.boxId)?.closedThrough || row.businessDate > byId.get(row.boxId)!.closedThrough!)
-    .map(row => ({ boxId: row.boxId, boxName: byId.get(row.boxId)!.name, branchId: byId.get(row.boxId)!.branchId, businessDate: prismaDateToBusinessDate(row.businessDate) }));
-  if (actor.role !== 'ADMIN') return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length, unclosed };
+  // Unclosed past days are the owner's to close: per box and branch, with what the box should hold.
+  const unclosed = actor.role === 'ADMIN' ? await unclosedDays(tx, boxes) : [];
+  const uncounted = actor.role === 'ADMIN' ? await uncountedBoxes(tx, boxes) : [];
+  if (actor.role !== 'ADMIN') return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length, unclosed, uncounted };
   const today = businessDateToPrisma(todayInBusinessTimezone()), week = new Date(today); week.setUTCDate(week.getUTCDate() + 7);
   const active: Prisma.ChequeWhereInput = { branchId: { in: branchIds }, status: { in: ['ON_HAND', 'DEPOSITED', 'ISSUED'] } };
   const [chequesDueSoon, chequesOverdue] = await Promise.all([
     tx.cheque.count({ where: { ...active, dueDate: { gte: today, lte: week } } }),
     tx.cheque.count({ where: { ...active, dueDate: { lt: today } } }),
   ]);
-  return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length + chequesDueSoon + chequesOverdue, unclosed, chequesDueSoon, chequesOverdue };
+  return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length + chequesDueSoon + chequesOverdue, unclosed, uncounted, chequesDueSoon, chequesOverdue };
 }

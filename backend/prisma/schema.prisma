@@ -169,6 +169,7 @@ enum ServiceAuditAction {
   REGENERATE_SKU
   CHANGE_STOCK
   CHANGE_SPECIFICATIONS
+  DELETE
 }
 
 enum CurrencyDisplayMode {

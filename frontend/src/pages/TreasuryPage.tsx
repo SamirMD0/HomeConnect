@@ -1,8 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Wallet, RefreshCw, Plus } from 'lucide-react';
+import { Wallet, RefreshCw, Plus, ArrowLeft } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { useTreasuryContext, useTreasuryQuery } from '../features/treasury/hooks';
+import { Modal } from '../components/ui/Modal';
+import {
+  useTreasuryContext,
+  useTreasuryMutation,
+  useTreasuryQuery,
+} from '../features/treasury/hooks';
+import {
+  BranchPicker,
+  branchesOf,
+  FundsTiles,
+  groupLabels,
+  groupOf,
+  UnclosedDaysPanel,
+  type FundsGroup,
+} from '../features/treasury/FundsOverview';
+import { normalizeFinancialError } from '../features/customer-financial/utils/financial-form-errors';
 import {
   BoxCards,
   CloseHistory,
@@ -46,6 +61,17 @@ export function TreasuryPage() {
   const today = todayAsBusinessDate();
   const tab = params.get('tab') ?? (context.admin ? 'boxes' : 'my-cash');
   const boxId = params.get('boxId');
+  const group = (['cash', 'wallet', 'bank'] as const).find(
+    (value) => value === params.get('group')
+  );
+  const [closeAll, setCloseAll] = useState<{
+    boxId: string;
+    boxName: string;
+    through: string;
+    count: number;
+  }>();
+  const [closeAllError, setCloseAllError] = useState('');
+  const closeDays = useTreasuryMutation();
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
   const [page, setPage] = useState(1);
@@ -59,11 +85,7 @@ export function TreasuryPage() {
     tab === 'my-cash' || tab === 'handovers'
   );
   const badges = useTreasuryQuery<Badges>('badges');
-  const balances = useTreasuryQuery<Balances>(
-    'reports/balances',
-    undefined,
-    tab === 'boxes' || tab === 'reports'
-  );
+  const balances = useTreasuryQuery<Balances>('reports/balances', undefined, tab === 'reports');
   const closes = useTreasuryQuery<DailyClose[]>('reports/closes', { from, to }, tab === 'closes');
   const shortages = useTreasuryQuery<Shortage[]>(
     'shortages',
@@ -75,6 +97,9 @@ export function TreasuryPage() {
     { from, to, page, pageSize: 25 },
     !!boxId
   );
+  const branches = branchesOf(boxes.data ?? []);
+  const branchId = branches.find((b) => b.id === params.get('branch'))?.id ?? branches[0]?.id ?? '';
+  const branchBoxes = (boxes.data ?? []).filter((b) => b.branchId === branchId);
   const scopeKey = context.key.join(':');
   useEffect(() => {
     setTarget(undefined);
@@ -185,30 +210,6 @@ export function TreasuryPage() {
           اختر فرعاً لتسجيل حركة مالية.
         </p>
       )}
-      {context.admin && !badges.isError && !!badges.data?.unclosedDays && (
-        <details className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          <summary className="cursor-pointer font-semibold">
-            {badges.data.unclosedDays} unclosed past days / أيام سابقة غير مقفلة
-          </summary>
-          <ul className="mt-3 space-y-2">
-            {badges.data.unclosed.map((row) => (
-              <li key={`${row.boxId}-${row.businessDate}`}>
-                <button
-                  className="text-start underline"
-                  onClick={() => {
-                    const box = boxes.data?.find((b) => b.id === row.boxId);
-                    if (box && context.canWrite)
-                      setTarget({ action: 'close', box, businessDate: row.businessDate });
-                    else setParams({ boxId: row.boxId });
-                  }}
-                >
-                  <bdi dir="auto">{row.boxName}</bdi> · <bdi>{treasuryDate(row.businessDate)}</bdi>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
       <nav
         aria-label="Funds box views / أقسام الصندوق"
         className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
@@ -268,8 +269,19 @@ export function TreasuryPage() {
         <Panel
           title={statement.data?.box.name ?? 'Box statement / كشف الصندوق'}
           action={
-            <Button variant="secondary" onClick={() => navigate(tab)}>
-              Back to boxes / رجوع
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const back: Record<string, string> = { tab };
+                const branchParam = params.get('branch');
+                const groupParam = params.get('group');
+                if (branchParam) back.branch = branchParam;
+                if (groupParam) back.group = groupParam;
+                setParams(back);
+                setPage(1);
+              }}
+            >
+              Back / رجوع
             </Button>
           }
         >
@@ -382,7 +394,7 @@ export function TreasuryPage() {
         </Panel>
       ) : (
         <>
-          {(tab === 'boxes' || tab === 'reports') && (
+          {tab === 'reports' && (
             <Panel title="Balances by currency / الأرصدة حسب العملة">
               {balances.isPending ? (
                 <State kind="loading" />
@@ -425,13 +437,94 @@ export function TreasuryPage() {
               )}
             </Panel>
           )}
-          {(tab === 'boxes' || tab === 'my-cash') && (
+          {tab === 'boxes' && context.admin && !badges.isError && badges.data && (
+            <UnclosedDaysPanel
+              key={scopeKey}
+              rows={badges.data.unclosed ?? []}
+              uncounted={badges.data.uncounted}
+              canWrite={context.canWrite}
+              onClose={(row) => {
+                const box = boxes.data?.find((b) => b.id === row.boxId);
+                if (box) setTarget({ action: 'close', box, businessDate: row.businessDate });
+              }}
+              onCount={(id) => {
+                const box = boxes.data?.find((b) => b.id === id);
+                if (box) setTarget({ action: 'open', box });
+              }}
+              onCloseAll={(id, through, count) => {
+                setCloseAllError('');
+                setCloseAll({
+                  boxId: id,
+                  through,
+                  count,
+                  boxName: boxes.data?.find((b) => b.id === id)?.name ?? '',
+                });
+              }}
+            />
+          )}
+          {tab === 'boxes' && !group && (
+            <section aria-label="Funds by branch / الأموال حسب الفرع" className="space-y-4">
+              <BranchPicker
+                branches={branches}
+                value={branchId}
+                onChange={(id) => setParams({ tab, branch: id })}
+              />
+              {branches.length === 1 && (
+                <p className="text-sm font-semibold text-slate-700">
+                  <bdi dir="auto">{branches[0].name}</bdi>
+                </p>
+              )}
+              {branches.length ? (
+                <FundsTiles
+                  boxes={branchBoxes}
+                  onOpen={(next: FundsGroup) => setParams({ tab, branch: branchId, group: next })}
+                />
+              ) : (
+                <State kind="empty" />
+              )}
+            </section>
+          )}
+          {tab === 'boxes' && group && (
+            <section aria-labelledby="funds-group-title" className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  variant="secondary"
+                  icon={<ArrowLeft />}
+                  onClick={() => setParams({ tab, branch: branchId })}
+                >
+                  All funds / كل الأموال
+                </Button>
+                <h2 id="funds-group-title" className="text-lg font-semibold text-slate-900">
+                  <bdi dir="auto">{branches.find((b) => b.id === branchId)?.name}</bdi> ·{' '}
+                  {groupLabels[group].title}
+                </h2>
+              </div>
+              <p className="text-sm text-slate-600">{groupLabels[group].help}</p>
+              <BoxCards
+                boxes={branchBoxes.filter((b) => groupOf(b) === group)}
+                admin={context.admin}
+                userId={context.user?.id}
+                canWrite={context.canWrite}
+                onAction={boxAction}
+                onStatement={(box) => {
+                  setParams({ tab, branch: branchId, group, boxId: box.id });
+                  setPage(1);
+                }}
+              />
+              {group === 'cash' && (
+                <p className="text-xs text-slate-500">
+                  Deposits from the customer import are old money, already in your counted cash, so
+                  they do not add to any box. / ودائع استيراد الزبائن أموال قديمة موجودة أصلاً في
+                  النقد المعدود، فلا تُضاف إلى أي صندوق.
+                </p>
+              )}
+            </section>
+          )}
+          {tab === 'my-cash' && (
             <>
               <BoxCards
                 boxes={(boxes.data ?? []).filter(
-                  (b) =>
-                    tab !== 'my-cash' ||
-                    (b.kind === 'CUSTODY' && b.ownerUserId === context.user?.id)
+                  (b) => b.kind === 'CUSTODY' && b.ownerUserId === context.user?.id
                 )}
                 admin={context.admin}
                 userId={context.user?.id}
@@ -528,6 +621,57 @@ export function TreasuryPage() {
           target={target}
           onClose={() => setTarget(undefined)}
         />
+      )}
+      {closeAll && context.admin && context.canWrite && (
+        <Modal
+          isOpen
+          onClose={() => {
+            if (!closeDays.isPending) setCloseAll(undefined);
+          }}
+          title={`Close ${closeAll.count === 1 ? '1 day' : `${closeAll.count} days`}? / إقفال الأيام؟`}
+          description={closeAll.boxName}
+        >
+          <div className="space-y-4 text-sm">
+            <p>
+              Every unclosed day of this box up to <bdi>{treasuryDate(closeAll.through)}</bdi> is
+              closed with the cash counted as the app expected. Use this only if the money matched
+              on each of those days. / تُقفل كل الأيام على أن النقد طابق المتوقع.
+            </p>
+            {closeAllError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800"
+              >
+                {closeAllError}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="secondary"
+                disabled={closeDays.isPending}
+                onClick={() => setCloseAll(undefined)}
+              >
+                Cancel / إلغاء
+              </Button>
+              <Button
+                isLoading={closeDays.isPending}
+                onClick={async () => {
+                  try {
+                    await closeDays.mutateAsync({
+                      path: `boxes/${closeAll.boxId}/close-days`,
+                      body: { through: closeAll.through },
+                    });
+                    setCloseAll(undefined);
+                  } catch (e) {
+                    setCloseAllError(normalizeFinancialError(e).message);
+                  }
+                }}
+              >
+                Close {closeAll.count === 1 ? '1 day' : `${closeAll.count} days`} / إقفال
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
       {settings && context.admin && context.canWrite && (
         <BoxSettingsDialog

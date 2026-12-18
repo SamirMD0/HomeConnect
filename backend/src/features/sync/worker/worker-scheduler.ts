@@ -8,7 +8,7 @@ import { businessClock, isOpening, pushRecords, refreshCustomerDates } from './w
 import { applyClaimedActions } from './worker-actions';
 import { snapshotCursor, sourcePage, systemScope } from './worker-source';
 import { readChanges } from '../sync-feed.service';
-import { pushFigures } from './worker-figures';
+import { pushFigures, pushMoneyFigures } from './worker-figures';
 import { expireVouchers } from './voucher-expiry';
 import { expireServiceJobs } from './service-job-expiry';
 import { expireStockTransfers } from './stock-transfer-expiry';
@@ -45,7 +45,7 @@ const defaults = {
   save: (data: Prisma.SyncWorkerStateUpdateInput, state?: SyncWorkerState) => prisma.syncWorkerState.updateMany({
     where: { id: 1, ...(state ? { enabled: true, relayUrl: state.relayUrl, workerSecretEncrypted: state.workerSecretEncrypted } : {}) }, data,
   }),
-  push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, expire: expireRecords, apply: applyClaimedActions,
+  push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, moneyFigures: pushMoneyFigures, expire: expireRecords, apply: applyClaimedActions,
   relay: (state: SyncWorkerState, deadline: number) => new WorkerRelay(state.relayUrl!, decryptWorkerSecret(state.workerSecretEncrypted!), deadline),
 };
 export type SchedulerDependencies = typeof defaults;
@@ -110,12 +110,13 @@ export class SyncWorkerScheduler {
           return this.deps.state();
         };
         const relay = this.deps.relay(state, deadline);
-        await this.deps.apply(relay, deadline - 15000);
+        const moved = await this.deps.apply(relay, deadline - 15000);
         // The applied payment changed balances: send them while the phone waits.
         if (state.snapshotDone && Date.now() < deadline - 15000) {
           const sources = { cursor: snapshotCursor, page: sourcePage, scope: systemScope, save, feed: readChanges };
           await this.deps.push(state, relay, deadline - 10000, sources);
         }
+        if (state.snapshotDone && moved?.length && Date.now() < deadline - 5000) await this.deps.moneyFigures(state, relay, moved, deadline - 5000);
       });
     } catch {
       // The regular cycle retries and reports errors; a quick pass stays silent.
@@ -155,7 +156,9 @@ export class SyncWorkerScheduler {
         if (caughtUp && state.snapshotDone) await this.deps.refresh(state, relay, deadline - 15000, sources);
         if (caughtUp && state.snapshotDone && Date.now()<deadline-15000) await this.deps.figures(state,relay,deadline-15000);
         if (caughtUp && state.snapshotDone && Date.now()<deadline-15000) await this.deps.expire(state,relay,deadline-15000);
-        if (Date.now() < deadline) await this.deps.apply(relay, deadline);
+        const moved = Date.now() < deadline ? await this.deps.apply(relay, deadline) : [];
+        // The funds box figures a phone payment changed go out now, not at the next 15-minute pass.
+        if (caughtUp && state.snapshotDone && moved?.length && Date.now() < deadline - 5000) await this.deps.moneyFigures(state, relay, moved, deadline - 5000);
         await save({ ...(caughtUp ? { lastSuccessAt: new Date() } : {}), lastError: null });
         this.failures = 0;
       });

@@ -126,11 +126,18 @@ export function mergeActivity(feeds: { items?: ActivityRow[] }[], filter: Activi
  * routes open nothing rather than a wrong screen.
  */
 export function phoneHref(route: string | null, kind?: string, entityType?: string | null, entityId?: string | null): string | null {
-  if (entityType === 'phone_action') return '/(tabs)/suppliers/pending-bills';
+  // A phone action opens the phone's own sent list, unless the PC named a record
+  // (a customer payment names its customer, so it opens that customer).
+  if (entityType === 'phone_action') return routeHref(route) ?? '/(tabs)/suppliers/pending-bills';
   if (kind === 'HANDOVER_WAITING') return '/(tabs)/home/handovers-waiting';
   if (kind === 'HANDOVER_CONFIRMED' || kind === 'HANDOVER_REJECTED') return '/(tabs)/home/my-cash';
   if ((kind === 'RETURN_APPROVED' || kind === 'RETURN_REJECTED') && entityId) return `/(tabs)/home/return/${entityId}?kind=request`;
   if (entityType === 'stock_exception' && entityId) return `/(tabs)/stock/exception/${entityId}`;
+  return routeHref(route);
+}
+
+/** The phone screen for a desktop route; null for routes the phone has no screen for. */
+function routeHref(route: string | null): string | null {
   if (!route) return null;
   const path = route.split('?')[0]!;
   if (path === '/inventory/stock-exceptions') {

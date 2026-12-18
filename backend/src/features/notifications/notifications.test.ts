@@ -1,11 +1,13 @@
 import express from 'express';
 import request from 'supertest';
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
   userNotification: { createMany: vi.fn(), findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
   user: { findMany: vi.fn() },
   cashBoxKeeper: { findMany: vi.fn() },
+  payment: { findFirst: vi.fn() },
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 import { NotificationsService, notificationCutoff } from './notifications.service';
@@ -91,6 +93,10 @@ describe('notifications', () => {
       ['ACTION_FAILED', 'Customer payment: failed on the PC', expect.stringContaining('could not apply')],
     ]);
     expect(rows[0]).toMatchObject({ userId: 'staff', entityType: 'phone_action', entityId: 'act-1', dedupeKey: 'action:act-1:applied' });
+    db.userNotification.createMany.mockClear();
+    db.payment.findFirst.mockResolvedValueOnce({ totalAmount: new Prisma.Decimal(150), currency: 'USD', customerId: 'c1', customer: { name: 'Ahmad Khalil' }, branch: { name: 'Barja' } });
+    await notifyAction(db as never, action, 'applied', {});
+    expect(db.userNotification.createMany.mock.calls[0]![0].data[0]).toMatchObject({ title: 'Ahmad Khalil paid $150.00 · Barja', body: 'Received on the PC', route: '/customers/c1' });
     expect(notifiesAction('report.request')).toBe(false);
     expect(notifiesAction('expense.photo')).toBe(false);
     db.userNotification.createMany.mockClear();
