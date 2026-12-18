@@ -108,8 +108,9 @@ describeDb('signed-in admins are not asked for a password', () => {
       expect(await status('post', `/products/${productId}/restore`, { reason: REASON })).toBe(200);
       expect(await status('post', '/pricing-presets', presetBody(`Preset ${randomUUID()}`))).toBe(201);
     }
-    // Reasons stay.
-    expect((await call(fx.admin, 'post', `/products/${productId}/archive`, {})).status).toBe(400);
+    // 2.10.2: archive and restore need no typed reason either; the audit gets a fixed one.
+    expect((await call(fx.admin, 'post', `/products/${productId}/archive`, {})).status).toBe(200);
+    expect((await call(fx.admin, 'post', `/products/${productId}/restore`, {})).status).toBe(200);
     const log = JSON.stringify(await db.serviceAudit.findMany({ where: { changedById: fx.admin.userId } }));
     expect(log).not.toContain('not-the-password');
   }, 30_000);
