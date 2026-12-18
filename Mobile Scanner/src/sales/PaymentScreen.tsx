@@ -82,7 +82,7 @@ export function PaymentScreen() {
             submissionKey: payload.idempotencyKey,
             branchId: draft.scope.branchId,
             payload: customerPaymentAction(original, payload),
-            summary: `Payment ${payload.amount} · ${original.customerName || 'Customer'}`,
+            summary: `Receipt ${payload.amount} · ${original.customerName || 'Customer'}`,
           });
           return { kind: 'queued', actionId: action.id };
         }
@@ -92,7 +92,7 @@ export function PaymentScreen() {
       },
     });
   const discard = () =>
-    Alert.alert('Discard saved form?', 'This removes the unsaved payment from this phone.', [
+    Alert.alert('Discard saved form?', 'This removes the unsaved receipt from this phone.', [
       { text: 'Keep form', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: () => void draft.discard().catch((failure: Error) => draft.setError(failure.message)) },
     ]);
@@ -117,7 +117,7 @@ export function PaymentScreen() {
   if (saved?.kind === 'queued' || saved?.kind === 'payment')
     return (
       <>
-        <Stack.Screen options={{ title: 'Payment saved' }} />
+        <Stack.Screen options={{ title: 'Receipt saved' }} />
         <View className="flex-1 bg-background">
           <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
             {saved.kind === 'queued' ? (
@@ -126,7 +126,7 @@ export function PaymentScreen() {
               <>
                 <View className="flex-row items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4">
                   <CircleCheck size={22} color={colors['emerald-700']} />
-                  <Text className="flex-1 font-sans-semibold text-sm text-emerald-700">The PC recorded this payment</Text>
+                  <Text className="flex-1 font-sans-semibold text-sm text-emerald-700">The PC recorded this receipt</Text>
                 </View>
                 <MoneyHero
                   label="New balance"
@@ -155,7 +155,7 @@ export function PaymentScreen() {
     <>
       <Stack.Screen
         options={{
-          title: 'Take payment',
+          title: 'New receipt',
           headerRight: () => (form && !locked ? <HeaderIcon label="Discard form" icon={Trash2} onPress={discard} /> : null),
         }}
       />
@@ -228,7 +228,7 @@ export function PaymentScreen() {
                     <Text className="font-sans-bold text-3xl text-muted-foreground">$</Text>
                     <TextInput
                       testID="payment-amount"
-                      accessibilityLabel="Payment amount in USD"
+                      accessibilityLabel="Receipt amount in USD"
                       value={form.amount}
                       onChangeText={(value) => change('amount', value)}
                       editable={!locked}
@@ -283,7 +283,7 @@ export function PaymentScreen() {
         {form ? (
           <DockedBar>
             {locked ? (
-              <PrimaryButton label="Retry original payment" icon={RotateCcw} loading={draft.mutation.isPending} onPress={submit} />
+              <PrimaryButton label="Retry original receipt" icon={RotateCcw} loading={draft.mutation.isPending} onPress={submit} />
             ) : (
               <PrimaryButton testID="payment-review" label="Review" icon={ClipboardCheck} disabled={!form.targetId} onPress={review} />
             )}
@@ -294,7 +294,7 @@ export function PaymentScreen() {
         <BottomSheet
           visible={reviewing}
           onClose={() => setReviewing(false)}
-          title="Check the payment"
+          title="Check the receipt"
           footer={
             <>
               <PrimaryButton label="Edit" variant="outline" onPress={() => setReviewing(false)} />

@@ -169,7 +169,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
             <View className="min-w-32 flex-1"><PrimaryButton label="Photos" icon={Camera} variant="outline" size="compact" onPress={() => open('photos')} /></View>
             {canPay ? (
               <View className="min-w-32 flex-1">
-                <PrimaryButton testID="repair-pay" label="Take payment" icon={HandCoins} variant="outline" size="compact"
+                <PrimaryButton testID="repair-pay" label="New receipt" icon={HandCoins} variant="outline" size="compact"
                   onPress={() => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id: job.customer.id } })} />
               </View>
             ) : null}
@@ -202,7 +202,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
           {sheet === 'handBack' ? (
             <>
               <Text className="text-sm text-foreground">
-                {canPay ? 'The device goes back to the customer. Take any payment with Take payment.' : 'The device goes back to the customer.'}
+                {canPay ? 'The device goes back to the customer. Take any money with New receipt.' : 'The device goes back to the customer.'}
               </Text>
               <Text className="text-sm text-muted-foreground">{photos.length ? `${photos.length} handed-back photo${photos.length === 1 ? '' : 's'} ready` : 'No handed-back photo'}</Text>
               {photos.length < MAX_NEW_PHOTOS ? <PrimaryButton size="compact" testID="repair-hand-back-photo" label="Take photo" icon={Camera} variant="outline" onPress={() => void takePhoto()} /> : null}

@@ -162,7 +162,7 @@ export function HomeScreen() {
       ? [{ key: 'order', label: 'New order', icon: ShoppingCart, onPress: () => router.push('/(tabs)/sell/new-order') }]
       : []),
     ...(available('customerPayment') && session.can('payments.create')
-      ? [{ key: 'payment', label: 'Payment', icon: Wallet, onPress: () => router.push('/(tabs)/sell/payment') }]
+      ? [{ key: 'payment', label: 'Receipt', icon: Wallet, onPress: () => router.push('/(tabs)/sell/payment') }]
       : []),
     { key: 'orders', label: 'Orders', icon: Receipt, onPress: () => router.push('/(tabs)/sell/orders') },
     // Repairs sit with the other everyday features (they work on cloud-paired phones).
