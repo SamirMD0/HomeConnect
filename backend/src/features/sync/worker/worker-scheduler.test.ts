@@ -3,7 +3,7 @@ import type { SyncWorkerState } from '@prisma/client';
 import { SyncWorkerScheduler, syncInterval, type SchedulerDependencies } from './worker-scheduler';
 import { RelayFailure } from './relay-client';
 
-const deps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn() };
+const deps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), moneyFigures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn() };
 let scheduler: SyncWorkerScheduler;
 const state = { enabled: true, relayUrl: 'https://relay.example', workerSecretEncrypted: 'private-ciphertext',
   openingStart: new Date('1970-01-01T07:00:00Z'), openingEnd: new Date('1970-01-01T22:00:00Z'), snapshotDone: true } as SyncWorkerState;
@@ -56,6 +56,21 @@ describe('worker scheduling and isolation', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(deps.apply).toHaveBeenCalledOnce();
     expect(deps.withLock).toHaveBeenCalledOnce();
+  });
+  it('sends the funds figures of a phone money action right after applying it, in the cycle and the quick pass (2.10.2)', async () => {
+    const moved = [{ userId: 'staff', branchId: 'branch' }];
+    deps.apply.mockResolvedValue(moved);
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.moneyFigures).toHaveBeenCalledOnce();
+    expect(deps.moneyFigures.mock.calls[0][2]).toEqual(moved);
+    expect(deps.apply.mock.invocationCallOrder[0]).toBeLessThan(deps.moneyFigures.mock.invocationCallOrder[0]);
+    await scheduler.quickCycle();
+    expect(deps.moneyFigures).toHaveBeenCalledTimes(2);
+    // Nothing moved: no extra figure work.
+    deps.apply.mockResolvedValue([]);
+    await scheduler.quickCycle();
+    expect(deps.moneyFigures).toHaveBeenCalledTimes(2);
   });
   it('does not call the relay when another process owns the advisory lock', async () => {
     deps.withLock.mockResolvedValue(undefined);

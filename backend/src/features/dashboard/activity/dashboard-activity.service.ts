@@ -1,6 +1,7 @@
 import { type BranchScope } from '../../branches/branch-scope';
 import { moneyToApiString } from '../../financial';
 import { DashboardActivityRepository, type DashboardActivityRecords } from './dashboard-activity.repository';
+import { customerOwesTitle, customerPaidTitle, customerRoute } from '../../notifications/payment-words';
 import type { ActivityKind, DashboardActivityData, DashboardActivityItem } from './dashboard-activity.types';
 
 interface LegacyActivityRow {
@@ -12,6 +13,7 @@ interface LegacyActivityRow {
   action: string;
   createdAt: Date;
   user?: { fullName: string } | null;
+  details?: unknown;
 }
 
 export class DashboardActivityService {
@@ -21,10 +23,10 @@ export class DashboardActivityService {
 
   static aggregate(records: DashboardActivityRecords, limit = 15): DashboardActivityData {
     const items: DashboardActivityItem[] = [
-      ...(records.legacy as LegacyActivityRow[]).map((row) => ({ id: `legacy:${row.id}`, branchId: row.branchId ?? null, branchName: row.branch?.name ?? null, module: moduleForEntity(row.entityType), kind: 'other' as const, action: row.action, entityId: row.entityId, title: legacyTitle(row.action, row.entityType), occurredAt: row.createdAt.toISOString(), actor: row.user?.fullName ?? 'System', route: routeFor(moduleForEntity(row.entityType), row.entityId) })),
-      ...records.payments.map((row) => ({ id: `payment:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'payments' as const, kind: 'customer_payment' as const, action: 'PAYMENT_RECORDED', entityId: row.id, title: `Payment recorded for ${row.customer?.name ?? 'Walk-in / زبون عابر'}`, amount: moneyToApiString(row.totalAmount, row.currency), currency: row.currency, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: row.customerId ? `/customers/${row.customerId}` : '/ledger?view=payments' })),
-      ...records.debts.map((row) => ({ id: `debt:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'debts' as const, kind: 'customer_debt' as const, action: 'DEBT_CREATED', entityId: row.id, title: `Debt created for ${row.customer.name}`, amount: moneyToApiString(row.originalAmount), currency: row.currency, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/customers/${row.customerId}` })),
-      ...records.plans.map((row) => ({ id: `plan:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'debts' as const, kind: 'customer_debt' as const, action: 'PLAN_CREATED', entityId: row.id, title: `Installment plan created for ${row.customer.name}`, amount: moneyToApiString(row.totalAmount), occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/customers/${row.customerId}` })),
+      ...(records.legacy as LegacyActivityRow[]).map((row) => ({ id: `legacy:${row.id}`, branchId: row.branchId ?? null, branchName: row.branch?.name ?? null, module: moduleForEntity(row.entityType), kind: 'other' as const, action: row.action, entityId: row.entityId, title: legacyTitle(row.action, row.entityType), occurredAt: row.createdAt.toISOString(), actor: row.user?.fullName ?? 'System', route: legacyRoute(row) })),
+      ...records.payments.map((row) => ({ id: `payment:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'payments' as const, kind: 'customer_payment' as const, action: 'PAYMENT_RECORDED', entityId: row.id, title: customerPaidTitle({ customerName: row.customer?.name, amount: row.totalAmount, currency: row.currency, branchName: row.branch?.name }), amount: moneyToApiString(row.totalAmount, row.currency), currency: row.currency, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: row.customerId ? customerRoute(row.customerId) : '/ledger?view=payments' })),
+      ...records.debts.map((row) => ({ id: `debt:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'debts' as const, kind: 'customer_debt' as const, action: 'DEBT_CREATED', entityId: row.id, title: customerOwesTitle({ customerName: row.customer.name, amount: row.originalAmount, currency: row.currency, branchName: row.branch?.name }), amount: moneyToApiString(row.originalAmount), currency: row.currency, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: customerRoute(row.customerId) })),
+      ...records.plans.map((row) => ({ id: `plan:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'debts' as const, kind: 'customer_debt' as const, action: 'PLAN_CREATED', entityId: row.id, title: customerOwesTitle({ customerName: row.customer.name, amount: row.totalAmount, currency: row.currency, branchName: row.branch?.name, plan: true }), amount: moneyToApiString(row.totalAmount), currency: row.currency, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: customerRoute(row.customerId) })),
       ...records.supplierTransactions.map((row) => ({ id: `supplier:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'suppliers' as const, kind: row.type === 'SUPPLIER_PAYMENT' ? 'supplier_payment' as const : 'supplier_debt' as const, action: 'SUPPLIER_TRANSACTION_ADDED', entityId: row.id, title: supplierTitle(row.type, row.supplier.name), amount: moneyToApiString(row.amount), currency: row.currency, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/suppliers/${row.supplierId}` })),
       ...records.serviceJobs.map((row) => ({ id: `service:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'service' as const, kind: 'service' as const, action: 'SERVICE_JOB_CREATED', entityId: row.id, title: `Service job ${row.jobNumber} created for ${row.customer.name}`, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/service/${row.id}` })),
       ...records.serviceAudits.map((row) => ({ id: `service-audit:${row.id}`, branchId: row.serviceJob?.branchId ?? null, branchName: row.serviceJob?.branch?.name ?? null, module: 'service' as const, kind: 'service' as const, action: row.action, entityId: row.serviceJobId!, title: `Service job ${row.serviceJob?.jobNumber ?? ''} updated`, occurredAt: row.changedAt.toISOString(), actor: row.changedByName, route: `/service/${row.serviceJobId}` })),
@@ -48,6 +50,14 @@ function moduleForEntity(entityType: string): DashboardActivityItem['module'] {
 
 function legacyTitle(action: string, entityType: string): string {
   return `${entityType.replaceAll('_', ' ')} ${action.replaceAll('_', ' ').toLowerCase()}`;
+}
+
+/** A payment or debt log row that names its customer opens that customer's profile. */
+function legacyRoute(row: LegacyActivityRow): string {
+  const module = moduleForEntity(row.entityType);
+  const customerId = (row.details as { customerId?: unknown } | null | undefined)?.customerId;
+  if ((module === 'payments' || module === 'debts' || module === 'customers') && typeof customerId === 'string' && customerId) return customerRoute(customerId);
+  return routeFor(module, row.entityId);
 }
 
 function routeFor(module: DashboardActivityItem['module'], id: string): string {

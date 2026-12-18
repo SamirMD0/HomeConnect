@@ -9,6 +9,7 @@ import { runFinancialTransaction } from '../financial/infrastructure/transaction
 import { treasuryActor, treasuryAdmin, treasuryWriteBranch, type TreasuryTx } from './treasury-policy';
 import { badges, boxStatement, dailyCloses, destinations, handovers, listBoxes, shortages, treasuryReadContext, visibleBox, voucherDetail } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
+import { closeDaysMatched } from './treasury-close';
 import { treasuryBalances, treasuryHistory, treasuryMovements, treasuryReconciliation } from './treasury-reports';
 import { expenseReadWhere, listExpenseCategories, listExpenses, recordExpense, reverseExpense, saveExpenseCategory } from './expenses';
 import { getExpensePhoto, storeExpensePhoto } from './expense-photo';
@@ -199,6 +200,8 @@ treasuryRoutes.post('/boxes/:boxId/keepers', endpoint((req, tx, c) => TreasurySe
 treasuryRoutes.delete('/boxes/:boxId/keepers/:userId', endpoint((req, tx, c) => TreasuryService.setKeeper(tx, { branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId'), keeperUserId: id(req, 'userId'), remove: true }), true));
 treasuryRoutes.post('/boxes/:boxId/open', endpoint((req, tx, c) => TreasuryService.openBox(tx, { ...countSchema.parse(req.body), branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true));
 treasuryRoutes.post('/boxes/:boxId/adjustments', endpoint((req, tx, c) => TreasuryService.adjustBox(tx, { ...adjustmentSchema.parse(req.body), branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true, 201));
+treasuryRoutes.post('/boxes/:boxId/close-days', endpoint((req, tx, c) => closeDaysMatched(tx, { ...z.object({ through: date }).strict().parse(req.body),
+  branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true, 201));
 treasuryRoutes.post('/boxes/:boxId/close', endpoint((req, tx, c) => TreasuryService.closeDay(tx, { ...countSchema.parse(req.body), branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true, 201));
 treasuryRoutes.post('/handovers', endpoint(async (req, tx, c) => {
   const input = transferSchema.parse(req.body);

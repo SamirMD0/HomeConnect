@@ -29,8 +29,32 @@ describe('DashboardActivityService', () => {
     expect(items.map((item) => [item.kind, item.title, item.currency, item.route])).toEqual([
       ['supplier_debt', 'Debt to Sony', 'USD', '/suppliers/x'],
       ['supplier_payment', 'Payment to Sony', 'USD', '/suppliers/x'],
-      ['customer_debt', 'Debt created for Ali', 'LBP', '/customers/c'],
-      ['customer_payment', 'Payment recorded for Ali', 'USD', '/customers/c'],
+      ['customer_debt', 'Ali owes 90,000 LBP (new debt)', 'LBP', '/customers/c'],
+      ['customer_payment', 'Ali paid $25.00', 'USD', '/customers/c'],
+    ]);
+  });
+
+  it('names who paid, how much and the branch, and opens the customer from payment and debt rows (2.10.2)', () => {
+    const at = (minute: number) => new Date(`2026-12-18T10:${String(minute).padStart(2, '0')}:00Z`);
+    const actor = { fullName: 'Rana' };
+    const decimal = (value: string) => ({ toFixed: () => value, toString: () => value });
+    const records = {
+      plans: [], serviceAudits: [], products: [], presets: [], serviceJobs: [], supplierTransactions: [], debts: [],
+      payments: [
+        { id: 'p1', branchId: 'b', branch: { name: 'Barja' }, customerId: 'c', customer: { name: 'Ahmad Khalil' }, totalAmount: decimal('150.00'), currency: 'USD', createdAt: at(3), createdBy: actor },
+        { id: 'p2', branchId: 'b', branch: { name: 'Barja' }, customerId: null, customer: null, totalAmount: decimal('4500000.00'), currency: 'LBP', createdAt: at(2), createdBy: actor },
+      ],
+      legacy: [
+        { id: 'l1', branchId: 'b', entityType: 'Payment', entityId: 'pay', action: 'VOIDED', createdAt: at(1), user: actor, details: { customerId: 'c' } },
+        { id: 'l2', branchId: 'b', entityType: 'Payment', entityId: 'pay2', action: 'VOIDED', createdAt: at(0), user: actor, details: null },
+      ],
+    };
+    const items = DashboardActivityService.aggregate(records as never, 10).items;
+    expect(items.map((item) => [item.title, item.route])).toEqual([
+      ['Ahmad Khalil paid $150.00 · Barja', '/customers/c'],
+      ['Walk-in customer paid 4,500,000 LBP · Barja', '/ledger?view=payments'],
+      ['Payment voided', '/customers/c'],
+      ['Payment voided', '/ledger'],
     ]);
   });
 });

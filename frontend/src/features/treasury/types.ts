@@ -119,7 +119,25 @@ export interface Badges {
   total: number;
   pendingHandovers: number;
   unclosedDays: number;
-  unclosed: Array<{ boxId: string; boxName: string; businessDate: string }>;
+  unclosed: UnclosedDay[];
+}
+/** A past day money moved in a box and nobody closed it yet (admins only). */
+export interface UnclosedDay {
+  boxId: string;
+  boxName: string;
+  businessDate: string;
+  boxKind?: Destination['kind'];
+  currency?: Currency;
+  branchId?: string;
+  branchName?: string;
+  ownerName?: string | null;
+  openingBalance?: string;
+  moneyIn?: string;
+  moneyOut?: string;
+  expectedBalance?: string;
+  movements?: number;
+  /** The oldest unclosed day of its box: the one to close next. */
+  closableNow?: boolean;
 }
 export interface Balances {
   boxes: CashBox[];

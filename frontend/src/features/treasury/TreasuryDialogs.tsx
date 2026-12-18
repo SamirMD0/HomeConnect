@@ -80,7 +80,19 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
     target.action === 'adjust' ||
     target.action === 'reject' ||
     target.action === 'write-off' ||
-    (count && difference !== null && !/^0\.00$/.test(difference));
+    // Closing a day never asks for a reason (the PC records a fixed one for a difference).
+    (target.action === 'open' && difference !== null && !/^0\.00$/.test(difference));
+  const closing = target.action === 'close';
+  // One clear action: the count starts at what the box should hold; change it only if the cash differs.
+  useEffect(() => {
+    if (closing && preview.data && amount === '' && !countSnapshot)
+      setAmount(
+        currency === 'LBP'
+          ? preview.data.expectedBalance.replace(/\.0+$/, '')
+          : preview.data.expectedBalance
+      );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closing, preview.data]);
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
@@ -262,15 +274,21 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
           ) : (
             preview.data && (
               <div className="space-y-2 rounded-lg bg-slate-50 p-4 text-sm">
+                <p className="text-slate-700">
+                  Count the money in this box for <bdi>{treasuryDate(date)}</bdi>. If it matches,
+                  press Close day. After closing, that day is locked. / عُدّ المال في الصندوق؛ إذا
+                  طابق اضغط إقفال اليوم.
+                </p>
                 <p>
-                  Opening / افتتاح اليوم:{' '}
+                  In the box when the day started / في الصندوق أول اليوم:{' '}
                   <Money value={preview.data.openingBalance} currency={currency} />
                 </p>
                 <p>
-                  Movement / الحركة: <Money value={preview.data.dayMovement} currency={currency} />
+                  Money in and out that day / حركة ذلك اليوم:{' '}
+                  <Money value={preview.data.dayMovement} currency={currency} />
                 </p>
-                <p>
-                  Expected / المتوقع:{' '}
+                <p className="font-semibold">
+                  Should be in the box / يجب أن يكون في الصندوق:{' '}
                   <Money value={expected ?? preview.data.expectedBalance} currency={currency} />
                 </p>
                 <p>
@@ -336,8 +354,9 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
             </p>
             {target.action === 'close' && difference.startsWith('-') && (
               <p className="mt-2 text-sm">
-                A shortage will be recorded for the custody owner or branch-box closer. / سيُسجّل
-                عجز على صاحب العهدة أو مقفل صندوق الفرع.
+                Less money than expected: the missing amount is recorded as a shortage of the
+                custody owner (or of whoever closes a branch box). / سيُسجّل عجز على صاحب العهدة أو
+                مقفل صندوق الفرع.
               </p>
             )}
           </div>
@@ -401,27 +420,29 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
             />
           </>
         )}
-        <Field
-          label={
-            needsReason
-              ? 'Reason (required) / السبب (مطلوب)'
-              : 'Note (optional) / ملاحظة (اختيارية)'
-          }
-        >
-          <textarea
-            id={reasonId}
-            dir="auto"
-            className={fieldClass}
-            value={reason}
-            onChange={(e) => {
-              setReason(e.target.value);
-              setError('');
-            }}
-            rows={3}
-            required={needsReason}
-            maxLength={1000}
-          />
-        </Field>
+        {!closing && (
+          <Field
+            label={
+              needsReason
+                ? 'Reason (required) / السبب (مطلوب)'
+                : 'Note (optional) / ملاحظة (اختيارية)'
+            }
+          >
+            <textarea
+              id={reasonId}
+              dir="auto"
+              className={fieldClass}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setError('');
+              }}
+              rows={3}
+              required={needsReason}
+              maxLength={1000}
+            />
+          </Field>
+        )}
         {box?.closedThrough && (
           <p className="text-sm text-slate-600">
             Closed through / مقفل حتى: <bdi>{treasuryDate(box.closedThrough)}</bdi>
@@ -433,7 +454,7 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
           </Button>
           <Button type="submit" isLoading={mutation.isPending}>
             {target.action === 'close'
-              ? 'Save close / حفظ الإقفال'
+              ? 'Close day / إقفال اليوم'
               : target.action === 'handover'
                 ? 'Request handover / طلب تسليم'
                 : 'Confirm / تأكيد'}

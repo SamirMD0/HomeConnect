@@ -63,6 +63,10 @@ describe('opening a row on the phone', () => {
     expect(phoneHref('/inventory/transfers/t1')).toBe('/(tabs)/stock/transfer/t1');
     expect(phoneHref('/print-requests')).toBe('/(tabs)/home/print-requests');
     expect(phoneHref(null, 'ACTION_FAILED', 'phone_action', 'a1')).toBe('/(tabs)/suppliers/pending-bills');
+    // 2.10.2: a payment the PC received names its customer and opens that customer's profile.
+    expect(phoneHref('/customers/c9', 'ACTION_APPLIED', 'phone_action', 'a2')).toBe('/(tabs)/sell/customer/c9');
+    expect(phoneHref('/customers/c9', 'PAYMENT_RECORDED', 'customer', 'c9')).toBe('/(tabs)/sell/customer/c9');
+    expect(phoneHref('/settings/users', 'ACTION_APPLIED', 'phone_action', 'a3')).toBe('/(tabs)/suppliers/pending-bills');
     expect(phoneHref('/sales-orders/o1', 'RETURN_APPROVED', 'sales_return_request', 'r1')).toBe('/(tabs)/home/return/r1?kind=request');
     expect(phoneHref('/settings/users')).toBeNull();
   });

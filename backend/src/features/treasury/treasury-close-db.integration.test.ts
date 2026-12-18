@@ -1,3 +1,4 @@
+import { COUNT_DIFFERENCE_REASON } from './treasury-close';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { treasuryDbEnabled, treasuryFixture, type TreasuryFixture } from '../../test/treasury-fixture';
@@ -40,8 +41,11 @@ describe.runIf(treasuryDbEnabled)('treasury daily counts and closed dates', () =
 
   it.each([['90', '-10.00'], ['110', '10.00']])('closes counted=%s with an adjustment and only a shortage when below expected', async (counted, difference) => {
     const boxId = (await seed()).toBoxId!;
-    await expect(close(boxId, counted)).rejects.toThrow(/reason/i);
-    const saved = await close(boxId, counted, 'Synthetic count difference');
+    // 2.10.2: closing never asks for a reason; a difference without one gets a fixed reason.
+    const saved = await close(boxId, counted);
+    expect(saved.reason).toBe(COUNT_DIFFERENCE_REASON);
+    // The same count again is the same close.
+    expect((await close(boxId, counted)).id).toBe(saved.id);
     expect(saved.difference.toFixed(2)).toBe(difference);
     expect(await balance(boxId)).toBe(`${counted}.00`);
     const voucher = await f.db.treasuryVoucher.findUniqueOrThrow({ where: { id: saved.adjustmentVoucherId! } });

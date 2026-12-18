@@ -752,6 +752,23 @@ const http = (method: 'get' | 'patch' | 'post', path: string, body?: object) => 
       const more = await trial('200');
       expect(more.rows[0].balance.deposit).toMatchObject({ kind: 'ADD', difference: '50.00' });
     });
+    it('imported deposits never move a funds box, on the first import or a re-import (owner, 2026-12-18)', async () => {
+      // Old money: already in the shop's counted cash, so no receipt voucher in any box.
+      await commit((await trial('150')).id, []);
+      const more = await trial('200');
+      expect(more.rows[0].balance.deposit).toMatchObject({ kind: 'ADD', difference: '50.00' });
+      await commit(more.id, []);
+      expect(await commit(more.id, [])).toMatchObject({ deposits: 1 });
+      const id = (await db.customer.findFirstOrThrow({ where: { branchId: a } })).id;
+      const payments = await db.payment.findMany({ where: { customerId: id }, orderBy: { totalAmount: 'asc' } });
+      expect(payments.map((row) => [row.totalAmount.toFixed(2), row.treasuryExcludedReason])).toEqual([
+        ['50.00', 'CUSTOMER_IMPORT'],
+        ['150.00', 'CUSTOMER_IMPORT'],
+      ]);
+      expect(await db.treasuryVoucher.count({ where: { sourceId: { in: payments.map((row) => row.id) } } })).toBe(0);
+      expect(await db.treasuryEntry.count({ where: { branchId: a } })).toBe(0);
+      expect(await db.cashBox.count({ where: { branchId: a, balance: { not: 0 } } })).toBe(0);
+    });
     it('the main branch is never a destination, but its customers are shown read only', async () => {
       const main =
         (await db.branch.findFirst({ where: { code: 'MAIN' } })) ??

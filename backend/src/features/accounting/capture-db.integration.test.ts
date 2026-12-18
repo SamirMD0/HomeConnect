@@ -103,6 +103,7 @@ describe.runIf(accountingDbEnabled)('transactional source capture', () => {
     const {captureAccountingTransaction}=await capture();
     await withAccountingFixture(async(tx,f)=>{
       await TreasuryService.openBox(tx,{branchId:f.branchId,userId:f.actorId,boxId:f.cashUsdId,countedBalance:'100',businessDate:'2027-01-01'});
+      await TreasuryService.closeDay(tx,{branchId:f.branchId,userId:f.actorId,boxId:f.cashUsdId,businessDate:'2027-01-01',countedBalance:'100'});
       await captureAccountingTransaction(tx);
       const close=await TreasuryService.closeDay(tx,{branchId:f.branchId,userId:f.actorId,boxId:f.cashUsdId,businessDate:'2027-01-10',countedBalance:'95',reason:'Missing cash / نقد ناقص'});
       await captureAccountingTransaction(tx);
