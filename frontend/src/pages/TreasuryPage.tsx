@@ -210,25 +210,6 @@ export function TreasuryPage() {
           اختر فرعاً لتسجيل حركة مالية.
         </p>
       )}
-      {context.admin && !badges.isError && !!badges.data?.unclosed?.length && (
-        <UnclosedDaysPanel
-          rows={badges.data.unclosed}
-          canWrite={context.canWrite}
-          onClose={(row) => {
-            const box = boxes.data?.find((b) => b.id === row.boxId);
-            if (box) setTarget({ action: 'close', box, businessDate: row.businessDate });
-          }}
-          onCloseAll={(id, through, count) => {
-            setCloseAllError('');
-            setCloseAll({
-              boxId: id,
-              through,
-              count,
-              boxName: boxes.data?.find((b) => b.id === id)?.name ?? '',
-            });
-          }}
-        />
-      )}
       <nav
         aria-label="Funds box views / أقسام الصندوق"
         className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
@@ -456,6 +437,31 @@ export function TreasuryPage() {
               )}
             </Panel>
           )}
+          {tab === 'boxes' && context.admin && !badges.isError && badges.data && (
+            <UnclosedDaysPanel
+              key={scopeKey}
+              rows={badges.data.unclosed ?? []}
+              uncounted={badges.data.uncounted}
+              canWrite={context.canWrite}
+              onClose={(row) => {
+                const box = boxes.data?.find((b) => b.id === row.boxId);
+                if (box) setTarget({ action: 'close', box, businessDate: row.businessDate });
+              }}
+              onCount={(id) => {
+                const box = boxes.data?.find((b) => b.id === id);
+                if (box) setTarget({ action: 'open', box });
+              }}
+              onCloseAll={(id, through, count) => {
+                setCloseAllError('');
+                setCloseAll({
+                  boxId: id,
+                  through,
+                  count,
+                  boxName: boxes.data?.find((b) => b.id === id)?.name ?? '',
+                });
+              }}
+            />
+          )}
           {tab === 'boxes' && !group && (
             <section aria-label="Funds by branch / الأموال حسب الفرع" className="space-y-4">
               <BranchPicker
@@ -622,7 +628,7 @@ export function TreasuryPage() {
           onClose={() => {
             if (!closeDays.isPending) setCloseAll(undefined);
           }}
-          title={`Close ${closeAll.count} days? / إقفال ${closeAll.count} أيام؟`}
+          title={`Close ${closeAll.count === 1 ? '1 day' : `${closeAll.count} days`}? / إقفال الأيام؟`}
           description={closeAll.boxName}
         >
           <div className="space-y-4 text-sm">
@@ -661,7 +667,7 @@ export function TreasuryPage() {
                   }
                 }}
               >
-                Close {closeAll.count} days / إقفال
+                Close {closeAll.count === 1 ? '1 day' : `${closeAll.count} days`} / إقفال
               </Button>
             </div>
           </div>

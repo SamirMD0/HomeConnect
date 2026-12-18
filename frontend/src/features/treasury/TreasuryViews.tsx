@@ -3,6 +3,12 @@ import { kindLabels, treasuryDate } from './treasury-format';
 import { Money, Panel, State, Status, VoucherLink, tableClass } from './TreasuryUI';
 import type { CashBox, DailyClose, Shortage, Voucher } from './types';
 
+/** Same rule as the PC: these boxes cannot be closed before their first count. */
+export const needsFirstCount = (box: CashBox) =>
+  !box.openedAt &&
+  box.kind !== 'CHEQUE_WALLET' &&
+  (box.kind !== 'CUSTODY' || box.balance.startsWith('-'));
+
 export type BoxAction = 'open' | 'adjust' | 'close' | 'handover' | 'transfer' | 'settings';
 export function BoxCards({
   boxes,
@@ -47,7 +53,9 @@ export function BoxCards({
           <div className="mt-3 flex flex-wrap gap-2">
             {!box.openedAt && (
               <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">
-                Not counted yet / لم يُجرد بعد
+                {needsFirstCount(box)
+                  ? 'Count this box first / عُدّ الصندوق أولاً'
+                  : 'Not counted yet / لم يُجرد بعد'}
               </span>
             )}
             {!box.isActive && (
@@ -131,19 +139,19 @@ export function BoxCards({
             </Button>
             {canWrite && box.isActive && box.kind !== 'CHEQUE_WALLET' && (
               <>
-                <Button variant="secondary" onClick={() => onAction('close', box)}>
-                  Close day / إقفال اليوم
-                </Button>
+                {!needsFirstCount(box) && (
+                  <Button variant="secondary" onClick={() => onAction('close', box)}>
+                    Close day / إقفال اليوم
+                  </Button>
+                )}
                 {box.kind === 'CUSTODY' && box.ownerUserId === userId && (
                   <Button onClick={() => onAction('handover', box)}>Hand over / تسليم</Button>
                 )}
-                {admin &&
-                  !box.openedAt &&
-                  (box.kind !== 'CUSTODY' || box.balance.startsWith('-')) && (
-                    <Button variant="secondary" onClick={() => onAction('open', box)}>
-                      Open box / افتتاح
-                    </Button>
-                  )}
+                {admin && needsFirstCount(box) && (
+                  <Button variant="secondary" onClick={() => onAction('open', box)}>
+                    Open box / افتتاح
+                  </Button>
+                )}
                 {admin && (
                   <Button variant="secondary" onClick={() => onAction('adjust', box)}>
                     Adjustment / تسوية

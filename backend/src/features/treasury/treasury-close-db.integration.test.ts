@@ -18,6 +18,8 @@ describe.runIf(treasuryDbEnabled)('treasury daily counts and closed dates', () =
     userId: branch ? f.admin.id : f.employee.id, sourceType: 'TEST_FUNDING', sourceId: randomUUID(), amount, currency: 'USD', exchangeRate: '1', method: branch ? 'OTHER' : 'CASH', boxId: branch ? f.cashUsd.id : undefined }));
   const close = (boxId: string, countedBalance: string, reason?: string, date = today(), userId = f.employee.id) =>
     runFinancialTransaction(tx => TreasuryService.closeDay(tx, { ...base(), userId, boxId, businessDate: date, countedBalance, reason }));
+  /** A branch cash box needs its first count before any day can be closed. */
+  const open = (date = today()) => runFinancialTransaction(tx => TreasuryService.openBox(tx, { ...base(), businessDate: date, boxId: f.cashUsd.id, countedBalance: '0' }));
   const balance = async (id: string) => (await f.db.cashBox.findUniqueOrThrow({ where: { id } })).balance.toFixed(2);
 
   it('closes an exact custody count without a zero adjustment and replays once', async () => {
@@ -57,7 +59,7 @@ describe.runIf(treasuryDbEnabled)('treasury daily counts and closed dates', () =
   });
 
   it('assigns a branch shortage to the current keeper who counts it', async () => {
-    await seed(today(), true);
+    await open(); await seed(today(), true);
     await f.db.cashBoxKeeper.create({ data: { boxId: f.cashUsd.id, userId: f.accountant.id, grantedById: f.admin.id } });
     await close(f.cashUsd.id, '90', 'Synthetic branch shortage', today(), f.accountant.id);
     const shortage = await f.db.staffShortage.findFirstOrThrow({ where: { branchId: f.branch.id } });
@@ -73,7 +75,7 @@ describe.runIf(treasuryDbEnabled)('treasury daily counts and closed dates', () =
   });
 
   it('counts the earlier date independently of later entries and preserves those later movements', async () => {
-    await seed('2026-01-01', true);
+    await open('2026-01-01'); await seed('2026-01-01', true);
     await seed('2026-01-02', true, '40');
     const saved = await close(f.cashUsd.id, '90', 'Earlier synthetic count', '2026-01-01', f.admin.id);
     expect([saved.openingBalance.toFixed(2), saved.expectedBalance.toFixed(2), saved.difference.toFixed(2)]).toEqual(['0.00', '100.00', '-10.00']);
@@ -83,8 +85,8 @@ describe.runIf(treasuryDbEnabled)('treasury daily counts and closed dates', () =
     expect((await f.db.treasuryVoucher.findUniqueOrThrow({ where: { id: saved.adjustmentVoucherId! } })).businessDate.toISOString().slice(0, 10)).toBe('2026-01-01');
   });
 
-  it('locks incoming and outgoing receipts, payouts, transfers, openings and adjustments on closed dates', async () => {
-    await seed('2026-01-01', true);
+  it('locks incoming and outgoing receipts, payouts, transfers and adjustments on closed dates', async () => {
+    await open('2026-01-01'); await seed('2026-01-01', true);
     await close(f.cashUsd.id, '100', undefined, '2026-01-01', f.admin.id);
     const command = { ...base(), businessDate: '2026-01-01', sourceType: 'TEST_CLOSED', sourceId: randomUUID(), amount: '1', currency: 'USD' as const, exchangeRate: '1' };
     const attempts = [
@@ -92,7 +94,6 @@ describe.runIf(treasuryDbEnabled)('treasury daily counts and closed dates', () =
       (tx: Parameters<typeof TreasuryService.pay>[0]) => TreasuryService.pay(tx, { ...command, method: 'CASH_USD', boxId: f.cashUsd.id }),
       (tx: Parameters<typeof TreasuryService.transfer>[0]) => TreasuryService.transfer(tx, { ...command, fromBoxId: f.cashUsd.id, toBoxId: f.bankUsd.id, requestId: randomUUID() }),
       (tx: Parameters<typeof TreasuryService.transfer>[0]) => TreasuryService.transfer(tx, { ...command, fromBoxId: f.bankUsd.id, toBoxId: f.cashUsd.id, requestId: randomUUID() }),
-      (tx: Parameters<typeof TreasuryService.openBox>[0]) => TreasuryService.openBox(tx, { ...command, boxId: f.cashUsd.id, countedBalance: '100' }),
       (tx: Parameters<typeof TreasuryService.adjustBox>[0]) => TreasuryService.adjustBox(tx, { ...command, boxId: f.cashUsd.id, reason: 'Synthetic late entry', requestId: randomUUID() }),
     ];
     for (const attempt of attempts) await expect(runFinancialTransaction(attempt)).rejects.toMatchObject({ code: 'TREASURY_DATE_CLOSED' });

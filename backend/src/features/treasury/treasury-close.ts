@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { AppError, NotFoundError, ValidationError } from '../../lib/errors';
-import { businessDateToPrisma, parseBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
+import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
 import { treasuryAmount, type TreasuryMoneyInput } from './treasury-money';
 import { assertBoxDate, postTreasuryVoucher, reservedCash } from './treasury-posting';
 import { treasuryActor, treasuryAdmin, treasuryBoxVisible, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
-import { earlierUnclosedDay, unclosedDays } from './treasury-unclosed';
+import { earlierUnclosedDay, mayEndBelowZero, needsFirstCount, openingDates, unclosedDays } from './treasury-unclosed';
 
 /** Recorded when a count differs and nobody typed a reason: closing never asks for one. */
 export const COUNT_DIFFERENCE_REASON = 'Count difference at the daily close / فرق جرد عند الإقفال اليومي';
+
+const countFirst = () => new AppError('Count this box first. / عُدّ هذا الصندوق أولاً.', 409, 'TREASURY_COUNT_FIRST');
 
 export interface CloseQuery { branchId: string; userId: string; boxId: string; businessDate: string }
 export interface CloseCommand extends CloseQuery { countedBalance: TreasuryMoneyInput; reason?: string; expectedVersion?: number }
@@ -42,7 +44,6 @@ export async function closeDay(tx: TreasuryTx, input: CloseCommand) {
   const date = parseBusinessDate(input.businessDate);
   if (date > todayInBusinessTimezone()) throw new ValidationError('A future business date cannot be closed');
   const counted = treasuryAmount(input.countedBalance, box.currency);
-  if (counted.lt(0) && !(box.kind === 'BANK' && box.allowNegative)) throw new ValidationError('Counted cash cannot be negative');
   const typed = input.reason?.trim() || null;
   const previous = await tx.treasuryDailyClose.findUnique({ where: { boxId_businessDate: { boxId: box.id, businessDate: businessDateToPrisma(date) } } });
   if (previous) {
@@ -51,6 +52,13 @@ export async function closeDay(tx: TreasuryTx, input: CloseCommand) {
     return previous;
   }
   if (input.expectedVersion !== undefined && input.expectedVersion !== box.version) throw new AppError('Money in this box changed after your preview. Refresh and count again. / تغير رصيد الصندوق. حدّث المعاينة وأعد العد.', 409, 'TREASURY_COUNT_CHANGED');
+  if (needsFirstCount(box)) throw countFirst();
+  // The first count is the starting line: closing an older day would change a counted balance.
+  const start = (await openingDates(tx, [box.id])).get(box.id);
+  if (start && date < prismaDateToBusinessDate(start)) {
+    const opened = prismaDateToBusinessDate(start);
+    throw new AppError(`This box was first counted on ${opened}. Days before that are already in the count. / عُدّ هذا الصندوق أول مرة في ${opened}، والأيام السابقة داخلة في العدّ.`, 409, 'TREASURY_BEFORE_OPENING');
+  }
   assertBoxDate(box, date);
   // Days close in order. Before 2.10.2 closing a later day silently hid the earlier
   // unclosed days of the box (they were never counted and could never be closed).
@@ -58,6 +66,9 @@ export async function closeDay(tx: TreasuryTx, input: CloseCommand) {
   if (earlier) throw new AppError(`Close ${earlier} first: money moved in this box that day and it is not closed yet. / أقفل يوم ${earlier} أولاً.`, 409, 'TREASURY_EARLIER_DAY_OPEN');
   const preview = await closePreview(tx, input);
   if (!preview.ledgerBalance.eq(box.balance)) throw new AppError('This box balance differs from its entries. Review treasury checks before counting.', 409, 'TREASURY_LEDGER_MISMATCH');
+  // No cash can be counted for a day that ended below zero, and a count of 0 would invent the missing money.
+  if (preview.expectedBalance.lt(0) && !mayEndBelowZero(box)) throw new AppError(`This box was below zero at the end of ${date}. That day closes together with the next day that has enough money. / كان الرصيد تحت الصفر في نهاية ${date}، ويُقفل مع أول يوم لاحق فيه مال كافٍ.`, 409, 'TREASURY_DAY_BELOW_ZERO');
+  if (counted.lt(0) && !mayEndBelowZero(box)) throw new ValidationError('Counted cash cannot be negative');
   const difference = counted.minus(preview.expectedBalance);
   // No reason prompt: a difference without one is recorded with a fixed reason.
   const reason = typed ?? (difference.eq(0) ? null : COUNT_DIFFERENCE_REASON);
@@ -88,6 +99,7 @@ export async function closeDaysMatched(tx: TreasuryTx, input: { branchId: string
   await treasuryAdmin(tx, actor.id, 'CLOSE_CASH_BOX_DAYS', box.id);
   const through = parseBusinessDate(input.through);
   if (through > todayInBusinessTimezone()) throw new ValidationError('A future business date cannot be closed');
+  if (needsFirstCount(box)) throw countFirst();
   const days = (await unclosedDays(tx, [box])).filter((day) => day.businessDate <= through);
   const closed = [];
   for (const day of days) {

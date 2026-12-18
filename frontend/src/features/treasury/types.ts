@@ -120,12 +120,22 @@ export interface Badges {
   pendingHandovers: number;
   unclosedDays: number;
   unclosed: UnclosedDay[];
+  uncounted?: UncountedBox[];
+}
+/** Money moved in it, but nobody has done its first count (admins only). */
+export interface UncountedBox {
+  boxId: string;
+  boxName: string;
+  branchName: string;
+  ownerName: string | null;
 }
 /** A past day money moved in a box and nobody closed it yet (admins only). */
 export interface UnclosedDay {
   boxId: string;
   boxName: string;
   businessDate: string;
+  /** Earlier days that ended below zero; they close together with this one. */
+  belowZeroDays?: string[];
   boxKind?: Destination['kind'];
   currency?: Currency;
   branchId?: string;

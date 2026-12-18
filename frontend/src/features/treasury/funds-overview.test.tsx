@@ -19,6 +19,7 @@ vi.mock('../updates/UpdateBusyContext', () => ({ useBusyLock: () => {} }));
 
 import { addMoney, branchesOf, FundsTiles, groupOf, groupTotals, groupUnclosed, UnclosedDaysPanel } from './FundsOverview';
 import { MoneyDialog } from './TreasuryDialogs';
+import { BoxCards } from './TreasuryViews';
 
 const box = (overrides: Partial<CashBox>): CashBox => ({
   id: 'b', name: 'Cash USD', kind: 'BRANCH_CASH', currency: 'USD', branchId: 'barja', ownerUserId: null, isActive: true,
@@ -92,30 +93,82 @@ describe('unclosed past days (2.10.2)', () => {
     day({ boxId: 'custody', boxName: 'Rami · USD', ownerName: 'Rami', businessDate: '2026-12-17' }),
   ];
 
-  it('groups days per box, oldest first, says why they matter and offers one action each', async () => {
+  const uncounted = [{ boxId: 'bank', boxName: 'Bank USD', branchName: 'Jadra', ownerName: null }];
+  const click = async (label: string, index = 0) => {
+    const found = [...document.querySelectorAll('button')].filter((b) => b.textContent?.includes(label));
+    await act(async () => found[index]!.click());
+  };
+  const has = (label: string) => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes(label));
+
+  it('is one short line until it is clicked, then one row per box, then the days of a box', async () => {
     expect(groupUnclosed(rows).map((g) => [g.boxName, g.days.map((d) => d.businessDate)])).toEqual([
       ['Cash USD', ['2026-12-15', '2026-12-16']],
       ['Rami · USD', ['2026-12-17']],
     ]);
-    const onClose = vi.fn(), onCloseAll = vi.fn();
-    await render(<UnclosedDaysPanel rows={rows} canWrite onClose={onClose} onCloseAll={onCloseAll} />);
-    expect(text()).toContain('3 past days are not closed');
-    expect(text()).toContain('nobody counted them');
-    expect(text()).toContain('held by Rami');
-    expect(text()).toContain('Close the earlier day first');
-    const buttons = [...document.querySelectorAll('button')];
-    const closeButtons = buttons.filter((b) => b.textContent?.startsWith('Close this day'));
-    expect(closeButtons).toHaveLength(2);
-    await act(async () => closeButtons[0].click());
-    expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ boxId: 'cash-usd', businessDate: '2026-12-15' }));
-    await act(async () => buttons.find((b) => b.textContent?.startsWith('Close all 2 days'))!.click());
+    const onClose = vi.fn(), onCloseAll = vi.fn(), onCount = vi.fn();
+    await render(<UnclosedDaysPanel rows={rows} uncounted={uncounted} canWrite onClose={onClose} onCloseAll={onCloseAll} onCount={onCount} />);
+    expect(text()).toBe('3 past days not closed in 2 boxes · 1 box to count');
+    const line = document.querySelector('[data-testid="unclosed-line"]')!;
+    expect(line.getAttribute('aria-expanded')).toBe('false');
+
+    await click('3 past days');
+    expect(line.getAttribute('aria-expanded')).toBe('true');
+    expect(text()).toContain('2 days · oldest');
+    expect(text()).toContain('1 day · oldest');
+    expect(has('Close this day')).toBe(false);
+    await click('Close all');
     expect(onCloseAll).toHaveBeenCalledWith('cash-usd', '2026-12-16', 2);
+    await click('Count this box first');
+    expect(onCount).toHaveBeenCalledWith('bank');
+
+    await click('Cash USD');
+    expect(text()).toContain('Should hold');
+    expect(text()).toContain('Close the earlier day first');
+    await click('Close this day');
+    expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ boxId: 'cash-usd', businessDate: '2026-12-15' }));
+
+    await click('3 past days');
+    expect(text()).toBe('3 past days not closed in 2 boxes · 1 box to count');
   });
 
-  it('All branches is read only: no close buttons', async () => {
-    await render(<UnclosedDaysPanel rows={rows} canWrite={false} onClose={vi.fn()} onCloseAll={vi.fn()} />);
+  it('says one day in one box, names the days below zero it covers, and shows nothing when all is closed', async () => {
+    const props = { canWrite: true, onClose: vi.fn(), onCloseAll: vi.fn(), onCount: vi.fn() };
+    await render(<UnclosedDaysPanel rows={[day({ belowZeroDays: ['2026-12-14'] })]} {...props} />);
+    expect(text()).toBe('1 past day not closed in 1 box');
+    await click('1 past day');
+    await click('Cash USD');
+    expect(text()).toContain('(below zero)');
+    await render(<UnclosedDaysPanel rows={[]} uncounted={[]} {...props} />);
+    expect(text()).toBe('');
+  });
+
+  it('All branches is read only: no close or count buttons', async () => {
+    await render(<UnclosedDaysPanel rows={rows} uncounted={uncounted} canWrite={false} onClose={vi.fn()} onCloseAll={vi.fn()} onCount={vi.fn()} />);
+    await click('3 past days');
+    await click('Cash USD');
     expect(text()).toContain('Choose one branch');
-    expect([...document.querySelectorAll('button')].some((b) => b.textContent?.startsWith('Close'))).toBe(false);
+    expect(text()).toContain('Count this box first');
+    for (const label of ['Close all', 'Close this day', 'Count this box first']) expect(has(label)).toBe(false);
+  });
+
+  it('a box never counted offers its count instead of Close day', async () => {
+    const onAction = vi.fn();
+    const card = (b: CashBox) => <BoxCards boxes={[b]} admin canWrite onAction={onAction} onStatement={vi.fn()} />;
+    await render(card(box({ openedAt: null, notCountedYet: true })));
+    expect(text()).toContain('Count this box first');
+    expect(has('Close day')).toBe(false);
+    await click('Open box');
+    expect(onAction).toHaveBeenCalledWith('open', expect.objectContaining({ id: 'b' }));
+    await render(card(box({ kind: 'CUSTODY', openedAt: null, balance: '5.00' })));
+    expect(has('Close day')).toBe(true);
+  });
+
+  it('the close dialog does not send a count for a day below zero', async () => {
+    preview.data = { box: { ...boxes[0], version: 7 }, openingBalance: '0.00', dayMovement: '-50.00', expectedBalance: '-50.00', reservedAmount: '0.00' };
+    await render(<MoneyDialog target={{ action: 'close', box: boxes[0], businessDate: '2026-12-15' }} onClose={vi.fn()} />);
+    await act(async () => (document.querySelector('form') as HTMLFormElement).requestSubmit());
+    expect(text()).toContain('The box was below zero that day');
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   it('the close dialog starts at the expected cash and never asks for a reason, even for a difference', async () => {

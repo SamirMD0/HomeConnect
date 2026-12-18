@@ -1,4 +1,4 @@
-import { unclosedDays } from './treasury-unclosed';
+import { uncountedBoxes, unclosedDays } from './treasury-unclosed';
 import { Prisma, type CashBox } from '@prisma/client';
 import { AuthenticationError, AuthorizationError, NotFoundError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
@@ -133,18 +133,19 @@ export async function shortages(tx: TreasuryTx, userId: string, scope: BranchSco
 
 export async function badges(tx: TreasuryTx, userId: string, scope: BranchScope) {
   const { actor, where, branchIds } = await treasuryReadContext(tx, userId, scope);
-  const boxes = await tx.cashBox.findMany({ where, select: { id: true, name: true, kind: true, currency: true, branchId: true, isActive: true, closedThrough: true,
+  const boxes = await tx.cashBox.findMany({ where, select: { id: true, name: true, kind: true, currency: true, branchId: true, isActive: true, closedThrough: true, openedAt: true, balance: true, allowNegative: true,
     branch: { select: { name: true } }, ownerUser: { select: { fullName: true } } } });
   const receivers = boxes.filter(box => box.kind !== 'CUSTODY').map(box => box.id);
   const pendingHandovers = await tx.treasuryVoucher.count({ where: { branchId: { in: branchIds }, status: 'PENDING', sourceType: { not: 'CHEQUE_DEPOSIT' }, toBoxId: { in: receivers } } });
   // Unclosed past days are the owner's to close: per box and branch, with what the box should hold.
   const unclosed = actor.role === 'ADMIN' ? await unclosedDays(tx, boxes) : [];
-  if (actor.role !== 'ADMIN') return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length, unclosed };
+  const uncounted = actor.role === 'ADMIN' ? await uncountedBoxes(tx, boxes) : [];
+  if (actor.role !== 'ADMIN') return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length, unclosed, uncounted };
   const today = businessDateToPrisma(todayInBusinessTimezone()), week = new Date(today); week.setUTCDate(week.getUTCDate() + 7);
   const active: Prisma.ChequeWhereInput = { branchId: { in: branchIds }, status: { in: ['ON_HAND', 'DEPOSITED', 'ISSUED'] } };
   const [chequesDueSoon, chequesOverdue] = await Promise.all([
     tx.cheque.count({ where: { ...active, dueDate: { gte: today, lte: week } } }),
     tx.cheque.count({ where: { ...active, dueDate: { lt: today } } }),
   ]);
-  return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length + chequesDueSoon + chequesOverdue, unclosed, chequesDueSoon, chequesOverdue };
+  return { pendingHandovers, unclosedDays: unclosed.length, total: pendingHandovers + unclosed.length + chequesDueSoon + chequesOverdue, unclosed, uncounted, chequesDueSoon, chequesOverdue };
 }

@@ -1,8 +1,16 @@
-import { Banknote, Building2, ChevronRight, Landmark, WalletCards } from 'lucide-react';
+import { useId, useState } from 'react';
+import {
+  Banknote,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Landmark,
+  WalletCards,
+} from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { treasuryDate } from './treasury-format';
 import { Money } from './TreasuryUI';
-import type { CashBox, Currency, UnclosedDay } from './types';
+import type { CashBox, Currency, UnclosedDay, UncountedBox } from './types';
 
 /**
  * 2.10.2 Funds page: pick a branch, see its Cash / Wallet (cheques) / Bank tiles
@@ -121,11 +129,11 @@ export function FundsTiles({
           >
             <span className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                <Icon className="h-5 w-5 text-brand-600" aria-hidden="true" />
+                <Icon className="h-5 w-5 shrink-0 text-brand-600" aria-hidden="true" />
                 {groupLabels[group].title}
               </span>
               <ChevronRight
-                className="h-5 w-5 text-slate-400 group-hover:text-brand-600"
+                className="h-5 w-5 shrink-0 text-slate-400 group-hover:text-brand-600"
                 aria-hidden="true"
               />
             </span>
@@ -185,106 +193,182 @@ export function groupUnclosed(rows: UnclosedDay[]) {
   );
 }
 
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+
 /**
- * Admin: the past days nobody closed, per branch and box, with why each matters
- * and one action each. Days close oldest first; "Close all" closes every listed
- * day of a box with the cash counted as expected.
+ * Admin: past days nobody closed, as one short line. Clicking it lists one row per
+ * box with "Close all"; a row opens to its days, oldest first. A box that was never
+ * counted has no days to close, only its first count.
  */
 export function UnclosedDaysPanel({
   rows,
+  uncounted = [],
   canWrite,
   onClose,
   onCloseAll,
+  onCount,
 }: {
   rows: UnclosedDay[];
+  uncounted?: UncountedBox[];
   canWrite: boolean;
   onClose: (row: UnclosedDay) => void;
   onCloseAll: (boxId: string, through: string, count: number) => void;
+  onCount: (boxId: string) => void;
 }) {
-  if (!rows.length) return null;
+  const [open, setOpen] = useState(false);
+  const [openBox, setOpenBox] = useState<string>();
+  const listId = useId();
+  if (!rows.length && !uncounted.length) return null;
   const groups = groupUnclosed(rows);
+  const summary = [
+    rows.length &&
+      `${plural(rows.length, 'past day')} not closed in ${groups.length} ${groups.length === 1 ? 'box' : 'boxes'}`,
+    uncounted.length && `${uncounted.length} ${uncounted.length === 1 ? 'box' : 'boxes'} to count`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <section
-      aria-labelledby="unclosed-days-title"
-      className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 sm:p-5"
+      aria-label="Days not closed / أيام غير مقفلة"
+      className="min-w-0 rounded-lg border border-amber-200 bg-amber-50 text-sm text-amber-950"
     >
-      <h2 id="unclosed-days-title" className="text-base font-semibold">
-        {rows.length} past {rows.length === 1 ? 'day is' : 'days are'} not closed / أيام سابقة غير
-        مقفلة
-      </h2>
-      <p className="mt-1 max-w-3xl text-amber-900">
-        Money moved in these boxes on these days and nobody counted them. Closing a day means the
-        cash in the box matched what the app expected; the day is then locked. Close the oldest day
-        first. / تحرك مال في هذه الصناديق ولم يُعدّ. الإقفال يعني أن النقد طابق المتوقع.
-      </p>
-      {!canWrite && (
-        <p className="mt-2 font-semibold">
-          Choose one branch at the top to close days. / اختر فرعاً واحداً للإقفال.
-        </p>
-      )}
-      <div className="mt-4 space-y-4">
-        {groups.map((group) => {
-          const last = group.days.at(-1)!;
-          return (
-            <div
-              key={group.boxId}
-              className="rounded-lg border border-amber-200 bg-white p-3 text-slate-900"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold">
-                  <bdi dir="auto">{group.branchName}</bdi> · <bdi dir="auto">{group.boxName}</bdi>
-                  {group.ownerName && (
-                    <span className="font-normal text-slate-600">
-                      {' '}
-                      · held by <bdi dir="auto">{group.ownerName}</bdi>
-                    </span>
-                  )}
-                </p>
-                {canWrite && group.days.length > 1 && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => onCloseAll(group.boxId, last.businessDate, group.days.length)}
-                  >
-                    Close all {group.days.length} days (cash matched) / إقفال الكل
+      <button
+        type="button"
+        data-testid="unclosed-line"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-4 text-start font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+      >
+        <span>{summary}</span>
+        <ChevronDown
+          className={`h-5 w-5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      {open && (
+        <div id={listId} className="rounded-b-lg border-t border-amber-200 bg-white text-slate-900">
+          {!canWrite && (
+            <p className="px-4 pt-3 text-slate-600">
+              Choose one branch to close days. / اختر فرعاً واحداً للإقفال.
+            </p>
+          )}
+          <ul className="divide-y divide-slate-100">
+            {uncounted.map((box) => (
+              <li
+                key={box.boxId}
+                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+              >
+                <BoxName box={box} />
+                {canWrite ? (
+                  <Button variant="secondary" onClick={() => onCount(box.boxId)}>
+                    Count this box first / عُدّ الصندوق أولاً
                   </Button>
+                ) : (
+                  <span className="text-slate-600">Count this box first / عُدّ الصندوق أولاً</span>
                 )}
-              </div>
-              <ul className="mt-2 divide-y divide-slate-100">
-                {group.days.map((day) => (
-                  <li
-                    key={day.businessDate}
-                    className="flex flex-wrap items-center justify-between gap-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-medium">
-                        <bdi>{treasuryDate(day.businessDate)}</bdi>
-                      </p>
-                      {day.expectedBalance !== undefined && day.currency && (
-                        <p className="text-xs text-slate-600">
-                          Should hold / يجب أن يحتوي{' '}
-                          <Money value={day.expectedBalance} currency={day.currency} />
-                          {' · '}in / دخل{' '}
-                          <Money value={day.moneyIn ?? '0'} currency={day.currency} />
-                          {' · '}out / خرج{' '}
-                          <Money value={day.moneyOut ?? '0'} currency={day.currency} />
-                        </p>
-                      )}
-                    </div>
-                    {canWrite &&
-                      (day.closableNow === false ? (
-                        <span className="text-xs text-slate-500">
-                          Close the earlier day first / أقفل اليوم الأقدم أولاً
+              </li>
+            ))}
+            {groups.map((group) => {
+              const expanded = openBox === group.boxId;
+              return (
+                <li key={group.boxId} className="px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() => setOpenBox(expanded ? undefined : group.boxId)}
+                      className="flex min-h-11 min-w-0 flex-1 basis-56 items-center gap-2 rounded text-start focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+                    >
+                      <ChevronRight
+                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? 'rotate-90' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        <BoxName box={group} />
+                        <span className="block text-xs text-slate-600">
+                          {plural(group.days.length, 'day')} · oldest{' '}
+                          <bdi>{treasuryDate(group.days[0].businessDate)}</bdi>
                         </span>
-                      ) : (
-                        <Button onClick={() => onClose(day)}>Close this day / إقفال اليوم</Button>
+                      </span>
+                    </button>
+                    {canWrite && (
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          onCloseAll(
+                            group.boxId,
+                            group.days.at(-1)!.businessDate,
+                            group.days.length
+                          )
+                        }
+                      >
+                        Close all / إقفال الكل
+                      </Button>
+                    )}
+                  </div>
+                  {expanded && (
+                    <ul className="mt-2 divide-y divide-slate-100 rounded-lg bg-slate-50 px-3">
+                      {group.days.map((day) => (
+                        <li
+                          key={day.businessDate}
+                          className="flex flex-wrap items-center justify-between gap-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-medium">
+                              <bdi>{treasuryDate(day.businessDate)}</bdi>
+                            </p>
+                            {day.expectedBalance !== undefined && day.currency && (
+                              <p className="text-xs text-slate-600">
+                                Should hold / المتوقع{' '}
+                                <Money value={day.expectedBalance} currency={day.currency} />
+                              </p>
+                            )}
+                            {!!day.belowZeroDays?.length && (
+                              <p className="text-xs text-slate-600">
+                                Includes {day.belowZeroDays.map(treasuryDate).join(', ')} (below
+                                zero) / يشمل أياماً تحت الصفر
+                              </p>
+                            )}
+                          </div>
+                          {canWrite &&
+                            (day.closableNow === false ? (
+                              <span className="text-xs text-slate-500">
+                                Close the earlier day first / أقفل اليوم الأقدم أولاً
+                              </span>
+                            ) : (
+                              <Button onClick={() => onClose(day)}>
+                                Close this day / إقفال اليوم
+                              </Button>
+                            ))}
+                        </li>
                       ))}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </section>
+  );
+}
+
+function BoxName({
+  box,
+}: {
+  box: { branchName: string; boxName: string; ownerName: string | null };
+}) {
+  return (
+    <span className="block min-w-0 break-words font-semibold">
+      <bdi dir="auto">{box.branchName}</bdi> · <bdi dir="auto">{box.boxName}</bdi>
+      {box.ownerName && !box.boxName.includes(box.ownerName) && (
+        <>
+          {' '}
+          · <bdi dir="auto">{box.ownerName}</bdi>
+        </>
+      )}
+    </span>
   );
 }

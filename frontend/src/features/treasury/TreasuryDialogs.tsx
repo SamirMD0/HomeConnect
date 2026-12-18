@@ -83,6 +83,9 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
     // Closing a day never asks for a reason (the PC records a fixed one for a difference).
     (target.action === 'open' && difference !== null && !/^0\.00$/.test(difference));
   const closing = target.action === 'close';
+  const overdraft = box?.kind === 'BANK' && box.allowNegative;
+  /** No cash to count: the day closes with the next one that has enough money. */
+  const belowZero = closing && !overdraft && !!preview.data?.expectedBalance.startsWith('-');
   // One clear action: the count starts at what the box should hold; change it only if the cash differs.
   useEffect(() => {
     if (closing && preview.data && amount === '' && !countSnapshot)
@@ -109,10 +112,16 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError('');
+    if (belowZero) {
+      setError(
+        'The box was below zero that day. Close the next day that has enough money. / كان الرصيد تحت الصفر ذلك اليوم. أقفل أول يوم لاحق فيه مال كافٍ.'
+      );
+      return;
+    }
     if (
       enterAmount &&
       (countDifference(amount, '0', currency) === null ||
-        (target.action !== 'adjust' && amount.startsWith('-')) ||
+        (target.action !== 'adjust' && !(count && overdraft) && amount.startsWith('-')) ||
         (!count && /^-?0(?:\.0{1,2})?$/.test(amount)))
     ) {
       setError(
