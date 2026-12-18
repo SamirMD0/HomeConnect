@@ -5,7 +5,7 @@ import { MAX_PRODUCT_IMAGE_BYTES, PRODUCT_IMAGE_MIME_TYPES } from './product-ima
 import { requireServiceAdmin } from '../authorization/service-policy';
 import { ProductsController } from './products.controller';
 import {
-  createProductSchema, productActionSchema, productAuditQuerySchema,
+  bulkProductActionSchema, createProductSchema, productActionSchema, productAuditQuerySchema,
   productDuplicateQuerySchema, productListQuerySchema, productParamsSchema, productScanQuerySchema,
   productServiceJobsQuerySchema, updateProductSchema,
   updateProductPricingSchema, productPricingPreviewQuerySchema,
@@ -72,6 +72,9 @@ productsRoutes.patch('/:productId/sku', requireServiceAdmin, branchScopeMiddlewa
 productsRoutes.post('/:productId/regenerate-sku', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(regenerateProductSkuSchema), ProductsController.regenerateSku);
 productsRoutes.patch('/:productId/stock', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductStockSchema), ProductsController.updateStock);
 productsRoutes.patch('/:productId/features', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductFeaturesSchema), ProductsController.updateFeatures);
+// Bulk paths are above the :productId routes; "bulk" is never parsed as an id.
+productsRoutes.post('/bulk/archive', requireServiceAdmin, branchScopeMiddleware, validate(bulkProductActionSchema), ProductsController.bulkArchive);
+productsRoutes.post('/bulk/delete', requireServiceAdmin, branchScopeMiddleware, validate(bulkProductActionSchema), ProductsController.bulkDelete);
 productsRoutes.post('/:productId/archive', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(productActionSchema), ProductsController.archive);
 productsRoutes.post('/:productId/restore', requireServiceAdmin, branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(productActionSchema), ProductsController.restore);
 productsRoutes.patch('/:productId', branchScopeMiddleware, validate(productParamsSchema, 'params'), validate(updateProductSchema), ProductsController.update);

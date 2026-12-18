@@ -9,6 +9,7 @@ import { Pagination } from '../../components/ui/Pagination';
 import { SkeletonTable } from '../../components/ui/Skeleton';
 import { ProductArchiveDialog } from '../../features/products/components/ProductArchiveDialog';
 import { ProductBulkActionsBar } from '../../features/products/components/ProductBulkActionsBar';
+import { ProductBulkActionDialog, ProductBulkActionRequest } from '../../features/products/components/ProductBulkActionDialog';
 import { ProductDetailsDrawer } from '../../features/products/components/ProductDetailsDrawer';
 import { ProductFilters, hasActiveProductFilters, productFilterResetPatch } from '../../features/products/components/ProductFilters';
 import { ProductFormDialog } from '../../features/products/components/ProductFormDialog';
@@ -19,7 +20,7 @@ import { ProductStats } from '../../features/products/components/ProductStats';
 import { ProductsTable } from '../../features/products/components/ProductsTable';
 import { useProductBrands, useProducts } from '../../features/products/hooks/useProducts';
 import { useCategories } from '../../features/categories/categories';
-import { Product, ProductFilterPatch, ProductFilters as ProductFilterValues, ProductSortBy, ProductSortOrder, ProductStockFilter } from '../../features/products/types/product.types';
+import { Product, ProductBulkMatching, ProductFilterPatch, ProductFilters as ProductFilterValues, ProductSortBy, ProductSortOrder, ProductStockFilter } from '../../features/products/types/product.types';
 import { productLabels } from '../../features/products/utils/product-labels';
 import { productSearchParams, productViewSearchParams, resolveProductView } from '../../features/products/utils/product-view';
 import { businessLabels } from '../../shared/labels/business-labels';
@@ -46,6 +47,10 @@ export const ProductsPage: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [archiveProduct, setArchiveProduct] = useState<Product | null>(null);
   const [restoreProduct, setRestoreProduct] = useState<Product | null>(null);
+  /** The filters "select all matching" was chosen under; it lapses as soon as they change. */
+  const [allMatchingKey, setAllMatchingKey] = useState<string | null>(null);
+  const [bulkRequest, setBulkRequest] = useState<ProductBulkActionRequest | null>(null);
+  const [bulkDialogKey, setBulkDialogKey] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const view = resolveProductView(params, typeof window !== 'undefined' ? window.localStorage.getItem('products:view') : null);
   const [scannerMode, setScannerMode] = useState(() =>
@@ -88,7 +93,7 @@ export const ProductsPage: React.FC = () => {
    * `shouldRefocusScanInput` ignores modifier chords, other fields, and any
    * moment a dialog is open.
    */
-  const dialogOpen = formOpen || importOpen || Boolean(focusedId) || Boolean(archiveProduct) || Boolean(restoreProduct);
+  const dialogOpen = formOpen || importOpen || Boolean(focusedId) || Boolean(archiveProduct) || Boolean(restoreProduct) || Boolean(bulkRequest);
 
   /**
    * Scans made on a paired phone. Recorded into the same list as desk scans;
@@ -148,6 +153,7 @@ export const ProductsPage: React.FC = () => {
     next.set('status', status);
     next.delete('page');
     setSelectedIds(new Set());
+    setAllMatchingKey(null);
     setParams(next);
   };
   const setView = (nextView: 'table' | 'grid') => {
@@ -188,16 +194,29 @@ export const ProductsPage: React.FC = () => {
   const canAdmin = user?.role === 'ADMIN';
   const canAdd = canCreateProducts(user?.role);
   const filtersActive = hasActiveProductFilters(filters, search);
-  const toggleSelected = (id: string, selected: boolean) => setSelectedIds((current) => {
+  // Ticking or unticking by hand always means "these products", never "all matching".
+  const toggleSelected = (id: string, selected: boolean) => { setAllMatchingKey(null); setSelectedIds((current) => {
     const next = new Set(current);
     if (selected) next.add(id); else next.delete(id);
     return next;
-  });
-  const toggleSelectedPage = (selected: boolean) => setSelectedIds((current) => {
+  }); };
+  const toggleSelectedPage = (selected: boolean) => { setAllMatchingKey(null); setSelectedIds((current) => {
     const next = new Set(current);
     visible.forEach((product) => selected ? next.add(product.id) : next.delete(product.id));
     return next;
-  });
+  }); };
+  const clearSelection = () => { setSelectedIds(new Set()); setAllMatchingKey(null); };
+  const matching = bulkMatchingFilters(filters);
+  const matchingKey = JSON.stringify({ ...matching, isActive: filters.isActive });
+  const totalMatching = products.data?.pagination.totalItems;
+  const allMatching = allMatchingKey === matchingKey && Boolean(totalMatching);
+  const openBulkAction = () => {
+    const action = filters.isActive ? 'ARCHIVE' : 'DELETE';
+    setBulkDialogKey((key) => key + 1);
+    setBulkRequest(allMatching && totalMatching
+      ? { action, target: { matching, expectedCount: totalMatching }, count: totalMatching }
+      : { action, target: { productIds: [...selectedIds] }, count: selectedIds.size });
+  };
   const listProps = {
     products: visible,
     selectedIds,
@@ -248,7 +267,19 @@ export const ProductsPage: React.FC = () => {
       </div>
     </div>
 
-    <ProductBulkActionsBar selectedIds={[...selectedIds]} visibleIds={visible.map((product) => product.id)} onClear={() => setSelectedIds(new Set())} />
+    <ProductBulkActionsBar
+      selectedIds={[...selectedIds]}
+      visibleIds={visible.map((product) => product.id)}
+      onClear={clearSelection}
+      manage={canAdmin ? {
+        archived: !filters.isActive,
+        totalMatching,
+        allMatching,
+        onSelectAllMatching: () => setAllMatchingKey(matchingKey),
+        onSelectPageOnly: () => { setAllMatchingKey(null); setSelectedIds(new Set(visible.map((product) => product.id))); },
+        onAction: openBulkAction,
+      } : undefined}
+    />
 
     <ProductFilters
       categories={categories.data}
@@ -290,6 +321,7 @@ export const ProductsPage: React.FC = () => {
     <ProductDetailsDrawer productId={focusedId} initialSection={focusedSection} onClose={() => focus(null)} onEdit={openEdit} onArchive={openArchive} onRestore={openRestore} />
     <ProductArchiveDialog key={archiveProduct?.id ?? 'archive'} product={archiveProduct} onClose={() => setArchiveProduct(null)} />
     <ProductRestoreDialog key={restoreProduct?.id ?? 'restore'} product={restoreProduct} onClose={() => setRestoreProduct(null)} />
+    <ProductBulkActionDialog key={bulkDialogKey} request={bulkRequest} onClose={() => setBulkRequest(null)} onDone={clearSelection} />
   </div>;
 };
 
@@ -365,6 +397,12 @@ export const ProductsErrorState: React.FC<{ onRetry: () => void }> = ({ onRetry 
     <Button variant="secondary" size="sm" onClick={onRetry}>{productLabels.retry}</Button>
   </div>
 );
+
+/** The list filters a bulk "all matching" action repeats; status, sort and paging are not among them. */
+export const bulkMatchingFilters = (filters: ProductFilterValues): ProductBulkMatching => ({
+  search: filters.search, brand: filters.brand, categoryId: filters.categoryId, hasBarcode: filters.hasBarcode,
+  trackStock: filters.trackStock, stockStatus: filters.stockStatus, costMissing: filters.costMissing,
+});
 
 const PRODUCT_PAGE_SIZES = [25, 50, 100];
 

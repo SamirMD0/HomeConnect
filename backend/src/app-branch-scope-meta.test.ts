@@ -87,6 +87,7 @@ const scopedStockRoutes = new Set([
   'PATCH /api/v1/products/:productId/sku', 'POST /api/v1/products/:productId/regenerate-sku',
   'PATCH /api/v1/products/:productId/stock', 'PATCH /api/v1/products/:productId/features',
   'POST /api/v1/products/:productId/archive', 'POST /api/v1/products/:productId/restore',
+  'POST /api/v1/products/bulk/archive', 'POST /api/v1/products/bulk/delete',
   'PATCH /api/v1/products/:productId', 'GET /api/v1/products/:productId',
   'GET /api/v1/inventory/onboarding/pending', 'POST /api/v1/inventory/onboarding/batch',
   'GET /api/v1/inventory/summary', 'GET /api/v1/inventory/low-stock', 'GET /api/v1/inventory/movements',

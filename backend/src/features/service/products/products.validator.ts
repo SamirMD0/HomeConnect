@@ -215,6 +215,37 @@ export const productListQuerySchema = z.object({
   pageSize: z.coerce.number().int().positive().max(100).default(25),
 });
 
+/** Upper bound for one bulk archive or delete, chosen or matched. */
+export const MAX_BULK_PRODUCTS = 5000;
+
+/**
+ * The list filters, sent as the list page sends them. The status is not here:
+ * archive always works on active products and delete on archived ones.
+ */
+export const productBulkMatchingSchema = productListQuerySchema.pick({
+  search: true, brand: true, categoryId: true, hasBarcode: true, trackStock: true, stockStatus: true, costMissing: true,
+}).strict();
+
+/**
+ * Bulk archive and delete: admin only, no typed reason and no password. Either
+ * the chosen ids, or every product matching the list filters. The second form
+ * carries the count the admin confirmed, so a list that changed in between is
+ * refused instead of acting on products nobody saw.
+ */
+export const bulkProductActionSchema = z.object({
+  productIds: z.array(uuidSchema).min(1, 'Select at least one product').max(MAX_BULK_PRODUCTS, `Select at most ${MAX_BULK_PRODUCTS} products`).optional(),
+  matching: productBulkMatchingSchema.optional(),
+  expectedCount: z.number().int().positive().max(MAX_BULK_PRODUCTS).optional(),
+  accountPassword: ignoredAccountPassword,
+}).strict().superRefine((value, context) => {
+  if (Boolean(value.productIds) === Boolean(value.matching)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Send either the selected products or the list filters', path: ['productIds'] });
+  }
+  if (value.matching && value.expectedCount === undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: 'Confirm how many products match', path: ['expectedCount'] });
+  }
+});
+
 /**
  * Deliberately permissive: it only asserts that a code was sent and that it is
  * not large enough to be an attack. Whether the code is usable is decided by
@@ -369,6 +400,8 @@ export type ProductActionInput = z.infer<typeof productActionSchema>;
 export type NormalizeProductBrandsInput = z.infer<typeof normalizeProductBrandsSchema>;
 export type ProductParamsInput = z.infer<typeof productParamsSchema>;
 export type ProductListQueryInput = z.infer<typeof productListQuerySchema>;
+export type BulkProductActionInput = z.infer<typeof bulkProductActionSchema>;
+export type ProductBulkMatchingInput = z.infer<typeof productBulkMatchingSchema>;
 export type ProductAuditQueryInput = z.infer<typeof productAuditQuerySchema>;
 export type ProductDuplicateQueryInput = z.infer<typeof productDuplicateQuerySchema>;
 export type ProductScanQueryInput = z.infer<typeof productScanQuerySchema>;

@@ -3,6 +3,9 @@ import {
   CreateProductInput,
   Product,
   ProductActionInput,
+  ProductBulkMatching,
+  ProductBulkResult,
+  ProductBulkTarget,
   ProductAudit,
   ProductBrandSummary,
   ProductBrandNormalizeInput,
@@ -29,6 +32,19 @@ const paramsFor = <T extends object>(values: T) => Object.fromEntries(
   Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== '')
 );
 
+/** The list filters as the list endpoint reads them, for a bulk action on every match. */
+export const bulkMatchingBody = (filters: ProductFilters): Record<string, string> => {
+  const matching: ProductBulkMatching = {
+    search: filters.search, brand: filters.brand, categoryId: filters.categoryId, hasBarcode: filters.hasBarcode,
+    trackStock: filters.trackStock, stockStatus: filters.stockStatus, costMissing: filters.costMissing || undefined,
+  };
+  return Object.fromEntries(Object.entries(paramsFor(matching)).map(([key, value]) => [key, String(value)]));
+};
+
+const bulkBody = (target: ProductBulkTarget) => 'productIds' in target
+  ? { productIds: target.productIds }
+  : { matching: bulkMatchingBody(target.matching), expectedCount: target.expectedCount };
+
 export const productsApi = {
   list: async (filters: ProductFilters = {}): Promise<{ items: Product[]; pagination: ProductPaginationMeta }> => {
     const response = await api.get('/products', { params: paramsFor(filters) });
@@ -44,6 +60,8 @@ export const productsApi = {
   updateFeatures: async (id: string, input: UpdateProductFeaturesInput): Promise<Product> => (await api.patch(`/products/${id}/features`, input)).data.data,
   archive: async (id: string, input: ProductActionInput): Promise<Product> => (await api.post(`/products/${id}/archive`, input)).data.data,
   restore: async (id: string, input: ProductActionInput): Promise<Product> => (await api.post(`/products/${id}/restore`, input)).data.data,
+  bulkArchive: async (target: ProductBulkTarget): Promise<ProductBulkResult> => (await api.post('/products/bulk/archive', bulkBody(target))).data.data,
+  bulkDelete: async (target: ProductBulkTarget): Promise<ProductBulkResult> => (await api.post('/products/bulk/delete', bulkBody(target))).data.data,
   label: async (id: string, includePriceCode = false, includePrice = true): Promise<ProductLabelResult> => (await api.get(`/products/${id}/label`, { params: { includePriceCode, includePrice } })).data.data,
   // Bulk sheet printing. `includePrice` defaults to false: a shelf label must not
   // carry the cash price, and a field never requested cannot be leaked.

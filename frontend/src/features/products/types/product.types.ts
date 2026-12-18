@@ -390,6 +390,30 @@ export interface ProductActionInput {
   reason: string;
 }
 
+export type ProductBulkAction = 'ARCHIVE' | 'DELETE';
+
+/** Why a selected product was left alone by a bulk action. */
+export type ProductBulkKeepReason =
+  | 'NOT_FOUND' | 'ALREADY_ARCHIVED' | 'NOT_ARCHIVED'
+  | 'SALES_HISTORY' | 'STOCK_HISTORY' | 'PURCHASE_HISTORY' | 'REPAIR_HISTORY' | 'PRINT_HISTORY' | 'OTHER_HISTORY';
+
+/** The list filters a bulk action matches; the status comes from the action. */
+export type ProductBulkMatching = Pick<ProductFilters, 'search' | 'brand' | 'categoryId' | 'hasBarcode' | 'trackStock' | 'stockStatus' | 'costMissing'>;
+
+/** Either the chosen products, or every product matching the filters with the count the admin confirmed. */
+export type ProductBulkTarget =
+  | { productIds: string[] }
+  | { matching: ProductBulkMatching; expectedCount: number };
+
+export interface ProductBulkResult {
+  action: ProductBulkAction;
+  requested: number;
+  done: number;
+  doneIds: string[];
+  kept: Array<{ id: string; name: string | null; sku: string | null; reason: ProductBulkKeepReason }>;
+  keptByReason: Partial<Record<ProductBulkKeepReason, number>>;
+}
+
 export interface ProductDuplicateQuery {
   name?: string;
   model?: string;
