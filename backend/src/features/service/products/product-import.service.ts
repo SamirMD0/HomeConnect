@@ -41,6 +41,9 @@ export interface ProductImportMatch {
   trackStock: boolean;
   stockQuantity: number;
   hasOpeningBalance: boolean;
+  /** Old stock that is in no branch yet. */
+  unassignedQuantity: number;
+  branchStock: Array<{ branchId: string; quantity: number; counted: boolean }>;
   /** SAME or POSSIBLE; different products are listed in `differentFrom` instead. */
   bucket: 'SAME' | 'POSSIBLE';
   reasons: string[];
@@ -319,6 +322,14 @@ export class ProductImportService {
         await attachCombinedCodes(targetId, draft, combinedCodes.get(row.rowNumber), tx);
 
         const inventoryAction = decision?.inventoryAction ?? 'KEEP';
+        // Old stock that was never put in a branch: the file is the count of this
+        // branch, so it is placed here before it is set to the file's quantity.
+        const placeOldStock = async () => {
+          if (!existing.trackStock) await tx.product.update({ where: { id: targetId }, data: { trackStock: true } });
+          await BranchStockService.place(tx, { productId: targetId, branchId, quantity: existing.unassignedQuantity, userId: user.userId, reason: 'CSV import: old stock placed in this branch', idempotencyKey: `import:${id}:${targetId}` });
+          summary.placed += 1;
+        };
+        try {
         if (inventoryAction === 'OPENING') {
           await BranchStockService.open(tx, { productId: targetId, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           summary.openingCounts += 1;
@@ -330,15 +341,11 @@ export class ProductImportService {
           const branch = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: targetId, branchId } } });
           if (!branch?.openedAt && !branch?.quantity) {
             if (existing.unassignedQuantity > 0) {
-              // Old stock that was never put in a branch: the file is the count of
-              // this branch, so it is placed here and then set to the file's quantity.
-              if (!existing.trackStock) await tx.product.update({ where: { id: targetId }, data: { trackStock: true } });
-              await BranchStockService.place(tx, { productId: targetId, branchId, quantity: existing.unassignedQuantity, userId: user.userId, reason: 'CSV import: old stock placed in this branch', idempotencyKey: `import:${id}:${targetId}` });
+              await placeOldStock();
               if (existing.unassignedQuantity !== Math.max(net, 0)) {
                 await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: Math.max(net, 0), valuation: { kind: 'AVERAGE' }, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import branch count', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
               }
               await recordMissing(targetId, Math.max(-net, 0));
-              summary.placed += 1;
             } else {
               await BranchStockService.open(tx, { productId: targetId, branchId, quantity: Math.max(net, 0), userId: user.userId, reason: 'CSV import opening count' });
               await recordMissing(targetId, Math.max(-net, 0));
@@ -346,8 +353,15 @@ export class ProductImportService {
             }
           }
         } else if (inventoryAction === 'RECONCILE') {
+          const current = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: targetId, branchId } } });
+          if (!current?.openedAt && existing.unassignedQuantity > 0) await placeOldStock();
           const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: importQuantity, valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
           if (result.changed) summary.reconciled += 1;
+        }
+        } catch (error) {
+          // Name the row, so the app can show the problem beside the product.
+          if (error instanceof AppError && !error.message.startsWith('Row ')) throw new AppError(`Row ${row.rowNumber}: ${error.message}`, error.statusCode, error.code);
+          throw error;
         }
 
         await writeServiceAudit({
@@ -408,7 +422,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
   const [identifiers, products, categories, previous] = await Promise.all([
     client.productExternalIdentifier.findMany({
       where: { sourceSystem: draft.sourceSystem, normalizedCode: { in: codes } },
-      include: { product: true },
+      include: { product: { select: productMatchSelect } },
     }),
     // The whole catalogue: fuzzy matching needs names, not only exact codes.
     // A shop catalogue is a few thousand rows; only match fields are read.
@@ -519,6 +533,8 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       trackStock: product.trackStock,
       stockQuantity: product.stockQuantity,
       hasOpeningBalance: openingSet.has(product.id),
+      unassignedQuantity: product.unassignedQuantity ?? 0,
+      branchStock: (product.branchStock ?? []).map((stock) => ({ branchId: stock.branchId, quantity: stock.quantity, counted: Boolean(stock.openedAt) || stock.quantity > 0 })),
       bucket: result.bucket === 'SAME' ? 'SAME' : 'POSSIBLE',
       reasons: result.reasons,
       similarity: result.similarity,
@@ -590,7 +606,8 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
 }
 
 const productMatchSelect = {
-  id: true, sku: true, name: true, model: true, brand: true, isActive: true, trackStock: true, stockQuantity: true,
+  id: true, sku: true, name: true, model: true, brand: true, isActive: true, trackStock: true, stockQuantity: true, unassignedQuantity: true,
+  branchStock: { select: { branchId: true, quantity: true, openedAt: true } },
 } as const;
 type MatchProduct = Prisma.ProductGetPayload<{ select: typeof productMatchSelect }>;
 

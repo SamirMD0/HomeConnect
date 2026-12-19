@@ -135,9 +135,10 @@ const branchQuantity = async (externalCode: string) => {
     const old = await prisma.product.create({ data: { sku: `OLD-${marker}`, model: code('OLD1'), name: 'Queen Old Juicer', brand: 'Queen', trackStock: true, createdById: adminId } });
     await runFinancialTransaction((tx) => BranchStockService.change(tx, { productId: old.id, branchId: null, quantityChange: 9, movementType: 'OPENING_BALANCE', userId: adminId, reason: 'Old stock', valuation: { kind: 'AVERAGE' } }));
     const preview = await draft(`${header}\nSmall Appliances,Beverage Preparation,Citrus Juicers,Queen Old Juicer,${code('OLD1')},4,Queen,,,,,,,,,,Source only,,SMALL,J,9`);
+    expect(preview.rows[0].matches[0]).toMatchObject({ id: old.id, unassignedQuantity: 9, branchStock: [] });
     const send = (scope: string) => request(app).post(`/api/v1/products/imports/${preview.id}/commit`)
       .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', scope)
-      .send({ decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: old.id, inventoryAction: 'OPEN_BRANCH' }] });
+      .send({ decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: old.id, inventoryAction: 'RECONCILE' }] });
     expect((await send('all')).status).toBe(409);
     const saved = await send(third);
     expect(saved.body).toMatchObject({ success: true, data: { summary: { merged: 1, placed: 1 } } });

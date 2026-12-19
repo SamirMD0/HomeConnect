@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCircle2, FileUp, GitMerge, ShieldAlert } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
@@ -229,7 +229,12 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const invalidResolved = invalidRows.every((row) =>
     invalidRowResolved(row, decisions[row.rowNumber])
   );
-  const canCommit = Boolean(preview && invalidResolved && allConflictsResolved);
+  const canCommit = Boolean(preview && invalidResolved && allConflictsResolved && (!branchScope || branchScope.selectedBranch));
+  const rowError = /^Row (\d+): ([\s\S]+)$/.exec(error);
+  const errorRow = rowError && conflictRows.some((row) => row.rowNumber === Number(rowError[1])) ? Number(rowError[1]) : null;
+  useEffect(() => {
+    if (errorRow !== null) document.getElementById(`import-row-${errorRow}`)?.scrollIntoView?.({ block: 'center' });
+  }, [errorRow, error]);
 
   const commit = async () => {
     if (!preview || !canCommit) return;
@@ -352,7 +357,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
         {branchScope && (branchScope.selectedBranch
           ? <p className="text-sm text-slate-700">Stock goes to <strong dir="auto">{branchScope.selectedBranch.name}</strong>. Close this and change the branch at the top of the app if the file belongs to another one.</p>
           : <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Choose one branch at the top of the app before importing, so the stock goes to the right place.</p>)}
-        {error && (
+        {error && errorRow === null && (
           <p
             role="alert"
             className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
@@ -570,6 +575,8 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                     key={row.rowNumber}
                     row={row}
                     allRows={preview.rows}
+                    branch={branchScope?.selectedBranch ?? null}
+                    error={errorRow === row.rowNumber ? rowError?.[2] : undefined}
                     decision={decisions[row.rowNumber]}
                     onChange={(decision) =>
                       setDecisions((current) => ({ ...current, [row.rowNumber]: decision }))
@@ -752,12 +759,61 @@ const RowShell: React.FC<{ row: ProductImportPreviewRow; children?: React.ReactN
   </div>
 );
 
+/** Asks, beside the product, what to do with its stock in the selected branch. */
+const StockQuestion: React.FC<{
+  row: ProductImportPreviewRow;
+  target: ProductImportPreviewRow['matches'][number];
+  branch: { id: string; name: string } | null;
+  decision: ProductImportDecision;
+  onChange: (decision: ProductImportDecision) => void;
+}> = ({ row, target, branch, decision, onChange }) => {
+  const here = target.branchStock?.find((stock) => stock.branchId === branch?.id);
+  const counted = Boolean(here?.counted);
+  const old = counted ? here!.quantity : target.unassignedQuantity ?? 0;
+  const inFile = decision.quantity ?? row.quantity;
+  const branchName = branch?.name ?? 'this branch';
+  const countAction = counted ? 'RECONCILE' : 'OPEN_BRANCH';
+  const chosen = decision.action === 'EXCLUDE' ? 'SKIP'
+    : decision.inventoryAction === 'RECONCILE' || (!counted && decision.inventoryAction === 'OPEN_BRANCH') ? 'COUNT' : 'KEEP';
+  const merge = (inventoryAction: ProductImportDecision['inventoryAction']) =>
+    onChange({ ...decision, action: 'MERGE', targetProductId: target.id, inventoryAction });
+  const options: Array<[string, string, () => void]> = [
+    ['COUNT', counted ? `Change to ${inFile}` : `Count it: ${inFile}`, () => merge(countAction)],
+    ['KEEP', counted ? `Keep ${old}` : old ? `Don't count, leave ${old}` : "Don't count", () => merge('KEEP')],
+    ['SKIP', 'Skip this product', () => onChange({ rowNumber: row.rowNumber, action: 'EXCLUDE' })],
+  ];
+  return (
+    <div className="mb-3 rounded-lg border border-brand-200 bg-brand-50/60 p-3 text-sm" data-testid={`stock-question-${row.rowNumber}`}>
+      <p className="text-slate-700">Linked to <strong dir="auto">{target.name}</strong> ({target.sku})</p>
+      <p className="mt-1 text-slate-900">
+        {counted ? <>Already counted in <bdi>{branchName}</bdi>: <strong>{old}</strong>. </> : <>Not counted in <bdi>{branchName}</bdi> yet. Old count: <strong>{old}</strong>{old > 0 && ' (in no branch)'}. </>}
+        File: <strong>{inFile}</strong>. {counted ? 'Change it?' : 'Count it now?'}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={`Stock of ${target.name}`}>
+        {options.map(([key, label, choose]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={chosen === key}
+            onClick={choose}
+            className={`rounded-lg border px-3 py-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${chosen === key ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 const ConflictRow: React.FC<{
   row: ProductImportPreviewRow;
   allRows: ProductImportPreviewRow[];
+  branch: { id: string; name: string } | null;
+  error?: string;
   decision?: ProductImportDecision;
   onChange: (decision: ProductImportDecision) => void;
-}> = ({ row, allRows, decision, onChange }) => {
+}> = ({ row, allRows, branch, error, decision, onChange }) => {
   const action = decision?.action ?? '';
   const set = (patch: Partial<ProductImportDecision>) =>
     onChange({
@@ -766,9 +822,17 @@ const ConflictRow: React.FC<{
       ...decision,
       ...patch,
     });
-  const target = row.matches.find((match) => match.id === decision?.targetProductId);
+  // A skipped row stays linked, so the choice can be taken back.
+  const linkedId = decision?.targetProductId ??
+    (action === 'EXCLUDE' ? row.suggestedDecision?.targetProductId ?? (row.matches.length === 1 ? row.matches[0].id : undefined) : undefined);
+  const target = row.matches.find((match) => match.id === linkedId);
   return (
+    <div id={`import-row-${row.rowNumber}`}>
     <RowShell row={row}>
+      {error && <p role="alert" dir="auto" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {target && (action === 'MERGE' || action === 'EXCLUDE') && (
+        <StockQuestion row={row} target={target} branch={branch} decision={decision!} onChange={onChange} />
+      )}
       <ul className="mb-3 list-disc pl-5 text-xs text-amber-800">
         {row.conflicts.map((conflict) => (
           <li key={`${conflict.kind}-${conflict.productId ?? ''}`}>{conflict.message}</li>
@@ -880,27 +944,6 @@ const ConflictRow: React.FC<{
                 ))}
               </select>
             </label>
-            <label className="text-xs font-medium text-slate-700">
-              Inventory
-              <select
-                className={`${control} mt-1`}
-                value={decision?.inventoryAction ?? 'KEEP'}
-                onChange={(event) =>
-                  set({
-                    inventoryAction: event.target.value as ProductImportDecision['inventoryAction'],
-                  })
-                }
-              >
-                <option value="OPEN_BRANCH">Add to this branch if not counted yet</option>
-                <option value="KEEP">Keep current stock</option>
-                {target && !target.hasOpeningBalance && (
-                  <option value="OPENING">Use CSV as opening count</option>
-                )}
-                {target?.hasOpeningBalance && (
-                  <option value="RECONCILE">Reconcile to CSV quantity</option>
-                )}
-              </select>
-            </label>
             <div className="md:col-span-3">
               <p className="mb-1 text-xs font-medium text-slate-700">Fields to take from CSV</p>
               <div className="flex flex-wrap gap-3">
@@ -955,6 +998,7 @@ const ConflictRow: React.FC<{
         )}
       </div>
     </RowShell>
+    </div>
   );
 };
 
