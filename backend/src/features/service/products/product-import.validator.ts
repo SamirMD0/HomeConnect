@@ -34,6 +34,7 @@ const importDecisionSchema = z.object({
   mergeFields: z.array(z.enum(['name', 'model', 'brand', 'category', 'specifications'])).max(5).optional(),
   /** Replaces the file's quantity; only accepted for a row whose sole issue is its quantity. */
   quantity: z.number().int().min(0).max(100_000).optional(),
+  placeUnassignedIn: databaseUuidSchema().optional(),
   expectedStock: z.object({
     branchId: databaseUuidSchema('Invalid branch ID'),
     quantity: z.number().int().nonnegative(),

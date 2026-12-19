@@ -361,6 +361,7 @@ export class ProductImportService {
         // Old stock that was never put in a branch: the file is the count of this
         // branch, so it is placed here before it is set to the file's quantity.
         const placeOldStock = async () => {
+          if (decision?.placeUnassignedIn !== branchId) throw unresolved(row, 'Choose whether to place the unassigned stock in this branch');
           if (!existing.trackStock) await tx.product.update({ where: { id: targetId }, data: { trackStock: true } });
           await BranchStockService.place(tx, { productId: targetId, branchId, quantity: existing.unassignedQuantity, userId: user.userId, reason: 'CSV import: old stock placed in this branch', idempotencyKey: `import:${id}:${targetId}` });
           summary.placed += 1;
@@ -392,7 +393,7 @@ export class ProductImportService {
           const net = branchTotals.get(targetId)!;
           branchTotals.delete(targetId);
           const current = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: targetId, branchId } } });
-          if (!current?.openedAt && existing.unassignedQuantity > 0) await placeOldStock();
+          if (!current?.openedAt && !current?.quantity && existing.unassignedQuantity > 0) await placeOldStock();
           const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: Math.max(net, 0), valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
           if (result.changed) summary.reconciled += 1;
           await recordMissing(targetId, Math.max(-net, 0));

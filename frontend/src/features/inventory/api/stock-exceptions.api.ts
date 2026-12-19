@@ -40,8 +40,8 @@ export interface StockException {
 }
 export interface StockExceptionEvent { id: string; action: 'REPORTED' | 'STATUS' | 'CLOSED'; fromStatus: string | null; toStatus: string; toStatusLabel: string; note: string | null; byName: string; at: string }
 export interface StockExceptionDetail extends StockException { events: StockExceptionEvent[] }
-export interface StockExceptionSummary { openMissing: number; openMissingUnits: number; overdueMissing: number; oldestMissingAt: string | null; overdueDays: number; openNotSellable: number; openNotSellableUnits: number }
-export interface HeldForProduct { branchId: string; kind: StockExceptionKind; quantity: number; entries: number }
+export interface StockExceptionSummary { heldUnits: number; openMissing: number; openMissingUnits: number; overdueMissing: number; oldestMissingAt: string | null; overdueDays: number; openNotSellable: number; openNotSellableUnits: number }
+export interface HeldForProduct { heldQuantity: number; branchId: string; kind: StockExceptionKind; quantity: number; entries: number }
 export interface SaleCandidate { id: string; orderNumber: string; orderDate: string; total: string; currency: string; customerName: string | null }
 export interface StockExceptionFilters { kind: StockExceptionKind; status?: string; branchId?: string; productId?: string; olderThanDays?: number; page?: number; pageSize?: number }
 export interface ReportStockExceptionInput { productId: string; kind: StockExceptionKind; quantity: number; reason: string; notes?: string | null; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'; idempotencyKey: string }

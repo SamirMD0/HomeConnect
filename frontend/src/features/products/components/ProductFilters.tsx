@@ -109,6 +109,7 @@ export const productSortPatch = (value: string): ProductFilterPatch => {
 export const PRODUCT_STOCK_FILTER_OPTIONS: Array<{ value: ProductStockFilter; label: string }> = [
   { value: 'IN_STOCK', label: 'In stock / متوفر' },
   { value: 'LOW_STOCK', label: 'Low stock / مخزون منخفض' },
+  { value: 'NOT_COUNTED', label: 'Not counted' },
   { value: 'OUT_OF_STOCK', label: 'Out of stock / نفد المخزون' },
   { value: 'NOT_TRACKED', label: 'Not tracked / غير متتبع' },
   { value: 'NOT_IN_INVENTORY', label: 'Not in inventory / خارج المخزون' },

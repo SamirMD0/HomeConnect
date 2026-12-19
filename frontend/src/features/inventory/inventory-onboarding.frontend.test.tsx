@@ -166,6 +166,10 @@ describe('inventory onboarding frontend', () => {
     expect(messageFrom(error, 'fallback')).toBe('The product was already onboarded');
   });
 
+  it.each(['LOW_STOCK','OUT_OF_STOCK','NOT_COUNTED'] as const)('requests %s before pagination', status => {
+    expect(inventoryProductFiltersFor(status, 'fan', 3, 25)).toMatchObject({ stockStatus: status, search: 'fan', page: 3, pageSize: 25 });
+  });
+
   it('uses server-side untracked filtering, pagination, the true total, and an admin entry point', () => {
     expect(inventoryProductFiltersFor('UNTRACKED', 'fan', 3, 25)).toMatchObject({
       search: 'fan', page: 3, pageSize: 25, trackStock: false,

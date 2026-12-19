@@ -110,8 +110,12 @@ it('places legacy units before setting the CSV count and leaves the other branch
   tx.stockMovement.findMany.mockResolvedValue([]);
   tx.product.update.mockResolvedValue(product);
   tx.productBranchStock.findUnique.mockResolvedValue(null);
-  await ProductImportService.commit('draft', { decisions: [
+  await expect(ProductImportService.commit('draft', { decisions: [
     { rowNumber: 1, action: 'MERGE', targetProductId: 'p', inventoryAction: 'OPEN_BRANCH', expectedStock: { branchId: 'branch-a', quantity: 0, counted: false, unassignedQuantity: 7 } },
+  ] }, user, context)).rejects.toThrow(/unassigned stock/);
+  expect(BranchStockService.place).not.toHaveBeenCalled();
+  await ProductImportService.commit('draft', { decisions: [
+    { rowNumber: 1, action: 'MERGE', targetProductId: 'p', inventoryAction: 'OPEN_BRANCH', placeUnassignedIn: 'branch-a', expectedStock: { branchId: 'branch-a', quantity: 0, counted: false, unassignedQuantity: 7 } },
   ] }, user, context);
   expect(BranchStockService.place).toHaveBeenCalledExactlyOnceWith(tx, expect.objectContaining({ branchId: 'branch-a', quantity: 7 }));
   expect(BranchStockService.change).toHaveBeenCalledExactlyOnceWith(tx, expect.objectContaining({ branchId: 'branch-a', targetQuantity: 1 }));

@@ -87,7 +87,7 @@ export class InventoryService {
       const movements = await StockReadService.movements({ productId, page: 1, pageSize: 10 }, user, scope);
       const scoped = { ...product, stockQuantity: stock.quantity };
       const opened = scope.mode === 'single' ? stock.branches.some(row => row.branchId === scope.branchIds[0] && row.openedAt) : stock.branches.some(row => row.openedAt);
-      return { product: { ...scoped, stockStatus: deriveProductStockStatus(scoped) }, stock, onboardingStatus: opened ? 'ONBOARDED' as const : !product.trackStock && stock.quantity === 0 ? 'NOT_IN_INVENTORY' as const : 'PENDING_ONBOARDING' as const, recentMovements: movements.items };
+      return { product: { ...scoped, stockStatus: deriveProductStockStatus({ ...scoped, counted: stock.counted }) }, stock, onboardingStatus: opened ? 'ONBOARDED' as const : !product.trackStock && stock.quantity === 0 ? 'NOT_IN_INVENTORY' as const : 'PENDING_ONBOARDING' as const, recentMovements: movements.items };
     }
     const [openingBalance, movements] = await Promise.all([
       InventoryRepository.hasOpeningBalance(productId),

@@ -43,7 +43,13 @@ export function StockExceptionsPage() {
   const tab: StockExceptionKind = params.get('tab') === 'NOT_SELLABLE' ? 'NOT_SELLABLE' : 'MISSING';
   const status = params.get('status') ?? 'open';
   const age = params.get('age') ?? '';
-  const branchId = params.get('branch') ?? '';
+  const branchId = scope.branchId ? '' : params.get('branch') ?? '';
+  useEffect(() => {
+    if (!scope.branchId || !params.has('branch')) return;
+    const next = new URLSearchParams(params);
+    next.delete('branch');
+    setParams(next, { replace: true });
+  }, [scope.branchId, params, setParams]);
   const productId = params.get('product') ?? '';
   const entryId = params.get('entry');
   const [page, setPage] = useState(1);
@@ -62,6 +68,7 @@ export function StockExceptionsPage() {
     <Link to="/inventory" className="text-sm font-semibold text-brand-700">Inventory / المخزون</Link>
     <PageHeader title={{ en: 'Stock exceptions', ar: 'استثناءات المخزون' }} icon={<PackageX />}
       description="Units out of sellable stock with a reason: missing until checked, or not sellable until repaired. Report them from a product's stock. / وحدات خارج المخزون القابل للبيع مع السبب. سجّلها من مخزون المنتج." />
+    {summary.data && <p className="text-sm tabular-nums">Missing <strong>{summary.data.openMissingUnits}</strong> units · Held <strong>{summary.data.heldUnits}</strong> units (includes missing units held aside)</p>}
     <div role="tablist" aria-label="Exception lists / قوائم الاستثناءات" className="flex flex-wrap gap-2">
       {(['MISSING', 'NOT_SELLABLE'] as const).map(kind => {
         const count = kind === 'MISSING' ? summary.data?.openMissing : summary.data?.openNotSellable;

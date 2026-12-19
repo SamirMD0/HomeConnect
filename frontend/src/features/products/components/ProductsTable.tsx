@@ -7,7 +7,7 @@ import { ProductImageView } from './ProductImageView';
 import { ProductMobileCard } from './ProductMobileCard';
 import { ProductOverflowMenu } from './ProductOverflowMenu';
 import { ProductStatusBadge } from './ProductStatusBadge';
-import { ProductStockBadge } from './ProductStockBadge';
+import { ProductBalances, ProductStockBadge } from './ProductStockBadge';
 
 interface ProductsTableProps {
   products: Product[];
@@ -86,6 +86,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                 <td className="whitespace-nowrap px-4 py-3 align-top">
                   <div className="flex flex-col items-start gap-1">
                     <ProductStockBadge status={product.stockStatus} />
+          <ProductBalances product={product} />
                     <ProductNotInInventoryChip product={product} />
                   </div>
                 </td>

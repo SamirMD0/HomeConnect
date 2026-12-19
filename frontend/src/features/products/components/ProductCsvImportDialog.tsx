@@ -183,7 +183,10 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     name: row.description, model: row.model ?? row.externalCode, brand: row.brand ?? null,
     ...edits[row.rowNumber],
   });
-  const visible = (preview?.rows ?? []).filter(row => (!status || row.status === status) &&
+  const statusLabel = (row: ProductImportPreviewRow) => row.status === 'INVALID' ? 'Has an error'
+    : row.status === 'READY' || decisions[row.rowNumber]?.action === 'CREATE' ? 'New product'
+    : decisions[row.rowNumber]?.action === 'MERGE' && decisions[row.rowNumber].targetProductId ? 'Existing product' : 'Needs review';
+  const visible = (preview?.rows ?? []).filter(row => (!status || statusLabel(row) === status) &&
     (!filterBrand || (row.brand || '__none__') === filterBrand));
   const editRows = (ids: number[], change: (row: ProductImportPreviewRow) => Partial<ImportRowEdit>) => {
     const next = { ...edits };
@@ -261,7 +264,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     for (const row of preview?.rows ?? []) {
       const decision = next[row.rowNumber];
       if (decision?.action !== 'MERGE' || !decision.targetProductId) continue;
-      next[row.rowNumber] = { ...decision, inventoryAction: !useFile ? 'KEEP' :
+      next[row.rowNumber] = { ...decision, placeUnassignedIn: undefined, inventoryAction: !useFile ? 'KEEP' :
         branchCount(row, decision, branch?.id) ? 'RECONCILE' : 'OPEN_BRANCH' };
     }
     setDecisions(next);
@@ -277,7 +280,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const invalidResolved = invalidRows.every((row) =>
     invalidRowResolved(row, decisions[row.rowNumber])
   );
-  const canCommit = Boolean(!refreshing && preview && invalidResolved && allConflictsResolved && (!branchScope || branchScope.selectedBranch));
+  const canCommit = Boolean(!stock.pendingPlacement.length && !refreshing && preview && invalidResolved && allConflictsResolved && (!branchScope || branchScope.selectedBranch));
   const rowError = /^Row (\d+): ([\s\S]+)$/.exec(error);
   const errorRow = rowError && conflictRows.some((row) => row.rowNumber === Number(rowError[1])) ? Number(rowError[1]) : null;
   useEffect(() => {
@@ -511,12 +514,20 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
           <>
             <ImportSummary preview={preview} saved={stock.saved} skipped={stock.skipped} />
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => setAllStock(true)}>Use CSV quantity for all</Button>
-              <Button variant="secondary" onClick={() => setAllStock(false)}>Keep current stock for all</Button>
+              {!!stock.pendingPlacement.length && <div className="flex w-full flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                {stock.pendingPlacement.length === 1 ? 'One row has' : stock.pendingPlacement.length + ' rows have'} unassigned units. Place them here before applying CSV counts, or keep current stock.
+                <Button variant="secondary" disabled={!branch || refreshing || commitImport.isPending} onClick={() => {
+                  const next = { ...decisions };
+                  for (const id of stock.pendingPlacement) next[id] = { ...next[id], placeUnassignedIn: branch?.id };
+                  setDecisions(next);
+                }}>Place unassigned stock for all pending rows in {branch?.name}</Button>
+              </div>}
+              <Button variant="secondary" disabled={refreshing || commitImport.isPending} onClick={() => setAllStock(true)}>Use CSV quantity for all</Button>
+              <Button variant="secondary" disabled={refreshing || commitImport.isPending} onClick={() => setAllStock(false)}>Keep current stock for all</Button>
               <p className="w-full text-xs text-slate-600">Applies to linked products across all filters. CSV quantities replace the branch count.</p>
             </div>
             {stock.omitted.length > 0 && <section className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-              <strong>CSV quantity will not be saved for {stock.omitted.length} matched rows</strong>
+              <strong>CSV quantity will not be saved for {stock.omitted.length} matched {stock.omitted.length === 1 ? 'row' : 'rows'}</strong>
               <ul className="max-h-36 overflow-auto">{stock.omitted.map(row => <li key={row.rowNumber}>Row {row.rowNumber} · {row.externalCode} · {row.description} ({row.missingQuantity ? -row.missingQuantity : decisions[row.rowNumber]?.quantity ?? row.quantity})</li>)}</ul>
             </section>}
             {preview.previousCommittedImport && (
@@ -624,7 +635,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                   {[...new Set(preview.rows.map(row => row.brand))].sort().map(b => b && <option key={b}>{b}</option>)}
                 </select>
                 <select aria-label="Filter by status" className={control + ' max-w-40'} value={status} onChange={e => setStatus(e.target.value)}>
-                  <option value="">All statuses</option><option value="READY">Ready</option><option value="CONFLICT">Conflict</option><option value="INVALID">Invalid</option>
+                  <option value="">All statuses</option>{['New product','Existing product','Needs review','Has an error'].map(label => <option key={label}>{label}</option>)}
                 </select>
                 <Button variant="secondary" onClick={() => setSelected(visible.map(r => r.rowNumber))}>Select all filtered</Button>
                 <button type="button" onClick={() => setSelected([])}>Clear selection ({selected.length})</button>
@@ -677,13 +688,16 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                       <AddCategory rows={categories.data ?? []} onCreated={created => chooseCategory(key, created)} /></td>
                       <td className="p-2">{row.missingQuantity ? -row.missingQuantity : row.fileQuantity ?? row.quantity}</td>
                       <td className="p-2 whitespace-nowrap">{count.now} → {count.after}<div className="text-slate-500">{count.sum}</div></td>
-                      <td className="p-2">{edits[id] ? 'Re-check' : row.status}</td>
+                      <td className="p-2">{edits[id] ? 'Re-check' : statusLabel(row)}</td>
                     </tr>
                     <tr><td colSpan={9} className="px-2 pb-2">
                       {row.status === 'CONFLICT' ? <ConflictRow quantity={count.quantity} row={row} allRows={preview.rows} branch={branchScope?.selectedBranch ?? null}
                         error={errorRow === id ? rowError?.[2] : undefined} decision={decisions[id]} onChange={onChange} />
                       : row.status === 'INVALID' ? <RowShell row={row}><p className="text-red-700">{row.quantityFixable && <>Check quantity, the file says {row.fileQuantity}. </>}{row.issues.join(' · ')}</p>
-                        <InvalidRowDecision row={row} decision={decisions[id]} onChange={onChange}/></RowShell>
+                        <InvalidRowDecision row={row} decision={decisions[id]} onChange={onChange}/>
+                        {decisions[id]?.action === 'MERGE' && decisions[id].quantity !== undefined && row.matches.filter(m => m.id === decisions[id].targetProductId).map(target =>
+                          <StockQuestion key={target.id} row={row} inFile={count.quantity} target={target} branch={branch ?? null} decision={decisions[id]} onChange={onChange} />
+                        )}</RowShell>
                       : <span className="text-xs text-slate-600">{row.costMissing ? 'Cost missing' : row.costUsd} {row.reviewNotes}</span>}
                     </td></tr>
                   </tbody>;
@@ -711,9 +725,10 @@ const ImportSummary: React.FC<{ preview: ProductImportPreview; saved: number; sk
           ['Units to be saved', saved, 'text-emerald-700'],
           ['Units skipped', skipped, 'text-amber-700'],
           ['Missing units in file', preview.counts.missingUnits ?? 0, 'text-red-700'],
-          ['Ready', preview.counts.ready, 'text-emerald-700'],
-          ['Conflicts', preview.counts.conflicts, 'text-amber-700'],
-          ['Invalid', preview.counts.invalid, 'text-red-700'],
+          ['New product', preview.counts.ready, 'text-emerald-700'],
+          ['Existing product', preview.rows.filter(row => row.suggestedDecision?.action === 'MERGE').length, 'text-brand-700'],
+          ['Needs review', preview.rows.filter(row => row.status === 'CONFLICT' && row.suggestedDecision?.action !== 'MERGE').length, 'text-amber-700'],
+          ['Has an error', preview.counts.invalid, 'text-red-700'],
           ...extra,
         ] as Array<[string, number, string]>).map(([label, value, color]) => (
           <div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -842,7 +857,7 @@ const RowShell: React.FC<{ row: ProductImportPreviewRow; children?: React.ReactN
       {row.status === 'READY' && (
         <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
           <CheckCircle2 className="h-4 w-4" />
-          Ready
+          New product
         </span>
       )}
     </div>
@@ -864,12 +879,14 @@ const StockQuestion: React.FC<{
   const old = counted ? here!.quantity : target.unassignedQuantity ?? 0;
   const branchName = branch?.name ?? 'this branch';
   const countAction = counted ? 'RECONCILE' : 'OPEN_BRANCH';
+  const needsPlacement = !counted && old > 0;
   const chosen = decision.action === 'EXCLUDE' ? 'SKIP'
-    : decision.inventoryAction === 'RECONCILE' || (!counted && decision.inventoryAction === 'OPEN_BRANCH') ? 'COUNT' : 'KEEP';
+    : decision.inventoryAction === 'RECONCILE' || (!counted && decision.inventoryAction === 'OPEN_BRANCH') ? needsPlacement && decision.placeUnassignedIn !== branch?.id ? 'PENDING' : 'COUNT' : 'KEEP';
   const merge = (inventoryAction: ProductImportDecision['inventoryAction']) =>
-    onChange({ ...decision, action: 'MERGE', targetProductId: target.id, inventoryAction });
+    onChange({ ...decision, action: 'MERGE', targetProductId: target.id, inventoryAction,
+      ...(needsPlacement && { placeUnassignedIn: inventoryAction === 'KEEP' ? undefined : branch?.id }) });
   const options: Array<[string, string, () => void]> = [
-    ['COUNT', counted ? `Change to ${inFile}` : `Count it: ${inFile}`, () => merge(countAction)],
+    ['COUNT', counted ? `Change to ${inFile}` : needsPlacement ? `Place ${old} unassigned here and count ${inFile}` : `Count it: ${inFile}`, () => merge(countAction)],
     ['KEEP', counted ? `Keep ${old}` : old ? `Don't count, leave ${old}` : "Don't count", () => merge('KEEP')],
     ['SKIP', 'Skip this product', () => onChange({ rowNumber: row.rowNumber, action: 'EXCLUDE' })],
   ];
@@ -878,6 +895,7 @@ const StockQuestion: React.FC<{
       <p className="text-slate-700">Linked to <strong dir="auto">{target.name}</strong> ({displayModel(target)})</p>
       <p className="mt-1 text-slate-900">
         {counted ? <>Already counted in <bdi>{branchName}</bdi>: <strong>{old}</strong>. </> : <>Not counted in <bdi>{branchName}</bdi> yet. Old count: <strong>{old}</strong>{old > 0 && ' (in no branch)'}. </>}
+        {counted && !!target.unassignedQuantity && <>{target.unassignedQuantity} unassigned units will stay unassigned. </>}
         File: <strong>{inFile}</strong>. {counted ? 'Change it?' : 'Count it now?'}
       </p>
       <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={`Stock of ${target.name}`}>
@@ -1009,7 +1027,7 @@ const ConflictRow: React.FC<{
               <select
                 className={`${control} mt-1`}
                 value={decision?.targetProductId ?? ''}
-                onChange={(event) => set({ targetProductId: event.target.value || undefined })}
+                onChange={(event) => set({ placeUnassignedIn: undefined, targetProductId: event.target.value || undefined })}
               >
                 <option value="">Choose…</option>
                 {row.matches.map((match) => (

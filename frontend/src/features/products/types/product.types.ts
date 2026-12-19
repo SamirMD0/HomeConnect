@@ -23,6 +23,7 @@ export interface UpdateProductFeaturesInput {
 }
 
 export interface Product {
+  stock?: import('../../inventory/types/inventory.types').StockView;
   /** Admin-only USD inventory snapshots; omitted for staff and older servers. */
   averageCostUsd?: string | null;
   inventoryValueUsd?: string;
@@ -141,7 +142,7 @@ export interface ProductLabelResult {
 
 export type LabelBarcodeSource = 'AUTO' | 'SKU' | 'MANUFACTURER';
 export type ProductPricingMode = 'PRESET' | 'CUSTOM' | 'MANUAL' | 'NONE';
-export type ProductStockStatus = 'NOT_TRACKED' | 'OUT_OF_STOCK' | 'LOW_STOCK' | 'IN_STOCK';
+export type ProductStockStatus = 'NOT_TRACKED' | 'NOT_COUNTED' | 'OUT_OF_STOCK' | 'LOW_STOCK' | 'IN_STOCK';
 export interface ProductSpecification { label: string; value: string }
 export interface ProductStockInput {
   trackStock: boolean; stockQuantity: number; lowStockThreshold: number | null;
@@ -376,6 +377,7 @@ export interface ProductImportDecision {
   action: ProductImportDecisionAction;
   targetProductId?: string;
   targetRowNumber?: number;
+  placeUnassignedIn?: string;
   expectedStock?: { branchId: string; quantity: number; counted: boolean; unassignedQuantity: number };
   mergeFields?: Array<'name' | 'model' | 'brand' | 'category' | 'specifications'>;
   inventoryAction?: ProductImportInventoryAction;

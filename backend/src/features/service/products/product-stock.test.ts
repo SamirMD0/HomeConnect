@@ -4,6 +4,7 @@ import { deriveProductStockStatus, isProductOutsideInventory, PRODUCT_STOCK_FILT
 describe('product stock status', () => {
   it.each([
     [{ trackStock: false, stockQuantity: 0, lowStockThreshold: null }, 'NOT_TRACKED'],
+    [{ trackStock: true, stockQuantity: 0, lowStockThreshold: 2, counted: false }, 'NOT_COUNTED'],
     [{ trackStock: true, stockQuantity: 0, lowStockThreshold: 2 }, 'OUT_OF_STOCK'],
     [{ trackStock: true, stockQuantity: 2, lowStockThreshold: 2 }, 'LOW_STOCK'],
     [{ trackStock: true, stockQuantity: 3, lowStockThreshold: 2 }, 'IN_STOCK'],
@@ -13,7 +14,7 @@ describe('product stock status', () => {
     expect(PRODUCT_STOCK_FILTERS).toEqual(
       expect.arrayContaining(['IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK', 'NOT_TRACKED', 'NOT_IN_INVENTORY'])
     );
-    expect(PRODUCT_STOCK_FILTERS).toHaveLength(5);
+    expect(PRODUCT_STOCK_FILTERS).toHaveLength(6);
   });
 });
 

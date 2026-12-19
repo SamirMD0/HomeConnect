@@ -6,7 +6,7 @@ import { ProductIdentity, ProductNotInInventoryChip, ProductPricingModeChip } fr
 import { ProductImageView } from './ProductImageView';
 import { ProductOverflowMenu } from './ProductOverflowMenu';
 import { ProductStatusBadge } from './ProductStatusBadge';
-import { ProductStockBadge } from './ProductStockBadge';
+import { ProductBalances, ProductStockBadge } from './ProductStockBadge';
 
 export interface ProductCardProps {
   product: Product;
@@ -56,6 +56,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       <div className={grid ? 'flex-1 border-t border-slate-100 px-4 py-3' : 'border-t border-slate-100 px-4 py-3'}>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
           <ProductStockBadge status={product.stockStatus} />
+          <ProductBalances product={product} />
           <ProductNotInInventoryChip product={product} />
         </div>
         <div className="flex items-baseline justify-between gap-3">

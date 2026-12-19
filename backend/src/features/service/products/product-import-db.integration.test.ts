@@ -156,7 +156,7 @@ const branchQuantity = async (externalCode: string) => {
     expect(preview.rows[0].matches[0]).toMatchObject({ id: old.id, unassignedQuantity: 9, branchStock: [] });
     const send = (scope: string) => request(app).post(`/api/v1/products/imports/${preview.id}/commit`)
       .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', scope)
-      .send({ decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: old.id, inventoryAction: 'RECONCILE', expectedStock: { branchId: third, quantity: 0, counted: false, unassignedQuantity: 9 } }] });
+      .send({ decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: old.id, inventoryAction: 'RECONCILE', placeUnassignedIn: third, expectedStock: { branchId: third, quantity: 0, counted: false, unassignedQuantity: 9 } }] });
     expect((await send('all')).status).toBe(409);
     const saved = await send(third);
     expect(saved.body).toMatchObject({ success: true, data: { summary: { merged: 1, placed: 1 } } });
@@ -166,7 +166,7 @@ const branchQuantity = async (externalCode: string) => {
     const other = await prisma.product.create({ data: { sku: `OLD2-${marker}`, model: code('OLD2'), name: 'Queen Old Kettle', trackStock: true, createdById: adminId } });
     await runFinancialTransaction((tx) => BranchStockService.change(tx, { productId: other.id, branchId: null, quantityChange: 6, movementType: 'OPENING_BALANCE', userId: adminId, reason: 'Old stock', valuation: { kind: 'AVERAGE' } }));
     const placed = await request(app).post('/api/v1/inventory/unassigned/place-all')
-      .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', third).send({ idempotencyKey: `all-${marker}` });
+      .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', third).send({ items: [{ productId: other.id, quantity: 6 }], idempotencyKey: `all-${marker}` });
     expect(placed.status).toBe(200);
     expect(placed.body.data.products).toBeGreaterThanOrEqual(1);
     expect(await prisma.product.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({ unassignedQuantity: 0, stockQuantity: 6 });

@@ -144,7 +144,7 @@ export function useBulkProductAction() {
   return useMutation({
     mutationFn: ({ action, target }: { action: ProductBulkAction; target: ProductBulkTarget }) =>
       action === 'ARCHIVE' ? productsApi.bulkArchive(target) : productsApi.bulkDelete(target),
-    onSettled: () => refreshProducts(queryClient),
+    onSettled: () => Promise.all([refreshProducts(queryClient), queryClient.invalidateQueries({ queryKey: ['categories'] })]),
   });
 }
 

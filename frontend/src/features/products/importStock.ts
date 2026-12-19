@@ -7,6 +7,7 @@ export function branchCount(row: Row, decision: Decision | undefined, branchId?:
 
 export function importStock(rows: Row[], decisions: Record<number, Decision>, branchId?: string) {
   const byId = new Map(rows.map(row => [row.rowNumber, row]));
+  const pendingPlacement: number[] = [];
   const groups = new Map<string, number[]>();
   const lines = rows.map(row => {
     const choice = decisions[row.rowNumber];
@@ -15,7 +16,11 @@ export function importStock(rows: Row[], decisions: Record<number, Decision>, br
     const here = branchCount(root, decision, branchId);
     const merge = decision?.action === 'MERGE';
     const resolved = root.status === 'READY' || (root.status !== 'INVALID' ? !!decision : decision?.quantity !== undefined);
-    const save = resolved && (merge ? !!decision?.targetProductId && (decision.inventoryAction === 'RECONCILE' ||
+    const target = merge && root.matches.find(m => m.id === decision.targetProductId);
+    const pending = !!target && !here && !!target.unassignedQuantity && decision.inventoryAction !== 'KEEP' &&
+      (!branchId || decision.placeUnassignedIn !== branchId);
+    if (pending && root === row) pendingPlacement.push(row.rowNumber);
+    const save = !pending && resolved && (merge ? !!decision?.targetProductId && (decision.inventoryAction === 'RECONCILE' ||
       (!here && decision.inventoryAction === 'OPEN_BRANCH')) : !decision || decision.action === 'CREATE');
     const key = merge && save ? 'product:' + decision.targetProductId : 'row:' + root.rowNumber;
     const units = (choice?.quantity ?? row.quantity) - (row.missingQuantity ?? 0);
@@ -42,5 +47,5 @@ export function importStock(rows: Row[], decisions: Record<number, Decision>, br
     const sum = parts.length > 1 ? parts.join(' + ') + ' = ' + net : '';
     return [row.rowNumber, { now, after, sum, quantity: Math.max(0, net) }] as const;
   }));
-  return { saved, skipped, omitted, details };
+  return { pendingPlacement, saved, skipped, omitted, details };
 }

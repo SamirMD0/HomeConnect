@@ -21,6 +21,6 @@ export const branchStockApi = {
   receive: (id: string, input: { items: Array<{ lineId: string; receivedQuantity: number; shortQuantity: number }>; shortReason: string }) => data<StockTransfer>(api.post(`/inventory/transfers/${id}/receive`, input)),
   cancel: (id: string, reason: string) => data<StockTransfer>(api.post(`/inventory/transfers/${id}/cancel`, { reason })),
   unassigned: () => data<UnassignedProduct[]>(api.get('/inventory/unassigned')),
-  placeAll: (idempotencyKey: string) => data<{ products: number; units: number }>(api.post('/inventory/unassigned/place-all', { idempotencyKey })),
+  placeAll: (input: { idempotencyKey: string; items: Array<{ productId: string; quantity: number }> }) => data<{ products: number; units: number }>(api.post('/inventory/unassigned/place-all', input)),
   place: (kind: 'place' | 'write-off', input: { productId: string; quantity: number; reason: string; idempotencyKey: string }) => data<unknown>(api.post(`/inventory/unassigned/${kind}`, input)),
 };
