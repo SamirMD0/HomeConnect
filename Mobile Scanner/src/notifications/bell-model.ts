@@ -42,7 +42,7 @@ export interface ActivityRow {
 export const ACTIVITY_FILTERS: { value: ActivityFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'service', label: 'Service jobs' },
-  { value: 'customer_payment', label: 'Customer payments' },
+  { value: 'customer_payment', label: 'Receipts' },
   { value: 'customer_debt', label: 'Customer debts' },
   { value: 'supplier_payment', label: 'Supplier payments' },
   { value: 'supplier_debt', label: 'Supplier debts' },

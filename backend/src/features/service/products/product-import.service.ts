@@ -77,7 +77,7 @@ export interface ProductImportSuggestedDecision {
   action: 'CREATE' | 'MERGE' | 'COMBINE';
   targetProductId?: string;
   targetRowNumber?: number;
-  inventoryAction?: 'KEEP';
+  inventoryAction?: 'OPEN_BRANCH';
 }
 
 export interface ProductImportPreviewRow extends ParsedProductImportRow {
@@ -164,7 +164,7 @@ export class ProductImportService {
       }
 
       const actor = await tx.user.findUniqueOrThrow({ where: { id: user.userId }, select: { fullName: true, username: true } });
-      const summary = { created: 0, merged: 0, combined: 0, excluded: 0, openingCounts: 0, reconciled: 0, costMissing: 0, missingEntries: 0, missingUnits: 0 };
+      const summary = { created: 0, merged: 0, combined: 0, excluded: 0, openingCounts: 0, reconciled: 0, costMissing: 0, missingEntries: 0, missingUnits: 0, unplaced: 0 };
       const items: Array<{ rowNumber: number; action: string; productId?: string }> = [];
       // A typed quantity fixes a row whose only issue is the file's quantity.
       const quantityOf = (row: ProductImportPreviewRow) => (row.quantityFixable ? decisions.get(row.rowNumber)?.quantity : undefined) ?? row.quantity;
@@ -196,6 +196,14 @@ export class ProductImportService {
         combinedQuantities.set(rowNumber, Math.max(net, 0));
         combinedMissing.set(rowNumber, Math.max(-net, 0));
       }
+      // Several rows may belong to one existing product (codes combined by an
+      // earlier import). A branch is opened once, so their units are added first.
+      const branchOpenings = new Map<string, number>();
+      for (const decision of input.decisions) {
+        if (decision.action !== 'MERGE' || decision.inventoryAction !== 'OPEN_BRANCH' || !decision.targetProductId) continue;
+        const net = (combinedQuantities.get(decision.rowNumber) ?? 0) - (combinedMissing.get(decision.rowNumber) ?? 0);
+        branchOpenings.set(decision.targetProductId, (branchOpenings.get(decision.targetProductId) ?? 0) + net);
+      }
 
       for (const row of preview.rows) {
         const decision = decisions.get(row.rowNumber);
@@ -222,8 +230,7 @@ export class ProductImportService {
         const normalizedCode = normalizeExternalCode(externalCode);
         const name = (decision?.name ?? row.description).trim();
         const importQuantity = combinedQuantities.get(row.rowNumber) ?? row.quantity;
-        const recordMissing = async (productId: string) => {
-          const missing = combinedMissing.get(row.rowNumber) ?? 0;
+        const recordMissing = async (productId: string, missing = combinedMissing.get(row.rowNumber) ?? 0) => {
           if (missing <= 0) return;
           await StockExceptionsService.createFromImport(tx, { productId, branchId, quantity: missing, userId: user.userId, importId: draft.id,
             fileName: draft.fileName, rowNumber: row.rowNumber, externalCode });
@@ -301,7 +308,8 @@ export class ProductImportService {
             ...(mergeFields.has('name') ? { name } : {}),
             ...(mergeFields.has('model') ? { model: externalCode } : {}),
             ...(mergeFields.has('brand') ? { brand } : {}),
-            ...(mergeFields.has('category') ? { categoryId } : {}),
+            // A product without a category takes the file's; a chosen one is kept.
+            ...(mergeFields.has('category') || (!existing.categoryId && categoryId) ? { categoryId } : {}),
             ...(mergeFields.has('specifications') && row.specifications?.length ? { specifications: row.specifications as Prisma.InputJsonValue } : {}),
             ...(mergeFields.has('specifications') && row.specificationNotes ? { specificationNotes: row.specificationNotes } : {}),
             updatedById: user.userId,
@@ -314,6 +322,20 @@ export class ProductImportService {
         if (inventoryAction === 'OPENING') {
           await BranchStockService.open(tx, { productId: targetId, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           summary.openingCounts += 1;
+        } else if (inventoryAction === 'OPEN_BRANCH' && branchOpenings.has(targetId)) {
+          // The file's stock is added only to a branch that was never counted,
+          // so a second branch gets its units and a repeated file changes nothing.
+          const net = branchOpenings.get(targetId)!;
+          branchOpenings.delete(targetId);
+          const branch = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: targetId, branchId } } });
+          if (!branch?.openedAt && !branch?.quantity) {
+            if (existing.unassignedQuantity > 0) summary.unplaced += 1;
+            else {
+              await BranchStockService.open(tx, { productId: targetId, branchId, quantity: Math.max(net, 0), userId: user.userId, reason: 'CSV import opening count' });
+              await recordMissing(targetId, Math.max(-net, 0));
+              summary.openingCounts += 1;
+            }
+          }
         } else if (inventoryAction === 'RECONCILE') {
           const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: importQuantity, valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
           if (result.changed) summary.reconciled += 1;
@@ -382,7 +404,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
     // The whole catalogue: fuzzy matching needs names, not only exact codes.
     // A shop catalogue is a few thousand rows; only match fields are read.
     client.product.findMany({ select: productMatchSelect }),
-    categoryIds.length ? client.category.findMany({ where: { id: { in: categoryIds } }, select: { id: true, name: true, parentId: true, isActive: true, _count: { select: { children: true } }, parent: { select: { name: true, isActive: true, parent: { select: { isActive: true } } } } } }) : [],
+    categoryIds.length ? client.category.findMany({ where: { id: { in: categoryIds } }, select: { id: true, name: true, parentId: true, isActive: true, _count: { select: { children: true } }, parent: { select: { name: true, isActive: true, parent: { select: { name: true, isActive: true } } } } } }) : [],
     client.productImport.findFirst({ where: { fileHash: draft.fileHash, status: 'COMMITTED', id: { not: draft.id } }, orderBy: { committedAt: 'desc' }, select: { id: true, committedAt: true } }),
   ]);
   const productById = new Map<string, MatchProduct>((products as MatchProduct[]).map((product) => [product.id, product]));
@@ -462,7 +484,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       if (!category) issues.push('Mapped category no longer exists');
       else if (!category.isActive || category.parent?.isActive === false || category.parent?.parent?.isActive === false) issues.push('Mapped category is inactive');
       else if (!category.parentId || category._count.children > 0) issues.push('Choose a category inside a family, not the family itself');
-      else if (group.family && normalizeText(category.parent?.name) !== normalizeText(group.family)) issues.push(`This category must belong to ${group.family}`);
+      else if (group.family && ![category.parent?.name, category.parent?.parent?.name].some((name) => normalizeText(name) === normalizeText(group.family))) issues.push(`This category must belong to ${group.family}`);
     }
     const matchList = [...matches.values()].map(({ product, result }) => {
       matchedIds.add(product.id);
@@ -501,7 +523,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
     const suggestedDecision: ProductImportSuggestedDecision | null =
       firstWithCode && firstWithCode.rowNumber !== row.rowNumber && brandKey(rowBrands.get(firstWithCode.rowNumber)) === brandKey(brand)
         ? { action: 'COMBINE', targetRowNumber: firstWithCode.rowNumber }
-        : same.length === 1 ? { action: 'MERGE', targetProductId: same[0].id, inventoryAction: 'KEEP' }
+        : same.length === 1 ? { action: 'MERGE', targetProductId: same[0].id, inventoryAction: 'OPEN_BRANCH' }
         : earlierSame ? { action: 'COMBINE', targetRowNumber: earlierSame.rowNumber }
         : same.length > 1 ? null
         : matches.length || similarRows.length ? { action: 'CREATE' }

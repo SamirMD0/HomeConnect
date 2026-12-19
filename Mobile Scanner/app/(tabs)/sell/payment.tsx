@@ -18,8 +18,8 @@ export default function Upcoming() {
   // Not reachable from any entry on the shop Wi-Fi (feature-availability: customerPayment).
   return (
     <>
-      <Stack.Screen options={{ title: 'Take payment' }} />
-      <EmptyState title="Take payment" message={unavailableMessage('customerPayment', session.mode)} />
+      <Stack.Screen options={{ title: 'New receipt' }} />
+      <EmptyState title="New receipt" message={unavailableMessage('customerPayment', session.mode)} />
     </>
   );
 }

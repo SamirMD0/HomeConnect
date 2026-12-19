@@ -54,7 +54,7 @@ export function openContact(url: string) {
 
 /**
  * Customers. As the tab (no `onSelect`) it is the hub: KPI strip, status
- * chips, sort sheet, status-driven rows, Take payment button and a ⋯ menu.
+ * chips, sort sheet, status-driven rows, New receipt button and a ⋯ menu.
  * With `onSelect` it is a plain picker (orders, payments).
  */
 export function CustomersScreen({ onSelect }: { onSelect?: (id: string, name: string) => void }) {
@@ -239,14 +239,14 @@ export function CustomersScreen({ onSelect }: { onSelect?: (id: string, name: st
         <Pressable
           testID="take-payment"
           accessibilityRole="button"
-          accessibilityLabel="Take payment"
+          accessibilityLabel="New receipt"
           onPress={() => router.push('/(tabs)/sell/payment')}
           // Explicit offsets: the bottom-*/right-* classes did not reach this view on web.
           style={{ position: 'absolute', right: 16, bottom: 20 }}
           className="h-14 flex-row items-center gap-2 rounded-full bg-primary px-5 shadow-lg active:bg-brand-700"
         >
           <Wallet size={20} color={colors['primary-foreground']} />
-          <Text className="font-sans-bold text-base text-primary-foreground">Take payment</Text>
+          <Text className="font-sans-bold text-base text-primary-foreground">New receipt</Text>
         </Pressable>
       ) : null}
       {hub ? (
@@ -274,7 +274,7 @@ export function useCustomerQuickActions() {
     available = useFeature();
   return (customer: Pick<CustomerRead, 'id' | 'phone'>): QuickAction[] => [
     ...(session.can('payments.create')
-      ? [{ label: 'Take payment', icon: Wallet, tone: 'success' as const, onPress: () => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id: customer.id } }) }]
+      ? [{ label: 'New receipt', icon: Wallet, tone: 'success' as const, onPress: () => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id: customer.id } }) }]
       : []),
     ...(customer.phone
       ? [

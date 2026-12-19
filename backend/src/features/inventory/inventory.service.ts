@@ -129,6 +129,23 @@ export class InventoryService {
       ordersAwaitingStockDeduction: awaiting.length, recentMovements: recent.items };
   }
 
+  /** Products in stock and their units, for each branch the user is looking at. */
+  static async getBranchSummary(scope: BranchScope) {
+    const [branches, stock] = await Promise.all([
+      prisma.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, code: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+      prisma.productBranchStock.groupBy({
+        by: ['branchId'],
+        where: { branchId: { in: scope.branchIds }, quantity: { gt: 0 }, product: { isActive: true } },
+        _count: { _all: true }, _sum: { quantity: true },
+      }),
+    ]);
+    const byBranch = new Map(stock.map((row) => [row.branchId, row]));
+    return branches.map((branch) => ({
+      branchId: branch.id, code: branch.code, name: branch.name,
+      products: byBranch.get(branch.id)?._count._all ?? 0, units: byBranch.get(branch.id)?._sum.quantity ?? 0,
+    }));
+  }
+
   static async getStockIntegrity(): Promise<StockIntegrityResult> {
     const items = await InventoryRepository.stockIntegrity();
     return {

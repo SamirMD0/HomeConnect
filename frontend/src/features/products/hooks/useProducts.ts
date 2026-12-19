@@ -192,6 +192,18 @@ export function useUpdateProductFeatures() {
   });
 }
 
+export function usePreviewCostFill() {
+  return useMutation({ mutationFn: (input: { csvText?: string }) => productsApi.previewCostFill(input) });
+}
+
+export function useApplyCostFill() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (items: Array<{ productId: string; costUsd: string }>) => productsApi.applyCostFill(items),
+    onSuccess: () => refreshProducts(queryClient),
+  });
+}
+
 export function useCreateProductImport() {
   return useMutation({
     mutationFn: (input: { fileName: string; csvText: string; sourceSystem: string; brand: string }) => productsApi.createImport(input),

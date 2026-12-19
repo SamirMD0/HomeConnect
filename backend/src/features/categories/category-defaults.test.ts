@@ -56,6 +56,18 @@ describe('catalog seeding', () => {
       ).toEqual(types.map((name) => name.toLowerCase()).sort());
     }
   });
+  it('leaves a family with sub-families alone and finds a default inside a sub-family', async () => {
+    const { client, rows } = categoryClient([
+      { id: 'lighting', name: 'Lighting', parentId: null },
+      { id: 'solar', name: 'Solar Lighting', parentId: 'lighting' },
+      { id: 'small', name: 'Small Appliances', parentId: null },
+      { id: 'prep', name: 'Food Preparation', parentId: 'small' },
+      { id: 'blenders', name: 'Blenders', parentId: 'prep' },
+    ]);
+    await seedDefaultCategories(client);
+    expect(rows.find((row) => row.id === 'lighting')?.parentId).toBeNull();
+    expect(rows.filter((row) => row.name === 'Blenders')).toEqual([{ id: 'blenders', name: 'Blenders', parentId: 'prep' }]);
+  });
   it('does nothing once all defaults exist', async () => {
     const { client, create, update } = categoryClient([]);
     await seedDefaultCategories(client);

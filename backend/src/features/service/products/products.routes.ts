@@ -22,7 +22,7 @@ import { printSnapshotListQuerySchema, recordPrintSnapshotSchema } from '../../p
 import { InventoryController } from '../../inventory/inventory.controller';
 import { inventoryProductParamsSchema, stockMovementSchema, verifyOpeningCountSchema } from '../../inventory/inventory.validator';
 import { ProductImportController } from './product-import.controller';
-import { commitProductImportSchema, createProductImportSchema, productImportParamsSchema, updateProductImportSchema } from './product-import.validator';
+import { applyCostFillSchema, commitProductImportSchema, createProductImportSchema, previewCostFillSchema, productImportParamsSchema, updateProductImportSchema } from './product-import.validator';
 
 export const productsRoutes = Router();
 
@@ -32,6 +32,8 @@ productsRoutes.post('/imports', requireServiceAdmin, validate(createProductImpor
 productsRoutes.get('/imports/:importId', requireServiceAdmin, validate(productImportParamsSchema, 'params'), ProductImportController.get);
 productsRoutes.patch('/imports/:importId', requireServiceAdmin, validate(productImportParamsSchema, 'params'), validate(updateProductImportSchema), ProductImportController.update);
 productsRoutes.post('/imports/:importId/commit', requireServiceAdmin, validate(productImportParamsSchema, 'params'), validate(commitProductImportSchema), ProductImportController.commit);
+productsRoutes.post('/cost-fill/preview', requireServiceAdmin, validate(previewCostFillSchema), ProductImportController.previewCostFill);
+productsRoutes.post('/cost-fill/apply', requireServiceAdmin, validate(applyCostFillSchema), ProductImportController.applyCostFill);
 productsRoutes.get('/check-duplicate', validate(productDuplicateQuerySchema, 'query'), ProductsController.checkDuplicate);
 productsRoutes.post('/brands/normalize', requireServiceAdmin, validate(normalizeProductBrandsSchema), ProductsController.normalizeBrands);
 // Must stay above `GET /:productId`, or "brands" is parsed as a product id.

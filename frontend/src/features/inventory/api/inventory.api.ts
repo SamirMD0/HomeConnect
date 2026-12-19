@@ -5,6 +5,7 @@ import type {
   BatchOnboardingResult,
   CreateStockMovementInput,
   InventoryListFilters,
+  BranchStockSummary,
   InventorySummary,
   LowStockProduct,
   MovementFilters,
@@ -21,6 +22,7 @@ const paramsFor = (values: object) => Object.fromEntries(Object.entries(values).
 
 export const inventoryApi = {
   summary: async (): Promise<InventorySummary> => (await api.get('/inventory/summary')).data.data,
+  branchSummary: async (): Promise<BranchStockSummary[]> => (await api.get('/inventory/branch-summary')).data.data,
   lowStock: async (filters: InventoryListFilters = {}): Promise<{ items: LowStockProduct[]; pagination: PaginationMeta }> => {
     const response = await api.get('/inventory/low-stock', { params: paramsFor(filters) });
     return { items: response.data.data, pagination: response.data.meta.pagination };

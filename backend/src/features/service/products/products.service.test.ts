@@ -23,6 +23,8 @@ vi.mock('../../pricing/calculator/pricing-resolution', () => ({
   usesAutomaticPricing: (product: { price: unknown; pricingPresetId: unknown; useCustomPricing: boolean }) =>
     product.useCustomPricing || Boolean(product.pricingPresetId) || product.price == null,
 }));
+const { listNames } = vi.hoisted(() => ({ listNames: vi.fn().mockResolvedValue([]) }));
+vi.mock('../../brand-logo/brand-logo.repository', () => ({ BrandLogoRepository: { listNames, findByCanonical: vi.fn() } }));
 vi.mock('../audit/service-audit', () => ({ writeServiceAudit: writeAudit }));
 vi.mock('../../../lib/admin-verification', () => ({ requireCurrentAdmin: verify }));
 vi.mock('../../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (operation: (client: unknown) => unknown) => operation(tx) }));
@@ -365,6 +367,15 @@ describe('product brand summaries', () => {
       { canonical: 'DSP', productCount: 30, spellings: ['DSP'], spellingCounts: [{ spelling: 'DSP', productCount: 30 }] },
     ]);
     expect(brands).toContainEqual({ canonical: 'TCL', productCount: 0, spellings: ['TCL'], spellingCounts: [] });
+  });
+
+  it('offers listed brands before any product uses them, in the spelling products already use', async () => {
+    repository.groupBrandSpellings.mockResolvedValue([{ brand: 'StarSat', _count: { _all: 2 } }]);
+    listNames.mockResolvedValueOnce([{ displayName: 'Afifa/Qualitec' }, { displayName: 'Starsat' }, { displayName: 'Bomn' }]);
+    const names = (await ProductsService.brands()).brands.map((brand) => brand.canonical);
+    expect(names.filter((name) => name.toLowerCase() === 'starsat')).toEqual(['StarSat']);
+    expect(names.filter((name) => name.toLowerCase() === 'afifa/qualitec')).toEqual(['Afifa/Qualitec']);
+    expect(names).toContain('Bomn');
   });
 });
 

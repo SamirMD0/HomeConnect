@@ -141,7 +141,7 @@ export function OrderDetailScreen() {
           <DockedBar>
             {owing && session.can('payments.create') ? (
               <PrimaryButton
-                label="Take payment"
+                label="New receipt"
                 icon={Wallet}
                 tone="success"
                 onPress={() => router.push({ pathname: '/(tabs)/sell/collect/[id]', params: { id: data.customer!.id } })}

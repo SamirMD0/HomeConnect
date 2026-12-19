@@ -43,6 +43,13 @@ export function negativeShortage(raw: string): number | null {
   return raw.trim() !== '' && Number.isInteger(value) && value < 0 && value >= -100_000 ? -value : null;
 }
 
+/** Number() that also reads thousands separators: reports write "1,300.00". */
+export function parseImportNumber(value: string): number {
+  const text = value.trim();
+  if (!text) return Number.NaN;
+  return Number(/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text) ? text.replace(/,/g, '') : text);
+}
+
 export function normalizeExternalCode(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLocaleUpperCase('en-US');
 }
@@ -90,8 +97,8 @@ function parseReportRecord(record: string[], rowNumber: number): ParsedProductIm
   const rawQuantity = record[valueStart + 2]?.trim() ?? '';
   const rawCost = record[valueStart + 3]?.trim() ?? '';
   const issues: string[] = [];
-  const quantityNumber = Number(rawQuantity);
-  const costNumber = Number(rawCost);
+  const quantityNumber = parseImportNumber(rawQuantity);
+  const costNumber = parseImportNumber(rawCost);
 
   if (!externalCode) issues.push('Product code is required');
   if (externalCode.length > 120) issues.push('Product code cannot exceed 120 characters');
@@ -159,7 +166,7 @@ function parseOrganizedRecord(record: string[], header: OrganizedHeader, rowNumb
   const externalCode = cell('sku');
   const description = cell('product_name');
   const rawQuantity = cell('quantity');
-  const quantityNumber = Number(rawQuantity);
+  const quantityNumber = parseImportNumber(rawQuantity);
   const family = cell('family');
   const issues: string[] = [];
   if (!externalCode) issues.push('Product code is required');

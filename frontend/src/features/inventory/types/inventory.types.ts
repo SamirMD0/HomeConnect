@@ -59,6 +59,7 @@ export interface ProductInventory {
   recentMovements: StockMovement[];
 }
 
+export interface BranchStockSummary { branchId: string; code: string; name: string; products: number; units: number }
 export interface InventorySummary {
   unassignedUnits?: number;
   trackedProducts: number;

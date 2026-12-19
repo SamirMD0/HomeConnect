@@ -18,6 +18,10 @@ export async function seedDefaultCategories(client: PrismaClient) {
       });
       const normalize = (name: string) => name.trim().toLocaleUpperCase('en-US');
       const created: string[] = [];
+      const hasChildren = (id: string) => existing.some((row) => row.parentId === id);
+      // A default type may sit one level deeper, inside a sub-family.
+      const isInside = (parentId: string | null, familyId: string) =>
+        parentId === familyId || existing.some((row) => row.id === parentId && row.parentId === familyId);
       for (const [familyName, types] of Object.entries(PRODUCT_CATEGORY_FAMILIES)) {
         let family = existing.find(
           (row) =>
@@ -32,14 +36,16 @@ export async function seedDefaultCategories(client: PrismaClient) {
         }
         for (const name of types) {
           const child = existing.find(
-            (row) => row.parentId === family.id && normalize(row.name) === normalize(name)
+            (row) => isInside(row.parentId, family.id) && normalize(row.name) === normalize(name)
           );
           if (child) continue;
           const root = existing.find(
             (row) =>
               row.parentId === null &&
               normalize(row.name) === normalize(name) &&
-              row.id !== family.id
+              row.id !== family.id &&
+              // "Lighting" with categories of its own is a family, not a type.
+              !hasChildren(row.id)
           );
           if (root) {
             await tx.category.update({ where: { id: root.id }, data: { parentId: family.id } });
@@ -53,7 +59,7 @@ export async function seedDefaultCategories(client: PrismaClient) {
       }
       // Older catalogs may use singular names such as REFRIGERATOR. Keep their
       // IDs and attached products, but place these categories below a family too.
-      for (const row of existing.filter((row) => row.parentId === null)) {
+      for (const row of existing.filter((row) => row.parentId === null && !hasChildren(row.id))) {
         if (
           Object.keys(PRODUCT_CATEGORY_FAMILIES).some(
             (family) => normalize(family) === normalize(row.name)

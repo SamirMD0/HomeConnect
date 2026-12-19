@@ -90,7 +90,7 @@ const scopedStockRoutes = new Set([
   'POST /api/v1/products/bulk/archive', 'POST /api/v1/products/bulk/delete',
   'PATCH /api/v1/products/:productId', 'GET /api/v1/products/:productId',
   'GET /api/v1/inventory/onboarding/pending', 'POST /api/v1/inventory/onboarding/batch',
-  'GET /api/v1/inventory/summary', 'GET /api/v1/inventory/low-stock', 'GET /api/v1/inventory/movements',
+  'GET /api/v1/inventory/summary', 'GET /api/v1/inventory/branch-summary', 'GET /api/v1/inventory/low-stock', 'GET /api/v1/inventory/movements',
   'GET /api/v1/inventory/transfers', 'GET /api/v1/inventory/transfers/branches',
   'POST /api/v1/inventory/transfers', 'GET /api/v1/inventory/transfers/:transferId',
   'POST /api/v1/inventory/transfers/:transferId/send', 'POST /api/v1/inventory/transfers/:transferId/receive',

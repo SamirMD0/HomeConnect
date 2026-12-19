@@ -188,10 +188,14 @@ export const MAX_BRAND_NORMALIZE_PRODUCTS = 500;
 
 export class ProductsService {
   static async brands() {
-    const brands = summarizeProductBrands(await ProductsRepository.groupBrandSpellings());
+    const [spellings, listed] = await Promise.all([ProductsRepository.groupBrandSpellings(), BrandLogoRepository.listNames()]);
+    const brands = summarizeProductBrands(spellings);
     const existing = new Set(brands.map((brand) => normalizeBrandKey(brand.canonical)));
-    for (const canonical of DEFAULT_PRODUCT_BRANDS) {
-      if (!existing.has(normalizeBrandKey(canonical))) {
+    // Spelling order: what products already use, then the shop's brand list, then the defaults.
+    for (const canonical of [...listed.map((brand) => brand.displayName), ...DEFAULT_PRODUCT_BRANDS]) {
+      const key = normalizeBrandKey(canonical);
+      if (!existing.has(key)) {
+        existing.add(key);
         brands.push({ canonical, productCount: 0, spellings: [canonical], spellingCounts: [] });
       }
     }
