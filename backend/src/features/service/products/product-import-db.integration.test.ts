@@ -33,7 +33,17 @@ async function draft(csvText: string): Promise<Preview> {
   const created = await ProductImportService.createDraft({ fileName: 'organized.csv', csvText, sourceSystem, brand: ALL_PRODUCT_IMPORT_BRANDS }, user);
   return ProductImportService.updateDraft(created.id, { categoryMappings: Object.fromEntries(created.categoryGroups.map((group) => [group.key, null])) }, user);
 }
-const suggested = (preview: Preview) => preview.rows.flatMap((row) => row.suggestedDecision ? [{ rowNumber: row.rowNumber, ...row.suggestedDecision }] : []);
+function suggested(preview: Preview, selected = branchId) {
+  return preview.rows.flatMap(row => {
+    const decision = row.suggestedDecision;
+    if (!decision) return [];
+    const match = row.matches.find(m => m.id === decision.targetProductId);
+    const stock = match?.branchStock.find(item => item.branchId === selected);
+    return [{ rowNumber: row.rowNumber, ...decision, ...(match && { expectedStock: {
+      branchId: selected, quantity: stock?.quantity ?? 0, counted: !!stock?.counted, unassignedQuantity: match.unassignedQuantity,
+    } }) }];
+  });
+}
 const productsOf = () => prisma.productExternalIdentifier.findMany({ where: { sourceSystem }, select: { productId: true, normalizedCode: true } });
 const branchQuantity = async (externalCode: string) => {
   const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode } });
@@ -110,7 +120,7 @@ const branchQuantity = async (externalCode: string) => {
     const text = `${file([4, 5, -2])}\n${pair(2, 3).split('\n').slice(1).join('\n')}`;
     const preview = await draft(text);
     expect(preview.rows.every((row) => row.suggestedDecision?.inventoryAction === 'OPEN_BRANCH')).toBe(true);
-    const result = await ProductImportService.commit(preview.id, { decisions: suggested(preview) }, user, there);
+    const result = await ProductImportService.commit(preview.id, { decisions: suggested(preview, second) }, user, there);
     expect(result).toMatchObject({ summary: { created: 0, merged: 5, openingCounts: 4, missingEntries: 1, missingUnits: 2, placed: 0 } });
     const unitsThere = async (externalCode: string) => {
       const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode } });
@@ -121,11 +131,19 @@ const branchQuantity = async (externalCode: string) => {
     expect(await branchQuantity(code('MZBL2C'))).toBe(2);
 
     const again = await draft(text);
-    expect(await ProductImportService.commit(again.id, { decisions: suggested(again) }, user, there)).toMatchObject({ summary: { merged: 5, openingCounts: 0, missingEntries: 0 } });
+    expect(await ProductImportService.commit(again.id, { decisions: suggested(again, second) }, user, there)).toMatchObject({ summary: { merged: 5, openingCounts: 0, missingEntries: 0 } });
     expect(await expected()).toEqual([4, 5, 0, 5]);
 
+    const recount = await draft(pair(5, 6));
+    const changes = suggested(recount, second).map(d => ({ ...d, inventoryAction: 'RECONCILE' as const }));
+    const save = () => ProductImportService.commit(recount.id, { decisions: changes }, user, there);
+    expect(await save()).toMatchObject({ summary: { reconciled: 1 } });
+    await save();
+    expect(await unitsThere(code('QP77'))).toBe(11);
+    expect(await branchQuantity(code('QP77'))).toBe(2);
+
     const totals = await InventoryService.getBranchSummary({ mode: 'single', branchIds: [second] });
-    expect(totals).toEqual([{ branchId: second, code: `S2-${marker}`, name: `Second branch ${marker}`, products: 3, units: 14 }]);
+    expect(totals).toEqual([{ branchId: second, code: `S2-${marker}`, name: `Second branch ${marker}`, products: 3, units: 20 }]);
     await prisma.branch.update({ where: { id: second }, data: { isActive: false } });
   }, 90_000);
 
@@ -138,7 +156,7 @@ const branchQuantity = async (externalCode: string) => {
     expect(preview.rows[0].matches[0]).toMatchObject({ id: old.id, unassignedQuantity: 9, branchStock: [] });
     const send = (scope: string) => request(app).post(`/api/v1/products/imports/${preview.id}/commit`)
       .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', scope)
-      .send({ decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: old.id, inventoryAction: 'RECONCILE' }] });
+      .send({ decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: old.id, inventoryAction: 'RECONCILE', expectedStock: { branchId: third, quantity: 0, counted: false, unassignedQuantity: 9 } }] });
     expect((await send('all')).status).toBe(409);
     const saved = await send(third);
     expect(saved.body).toMatchObject({ success: true, data: { summary: { merged: 1, placed: 1 } } });
@@ -173,6 +191,38 @@ const branchQuantity = async (externalCode: string) => {
     await importInto(other.id);
     expect(await current()).toBe(first.id);
   }, 60_000);
+
+  it('rejects stale stock for every changed row before any merge', async () => {
+    const preview = await draft(file([7,8,1]));
+    const decisions = suggested(preview).map(d => ({ ...d, inventoryAction: 'RECONCILE' as const }));
+    for (const d of decisions.slice(0,2)) {
+      await runFinancialTransaction(tx => BranchStockService.change(tx, {
+        productId: d.targetProductId!, branchId, quantityChange: 1, movementType: 'MANUAL_ADD',
+        userId: adminId, reason: 'Concurrent count', valuation: { kind: 'AVERAGE' },
+      }));
+    }
+    await expect(ProductImportService.commit(preview.id, { decisions }, user, context)).rejects.toMatchObject({
+      statusCode: 409, details: { changedRows: [{ rowNumber: 1 }, { rowNumber: 2 }] },
+    });
+    expect(await branchQuantity(code('HRF'))).toBe(0);
+    expect((await ProductImportService.getDraft(preview.id, user)).status).toBe('DRAFT');
+  }, 60000);
+
+  it('preserves one owner for two models and asks on a repeated file', async () => {
+    const line = (name: string) => `Home,Kitchen,Tools,${name},${code('SHARED')},1,Demo,,,,,,,,,,Source only,,HOME,Z,3`;
+    const csvText = [header, line('Oven'), line('Freezer')].join('\n');
+    const preview = await draft(csvText);
+    const rowEdits = [1,2].map(rowNumber => ({ rowNumber, name: 'Demo ' + rowNumber, model: code('MODEL' + rowNumber) }));
+    await ProductImportService.updateDraft(preview.id, { rowEdits }, user);
+    const result = await ProductImportService.commit(preview.id, {
+      decisions: rowEdits.map(({ rowNumber }) => ({ rowNumber, action: 'CREATE' as const })),
+    }, user, context);
+    expect(result).toMatchObject({ summary: { created: 2 }, unlinked: [{ rowNumber: 2 }] });
+    const owner = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode: code('SHARED') }, include: { product: true } });
+    expect(owner.product.model).toBe(code('MODEL1'));
+    const repeat = await draft(csvText);
+    expect(repeat.rows.every(row => row.matches.length === 2 && !row.suggestedDecision)).toBe(true);
+  }, 60000);
 
   it('refuses a second opening count in the same branch', async () => {
     const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode: code('AC18') } });

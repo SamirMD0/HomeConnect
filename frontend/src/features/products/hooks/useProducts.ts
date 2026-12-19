@@ -213,7 +213,7 @@ export function useCreateProductImport() {
 
 export function useUpdateProductImport() {
   return useMutation({
-    mutationFn: ({ id, categoryMappings, rowEdits }: { id: string; categoryMappings: Record<string, string | null>, rowEdits?: ImportRowEdit[] }) => productsApi.updateImport(id, categoryMappings, rowEdits),
+    mutationFn: ({ id, categoryMappings, rowEdits, updatedAt }: { id: string; categoryMappings: Record<string, string | null>, rowEdits?: ImportRowEdit[]; updatedAt?: string }) => productsApi.updateImport(id, categoryMappings, rowEdits, updatedAt),
   });
 }
 

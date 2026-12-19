@@ -17,6 +17,7 @@ export const createBrandLogoSchema = z.object({
   ...logoShape,
   dataBase64: logoShape.dataBase64.optional(),
   mimeType: logoShape.mimeType.optional(),
+  restoreArchived: z.boolean().optional(),
   attachToProductBrand: z.boolean().optional(),
 }).strict().superRefine((value, context) => {
   if (!!value.mimeType !== !!value.dataBase64 || (value.attachToProductBrand && !value.dataBase64))

@@ -74,7 +74,7 @@ it.each([false, true])('uses draft values and keeps CSV code on merge=%s', async
 });
 
 it.each(['OPEN_BRANCH','RECONCILE'] as const)('sets combined stock once in the selected branch via %s', async inventoryAction => {
-  const product = { id: 'p', name: 'TV', model: 'LG123', brand: 'LG', trackStock: true, unassignedQuantity: 0 };
+  const product = { id: 'p', name: 'TV', model: 'LG123', brand: 'LG', trackStock: true, unassignedQuantity: 0, branchStock: inventoryAction === 'RECONCILE' ? [{ branchId: 'branch-a', quantity: 8, openedAt: new Date() }] : [] };
   const first = { ...editedDraft.rows[0], quantity: 3 };
   tx.productImport.findUnique.mockResolvedValue({ ...editedDraft, rows: [first, { ...first, rowNumber: 2, quantity: 2 }], categoryMappings: { 'row:1': null, 'row:2': null } });
   tx.product.findUnique.mockResolvedValue(product);
@@ -84,7 +84,7 @@ it.each(['OPEN_BRANCH','RECONCILE'] as const)('sets combined stock once in the s
   tx.productBranchStock.findUnique.mockResolvedValue(inventoryAction === 'RECONCILE' ? { quantity: 8, openedAt: new Date() } : null);
   vi.mocked(BranchStockService.change).mockResolvedValue({ changed: true } as Awaited<ReturnType<typeof BranchStockService.change>>);
   const run = () => ProductImportService.commit('draft', { decisions: [
-    { rowNumber: 1, action: 'MERGE', targetProductId: 'p', inventoryAction },
+    { rowNumber: 1, action: 'MERGE', targetProductId: 'p', inventoryAction, expectedStock: { branchId: 'branch-a', quantity: inventoryAction === 'RECONCILE' ? 8 : 0, counted: inventoryAction === 'RECONCILE', unassignedQuantity: 0 } },
     { rowNumber: 2, action: 'COMBINE', targetRowNumber: 1 },
   ] }, user, context);
   const result = await run();
@@ -111,9 +111,23 @@ it('places legacy units before setting the CSV count and leaves the other branch
   tx.product.update.mockResolvedValue(product);
   tx.productBranchStock.findUnique.mockResolvedValue(null);
   await ProductImportService.commit('draft', { decisions: [
-    { rowNumber: 1, action: 'MERGE', targetProductId: 'p', inventoryAction: 'OPEN_BRANCH' },
+    { rowNumber: 1, action: 'MERGE', targetProductId: 'p', inventoryAction: 'OPEN_BRANCH', expectedStock: { branchId: 'branch-a', quantity: 0, counted: false, unassignedQuantity: 7 } },
   ] }, user, context);
   expect(BranchStockService.place).toHaveBeenCalledExactlyOnceWith(tx, expect.objectContaining({ branchId: 'branch-a', quantity: 7 }));
   expect(BranchStockService.change).toHaveBeenCalledExactlyOnceWith(tx, expect.objectContaining({ branchId: 'branch-a', targetQuantity: 1 }));
+  expect(BranchStockService.open).not.toHaveBeenCalled();
+});
+
+it('refuses every stale stock row before writing anything', async () => {
+  tx.productImport.findUnique.mockResolvedValue(editedDraft);
+  tx.product.findMany.mockResolvedValue([{ id: 'a', unassignedQuantity: 2 }, { id: 'b', branchStock: [{ branchId: 'branch-a', quantity: 4 }] }]);
+  const decisions = ['a','b'].map((targetProductId,i) => ({
+    rowNumber: i+1, action: 'MERGE' as const, targetProductId, inventoryAction: 'OPEN_BRANCH' as const,
+    expectedStock: { branchId: 'branch-a', quantity: 0, counted: false, unassignedQuantity: 0 },
+  }));
+  await expect(ProductImportService.commit('draft', { decisions }, user, context)).rejects.toMatchObject({
+    statusCode: 409, details: { changedRows: [{ rowNumber: 1 }, { rowNumber: 2 }] },
+  });
+  expect(tx.product.update).not.toHaveBeenCalled();
   expect(BranchStockService.open).not.toHaveBeenCalled();
 });

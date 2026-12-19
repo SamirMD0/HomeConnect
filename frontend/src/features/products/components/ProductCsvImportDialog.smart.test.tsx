@@ -168,7 +168,7 @@ it('asks beside each uncounted product whether to count it, keeps it linked, and
   act(() => button('Count it: 4').click());
   commitImport.mockRejectedValueOnce(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 409, data: { error: { message: 'Row 1: Stock changed' } } } }));
   await act(async () => button('Import products').click());
-  expect(commitImport).toHaveBeenCalledWith({ id: 'draft', decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: 'p1', inventoryAction: 'OPEN_BRANCH' }] });
+  expect(commitImport).toHaveBeenCalledWith({ id: 'draft', decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: 'p1', inventoryAction: 'OPEN_BRANCH', expectedStock: { branchId: 'barja', quantity: 0, counted: false, unassignedQuantity: 9 } }] });
   expect(container.querySelector('#import-row-1 [role=alert]')?.textContent).toBe('Stock changed');
 });
 

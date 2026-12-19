@@ -48,6 +48,15 @@ describe('brand logo service', () => {
     expect(repository.create).toHaveBeenCalledTimes(1);
   });
 
+  it('requires an explicit restore and leaves the image intact', async () => {
+    repository.findByCanonical.mockResolvedValue({ ...row, isActive: false });
+    repository.update.mockResolvedValue(row);
+    await expect(BrandLogoService.createBrandLogo({ displayName: 'Samsung' }, user, context)).rejects.toMatchObject({ code: 'BRAND_ARCHIVED' });
+    const result = await BrandLogoService.createBrandLogo({ displayName: 'Samsung', restoreArchived: true }, user, context);
+    expect(result.hasLogo).toBe(true);
+    expect(repository.update).toHaveBeenCalledWith(row.id, { isActive: true }, expect.anything());
+  });
+
   it('rejects a canonical-name collision', async () => {
     repository.findByCanonical.mockResolvedValue(row);
     await expect(BrandLogoService.createBrandLogo({

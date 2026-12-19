@@ -91,6 +91,7 @@ export interface ProductImportPreviewRow extends ParsedProductImportRow {
   original: { name: string; model: string; brand: string | null };
   model: string;
   editedFields: Array<'name' | 'model' | 'brand'>;
+  sharedCode: boolean;
   categoryId: string | null | undefined;
   status: 'READY' | 'CONFLICT' | 'INVALID';
   conflicts: ProductImportConflict[];
@@ -150,11 +151,15 @@ export class ProductImportService {
     if (edits.size || repeated)
       throw new AppError('Unknown or repeated CSV row', 400, 'INVALID_IMPORT_ROW');
     const draft = await prisma.productImport.update({
-      where: { id, status: 'DRAFT', updatedAt: existing.updatedAt },
+      where: { id, status: 'DRAFT', updatedAt: input.updatedAt ? new Date(input.updatedAt) : existing.updatedAt },
       data: {
         ...(input.rowEdits && { rows: rows as unknown as Prisma.InputJsonValue }),
         ...(input.categoryMappings && { categoryMappings: input.categoryMappings }),
       },
+    }).catch((error: unknown) => {
+      if ((error as { code?: string })?.code === 'P2025')
+        throw new AppError('Another session changed this draft. Refresh the preview before saving again.', 409, 'IMPORT_DRAFT_CHANGED');
+      throw error;
     });
     return buildPreview(draft);
   }
@@ -173,7 +178,10 @@ export class ProductImportService {
       if (draft.status === 'COMMITTED') return draft.result;
       assertDraft(draft);
 
+      await checkStockSnapshots(tx, branchId, input.decisions);
       const preview = await buildPreview(draft, tx);
+      const codeOwners = new Map<string, { id: string; model: string }>();
+      const unlinked: Array<{ rowNumber: number; externalCode: string; productId: string }> = [];
       const decisions = new Map(input.decisions.map((decision) => [decision.rowNumber, decision]));
       if (input.decisions.some((decision) => decision.inventoryAction === 'RECONCILE')) {
         await requireCurrentAdmin(user.userId, {
@@ -267,7 +275,7 @@ export class ProductImportService {
         };
         if (!externalCode || !name) throw unresolved(row, 'Code and name are required');
         if (action === 'CREATE' && row.status === 'CONFLICT') {
-          if (row.conflicts.some(c => ['EXTERNAL_CODE', 'MODEL', 'NAME_MODEL'].includes(c.kind))) {
+          if (row.conflicts.some(c => ['MODEL', 'NAME_MODEL'].includes(c.kind))) {
             throw unresolved(row, 'Review the model or merge with the existing product. CSV codes cannot be reassigned.');
           }
         }
@@ -276,7 +284,10 @@ export class ProductImportService {
         if (categoryId) await CategoriesService.assertAssignable(categoryId, tx);
 
         if (action === 'CREATE') {
-          await assertCreateAvailable(draft.sourceSystem, normalizedCode, brand, row.model, tx);
+          const owner = codeOwners.get(normalizedCode) ?? await assertCreateAvailable(draft.sourceSystem, normalizedCode, brand, row.model, tx);
+          if (owner && normalizeText(owner.model) === normalizeText(row.model))
+            throw unresolved(row, 'This code already belongs to this model. Choose a different model or use the existing product.');
+          if (owner && codeOwners.has(normalizedCode)) await assertModelAvailable(brand, row.model, tx);
           const product = await tx.product.create({
             data: {
               sku: await generateProductSku(tx),
@@ -294,7 +305,9 @@ export class ProductImportService {
               createdById: user.userId,
             },
           });
-          await attachExternalIdentifier(product.id, draft, externalCode, normalizedCode, tx);
+          if (owner) unlinked.push({ rowNumber: row.rowNumber, externalCode, productId: product.id });
+          else await attachExternalIdentifier(product.id, draft, externalCode, normalizedCode, tx);
+          codeOwners.set(normalizedCode, owner ?? { id: product.id, model: row.model });
           await attachCombinedCodes(product.id, draft, combinedCodes.get(row.rowNumber), tx);
           await BranchStockService.open(tx, { productId: product.id, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           await writeServiceAudit({
@@ -322,7 +335,9 @@ export class ProductImportService {
         if (!targetId) throw unresolved(row, 'Select a product to merge into');
         const existing = await tx.product.findUnique({ where: { id: targetId } });
         if (!existing) throw unresolved(row, 'The selected product no longer exists');
-        await assertIdentifierOwner(draft.sourceSystem, normalizedCode, targetId, tx);
+        const otherOwner = row.conflicts.some(c => c.kind === 'EXTERNAL_CODE' && c.productId !== targetId);
+        if (otherOwner && (!row.sharedCode || !row.matches.some(m => m.id === targetId)))
+          throw unresolved(row, 'The code is linked to another product. Review the match again.');
 
         const mergeFields = new Set([...(decision?.mergeFields ?? []), ...row.editedFields]);
         const updated = await tx.product.update({
@@ -338,7 +353,8 @@ export class ProductImportService {
             updatedById: user.userId,
           },
         });
-        await attachExternalIdentifier(targetId, draft, externalCode, normalizedCode, tx);
+        if (otherOwner) unlinked.push({ rowNumber: row.rowNumber, externalCode, productId: targetId });
+        else await attachExternalIdentifier(targetId, draft, externalCode, normalizedCode, tx);
         await attachCombinedCodes(targetId, draft, combinedCodes.get(row.rowNumber), tx);
 
         const inventoryAction = decision?.inventoryAction ?? 'KEEP';
@@ -407,7 +423,7 @@ export class ProductImportService {
         items.push({ rowNumber: row.rowNumber, action, productId: targetId });
       }
 
-      const committed = { importId: id, summary, items };
+      const committed = { importId: id, summary, items, ...(unlinked.length && { unlinked }) };
       await tx.productImport.update({
         where: { id },
         data: {
@@ -441,7 +457,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
     const values = { ...original, brand: productImportRowBrand(row, draft.brand), ...edit };
     values.brand = values.brand || null;
     const editedFields = (['name', 'brand', 'model'] as const).filter(key =>
-      edit?.[key] !== undefined && values[key] !== original[key]);
+      edit?.[key] !== undefined && values[key] !== (key === 'brand' ? productImportRowBrand(row, draft.brand) : original[key]));
     return {
       ...row, original, editedFields, description: values.name, brand: values.brand, model: values.model,
       issues: edit?.name ? row.issues.filter(issue => !issue.startsWith('Product description')) : row.issues,
@@ -464,17 +480,37 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
   ]);
   const productById = new Map<string, MatchProduct>((products as MatchProduct[]).map((product) => [product.id, product]));
   identifiers.forEach((identifier) => { if (!productById.has(identifier.product.id)) productById.set(identifier.product.id, identifier.product); });
+  // Only imports that actually left a code on another product carry this field.
+  const alternatives = new Map<string, Set<string>>();
+  if (identifiers.length) {
+    const history = await client.productImport.findMany({
+      where: { sourceSystem: draft.sourceSystem, status: 'COMMITTED', result: { path: ['unlinked'], not: Prisma.AnyNull } },
+      select: { result: true },
+    });
+    for (const entry of history) {
+      const saved = entry.result as { unlinked?: Array<{ externalCode: string; productId: string }> };
+      for (const item of saved?.unlinked ?? []) {
+        const key = normalizeExternalCode(item.externalCode);
+        const ids = alternatives.get(key) ?? new Set<string>();
+        ids.add(item.productId);
+        alternatives.set(key, ids);
+      }
+    }
+  }
   const catalogue = new MatchIndex([...productById.values()].map((product) => ({ subject: { code: product.model, name: product.name, brand: product.brand }, value: product })));
   const rowBrands = new Map(rows.map((row) => [row.rowNumber, row.brand]));
   const rowSubject = (row: typeof rows[number]) => ({ code: row.model, name: row.description, brand: rowBrands.get(row.rowNumber) ?? null });
   const fileIndex = new MatchIndex(rows.map((row) => ({ subject: rowSubject(row), value: row })));
 
   const categoryById = new Map(categories.map((category) => [category.id, category]));
-  const firstRowByCode = new Map<string, ParsedProductImportRow>();
+  const firstRowByCode = new Map<string, typeof rows[number]>();
+  const distinctModels = new Set<string>();
   const codeCounts = new Map<string, number>();
   rows.forEach((row) => {
     const code = normalizeExternalCode(row.externalCode);
     codeCounts.set(code, (codeCounts.get(code) ?? 0) + 1);
+    const first = firstRowByCode.get(code);
+    if (first && normalizeText(first.model) !== normalizeText(row.model)) distinctModels.add(code);
     if (!firstRowByCode.has(code)) firstRowByCode.set(code, row);
   });
 
@@ -491,6 +527,12 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
     for (const identifier of identifiers.filter((item) => item.normalizedCode === normalizedCode)) {
       matches.set(identifier.product.id, { product: productById.get(identifier.product.id)!, result: { bucket: 'SAME', similarity: 1, reasons: ['This import code is already attached to the product'] } });
       conflicts.push({ kind: 'EXTERNAL_CODE', productId: identifier.product.id, message: 'This external code is already attached to a product' });
+    }
+    for (const id of alternatives.get(normalizedCode) ?? []) {
+      const product = productById.get(id);
+      if (product && !matches.has(id)) matches.set(id, { product, result: {
+        bucket: 'POSSIBLE', similarity: 0, reasons: ['Previously imported separately with this CSV code'],
+      } });
     }
     for (const { value: product } of catalogue.candidates(subject)) {
       if (matches.has(product.id)) continue;
@@ -539,7 +581,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       if (!category) issues.push('Mapped category no longer exists');
       else if (!category.isActive || category.parent?.isActive === false || category.parent?.parent?.isActive === false) issues.push('Mapped category is inactive');
       else if (!category.parentId || category._count.children > 0) issues.push('Choose a category inside a family, not the family itself');
-      else if (group.family && normalizeText(category.parent?.parent?.name ?? category.parent?.name) !== normalizeText(group.family)) issues.push(`This category must belong to ${group.family}`);
+      else if (group.family && ![category.parent?.name, category.parent?.parent?.name].some(name => normalizeText(name) === normalizeText(group.family))) issues.push(`This category must belong to ${group.family}`);
     }
     const matchList = [...matches.values()].map(({ product, result }) => {
       matchedIds.add(product.id);
@@ -577,7 +619,9 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       : differentFrom.length ? 'DIFFERENT' : 'NEW';
     const firstWithCode = firstRowByCode.get(normalizeExternalCode(row.externalCode));
     const earlierSame = similarRows.find((item) => item.bucket === 'SAME' && item.rowNumber < row.rowNumber);
-    const suggestedDecision: ProductImportSuggestedDecision | null =
+    const code = normalizeExternalCode(row.externalCode);
+    const sharedCode = alternatives.has(code) || distinctModels.has(code) || ((codeCounts.get(code) ?? 0) > 1 && conflicts.some(c => c.kind === 'EXTERNAL_CODE'));
+    const suggestedDecision: ProductImportSuggestedDecision | null = sharedCode ? null :
       firstWithCode && firstWithCode.rowNumber !== row.rowNumber && brandKey(rowBrands.get(firstWithCode.rowNumber)) === brandKey(brand)
         ? { action: 'COMBINE', targetRowNumber: firstWithCode.rowNumber }
         : same.length === 1 ? { action: 'MERGE', targetProductId: same[0].id, inventoryAction: 'OPEN_BRANCH' }
@@ -597,6 +641,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       similarRows,
       differentFrom,
       matchBucket,
+      sharedCode,
       suggestedDecision,
       costMissing: row.costUsd == null,
       quantityFixable: uniqueIssues.length > 0 && uniqueIssues.every((issue) => issue === QUANTITY_ISSUE),
@@ -614,6 +659,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
     status: draft.status,
     layout: (rows[0]?.layout ?? 'REPORT') as ProductImportLayout,
     createdAt: draft.createdAt.toISOString(),
+    updatedAt: draft.updatedAt?.toISOString(),
     committedAt: draft.committedAt?.toISOString() ?? null,
     categoryMappings: mappings,
     families: [...new Set(rows.map((row) => row.family))],
@@ -643,19 +689,41 @@ const productMatchSelect = {
 } as const;
 type MatchProduct = Prisma.ProductGetPayload<{ select: typeof productMatchSelect }>;
 
-async function assertCreateAvailable(sourceSystem: string, normalizedCode: string, brand: string | null, model: string, tx: DbClient) {
-  const [identifier, product] = await Promise.all([
-    tx.productExternalIdentifier.findUnique({ where: { sourceSystem_normalizedCode: { sourceSystem, normalizedCode } } }),
-    tx.product.findFirst({ where: { brand: brand === null ? null : { equals: brand, mode: 'insensitive' }, model: { equals: model, mode: 'insensitive' } }, select: { id: true } }),
-  ]);
-  if (identifier || product) throw new AppError('The product code now conflicts with an existing product; review the import again', 409, 'PRODUCT_IMPORT_STALE');
+async function checkStockSnapshots(tx: DbClient, branchId: string, decisions: CommitProductImportInput['decisions']) {
+  const writes = decisions.filter(d => d.action === 'MERGE' && d.inventoryAction && d.inventoryAction !== 'KEEP');
+  if (!writes.length) return;
+  const products = await tx.product.findMany({
+    where: { id: { in: [...new Set(writes.map(d => d.targetProductId!))] } },
+    select: { id: true, unassignedQuantity: true, branchStock: { where: { branchId }, select: { branchId: true, quantity: true, openedAt: true } } },
+  });
+  const byId = new Map(products.map(product => [product.id, product]));
+  const changedRows = writes.flatMap(decision => {
+    const product = byId.get(decision.targetProductId!);
+    const stock = product?.branchStock?.find(row => row.branchId === branchId);
+    const current = { branchId, quantity: stock?.quantity ?? 0, counted: Boolean(stock?.openedAt || stock?.quantity), unassignedQuantity: product?.unassignedQuantity ?? 0 };
+    const expected = decision.expectedStock;
+    if (product && expected && expected.branchId === branchId && expected.quantity === current.quantity &&
+        expected.unassignedQuantity === current.unassignedQuantity && expected.counted === current.counted) return [];
+    return [{ rowNumber: decision.rowNumber, expected, current: product ? current : null }];
+  });
+  if (changedRows.length) throw new AppError(
+    'Stock changed. Review rows ' + changedRows.map(row => row.rowNumber).join(', ') + ' before importing again.',
+    409, 'IMPORT_STOCK_CHANGED', { changedRows }
+  );
 }
 
-async function assertIdentifierOwner(sourceSystem: string, normalizedCode: string, productId: string, tx: DbClient) {
-  const identifier = await tx.productExternalIdentifier.findUnique({ where: { sourceSystem_normalizedCode: { sourceSystem, normalizedCode } } });
-  if (identifier && identifier.productId !== productId) {
-    throw new AppError('The external code belongs to another product', 409, 'PRODUCT_IMPORT_CODE_CONFLICT');
-  }
+async function assertCreateAvailable(sourceSystem: string, normalizedCode: string, brand: string | null, model: string, tx: DbClient) {
+  await assertModelAvailable(brand, model, tx);
+  const identifier = await tx.productExternalIdentifier.findUnique({
+    where: { sourceSystem_normalizedCode: { sourceSystem, normalizedCode } },
+    select: { product: { select: { id: true, model: true } } },
+  });
+  return identifier?.product;
+}
+
+async function assertModelAvailable(brand: string | null, model: string, tx: DbClient) {
+  const product = await tx.product.findFirst({ where: { brand: brand === null ? null : { equals: brand, mode: 'insensitive' }, model: { equals: model, mode: 'insensitive' } }, select: { id: true } });
+  if (product) throw new AppError('The model already exists for this brand. Review the import again.', 409, 'PRODUCT_IMPORT_STALE');
 }
 
 async function attachExternalIdentifier(productId: string, draft: ImportDraft, externalCode: string, normalizedCode: string, tx: DbClient) {

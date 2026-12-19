@@ -88,14 +88,6 @@ describe('product CSV conflict decisions', () => {
       validProductImportDecision(conflictRow, {
         rowNumber: 1,
         action: 'CREATE',
-        externalCode: '43S5K',
-      })
-    ).toBe(false);
-    expect(
-      validProductImportDecision(conflictRow, {
-        rowNumber: 1,
-        action: 'CREATE',
-        externalCode: '43S5K-SECOND',
       })
     ).toBe(false);
     expect(
@@ -140,7 +132,6 @@ describe('product CSV conflict decisions', () => {
       validProductImportDecision(nameConflict, {
         rowNumber: 1,
         action: 'CREATE',
-        name: 'TCL TV - showroom',
       })
     ).toBe(false);
   });

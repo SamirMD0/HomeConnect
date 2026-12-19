@@ -1,6 +1,6 @@
 import { AuthContext } from '../../context/AuthContext';
 import { Button, Modal } from '../../components/ui';
-import { useCreateBrandLogo } from '../../features/pricing-card/hooks/useBrandLogos';
+import { useCreateBrandLogo, useBrandLogos } from '../../features/pricing-card/hooks/useBrandLogos';
 import type { BrandLogoInput } from '../../features/pricing-card/types/pricing-card.types';
 import React, { useState } from 'react';
 import { ArrowLeft, Tags } from 'lucide-react';
@@ -56,15 +56,18 @@ function AddBrand({ brands, close }: { brands: ProductBrandSummary[]; close: () 
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const key = (s: string) => s.toLowerCase().replace(/\s/g, '');
-  const existing = brands.find(b => key(b.canonical) === key(name));
+  const logos = useBrandLogos(false);
+  const archived = logos.data?.find(logo => !logo.isActive && [logo.canonicalName, logo.displayName].some(value => key(value) === key(name)));
+  const existing = !archived && brands.find(b => key(b.canonical) === key(name));
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const file = new FormData(event.currentTarget).get('logo') as File;
     const displayName = name.trim();
     if (!displayName || existing || create.isPending) return;
-    if (file.size > 512 * 1024) return setError('Choose a logo of 512 KB or smaller.');
+    if (!archived && file.size > 512 * 1024) return setError('Choose a logo of 512 KB or smaller.');
     try {
-      if (file.size) {
+      if (archived) await create.mutateAsync({ displayName: archived.displayName, restoreArchived: true });
+      else if (file.size) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         let data = '';
         for (const byte of bytes) data += String.fromCharCode(byte);
@@ -81,10 +84,11 @@ function AddBrand({ brands, close }: { brands: ProductBrandSummary[]; close: () 
         <input required maxLength={120} className="mt-1 w-full rounded-lg border p-2" value={name} onChange={e => { setName(e.target.value); setError(''); }} />
       </label>
       <label className="block text-sm font-medium">Logo (optional)
-        <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif" className="mt-2 block" />
+        <input type="file" disabled={!!archived} name="logo" accept="image/png,image/jpeg,image/webp,image/gif" className="mt-2 block" />
       </label>
+      {archived && <p>Restore {archived.displayName} with its existing logo.</p>}
       {(existing || error) && <p role="alert" className="text-red-700">{existing ? 'Brand already exists: ' + existing.canonical : error}</p>}
-      <Button type="submit" disabled={!name.trim() || !!existing} isLoading={create.isPending}>Save brand</Button>
+      <Button type="submit" disabled={!name.trim() || !!existing} isLoading={create.isPending}>{archived ? 'Restore brand' : 'Save brand'}</Button>
     </form>
   </Modal>;
 }

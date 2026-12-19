@@ -16,6 +16,7 @@ export const createProductImportSchema = z.object({
 export const productImportParamsSchema = z.object({ importId: databaseUuidSchema('Invalid product import ID') });
 
 export const updateProductImportSchema = z.object({
+  updatedAt: z.string().datetime().optional(),
   categoryMappings: categoryMappingsSchema.optional(),
   rowEdits: z.array(z.object({
     rowNumber: z.number().int().positive(),
@@ -33,6 +34,12 @@ const importDecisionSchema = z.object({
   mergeFields: z.array(z.enum(['name', 'model', 'brand', 'category', 'specifications'])).max(5).optional(),
   /** Replaces the file's quantity; only accepted for a row whose sole issue is its quantity. */
   quantity: z.number().int().min(0).max(100_000).optional(),
+  expectedStock: z.object({
+    branchId: databaseUuidSchema('Invalid branch ID'),
+    quantity: z.number().int().nonnegative(),
+    counted: z.boolean(),
+    unassignedQuantity: z.number().int().nonnegative(),
+  }).strict().optional(),
   inventoryAction: z.enum(['KEEP', 'OPEN_BRANCH', 'OPENING', 'RECONCILE']).optional(),
 }).strict().superRefine((value, context) => {
   if (value.action === 'MERGE' && !value.targetProductId) {

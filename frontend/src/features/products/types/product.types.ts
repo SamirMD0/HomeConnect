@@ -311,6 +311,7 @@ export interface ImportRowEdit {
 }
 
 export interface ProductImportPreviewRow {
+  sharedCode?: boolean;
   model?: string;
   original?: { name: string; brand: string | null; model: string };
   editedFields?: Array<'name' | 'model' | 'brand'>;
@@ -345,6 +346,7 @@ export interface ProductImportPreviewRow {
 }
 
 export interface ProductImportPreview {
+  updatedAt?: string;
   id: string;
   fileName: string;
   fileHash: string;
@@ -374,8 +376,7 @@ export interface ProductImportDecision {
   action: ProductImportDecisionAction;
   targetProductId?: string;
   targetRowNumber?: number;
-  externalCode?: string;
-  name?: string;
+  expectedStock?: { branchId: string; quantity: number; counted: boolean; unassignedQuantity: number };
   mergeFields?: Array<'name' | 'model' | 'brand' | 'category' | 'specifications'>;
   inventoryAction?: ProductImportInventoryAction;
   /** Replaces an invalid file quantity. */
@@ -399,6 +400,7 @@ export interface ProductCostFillPreview {
 }
 
 export interface ProductImportCommitResult {
+  unlinked?: Array<{ rowNumber: number; externalCode: string; productId: string }>;
   importId: string;
   summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number; missingEntries?: number; missingUnits?: number; placed?: number };
   items: Array<{ rowNumber: number; action: string; productId?: string }>;

@@ -52,15 +52,23 @@ export class BrandLogoService {
     return runFinancialTransaction(async (tx) => {
       const existing = id ? await BrandLogoRepository.findById(id, tx) : null;
       if (id && !existing) throw new NotFoundError('Brand logo not found');
+      const resolveCollision = async (brand: BrandLogoRecord) => {
+        if (brand.isActive) throw new AppError(`Brand already exists: ${brand.displayName}`, 409, 'BRAND_LOGO_CONFLICT');
+        if (!input.restoreArchived || id) throw new AppError(`Restore brand: ${brand.displayName}`, 409, 'BRAND_ARCHIVED');
+        const restored = await BrandLogoRepository.update(brand.id, { isActive: true }, tx);
+        await audit(user, context, brand, restored, ServiceAuditAction.UPDATE_DETAILS, tx);
+        return serialize(restored);
+      };
       const collision = await BrandLogoRepository.findByCanonical(canonicalName, tx);
-      if (collision && collision.id !== id) throw new AppError(`Brand already exists: ${collision.displayName}`, 409, 'BRAND_LOGO_CONFLICT');
+      if (collision && collision.id !== id) return resolveCollision(collision);
       if (!id) {
         // Keep stored catalogue keys stable. Also compare without internal spaces on creation.
         const compact = (name: string | null) => normalizeBrandKey(name)?.replace(/\s/g, '');
         const keys = new Set([compact(displayName), compact(canonicalName)]);
-        const names = await tx.brandLogo.findMany({ select: { displayName: true, canonicalName: true } });
+        const names = await tx.brandLogo.findMany({ select: { id: true, displayName: true, canonicalName: true } });
         const duplicate = names.find(row => keys.has(compact(row.displayName)) || keys.has(compact(row.canonicalName)));
-        if (duplicate) throw new AppError(`Brand already exists: ${duplicate.displayName}`, 409, 'BRAND_LOGO_CONFLICT');
+        if (duplicate) return resolveCollision((await BrandLogoRepository.findById(duplicate.id, tx))!);
+        if (input.restoreArchived) throw new NotFoundError('Archived brand not found');
         const products = await tx.product.findMany({ distinct: ['brand'], where: { brand: { not: null } }, select: { brand: true } });
         const existingBrand = products.find(row => keys.has(compact(row.brand)))?.brand;
         if (existingBrand && !(input.attachToProductBrand && bytes && normalizeBrandKey(existingBrand) === canonicalName && normalizeBrandKey(displayName) === canonicalName))
