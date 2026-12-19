@@ -13,7 +13,16 @@ export const brandLogoListQuerySchema = z.object({
   activeOnly: z.enum(['true', 'false']).transform((value) => value === 'true').default(false),
 }).strict();
 export const brandLogoParamsSchema = z.object({ brandLogoId: z.string().uuid() });
-export const createBrandLogoSchema = z.object(logoShape).strict().superRefine(validateByteSize);
+export const createBrandLogoSchema = z.object({
+  ...logoShape,
+  dataBase64: logoShape.dataBase64.optional(),
+  mimeType: logoShape.mimeType.optional(),
+  attachToProductBrand: z.boolean().optional(),
+}).strict().superRefine((value, context) => {
+  if (!!value.mimeType !== !!value.dataBase64 || (value.attachToProductBrand && !value.dataBase64))
+    context.addIssue({ code: 'custom', message: 'Provide both logo data and image type' });
+  if (value.dataBase64) validateByteSize({ dataBase64: value.dataBase64 }, context);
+});
 export const updateBrandLogoSchema = z.object(logoShape).strict().superRefine(validateByteSize);
 export const archiveBrandLogoSchema = z.object({}).strict();
 

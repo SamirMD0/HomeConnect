@@ -99,6 +99,7 @@ export interface BrandLogo {
   isActive: boolean;
 }
 
+export type CreateBrandInput = (BrandLogoInput & { attachToProductBrand?: boolean }) | { displayName: string };
 export interface BrandLogoInput {
   displayName: string;
   canonicalName?: string;

@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrandLogoService } from './brand-logo.service';
 
-const { repository, verify, writeAudit, actor } = vi.hoisted(() => ({
+const { repository, verify, writeAudit, actor, products } = vi.hoisted(() => ({
   repository: { list: vi.fn(), findById: vi.fn(), findByCanonical: vi.fn(), create: vi.fn(), update: vi.fn() },
-  verify: vi.fn(), writeAudit: vi.fn(), actor: { findUnique: vi.fn() },
+  products: vi.fn(), verify: vi.fn(), writeAudit: vi.fn(), actor: { findUnique: vi.fn() },
 }));
 vi.mock('./brand-logo.repository', () => ({ BrandLogoRepository: repository }));
 vi.mock('../../lib/admin-verification', () => ({ verifyAdminPassword: verify }));
 vi.mock('../service/audit/service-audit', () => ({ writeServiceAudit: writeAudit }));
-vi.mock('../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (callback: (tx: unknown) => unknown) => callback({ user: actor }) }));
+vi.mock('../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (callback: (tx: unknown) => unknown) => callback({ user: actor, product: { findMany: products }, brandLogo: { findMany: async () => [] } }) }));
 
 const user = { userId: '11111111-1111-4111-8111-111111111111', role: 'ADMIN' };
 const context = { requestId: 'brand-test', ipAddress: null };
@@ -24,6 +24,7 @@ describe('brand logo service', () => {
     vi.clearAllMocks();
     repository.findByCanonical.mockResolvedValue(null);
     repository.create.mockResolvedValue(row);
+    products.mockResolvedValue([]);
     actor.findUnique.mockResolvedValue({ fullName: 'Admin', username: 'admin' });
   });
 
@@ -37,6 +38,14 @@ describe('brand logo service', () => {
     expect(writeAudit).toHaveBeenCalledWith(expect.objectContaining({ recordType: 'BRAND_LOGO', action: 'CREATE' }), expect.anything());
     expect(result).toMatchObject({ canonicalName: 'samsung', hasLogo: true });
     expect(JSON.stringify(writeAudit.mock.calls[0][0])).not.toContain('secret');
+  });
+
+  it('creates a brand without an image and blocks product-only duplicates', async () => {
+    repository.create.mockResolvedValue({ ...row, logoBytes: null, logoMimeType: null, logoByteSize: null });
+    expect(await BrandLogoService.createBrandLogo({ displayName: 'Samsung' }, user, context)).toMatchObject({ hasLogo: false, logoDataUrl: null });
+    products.mockResolvedValue([{ brand: 'Sam Sung' }]);
+    await expect(BrandLogoService.createBrandLogo({ displayName: 'SAMSUNG' }, user, context)).rejects.toThrow('Sam Sung');
+    expect(repository.create).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a canonical-name collision', async () => {

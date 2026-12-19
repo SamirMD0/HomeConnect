@@ -45,16 +45,28 @@ export class BrandLogoService {
     assertPricingAdmin(user);
     const displayName = normalizeBrandSpelling(input.displayName)!;
     const canonicalName = normalizeBrandKey(input.canonicalName ?? displayName)!;
-    const mimeType = assertProductImageMimeType(input.mimeType);
-    const bytes = assertProductImageBytes(Buffer.from(input.dataBase64, 'base64'), mimeType);
-    if (bytes.length > MAX_LOGO_BYTES) throw new ValidationError('Brand logo must be 512 KB or smaller');
+    const mimeType = input.mimeType ? assertProductImageMimeType(input.mimeType) : null;
+    const bytes = input.dataBase64 && mimeType ? assertProductImageBytes(Buffer.from(input.dataBase64, 'base64'), mimeType) : null;
+    if (bytes && bytes.length > MAX_LOGO_BYTES) throw new ValidationError('Brand logo must be 512 KB or smaller');
 
     return runFinancialTransaction(async (tx) => {
       const existing = id ? await BrandLogoRepository.findById(id, tx) : null;
       if (id && !existing) throw new NotFoundError('Brand logo not found');
       const collision = await BrandLogoRepository.findByCanonical(canonicalName, tx);
-      if (collision && collision.id !== id) throw new AppError('A logo already exists for this canonical brand', 409, 'BRAND_LOGO_CONFLICT');
-      const data = { canonicalName, displayName, logoBytes: bytes, logoMimeType: mimeType, logoByteSize: bytes.length, isActive: true };
+      if (collision && collision.id !== id) throw new AppError(`Brand already exists: ${collision.displayName}`, 409, 'BRAND_LOGO_CONFLICT');
+      if (!id) {
+        // Keep stored catalogue keys stable. Also compare without internal spaces on creation.
+        const compact = (name: string | null) => normalizeBrandKey(name)?.replace(/\s/g, '');
+        const keys = new Set([compact(displayName), compact(canonicalName)]);
+        const names = await tx.brandLogo.findMany({ select: { displayName: true, canonicalName: true } });
+        const duplicate = names.find(row => keys.has(compact(row.displayName)) || keys.has(compact(row.canonicalName)));
+        if (duplicate) throw new AppError(`Brand already exists: ${duplicate.displayName}`, 409, 'BRAND_LOGO_CONFLICT');
+        const products = await tx.product.findMany({ distinct: ['brand'], where: { brand: { not: null } }, select: { brand: true } });
+        const existingBrand = products.find(row => keys.has(compact(row.brand)))?.brand;
+        if (existingBrand && !(input.attachToProductBrand && bytes && normalizeBrandKey(existingBrand) === canonicalName && normalizeBrandKey(displayName) === canonicalName))
+          throw new AppError(`Brand already exists: ${existingBrand}`, 409, 'BRAND_LOGO_CONFLICT');
+      }
+      const data = { canonicalName, displayName, logoBytes: bytes, logoMimeType: mimeType, logoByteSize: bytes?.length ?? null, isActive: true };
       const saved = existing
         ? await BrandLogoRepository.update(existing.id, data, tx)
         : await BrandLogoRepository.create({ ...data, createdById: user.userId }, tx);

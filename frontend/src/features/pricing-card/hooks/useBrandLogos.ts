@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { pricingCardApi } from '../api/pricing-card.api';
-import type { BrandLogoInput } from '../types/pricing-card.types';
+import type { BrandLogoInput, CreateBrandInput } from '../types/pricing-card.types';
 
 export const brandLogoKeys = {
   all: ['brand-logos'] as const,
@@ -14,8 +14,13 @@ export function useBrandLogos(activeOnly = true) {
 export function useCreateBrandLogo() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: BrandLogoInput) => pricingCardApi.createBrandLogo(input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: brandLogoKeys.all }),
+    mutationFn: (input: CreateBrandInput) => pricingCardApi.createBrandLogo(input),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: brandLogoKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ['products', 'brands'] }),
+      queryClient.invalidateQueries({ queryKey: ['pricing-card-index'] }),
+      queryClient.invalidateQueries({ queryKey: ['pricing-cards'] }),
+    ]),
   });
 }
 
@@ -23,7 +28,12 @@ export function useUpdateBrandLogo() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: BrandLogoInput }) => pricingCardApi.updateBrandLogo(id, input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: brandLogoKeys.all }),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: brandLogoKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ['products', 'brands'] }),
+      queryClient.invalidateQueries({ queryKey: ['pricing-card-index'] }),
+      queryClient.invalidateQueries({ queryKey: ['pricing-cards'] }),
+    ]),
   });
 }
 
@@ -31,6 +41,11 @@ export function useArchiveBrandLogo() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id }: { id: string }) => pricingCardApi.archiveBrandLogo(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: brandLogoKeys.all }),
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: brandLogoKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ['products', 'brands'] }),
+      queryClient.invalidateQueries({ queryKey: ['pricing-card-index'] }),
+      queryClient.invalidateQueries({ queryKey: ['pricing-cards'] }),
+    ]),
   });
 }
