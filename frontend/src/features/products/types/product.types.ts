@@ -302,7 +302,17 @@ export interface ProductImportLookAlike {
   reasons: string[];
 }
 
+export interface ImportRowEdit {
+  rowNumber: number;
+  name?: string;
+  model?: string;
+  brand?: string | null;
+}
+
 export interface ProductImportPreviewRow {
+  model?: string;
+  original?: { name: string; brand: string | null; model: string };
+  editedFields?: Array<'name' | 'model' | 'brand'>;
   rowNumber: number;
   family: string;
   externalCode: string;

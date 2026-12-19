@@ -1,6 +1,8 @@
 import React, { useContext, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, CheckCircle2, FileUp, GitMerge, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileUp } from 'lucide-react';
+import { BrandCombobox } from './BrandCombobox';
+import type { ImportRowEdit } from '../types/product.types';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
@@ -125,6 +127,26 @@ export function invalidRowResolved(row: ProductImportPreviewRow, decision?: Prod
   return Boolean(row.quantityFixable && decision?.quantity !== undefined && decision.quantity >= 0);
 }
 
+export function retainDecisions(before: ProductImportPreview, after: ProductImportPreview, decisions: Record<number, ProductImportDecision>) {
+  const next = suggestedImportDecisions(after);
+  const byNumber = new Map(after.rows.map(row => [row.rowNumber, row]));
+  const previous = new Map(before.rows.map(row => [row.rowNumber, row]));
+  for (const row of after.rows) {
+    const old = previous.get(row.rowNumber);
+    const choice = decisions[row.rowNumber];
+    if (!choice || !old) continue;
+    const combined = choice.targetRowNumber && byNumber.get(choice.targetRowNumber);
+    if (choice.action === 'EXCLUDE' ||
+        (choice.action === 'CREATE' && row.status === 'CONFLICT' && validProductImportDecision(row, choice) &&
+          old.description === row.description && old.brand === row.brand && old.model === row.model) ||
+        (choice.action === 'COMBINE' && combined && combined.externalCode.trim().toLowerCase() === row.externalCode.trim().toLowerCase()) ||
+        (choice.action === 'MERGE' && row.matches.some(m => m.id === choice.targetProductId)) ||
+        (choice.action === 'COMBINE' && row.similarRows?.some(r => r.rowNumber === choice.targetRowNumber)) ||
+        JSON.stringify(old) === JSON.stringify(row)) next[row.rowNumber] = choice;
+  }
+  return next;
+}
+
 export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   open,
   onClose,
@@ -145,7 +167,31 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const [decisions, setDecisions] = useState<Record<number, ProductImportDecision>>({});
   const [error, setError] = useState('');
 
+  const [edits, setEdits] = useState<Record<number, ImportRowEdit>>({});
+  const [selected, setSelected] = useState<number[]>([]);
+  const [filterBrand, setFilterBrand] = useState('');
+  const [status, setStatus] = useState('');
+  const [bulkBrand, setBulkBrand] = useState('');
+  const [find, setFind] = useState('');
+  const [replacement, setReplacement] = useState('');
+  const values = (row: ProductImportPreviewRow) => ({
+    name: row.description, model: row.model ?? row.externalCode, brand: row.brand ?? null,
+    ...edits[row.rowNumber],
+  });
+  const visible = (preview?.rows ?? []).filter(row => (!status || row.status === status) &&
+    (!filterBrand || (row.brand || '__none__') === filterBrand));
+  const editRows = (ids: number[], change: (row: ProductImportPreviewRow) => Partial<ImportRowEdit>) => {
+    const next = { ...edits };
+    const chosen = new Set(ids);
+    for (const row of preview?.rows ?? []) {
+      if (chosen.has(row.rowNumber)) next[row.rowNumber] = { ...next[row.rowNumber], rowNumber: row.rowNumber, ...change(row) };
+    }
+    setEdits(next);
+    setClassificationDirty(true);
+  };
   const reset = () => {
+    setEdits({}); setSelected([]); setFilterBrand(''); setStatus('');
+    setBulkBrand(''); setFind(''); setReplacement('');
     setFile(null);
     setBrand(ALL_BRANDS_VALUE);
     setSourceSystem('legacy-inventory');
@@ -190,28 +236,13 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
 
   const analyze = async () => {
     if (!preview) return;
-    const missing = preview.rows.filter((row) => {
-      const group = productCategoryGroup(row);
-      const key = group.suggestedCategory ? group.key : `row:${row.rowNumber}`;
-      return (
-        !Object.prototype.hasOwnProperty.call(mappings, key) &&
-        !Object.prototype.hasOwnProperty.call(mappings, `row:${row.rowNumber}`)
-      );
-    });
-    if (missing.length) {
-      setError(
-        `Choose a family and category, or "Uncategorized", for: ${missing
-          .slice(0, 5)
-          .map((row) => row.externalCode)
-          .join(', ')}`
-      );
-      return;
-    }
+    // Save partial drafts too. Missing categories still block the final import.
     setError('');
     try {
-      const data = await updateImport.mutateAsync({ id: preview.id, categoryMappings: mappings });
+      const data = await updateImport.mutateAsync({ id: preview.id, categoryMappings: mappings, rowEdits: Object.values(edits) });
       setPreview(data);
-      setDecisions(suggestedImportDecisions(data));
+      setDecisions(current => retainDecisions(preview, data, current));
+      setEdits({});
       setClassificationDirty(false);
     } catch (cause) {
       setError(messageOf(cause));
@@ -417,8 +448,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
               </p>
             )}
             <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
-              CSV Code becomes an external code and model. Home Connect keeps its generated UUID,
-              SKU, and barcode.
+              CSV codes stay linked to products. You can change the model after reading the file.
             </div>
             <Button
               icon={<FileUp />}
@@ -530,77 +560,76 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
               </p>
             )}
 
-            {invalidRows.length > 0 && (
-              <section className="space-y-2">
-                <h3 className="flex items-center gap-2 font-bold text-red-800">
-                  <ShieldAlert className="h-4 w-4" />
-                  Invalid rows
-                </h3>
-                <p className="text-xs text-slate-500">
-                  These rows do not block the import: exclude them, or type the right quantity.
-                </p>
-                {invalidRows.map((row) => (
-                  <RowShell key={row.rowNumber} row={row}>
-                    <ul className="list-disc pl-5 text-sm text-red-700">
-                      {row.issues.map((issue) => (
-                        <li key={issue}>
-                          {issue}
-                          {row.fileQuantity !== undefined && ` (the file says ${row.fileQuantity})`}
-                        </li>
-                      ))}
-                    </ul>
-                    <InvalidRowDecision
-                      row={row}
-                      decision={decisions[row.rowNumber]}
-                      onChange={(decision) =>
-                        setDecisions((current) => ({ ...current, [row.rowNumber]: decision }))
-                      }
-                    />
-                  </RowShell>
-                ))}
-              </section>
-            )}
-
-            {!hasPendingCategoryMappings && conflictRows.length > 0 && (
-              <section className="space-y-3">
-                <div>
-                  <h3 className="flex items-center gap-2 font-bold text-amber-900">
-                    <GitMerge className="h-4 w-4" />
-                    Conflict review
-                  </h3>
-                  <p className="text-xs text-slate-500">Each row requires an explicit choice.</p>
+            <fieldset disabled={updateImport.isPending || commitImport.isPending} className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <select aria-label="Filter by brand" className={control + ' max-w-48'} value={filterBrand} onChange={e => setFilterBrand(e.target.value)}>
+                  <option value="">All brands</option><option value="__none__">No brand</option>
+                  {[...new Set(preview.rows.map(row => row.brand))].sort().map(b => b && <option key={b}>{b}</option>)}
+                </select>
+                <select aria-label="Filter by status" className={control + ' max-w-40'} value={status} onChange={e => setStatus(e.target.value)}>
+                  <option value="">All statuses</option><option value="READY">Ready</option><option value="CONFLICT">Conflict</option><option value="INVALID">Invalid</option>
+                </select>
+                <Button variant="secondary" onClick={() => setSelected(visible.map(r => r.rowNumber))}>Select all filtered</Button>
+                <button type="button" onClick={() => setSelected([])}>Clear selection ({selected.length})</button>
+                <Button onClick={analyze} isLoading={updateImport.isPending}>Save edits and re-check</Button>
+              </div>
+              {selected.length > 0 && <div className="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+                <BrandCombobox label="Brand for selection" value={bulkBrand} onChange={setBulkBrand} />
+                <Button variant="secondary" onClick={() => editRows(selected, () => ({ brand: bulkBrand || null }))}>Set brand</Button>
+                <select aria-label="Set category" className={control + ' max-w-64'} value="" onChange={e => {
+                  const value = e.target.value;
+                  setMappings({ ...mappings, ...Object.fromEntries(selected.map(id => ['row:' + id, value === '__none__' ? null : value])) });
+                  setClassificationDirty(true);
+                }}><option value="" disabled>Set category</option><option value="__none__">Uncategorized</option>
+                {categories.data?.filter(c => c.assignable).map(c => <option key={c.id} value={c.id}>{categoryLabel(c.id)}</option>)}</select>
+                <Button variant="secondary" onClick={() => {
+                  editRows(selected, row => row.original ?? {name: row.description, model: row.externalCode, brand: row.brand});
+                  const next = { ...mappings };
+                  selected.forEach(id => delete next['row:' + id]);
+                  setMappings(next);
+                }}>Reset to CSV</Button>
+                <div className="flex w-full flex-wrap gap-2">
+                  <input className={control + ' max-w-48'} placeholder="Find" aria-label="Find" value={find} onChange={e => setFind(e.target.value)} />
+                  <input className={control + ' max-w-48'} placeholder="Replace with" aria-label="Replace with" value={replacement} onChange={e => setReplacement(e.target.value)} />
+                  {(['name','model'] as const).map(field => <Button key={field} variant="secondary" disabled={!find}
+                    onClick={() => editRows(selected, row => ({ [field]: values(row)[field].split(find).join(replacement) }))}>Replace in {field}</Button>)}
                 </div>
-                {conflictRows.map((row) => (
-                  <ConflictRow
-                    key={row.rowNumber}
-                    row={row}
-                    allRows={preview.rows}
-                    branch={branchScope?.selectedBranch ?? null}
-                    error={errorRow === row.rowNumber ? rowError?.[2] : undefined}
-                    decision={decisions[row.rowNumber]}
-                    onChange={(decision) =>
-                      setDecisions((current) => ({ ...current, [row.rowNumber]: decision }))
-                    }
-                  />
-                ))}
-              </section>
-            )}
-
-            {preview.counts.ready > 0 && (
-              <details className="rounded-xl border border-brand-200 bg-brand-50/40 p-4">
-                <summary className="cursor-pointer font-semibold text-brand-800">
-                  {preview.counts.ready} products ready to create
-                </summary>
-                <div className="mt-3 space-y-2">
-                  {preview.rows
-                    .filter((row) => row.status === 'READY')
-                    .map((row) => (
-                      <RowShell key={row.rowNumber} row={row} />
-                    ))}
-                </div>
-              </details>
-            )}
-
+              </div>}
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[1050px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-600"><tr>{['Select','CSV code','Name','Brand','Model','Category','CSV qty','Status'].map(h => <th className="p-2" key={h}>{h}</th>)}</tr></thead>
+                {visible.map(row => {
+                  const id = row.rowNumber;
+                  const value = values(row);
+                  const group = productCategoryGroup(row);
+                  const key = 'row:' + id;
+                  const category = Object.prototype.hasOwnProperty.call(mappings,key) ? mappings[key] : mappings[group.key];
+                  const onChange = (decision: ProductImportDecision) => setDecisions(current => ({ ...current, [id]: decision }));
+                  return <tbody key={id} className="border-t border-slate-200">
+                    <tr className="text-xs">
+                      <td className="p-2"><input type="checkbox" aria-label={'Select row ' + id} checked={selected.includes(id)} onChange={e => setSelected(e.target.checked ? [...selected,id] : selected.filter(i => i !== id))}/></td>
+                      <td className="p-2 font-semibold">{row.externalCode}<div className="font-normal text-slate-500">Row {id}</div></td>
+                      <td className="w-1/4 p-1"><input aria-label={'Name ' + id} className={control} maxLength={200} value={value.name} onChange={e => editRows([id], () => ({ name: e.target.value }))}/></td>
+                      <td className="w-40 p-1"><BrandCombobox label={'Brand ' + id} value={value.brand ?? ''} onChange={brand => editRows([id], () => ({ brand: brand || null }))}/></td>
+                      <td className="w-40 p-1"><input aria-label={'Model ' + id} className={control} maxLength={120} value={value.model} onChange={e => editRows([id], () => ({ model: e.target.value }))}/></td>
+                      <td className="w-48 p-1"><select aria-label={'Category ' + id} className={control} value={category === null ? '__none__' : category ?? ''} onChange={e => e.target.value === '__none__' ? chooseFamily(key,'__none__') : chooseCategory(key,e.target.value)}>
+                        <option value="" disabled>Choose…</option><option value="__none__">Uncategorized</option>
+                        {categories.data?.filter(c => c.assignable).map(c => <option key={c.id} value={c.id}>{categoryLabel(c.id)}</option>)}
+                      </select></td>
+                      <td className="p-2">{row.missingQuantity ? -row.missingQuantity : row.fileQuantity ?? row.quantity}</td>
+                      <td className="p-2">{edits[id] ? 'Re-check' : row.status}</td>
+                    </tr>
+                    <tr><td colSpan={8} className="px-2 pb-2">
+                      {row.status === 'CONFLICT' ? <ConflictRow row={row} allRows={preview.rows} branch={branchScope?.selectedBranch ?? null}
+                        error={errorRow === id ? rowError?.[2] : undefined} decision={decisions[id]} onChange={onChange} />
+                      : row.status === 'INVALID' ? <RowShell row={row}><p className="text-red-700">{row.quantityFixable && <>Check quantity, the file says {row.fileQuantity}. </>}{row.issues.join(' · ')}</p>
+                        <InvalidRowDecision row={row} decision={decisions[id]} onChange={onChange}/></RowShell>
+                      : <span className="text-xs text-slate-600">{row.costMissing ? 'Cost missing' : row.costUsd} {row.reviewNotes}</span>}
+                    </td></tr>
+                  </tbody>;
+                })}
+              </table></div>
+            </fieldset>
           </>
         )}
       </div>
@@ -907,26 +936,6 @@ const ConflictRow: React.FC<{
             <option value="EXCLUDE">Exclude manually</option>
           </select>
         </label>
-        {action === 'CREATE' && (
-          <>
-            <label className="text-xs font-medium text-slate-700">
-              Imported code
-              <input
-                className={`${control} mt-1`}
-                value={decision?.externalCode ?? row.externalCode}
-                onChange={(event) => set({ externalCode: event.target.value })}
-              />
-            </label>
-            <label className="text-xs font-medium text-slate-700">
-              Imported name
-              <input
-                className={`${control} mt-1`}
-                value={decision?.name ?? row.description}
-                onChange={(event) => set({ name: event.target.value })}
-              />
-            </label>
-          </>
-        )}
         {action === 'MERGE' && (
           <>
             <label className="text-xs font-medium text-slate-700">
@@ -951,7 +960,8 @@ const ConflictRow: React.FC<{
                   <label key={field} className="inline-flex items-center gap-2 text-xs">
                     <input
                       type="checkbox"
-                      checked={decision?.mergeFields?.includes(field) ?? false}
+                      disabled={row.editedFields?.some(key => key === field)}
+                      checked={row.editedFields?.some(key => key === field) || decision?.mergeFields?.includes(field) || false}
                       onChange={(event) =>
                         set({
                           mergeFields: event.target.checked
@@ -960,7 +970,8 @@ const ConflictRow: React.FC<{
                         })
                       }
                     />
-                    {field}
+                    {field} {target && (field === 'brand' || field === 'name' || field === 'model') && row.editedFields?.includes(field) &&
+                      <span>{target[field] || 'None'} → {(field === 'name' ? row.description : row[field]) || 'None'}</span>}
                   </label>
                 ))}
               </div>
@@ -1011,20 +1022,7 @@ export function validProductImportDecision(
   if (decision.action === 'MERGE') return Boolean(decision.targetProductId);
   if (decision.action === 'COMBINE')
     return Boolean(decision.targetRowNumber && decision.targetRowNumber !== row.rowNumber);
-  const codeChanged = Boolean(
-    decision.externalCode?.trim() &&
-    decision.externalCode.trim().toLowerCase() !== row.externalCode.trim().toLowerCase()
-  );
-  if (row.conflicts.some((conflict) => ['EXTERNAL_CODE', 'MODEL'].includes(conflict.kind)))
-    return codeChanged;
-  if (row.conflicts.some((conflict) => conflict.kind === 'NAME_MODEL')) {
-    const nameChanged = Boolean(
-      decision.name?.trim() &&
-      decision.name.trim().toLowerCase() !== row.description.trim().toLowerCase()
-    );
-    return codeChanged || nameChanged;
-  }
-  return true;
+  return !row.conflicts.some(c => ['EXTERNAL_CODE', 'MODEL', 'NAME_MODEL'].includes(c.kind));
 }
 
 export const canMergeProductImportRow = (row: ProductImportPreviewRow) => row.matches.length > 0;

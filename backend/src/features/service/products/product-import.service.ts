@@ -83,7 +83,13 @@ export interface ProductImportSuggestedDecision {
   inventoryAction?: 'OPEN_BRANCH';
 }
 
+type RowEdit = NonNullable<UpdateProductImportInput['rowEdits']>[number];
+type DraftRow = ParsedProductImportRow & { edit?: Omit<RowEdit, 'rowNumber'> };
+
 export interface ProductImportPreviewRow extends ParsedProductImportRow {
+  original: { name: string; model: string; brand: string | null };
+  model: string;
+  editedFields: Array<'name' | 'model' | 'brand'>;
   categoryId: string | null | undefined;
   status: 'READY' | 'CONFLICT' | 'INVALID';
   conflicts: ProductImportConflict[];
@@ -105,8 +111,7 @@ export class ProductImportService {
     const rows = parseProductInventoryCsv(input.csvText).map((row) => ({
       // The organized layout names its own brand (empty means unknown); the
       // report layout's brand is detected from the description.
-      ...row, brand: selectedBrand !== ALL_PRODUCT_IMPORT_BRANDS ? selectedBrand
-        : row.layout === 'ORGANIZED' ? row.brand ?? null : detectProductBrand(row.description),
+      ...row, brand: row.layout === 'ORGANIZED' ? row.brand ?? null : detectProductBrand(row.description),
       productType: detectProductCategory(row.description),
     }));
     const draft = await prisma.productImport.create({
@@ -133,9 +138,22 @@ export class ProductImportService {
     assertServiceAdmin(user);
     const existing = await findDraft(id);
     assertDraft(existing);
+    const edits = new Map(input.rowEdits?.map(({ rowNumber, ...edit }) => [rowNumber, edit]));
+    const repeated = edits.size !== (input.rowEdits?.length ?? 0);
+    const rows = (existing.rows as unknown as DraftRow[]).map((row) => {
+      const patch = edits.get(row.rowNumber);
+      if (!patch) return row;
+      edits.delete(row.rowNumber);
+      return { ...row, edit: { ...row.edit, ...patch } };
+    });
+    if (edits.size || repeated)
+      throw new AppError('Unknown or repeated CSV row', 400, 'INVALID_IMPORT_ROW');
     const draft = await prisma.productImport.update({
-      where: { id },
-      data: { categoryMappings: input.categoryMappings as Prisma.InputJsonValue },
+      where: { id, status: 'DRAFT', updatedAt: existing.updatedAt },
+      data: {
+        ...(input.rowEdits && { rows: rows as unknown as Prisma.InputJsonValue }),
+        ...(input.categoryMappings && { categoryMappings: input.categoryMappings }),
+      },
     });
     return buildPreview(draft);
   }
@@ -229,9 +247,9 @@ export class ProductImportService {
           continue;
         }
 
-        const externalCode = (decision?.externalCode ?? row.externalCode).trim();
+        const externalCode = row.externalCode.trim();
         const normalizedCode = normalizeExternalCode(externalCode);
-        const name = (decision?.name ?? row.description).trim();
+        const name = row.description.trim();
         const importQuantity = combinedQuantities.get(row.rowNumber) ?? row.quantity;
         const recordMissing = async (productId: string, missing = combinedMissing.get(row.rowNumber) ?? 0) => {
           if (missing <= 0) return;
@@ -242,26 +260,21 @@ export class ProductImportService {
         };
         if (!externalCode || !name) throw unresolved(row, 'Code and name are required');
         if (action === 'CREATE' && row.status === 'CONFLICT') {
-          const codeChanged = normalizedCode !== normalizeExternalCode(row.externalCode);
-          const nameChanged = normalizeText(name) !== normalizeText(row.description);
-          if (row.conflicts.some((conflict) => ['EXTERNAL_CODE', 'MODEL'].includes(conflict.kind)) && !codeChanged) {
-            throw unresolved(row, 'Change the imported code or merge into the existing product');
-          }
-          if (row.conflicts.some((conflict) => conflict.kind === 'NAME_MODEL') && !codeChanged && !nameChanged) {
-            throw unresolved(row, 'Change the imported code or name, or merge into the existing product');
+          if (row.conflicts.some(c => ['EXTERNAL_CODE', 'MODEL', 'NAME_MODEL'].includes(c.kind))) {
+            throw unresolved(row, 'Review the model or merge with the existing product. CSV codes cannot be reassigned.');
           }
         }
         const categoryId = row.categoryId ?? null;
-        const brand = productImportRowBrand(row, draft.brand);
+        const brand = row.brand ?? null;
         if (categoryId) await CategoriesService.assertAssignable(categoryId, tx);
 
         if (action === 'CREATE') {
-          await assertCreateAvailable(draft.sourceSystem, normalizedCode, brand, externalCode, tx);
+          await assertCreateAvailable(draft.sourceSystem, normalizedCode, brand, row.model, tx);
           const product = await tx.product.create({
             data: {
               sku: await generateProductSku(tx),
               name,
-              model: externalCode,
+              model: row.model,
               barcode: await generateInternalBarcode(tx),
               brand,
               categoryId,
@@ -304,12 +317,12 @@ export class ProductImportService {
         if (!existing) throw unresolved(row, 'The selected product no longer exists');
         await assertIdentifierOwner(draft.sourceSystem, normalizedCode, targetId, tx);
 
-        const mergeFields = new Set(decision?.mergeFields ?? []);
+        const mergeFields = new Set([...(decision?.mergeFields ?? []), ...row.editedFields]);
         const updated = await tx.product.update({
           where: { id: targetId },
           data: {
             ...(mergeFields.has('name') ? { name } : {}),
-            ...(mergeFields.has('model') ? { model: externalCode } : {}),
+            ...(mergeFields.has('model') ? { model: row.model } : {}),
             ...(mergeFields.has('brand') ? { brand } : {}),
             // A product without a category takes the file's; a chosen one is kept.
             ...(mergeFields.has('category') || (!existing.categoryId && categoryId) ? { categoryId } : {}),
@@ -413,9 +426,18 @@ function assertDraft(draft: ImportDraft) {
 }
 
 async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unknown as DbClient) {
-  const rows = (draft.rows as unknown as ParsedProductImportRow[]).map((row) => ({
-    ...row, productType: row.productType === undefined ? detectProductCategory(row.description) : row.productType,
-  }));
+  const rows = (draft.rows as unknown as DraftRow[]).map(({ edit, ...row }) => {
+    const original = { name: row.description, brand: productImportRowBrand(row, ALL_PRODUCT_IMPORT_BRANDS), model: row.externalCode };
+    const values = { ...original, brand: productImportRowBrand(row, draft.brand), ...edit };
+    values.brand = values.brand || null;
+    const editedFields = (['name', 'brand', 'model'] as const).filter(key =>
+      edit?.[key] !== undefined && values[key] !== original[key]);
+    return {
+      ...row, original, editedFields, description: values.name, brand: values.brand, model: values.model,
+      issues: edit?.name ? row.issues.filter(issue => !issue.startsWith('Product description')) : row.issues,
+      productType: row.productType === undefined ? detectProductCategory(row.description) : row.productType,
+    };
+  });
   const mappings = draft.categoryMappings as Record<string, string | null>;
   const codes = [...new Set(rows.map((row) => normalizeExternalCode(row.externalCode)))];
   const categoryIds = [...new Set(Object.values(mappings).filter((value): value is string => Boolean(value)))];
@@ -433,8 +455,8 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
   const productById = new Map<string, MatchProduct>((products as MatchProduct[]).map((product) => [product.id, product]));
   identifiers.forEach((identifier) => { if (!productById.has(identifier.product.id)) productById.set(identifier.product.id, identifier.product); });
   const catalogue = new MatchIndex([...productById.values()].map((product) => ({ subject: { code: product.model, name: product.name, brand: product.brand }, value: product })));
-  const rowBrands = new Map(rows.map((row) => [row.rowNumber, productImportRowBrand(row, draft.brand)]));
-  const rowSubject = (row: ParsedProductImportRow) => ({ code: row.externalCode, name: row.description, brand: rowBrands.get(row.rowNumber) ?? null });
+  const rowBrands = new Map(rows.map((row) => [row.rowNumber, row.brand]));
+  const rowSubject = (row: typeof rows[number]) => ({ code: row.model, name: row.description, brand: rowBrands.get(row.rowNumber) ?? null });
   const fileIndex = new MatchIndex(rows.map((row) => ({ subject: rowSubject(row), value: row })));
 
   const categoryById = new Map(categories.map((category) => [category.id, category]));
@@ -464,7 +486,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       if (matches.has(product.id)) continue;
       const result = classifyMatch(subject, { code: product.model, name: product.name, brand: product.brand });
       const sameName = normalizeText(product.name) === normalizeText(row.description);
-      const sameModel = normalizeText(product.model) === normalizeText(row.externalCode);
+      const sameModel = normalizeText(product.model) === normalizeText(row.model);
       if (result.bucket === 'SAME') {
         matches.set(product.id, { product, result });
         const bothBrands = Boolean(normalizeText(product.brand) && normalizeText(brand));

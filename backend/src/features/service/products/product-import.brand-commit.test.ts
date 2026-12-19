@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { tx } = vi.hoisted(() => ({ tx: {
   productImport: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
   productExternalIdentifier: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
-  product: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+  product: { findUnique: vi.fn(), update: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
   stockMovement: { findMany: vi.fn(), create: vi.fn() },
   user: { findUniqueOrThrow: vi.fn() },
 } }));
@@ -48,4 +48,22 @@ describe('brand values written by CSV import', () => {
     expect(tx.product.create.mock.calls.map(([input]) => input.data.brand)).toEqual(expected);
     expect(tx.productImport.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'COMMITTED' }) }));
   });
+});
+
+const context = { requestId: null, ipAddress: null, branchScope: { mode: 'single' as const, branchIds: ['branch-a'] } };
+const editedDraft = {
+  id: 'draft', fileName: 'test', sourceSystem: 'legacy', brand: 'TCL', status: 'DRAFT', createdAt: new Date(),
+  rows: [{ ...rows[0], edit: { name: 'New TV', model: 'LG123', brand: 'LG' } }], categoryMappings: { 'row:1': null },
+};
+it.each([false, true])('uses draft values and keeps CSV code on merge=%s', async merge => {
+  const product = { id: 'p', name: 'Existing', model: 'LG123', brand: 'LG' };
+  tx.productImport.findUnique.mockResolvedValue(editedDraft);
+  tx.product.findUnique.mockResolvedValue(product);
+  tx.product.findMany.mockResolvedValue(merge ? [product] : []);
+  tx.stockMovement.findMany.mockResolvedValue([]);
+  tx.product.update.mockResolvedValue(product);
+  await ProductImportService.commit('draft', { decisions: merge ? [{ rowNumber: 1, action: 'MERGE', targetProductId: 'p' }] : [] }, user, context);
+  expect((merge ? tx.product.update : tx.product.create).mock.calls[0][0].data).toMatchObject(editedDraft.rows[0].edit);
+  expect(tx.productExternalIdentifier.create.mock.calls[0][0].data.externalCode).toBe('CODE-0');
+  if (!merge) expect(tx.product.findFirst.mock.calls[0][0].where.model.equals).toBe('LG123');
 });

@@ -1,3 +1,4 @@
+import type { ImportRowEdit } from '../types/product.types';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
@@ -212,7 +213,7 @@ export function useCreateProductImport() {
 
 export function useUpdateProductImport() {
   return useMutation({
-    mutationFn: ({ id, categoryMappings }: { id: string; categoryMappings: Record<string, string | null> }) => productsApi.updateImport(id, categoryMappings),
+    mutationFn: ({ id, categoryMappings, rowEdits }: { id: string; categoryMappings: Record<string, string | null>, rowEdits?: ImportRowEdit[] }) => productsApi.updateImport(id, categoryMappings, rowEdits),
   });
 }
 

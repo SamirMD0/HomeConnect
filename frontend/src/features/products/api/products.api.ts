@@ -1,3 +1,4 @@
+import type { ImportRowEdit } from '../types/product.types';
 import { api } from '../../../services/api';
 import {
   CreateProductInput,
@@ -100,8 +101,8 @@ export const productsApi = {
     (await api.post('/products/imports', input)).data.data,
   getImport: async (id: string): Promise<ProductImportPreview> =>
     (await api.get(`/products/imports/${id}`)).data.data,
-  updateImport: async (id: string, categoryMappings: Record<string, string | null>): Promise<ProductImportPreview> =>
-    (await api.patch(`/products/imports/${id}`, { categoryMappings })).data.data,
+  updateImport: async (id: string, categoryMappings: Record<string, string | null>, rowEdits?: ImportRowEdit[]): Promise<ProductImportPreview> =>
+    (await api.patch(`/products/imports/${id}`, { categoryMappings, rowEdits })).data.data,
   commitImport: async (id: string, input: { decisions: ProductImportDecision[] }): Promise<ProductImportCommitResult> =>
     (await api.post(`/products/imports/${id}/commit`, input)).data.data,
 };

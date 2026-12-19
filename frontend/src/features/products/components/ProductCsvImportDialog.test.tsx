@@ -1,3 +1,4 @@
+import { retainDecisions } from './ProductCsvImportDialog';
 import { describe, expect, it } from 'vitest';
 import {
   canMergeProductImportRow,
@@ -82,7 +83,7 @@ describe('product CSV conflict decisions', () => {
     expect(validProductImportDecision(conflictRow, { rowNumber: 1, action: 'MERGE' })).toBe(false);
   });
 
-  it('requires a changed code for a separate product and a target for a merge', () => {
+  it('requires a fresh preview for a separate product and a target for a merge', () => {
     expect(
       validProductImportDecision(conflictRow, {
         rowNumber: 1,
@@ -96,7 +97,7 @@ describe('product CSV conflict decisions', () => {
         action: 'CREATE',
         externalCode: '43S5K-SECOND',
       })
-    ).toBe(true);
+    ).toBe(false);
     expect(
       validProductImportDecision(conflictRow, {
         rowNumber: 1,
@@ -130,7 +131,7 @@ describe('product CSV conflict decisions', () => {
     ).toBe(true);
   });
 
-  it('accepts a changed name for a name-only duplicate conflict', () => {
+  it('requires a re-check after changing a name for a name-only duplicate conflict', () => {
     const nameConflict = {
       ...conflictRow,
       conflicts: [{ kind: 'NAME_MODEL' as const, message: 'Same name and model' }],
@@ -141,7 +142,7 @@ describe('product CSV conflict decisions', () => {
         action: 'CREATE',
         name: 'TCL TV - showroom',
       })
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('offers merge only when the backend found an existing product', () => {
@@ -245,4 +246,11 @@ describe('organized CSV helpers', () => {
     expect(invalidRowResolved(invalid, { rowNumber: 1, action: 'CREATE', quantity: 3 })).toBe(true);
     expect(invalidRowResolved({ ...invalid, quantityFixable: false }, { rowNumber: 1, action: 'CREATE', quantity: 3 })).toBe(false);
   });
+});
+
+it('keeps a manual exclusion when another product changes', () => {
+  const before = { rows: [conflictRow, { ...conflictRow, rowNumber: 2 }] } as ProductImportPreview;
+  const after = { ...before, rows: [conflictRow, { ...conflictRow, rowNumber: 2, model: 'M2' }] };
+  const choices = { 1: { rowNumber: 1, action: 'EXCLUDE' as const } };
+  expect(retainDecisions(before, after, choices)[1]).toEqual(choices[1]);
 });

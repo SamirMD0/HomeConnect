@@ -34,6 +34,9 @@ describe('product CSV import routes', () => {
   it('keeps preview and commit routes admin-only', async () => {
     const create = await request(app).post('/api/v1/products/imports').set('Authorization', `Bearer ${employee}`).send({ fileName: 'a.csv', csvText: 'row', sourceSystem: 'legacy', brand: 'TCL' });
     const commit = await request(app).post(`/api/v1/products/imports/${importId}/commit`).set('Authorization', `Bearer ${employee}`).send({ decisions: [] });
+    const patch = await request(app).patch(`/api/v1/products/imports/${importId}`).set('Authorization', `Bearer ${employee}`).send({ rowEdits: [{ rowNumber: 1, model: 'New' }] });
+    expect(patch.status).toBe(403);
+    expect(importService.updateDraft).not.toHaveBeenCalled();
     expect(create.status).toBe(403);
     expect(commit.status).toBe(403);
     expect(importService.createDraft).not.toHaveBeenCalled();

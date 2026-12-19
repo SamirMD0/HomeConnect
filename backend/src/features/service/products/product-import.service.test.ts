@@ -32,6 +32,20 @@ describe('product CSV import preview', () => {
     db.stockMovement.findMany.mockResolvedValue([]);
   });
 
+  it('applies a bulk brand to three rows and rechecks model conflicts without changing codes', async () => {
+    const source = { ...draft(), rows: [1,2,3].map(n => ({ ...row, rowNumber: n, externalCode: 'TV10' + n })) };
+    db.productImport.findUnique.mockResolvedValue(source);
+    db.productImport.update.mockImplementation(({ data }) => ({ ...source, ...data }));
+    db.product.findMany.mockResolvedValue([{ id: productId, model: 'NEW300', brand: 'LG', name: 'Screen' }]);
+    const check = (model: string) => ProductImportService.updateDraft(importId, {
+      rowEdits: [1,2,3].map(rowNumber => ({ rowNumber, brand: 'LG', ...(rowNumber === 1 && { model }) })),
+    }, user);
+    const preview = await check('NEW300');
+    expect(preview.rows.map(r => r.brand)).toEqual(['LG','LG','LG']);
+    expect(preview.rows[0]).toMatchObject({ externalCode: 'TV101', original: { model: 'TV101' }, matches: [{ id: productId }] });
+    expect((await check('NEW900')).rows[0].matches).toEqual([]);
+  });
+
   it('keeps per-row brands in an all-brands preview and matches each row against its own brand', async () => {
     const importedRows = [row, { ...row, rowNumber: 2, externalCode: 'D1', description: 'DSP HAIR DRYER' }, { ...row, rowNumber: 3, externalCode: 'G1', description: 'MILK POT' }];
     db.productImport.findUnique.mockResolvedValue({ ...draft({ ELECTRONICS: null }), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: importedRows });
@@ -77,6 +91,7 @@ describe('product CSV import preview', () => {
     expect(preview.rows).toHaveLength(2);
     expect(preview.rows[0]).toMatchObject({ rowNumber: 1, brand: 'DSP', externalCode: 'T1' });
     expect(preview.rows[1]).toMatchObject({ rowNumber: 2, brand: 'DSP', externalCode: 'D1' });
+    expect(preview.rows[0].original.brand).toBe('TCL');
   });
 
   it('rejects a hair dryer mapped to an air conditioner category in another family', async () => {

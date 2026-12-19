@@ -151,8 +151,8 @@ it('automatically assigns known products and restricts unidentified products to 
     categoryMappings: { 'type:Hair Dryers': 'dryer' },
   });
   expect(container.querySelector('fieldset')?.textContent).toContain('Beauty');
-  expect(container.querySelector('fieldset select')).toBeNull();
-  expect(container.querySelectorAll('select')).toHaveLength(1);
+  expect(container.querySelector('fieldset')?.querySelector('select')).toBeNull();
+  expect(container.querySelectorAll('select[aria-label^=Category]')).toHaveLength(2);
 
   change(container.querySelector('select')!, 'beauty');
   const categorySelect = container.querySelectorAll('select')[1];
