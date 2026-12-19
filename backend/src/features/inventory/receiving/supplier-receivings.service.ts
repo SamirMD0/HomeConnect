@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import { businessDateStartInstant } from '../../financial/domain/business-date';
 import { BranchStockService } from '../branch-stock.service';
 import type { CostBasis, CostValuation } from '../inventory-cost';
@@ -293,7 +294,7 @@ export class SupplierReceivingsService {
         const location = await BranchStockService.location(tx, item.stockMovementId, item.productId);
         const available = await BranchStockService.quantity(tx, item.productId, location);
         if (available - item.quantity < 0) {
-          shortfalls.push(`${product.name} (${product.sku}): ${item.quantity} received, ${available} in stock at the original location`);
+          shortfalls.push(`${product.name} (${displayModel(product)}): ${item.quantity} received, ${available} in stock at the original location`);
         }
       }
       if (shortfalls.length) {

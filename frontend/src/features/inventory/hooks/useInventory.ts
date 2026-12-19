@@ -25,7 +25,8 @@ export const useBranchStockSummary = () => useQuery({ queryKey: inventoryKeys.br
 export const useLowStockProducts = (filters: InventoryListFilters = {}) => useQuery({ queryKey: inventoryKeys.lowStock(filters), queryFn: () => inventoryApi.lowStock(filters) });
 export const useStockMovements = (filters: MovementFilters = {}) => useQuery({ queryKey: inventoryKeys.movements(filters), queryFn: () => inventoryApi.movements(filters) });
 export const useProductInventory = (id: string) => useQuery({ queryKey: inventoryKeys.product(id), queryFn: () => inventoryApi.product(id), enabled: Boolean(id), staleTime: 60_000 });
-export const usePendingOnboarding = (filters: OnboardingWorklistFilters = {}) => useQuery({
+export const usePendingOnboarding = (filters: OnboardingWorklistFilters = {}, enabled = true) => useQuery({
+  enabled,
   queryKey: inventoryKeys.onboarding(filters),
   queryFn: () => inventoryApi.pendingOnboarding(filters),
 });

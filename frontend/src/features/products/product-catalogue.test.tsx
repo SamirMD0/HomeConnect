@@ -331,7 +331,10 @@ describe('product identity and inventory catalogue state', () => {
     expect(html).toContain('uppercase');
     expect(html.indexOf(product.brand ?? '')).toBeLessThan(html.indexOf(product.name));
     expect(html.indexOf(product.name)).toBeLessThan(html.indexOf(product.model));
-    expect(html).toContain(`${product.sku}</span><span class="text-slate-400"> · ${product.barcode}`);
+    expect(html).toContain(product.barcode!);
+    expect(html).not.toContain(product.sku);
+    const fallback = renderToStaticMarkup(<ProductIdentity product={{ ...product, model: ' ' }} onView={onView} />);
+    expect(fallback).toContain(product.sku);
     testElements(tree).find((element) => element.type === 'button')?.props.onClick?.();
     expect(onView).toHaveBeenCalledTimes(1);
 

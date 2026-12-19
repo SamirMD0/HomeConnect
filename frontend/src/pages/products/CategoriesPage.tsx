@@ -1,3 +1,4 @@
+import { ParentWarning } from '../../features/categories/AddCategory';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, FormField, Input, Modal, Select } from '../../components/ui';
@@ -20,10 +21,30 @@ export function CategoriesPage() {
   const rows = [...(query.data ?? [])].sort(
     (a, b) => a.path.localeCompare(b.path, 'en') || a.id.localeCompare(b.id)
   );
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [creation, setCreation] = useState({ parentId: '', title: 'Add family' });
+  const start = (title: string, parentId = '') => {
+    setCreation({ title, parentId });
+    setError('');
+    setEditing(null);
+  };
+  const children = new Map<string | null, Category[]>();
+  const byId = new Map(rows.map(row => [row.id, row]));
+  for (const row of rows) {
+    const parent = row.parentId && byId.has(row.parentId) ? row.parentId : null;
+    children.set(parent, [...(children.get(parent) ?? []), row]);
+  }
+  const total = (row: Category): number => row.productCount + (children.get(row.id) ?? []).reduce((n, child) => n + total(child), 0);
+  const visible = (id: string | null): Category[] => (children.get(id) ?? []).flatMap(row => [row, ...(collapsed.has(row.id) ? [] : visible(row.id))]);
   const save = async (input: CategoryInput) => {
     setError('');
     try {
       await mutation.mutateAsync({ id: editing?.id, input });
+      if (input.parentId) setCollapsed(current => {
+        const next = new Set(current);
+        next.delete(input.parentId!);
+        return next;
+      });
       setEditing(undefined);
     } catch (failure) {
       setError(message(failure));
@@ -45,8 +66,7 @@ export function CategoriesPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Product categories</h1>
           <p className="text-sm text-slate-500">
-            Organize products by parent, subcategory, and leaf category. Uncategorized products
-            remain valid.
+            Expand a family to view its sub-families and categories. Totals include all descendants.
           </p>
         </div>
         <div className="flex gap-3">
@@ -54,14 +74,7 @@ export function CategoriesPage() {
             Products
           </Link>
           {admin && (
-            <Button
-              onClick={() => {
-                setError('');
-                setEditing(null);
-              }}
-            >
-              Add category
-            </Button>
+            <Button onClick={() => start('Add family')}>Add family</Button>
           )}
         </div>
       </header>
@@ -79,28 +92,33 @@ export function CategoriesPage() {
           <table className="min-w-full text-left text-sm">
             <thead className="bg-slate-100 font-semibold">
               <tr>
-                <th className="p-3">Category path</th>
-                <th className="p-3">Products (direct)</th>
+                <th className="p-3">Family / category</th>
+                <th className="p-3">Level</th>
+                <th className="p-3">Direct</th><th className="p-3">Total</th>
                 <th className="p-3">Status</th>
                 <th className="p-3">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className="border-t border-slate-100">
-                  <td className="p-3">
-                    <Link
-                      className="text-brand-700 hover:underline"
-                      to={`/products?categoryId=${encodeURIComponent(row.id)}`}
-                    >
-                      {row.path}
-                    </Link>
+              {visible(null).map(row => {
+                const parent = byId.get(row.parentId ?? '');
+                const inactive = parent?.isActive === false || byId.get(parent?.parentId ?? '')?.isActive === false;
+                const level = row.level === 1 ? 'Family' : row.childCount ? 'Sub-family' : 'Category';
+                return <tr key={row.id} className="border-t border-slate-100">
+                  <td className="p-3" style={{ paddingLeft: 12 + 24 * (row.level - 1) }}>
+                    {row.childCount > 0 ? <button type="button" aria-label={'Toggle ' + row.name} className="mr-2 w-5" aria-expanded={!collapsed.has(row.id)} onClick={() => {
+                      const next = new Set(collapsed);
+                      if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
+                      setCollapsed(next);
+                    }}>{collapsed.has(row.id) ? '▸' : '▾'}</button> : <span className="inline-block w-7" />}
+                    <Link title={row.path} className="font-medium text-brand-700 hover:underline" to={`/products?categoryId=${encodeURIComponent(row.id)}`}>{row.name}</Link>
                   </td>
-                  <td className="p-3">{row.productCount}</td>
-                  <td className="p-3">
-                    {row.isActive ? (row.assignable ? 'Active' : 'Inactive parent') : 'Inactive'}
-                  </td>
-                  <td className="flex gap-2 p-3">
+                  <td className="p-3 text-slate-500">{row.level} · {level}</td>
+                  <td className="p-3">{row.productCount}</td><td className="p-3 font-semibold">{total(row)}</td>
+                  <td className="p-3">{!row.isActive ? 'Inactive' : inactive ? 'Inactive parent' : 'Active'}</td>
+                  <td className="flex flex-wrap gap-2 p-3">
+                    {admin && row.level === 1 && <Button size="sm" variant="secondary" onClick={() => start('Add sub-family', row.id)}>Add sub-family</Button>}
+                    {admin && row.level < 3 && <Button size="sm" variant="secondary" onClick={() => start('Add category', row.id)}>Add category</Button>}
                     {admin && (
                       <>
                         <Button
@@ -132,11 +150,11 @@ export function CategoriesPage() {
                       </>
                     )}
                   </td>
-                </tr>
-              ))}
+                </tr>;
+              })}
               {!rows.length && (
                 <tr>
-                  <td colSpan={4} className="p-8 text-center text-slate-500">
+                  <td colSpan={6} className="p-8 text-center text-slate-500">
                     No categories yet. Create your own groupings; existing products stay
                     uncategorized.
                   </td>
@@ -150,6 +168,7 @@ export function CategoriesPage() {
         <CategoryEditor
           key={editing?.id ?? 'new'}
           category={editing}
+          creation={creation}
           rows={rows}
           pending={mutation.isPending}
           error={error}
@@ -186,6 +205,7 @@ export function CategoriesPage() {
 }
 
 function CategoryEditor({
+  creation,
   category,
   rows,
   pending,
@@ -193,6 +213,7 @@ function CategoryEditor({
   onClose,
   onSave,
 }: {
+  creation: { title: string; parentId: string };
   category: Category | null;
   rows: Category[];
   pending: boolean;
@@ -201,7 +222,8 @@ function CategoryEditor({
   onSave: (input: CategoryInput) => Promise<void>;
 }) {
   const [name, setName] = useState(category?.name ?? '');
-  const [parentId, setParentId] = useState(category?.parentId ?? '');
+  const [parentId, setParentId] = useState(category ? category.parentId ?? '' : creation.parentId);
+  const parent = rows.find(row => row.id === parentId);
   const [active, setActive] = useState(category?.isActive ?? true);
   const excluded = new Set(category ? [category.id] : []);
   for (let pass = 0; pass < rows.length; pass++)
@@ -211,7 +233,7 @@ function CategoryEditor({
     if (!pending) void onSave({ name: name.trim(), parentId: parentId || null, isActive: active });
   };
   return (
-    <Modal isOpen title={category ? 'Edit category' : 'Add category'} onClose={onClose}>
+    <Modal isOpen title={category ? 'Edit category' : creation.title} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         {error && (
           <p role="alert" className="text-red-600">
@@ -238,7 +260,7 @@ function CategoryEditor({
             <Select
               {...field}
               value={parentId}
-              disabled={pending}
+              disabled={pending || !category}
               onChange={(event) => setParentId(event.target.value)}
             >
               <option value="">No parent (top level)</option>
@@ -252,6 +274,8 @@ function CategoryEditor({
             </Select>
           )}
         </FormField>
+        {parent && parent.id !== category?.parentId && parent.productCount > 0 && <ParentWarning parent={parent} />}
+        {creation.title === 'Add sub-family' && !category && <p className="text-sm">Add a category beneath this new group to make it a sub-family.</p>}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

@@ -74,6 +74,7 @@ const inventoryProductSelect = {
   costBasis: true,
   id: true,
   sku: true,
+  model: true,
   name: true,
   isActive: true,
   trackStock: true,
@@ -85,7 +86,6 @@ const inventoryProductSelect = {
 
 const onboardingProductSelect = {
   ...inventoryProductSelect,
-  model: true,
   brand: true,
   barcode: true,
 } satisfies Prisma.ProductSelect;
@@ -217,13 +217,14 @@ export class InventoryRepository {
     const rows = await prisma.$queryRaw<Array<{
       id: string;
       sku: string;
+      model: string;
       name: string;
       barcode: string | null;
       stockQuantity: number;
       lowStockThreshold: number;
       total: bigint;
     }>>(Prisma.sql`
-      SELECT p."id", p."sku", p."name", p."barcode", p."stockQuantity", p."lowStockThreshold",
+      SELECT p."id", p."sku", p."model", p."name", p."barcode", p."stockQuantity", p."lowStockThreshold",
              COUNT(*) OVER() AS "total"
       FROM "products" p
       WHERE p."trackStock" = true
@@ -231,7 +232,7 @@ export class InventoryRepository {
           p."stockQuantity" = 0
           OR (p."lowStockThreshold" IS NOT NULL AND p."stockQuantity" <= p."lowStockThreshold")
         )
-        AND (${search} = '' OR p."name" ILIKE ${pattern} OR p."sku" ILIKE ${pattern} OR COALESCE(p."barcode", '') ILIKE ${pattern})
+        AND (${search} = '' OR p."name" ILIKE ${pattern} OR p."model" ILIKE ${pattern} OR p."sku" ILIKE ${pattern} OR COALESCE(p."barcode", '') ILIKE ${pattern})
       ORDER BY p."stockQuantity" ASC, p."name" ASC, p."id" ASC
       OFFSET ${(page - 1) * pageSize}
       LIMIT ${pageSize}

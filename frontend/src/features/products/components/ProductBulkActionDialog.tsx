@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { Modal } from '../../../components/ui/Modal';
@@ -54,7 +55,7 @@ export const ProductBulkActionDialog: React.FC<{
             <p className="text-sm text-slate-600">Kept / لم يتم تغييرها:</p>
             <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 text-sm">
               {result.kept.slice(0, KEPT_LIST_LIMIT).map((item) => <li key={item.id} className="flex justify-between gap-3">
-                <span className="min-w-0 truncate" dir="auto">{item.name ?? item.id}{item.sku ? <span className="ml-2 text-slate-500">{item.sku}</span> : null}</span>
+                <span className="min-w-0 truncate" dir="auto">{item.name ?? 'Unavailable product'}{item.model || item.sku ? <span className="ml-2 text-slate-500">{displayModel(item)}</span> : null}</span>
                 <span className="shrink-0 text-slate-500">{keepReasonText(item.reason)}</span>
               </li>)}
               {result.kept.length > KEPT_LIST_LIMIT && <li className="text-slate-500">and {result.kept.length - KEPT_LIST_LIMIT} more</li>}

@@ -14,7 +14,7 @@ const summaryHook = vi.hoisted(() => ({ data: undefined as StockExceptionSummary
 vi.mock('./hooks/useStockExceptions', () => ({ useStockExceptionSummary: () => summaryHook, useHeldForProduct: () => ({ data: [] }) }));
 
 const branch = { id: 'b1', name: 'Barja', code: 'B', isActive: true, address: null, phone: null };
-const summary: StockExceptionSummary = { openMissing: 2, openMissingUnits: 3, overdueMissing: 1, oldestMissingAt: '2026-12-01T10:00:00Z', overdueDays: 7, openNotSellable: 1, openNotSellableUnits: 2 };
+const summary: StockExceptionSummary = { heldUnits: 4, openMissing: 2, openMissingUnits: 3, overdueMissing: 1, oldestMissingAt: '2026-12-01T10:00:00Z', overdueDays: 7, openNotSellable: 1, openNotSellableUnits: 2 };
 const missing: StockException = {
   id: 'e1', kind: 'MISSING', kindLabel: 'Missing – to check', status: 'OPEN', statusLabel: 'Open', open: true,
   productId: 'p1', product: { id: 'p1', name: 'Fan 40cm', model: 'F40', sku: 'HC-1', barcode: null },
@@ -47,6 +47,8 @@ describe('stock exceptions page', () => {
       client.setQueryData(stockExceptionKeys.detail('e1'), detail(missing));
     });
     expect(html).toContain('Missing – to check / ناقص – للتحقق');
+    expect(html).toContain('Missing <strong>3</strong>');
+    expect(html).toContain('Held <strong>4</strong>');
     expect(html).toContain('1 missing entry is older than 7 days');
     expect(html).toContain('Fan 40cm');
     expect(html).toContain('2 units / وحدة');

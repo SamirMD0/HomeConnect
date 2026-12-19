@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import React, { useContext, useMemo, useState } from 'react';
 import { canCreateProducts } from '../../../../../shared/product-permissions';
 import { AuthContext } from '../../../context/AuthContext';
@@ -123,7 +124,7 @@ const LegacyProductPicker: React.FC<LegacyProps> = ({ value, onChange }) => {
 
 const ProductSummary: React.FC<{ product: Product }> = ({ product }) => <div>
   <p className="user-text font-semibold" dir="auto">{product.name}</p>
-  <p className="text-xs text-slate-600">{product.model} · {product.sku}{product.barcode ? ` · ${product.barcode}` : ''}</p>
+  <p className="text-xs text-slate-600">{displayModel(product)}{product.barcode ? ` · ${product.barcode}` : ''}</p>
   {product.trackStock && <p className="text-xs text-slate-600">In stock: {product.stockQuantity} / المتوفر: {product.stockQuantity}</p>}
 </div>;
 
@@ -159,7 +160,7 @@ const ProductResult: React.FC<{
 >
   <span>
     <span className="user-text block font-medium" dir="auto">{product.name}</span>
-    <span className="text-xs">{product.model} · {product.sku}{product.barcode ? ` · ${product.barcode}` : ''}</span>
+    <span className="text-xs">{displayModel(product)}{product.barcode ? ` · ${product.barcode}` : ''}</span>
     {reason && <span className="block text-xs font-semibold text-amber-700">{reason}</span>}
   </span>
   <span className="shrink-0 text-xs text-slate-500">

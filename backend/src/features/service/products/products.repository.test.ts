@@ -162,13 +162,13 @@ describe('product repository list pagination', () => {
 
     expect(product.findMany).toHaveBeenCalledWith({
       where: { brand: { in: ['General', 'GENERAL'], not: 'General' } },
-      select: { id: true, sku: true, name: true, brand: true },
+      select: { id: true, sku: true, model: true, name: true, brand: true },
       orderBy: [{ sku: 'asc' }, { id: 'asc' }],
     });
     expect(product.update).toHaveBeenCalledWith({
       where: { id: 'product-1' },
       data: { brand: 'General', updatedById: 'admin-1' },
-      select: { id: true, sku: true, name: true, brand: true },
+      select: { id: true, sku: true, model: true, name: true, brand: true },
     });
   });
 });
@@ -176,7 +176,7 @@ describe('product repository list pagination', () => {
 describe('product stock status where clauses', () => {
   it('builds the exact Prisma fragment for all five catalogue filters', () => {
     expect(productStockStatusWhere('NOT_TRACKED')).toEqual({ trackStock: false });
-    expect(productStockStatusWhere('OUT_OF_STOCK')).toEqual({ trackStock: true, stockQuantity: 0 });
+    expect(productStockStatusWhere('OUT_OF_STOCK')).toEqual({ trackStock: true, stockQuantity: 0, branchStock: { some: { openedAt: { not: null } } } });
     expect(productStockStatusWhere('LOW_STOCK')).toEqual({
       trackStock: true,
       lowStockThreshold: { not: null },
@@ -220,6 +220,7 @@ describe('product stock status where clauses', () => {
 type StockRow = { trackStock: boolean; stockQuantity: number; lowStockThreshold: number | null; movementCount: number };
 
 function matchesProductWhere(row: StockRow, where: Record<string, unknown>): boolean {
+  if (where.branchStock && "none" in (where.branchStock as object)) return false;
   if (typeof where.trackStock === 'boolean' && row.trackStock !== where.trackStock) return false;
   if (typeof where.stockQuantity === 'number' && row.stockQuantity !== where.stockQuantity) return false;
   if (where.lowStockThreshold === null && row.lowStockThreshold !== null) return false;

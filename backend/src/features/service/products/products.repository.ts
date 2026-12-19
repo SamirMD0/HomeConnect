@@ -44,8 +44,10 @@ export function productStockStatusWhere(status: ProductStockFilter): Prisma.Prod
   switch (status) {
     case 'NOT_TRACKED':
       return { trackStock: false };
+    case 'NOT_COUNTED':
+      return { trackStock: true, stockQuantity: 0, branchStock: { none: { openedAt: { not: null } } } };
     case 'OUT_OF_STOCK':
-      return { trackStock: true, stockQuantity: 0 };
+      return { trackStock: true, stockQuantity: 0, branchStock: { some: { openedAt: { not: null } } } };
     case 'LOW_STOCK':
       return {
         trackStock: true,
@@ -72,6 +74,7 @@ const productSortColumn = (sortBy: ProductListSortBy) => sortBy === 'stock' ? 's
 type ProductListSortBy = 'name' | 'model' | 'brand' | 'price' | 'stock' | 'createdAt' | 'updatedAt';
 
 const productBrandNormalizeSelect = {
+  model: true,
   id: true,
   sku: true,
   name: true,
@@ -223,7 +226,7 @@ export class ProductsRepository {
     const searchMatchIds = await findSearchMatchIds('product', params.search);
     if (searchMatchIds?.length === 0) return { items: [] as ProductListRow[], total: 0 };
     if (params.stockQuery) {
-      const conditions = [stockStatusSql(params.stockStatus, params.stockQuery.quantity)];
+      const conditions = [stockStatusSql(params.stockStatus, params.stockQuery)];
       if (params.isActive !== undefined) conditions.push(Prisma.sql`p."isActive"=${params.isActive}`);
       if (params.brand) conditions.push(Prisma.sql`LOWER(p.brand)=LOWER(${params.brand})`);
       if (params.categoryIds !== undefined) conditions.push(params.categoryIds === null ? Prisma.sql`p."categoryId" IS NULL` : Prisma.sql`p."categoryId" IN (${uuidList(params.categoryIds)})`);

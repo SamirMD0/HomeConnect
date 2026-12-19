@@ -228,7 +228,7 @@ export function classifyMatch(left: MatchSubject, right: MatchSubject, options: 
   const rightCode = isDistinguishingCode(right.code) ? codeKey(right.code) : '';
 
   if (options.sameIdentifier) return { bucket: 'SAME', similarity, reasons: ['Same import code'] };
-  if (leftCode && leftCode === rightCode) {
+  if ((leftCode && leftCode === rightCode) || (leftBrand === rightBrand && normalizeMatchText(left.code) && normalizeMatchText(left.code) === normalizeMatchText(right.code))) {
     return brandsDiffer
       ? { bucket: 'DIFFERENT', similarity, reasons: [`Same model, but brand ${left.brand} vs ${right.brand}`] }
       : { bucket: 'SAME', similarity, reasons: [leftBrand && rightBrand ? 'Same brand and model' : 'Same model'] };
@@ -292,7 +292,7 @@ export class MatchIndex<T> {
         list.push(index);
         this.byToken.set(token, list);
       }
-      if (isDistinguishingCode(item.subject.code)) {
+      if (item.subject.code) {
         const key = codeKey(item.subject.code);
         this.byCode.set(key, [...(this.byCode.get(key) ?? []), index]);
       }
@@ -309,7 +309,7 @@ export class MatchIndex<T> {
       if (!list) continue;
       for (const index of list) shared.set(index, (shared.get(index) ?? 0) + 1);
     }
-    const result = new Set<number>(isDistinguishingCode(subject.code) ? this.byCode.get(codeKey(subject.code)) ?? [] : []);
+    const result = new Set<number>(subject.code ? this.byCode.get(codeKey(subject.code)) ?? [] : []);
     const needed = Math.max(1, Math.ceil(tokens.length * NAME_SIMILARITY_THRESHOLD / 2));
     for (const [index, count] of shared) if (count >= needed) result.add(index);
     return [...result].map((index) => this.items[index]);
