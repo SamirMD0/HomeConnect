@@ -219,11 +219,17 @@ export class ProductImportService {
       }
       // Several rows may belong to one existing product (codes combined by an
       // earlier import). A branch is opened once, so their units are added first.
-      const branchOpenings = new Map<string, number>();
+      const branchTotals = new Map<string, number>();
+      const modes = new Map<string, string>();
+      if (decisions.size !== input.decisions.length) throw new AppError('Repeated import decision', 400, 'INVALID_IMPORT_ROW');
       for (const decision of input.decisions) {
-        if (decision.action !== 'MERGE' || decision.inventoryAction !== 'OPEN_BRANCH' || !decision.targetProductId) continue;
+        if (decision.action !== 'MERGE' || !['OPEN_BRANCH', 'RECONCILE'].includes(decision.inventoryAction ?? '') || !decision.targetProductId) continue;
+        if (!combinedQuantities.has(decision.rowNumber)) throw unresolved(decision, 'Unknown row');
+        const mode = modes.get(decision.targetProductId);
+        if (mode && mode !== decision.inventoryAction) throw unresolved(decision, 'Use one stock action per product');
+        modes.set(decision.targetProductId, decision.inventoryAction!);
         const net = (combinedQuantities.get(decision.rowNumber) ?? 0) - (combinedMissing.get(decision.rowNumber) ?? 0);
-        branchOpenings.set(decision.targetProductId, (branchOpenings.get(decision.targetProductId) ?? 0) + net);
+        branchTotals.set(decision.targetProductId, (branchTotals.get(decision.targetProductId) ?? 0) + net);
       }
 
       for (const row of preview.rows) {
@@ -346,11 +352,11 @@ export class ProductImportService {
         if (inventoryAction === 'OPENING') {
           await BranchStockService.open(tx, { productId: targetId, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           summary.openingCounts += 1;
-        } else if (inventoryAction === 'OPEN_BRANCH' && branchOpenings.has(targetId)) {
+        } else if (inventoryAction === 'OPEN_BRANCH' && branchTotals.has(targetId)) {
           // The file's stock is added only to a branch that was never counted,
           // so a second branch gets its units and a repeated file changes nothing.
-          const net = branchOpenings.get(targetId)!;
-          branchOpenings.delete(targetId);
+          const net = branchTotals.get(targetId)!;
+          branchTotals.delete(targetId);
           const branch = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: targetId, branchId } } });
           if (!branch?.openedAt && !branch?.quantity) {
             if (existing.unassignedQuantity > 0) {
@@ -365,11 +371,14 @@ export class ProductImportService {
               summary.openingCounts += 1;
             }
           }
-        } else if (inventoryAction === 'RECONCILE') {
+        } else if (inventoryAction === 'RECONCILE' && branchTotals.has(targetId)) {
+          const net = branchTotals.get(targetId)!;
+          branchTotals.delete(targetId);
           const current = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: targetId, branchId } } });
           if (!current?.openedAt && existing.unassignedQuantity > 0) await placeOldStock();
-          const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: importQuantity, valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
+          const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: Math.max(net, 0), valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
           if (result.changed) summary.reconciled += 1;
+          await recordMissing(targetId, Math.max(-net, 0));
         }
         } catch (error) {
           // Name the row, so the app can show the problem beside the product.
@@ -392,7 +401,7 @@ export class ProductImportService {
         }, tx);
         // Only a row that sets the stock records its shortage: a merge that keeps the
         // current stock (importing the same file again) adds no second Missing entry.
-        if (inventoryAction === 'OPENING' || inventoryAction === 'RECONCILE') await recordMissing(targetId);
+        if (inventoryAction === 'OPENING') await recordMissing(targetId);
         summary.merged += 1;
         items.push({ rowNumber: row.rowNumber, action, productId: targetId });
       }
