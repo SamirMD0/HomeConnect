@@ -538,7 +538,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       if (!category) issues.push('Mapped category no longer exists');
       else if (!category.isActive || category.parent?.isActive === false || category.parent?.parent?.isActive === false) issues.push('Mapped category is inactive');
       else if (!category.parentId || category._count.children > 0) issues.push('Choose a category inside a family, not the family itself');
-      else if (group.family && ![category.parent?.name, category.parent?.parent?.name].some((name) => normalizeText(name) === normalizeText(group.family))) issues.push(`This category must belong to ${group.family}`);
+      else if (group.family && normalizeText(category.parent?.parent?.name ?? category.parent?.name) !== normalizeText(group.family)) issues.push(`This category must belong to ${group.family}`);
     }
     const matchList = [...matches.values()].map(({ product, result }) => {
       matchedIds.add(product.id);

@@ -2,6 +2,7 @@ import { branchCount, importStock } from '../importStock';
 import React, { useContext, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCircle2, FileUp } from 'lucide-react';
+import { AddCategory } from '../../categories/AddCategory';
 import { BrandCombobox } from './BrandCombobox';
 import type { ImportRowEdit } from '../types/product.types';
 import { Button } from '../../../components/ui/Button';
@@ -93,7 +94,7 @@ export function suggestedCategoryMappings(preview: ProductImportPreview, categor
             (category) => category.assignable && normalize(category.name) === normalize(candidate)
           );
           const match =
-            named.find((category) => above(category).includes(normalize(group.sourceFamily))) ?? (named.length === 1 ? named[0] : undefined);
+            named.find((category) => above(category).at(-1) === normalize(group.sourceFamily)) ?? (named.length === 1 ? named[0] : undefined);
           if (match) return [[group.key, match.id]];
         }
         return [];
@@ -106,7 +107,7 @@ export function suggestedCategoryMappings(preview: ProductImportPreview, categor
         (category) =>
           category.assignable &&
           normalize(category.name) === normalize(group.suggestedCategory) &&
-          above(category).includes(normalize(family ?? undefined))
+          above(category).at(-1) === normalize(family ?? undefined)
       );
       return match ? [[group.key, match.id]] : [];
     })
@@ -638,7 +639,8 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                       <td className="w-48 p-1"><select aria-label={'Category ' + id} className={control} value={category === null ? '__none__' : category ?? ''} onChange={e => e.target.value === '__none__' ? chooseFamily(key,'__none__') : chooseCategory(key,e.target.value)}>
                         <option value="" disabled>Choose…</option><option value="__none__">Uncategorized</option>
                         {categories.data?.filter(c => c.assignable).map(c => <option key={c.id} value={c.id}>{categoryLabel(c.id)}</option>)}
-                      </select></td>
+                      </select>
+                      <AddCategory rows={categories.data ?? []} onCreated={created => chooseCategory(key, created)} /></td>
                       <td className="p-2">{row.missingQuantity ? -row.missingQuantity : row.fileQuantity ?? row.quantity}</td>
                       <td className="p-2 whitespace-nowrap">{count.now} → {count.after}<div className="text-slate-500">{count.sum}</div></td>
                       <td className="p-2">{edits[id] ? 'Re-check' : row.status}</td>

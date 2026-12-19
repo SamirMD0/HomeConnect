@@ -1,3 +1,4 @@
+import { AddCategory } from './AddCategory';
 import { FormField, Select } from '../../components/ui';
 import { useCategories, type Category } from './categories';
 
@@ -43,7 +44,7 @@ export function CategorySelect({
                 disabled={!filter && !row.assignable && row.id !== value}
               >
                 {row.path}
-                {row.assignable ? '' : ' (inactive)'}
+                {row.isActive && row.childCount ? ' (group)' : row.assignable ? '' : ' (inactive)'}
               </option>
             ))}
         </Select>
@@ -51,11 +52,12 @@ export function CategorySelect({
     </FormField>
   );
 }
-export function CategoryPicker(props: Omit<Props, 'categories' | 'filter' | 'loading'>) {
+export function CategoryPicker(props: { allowCreate?: boolean } & Omit<Props, 'categories' | 'filter' | 'loading'>) {
   const query = useCategories();
   return (
     <div>
       <CategorySelect {...props} categories={query.data ?? []} loading={query.isLoading} />
+      {props.allowCreate && <AddCategory rows={query.data ?? []} onCreated={props.onChange} />}
       {query.isError && (
         <p role="alert" className="mt-1 text-xs text-red-600">
           Unable to load categories. Current assignment is preserved.{' '}

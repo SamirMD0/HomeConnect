@@ -94,6 +94,15 @@ describe('product CSV import preview', () => {
     expect(preview.rows[0].original.brand).toBe('TCL');
   });
 
+  it('checks the top family of a third-level category', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft({ 'type:Hair Dryers': 'dryer' }), rows: [{ ...row, description: 'DSP HAIR DRYER' }] });
+    const category = (name: string, root: string) => ({ id: 'dryer', name: 'Dryers', parentId: 'hair', isActive: true, _count: { children: 0 }, parent: { name, isActive: true, parent: { name: root, isActive: true } } });
+    db.category.findMany.mockResolvedValue([category('Hair', 'Beauty')]);
+    expect((await ProductImportService.getDraft(importId,user)).rows[0].status).toBe('READY');
+    db.category.findMany.mockResolvedValue([category('Beauty', 'Other')]);
+    expect((await ProductImportService.getDraft(importId,user)).rows[0].status).toBe('INVALID');
+  });
+
   it('rejects a hair dryer mapped to an air conditioner category in another family', async () => {
     db.productImport.findUnique.mockResolvedValue({ ...draft({ 'type:Hair Dryers': 'ac' }), rows: [{ ...row, description: 'DSP HAIR DRYER' }] });
     db.category.findMany.mockResolvedValue([{ id: 'ac', name: 'Air Conditioners', parentId: 'home', isActive: true, _count: { children: 0 }, parent: { name: 'Home Appliances', isActive: true } }]);
