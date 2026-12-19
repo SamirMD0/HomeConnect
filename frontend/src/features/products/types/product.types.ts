@@ -275,6 +275,8 @@ export interface ProductImportMatch {
   trackStock: boolean;
   stockQuantity: number;
   hasOpeningBalance: boolean;
+  unassignedQuantity?: number;
+  branchStock?: Array<{ branchId: string; quantity: number; counted: boolean }>;
   /** SAME: suggested merge. POSSIBLE: shown side by side, default add as new. */
   bucket?: 'SAME' | 'POSSIBLE';
   reasons?: string[];

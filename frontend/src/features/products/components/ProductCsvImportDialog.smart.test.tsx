@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
 import { ProductCsvImportDialog } from './ProductCsvImportDialog';
 
 const { createImport, updateImport, commitImport, categories } = vi.hoisted(() => ({
@@ -140,4 +141,33 @@ it('maps organized categories through the fallback chain, marks missing cost, an
       { rowNumber: 2, action: 'EXCLUDE' },
     ],
   });
+});
+
+it('asks beside each uncounted product whether to count it, keeps it linked, and shows a refusal on its row', async () => {
+  const uncounted = { ...rows[0], quantity: 4, suggestedDecision: { action: 'MERGE', targetProductId: 'p1', inventoryAction: 'OPEN_BRANCH' },
+    matches: [{ ...(rows[0].matches as object[])[0], unassignedQuantity: 9, branchStock: [{ branchId: 'jadra', quantity: 5, counted: true }] }] };
+  const draft = { ...preview, rows: [uncounted] };
+  createImport.mockResolvedValue(draft);
+  updateImport.mockImplementation(async ({ categoryMappings }) => ({ ...draft, categoryMappings }));
+  const barja = { id: 'barja', name: 'Barja', isActive: true };
+  act(() => root.render(
+    <BranchScopeContext.Provider value={{ selectedBranch: barja, branches: [barja], selection: { kind: 'branch', branchId: 'barja' }, ready: true, select: () => {} } as never}>
+      <ProductCsvImportDialog open onClose={() => {}} />
+    </BranchScopeContext.Provider>
+  ));
+  const fileInput = container.querySelector('input[type=file]')!;
+  Object.defineProperty(fileInput, 'files', { value: [{ name: 'INV_organized.csv', text: async () => 'csv' }] });
+  act(() => fileInput.dispatchEvent(new Event('change', { bubbles: true })));
+  await act(async () => button('Read CSV').click());
+
+  const question = () => container.querySelector('[data-testid=stock-question-1]')!;
+  expect(question().textContent).toContain('Not counted in Barja yet. Old count: 9 (in no branch). File: 4. Count it now?');
+  expect(button('Count it: 4').getAttribute('aria-pressed')).toBe('true');
+  act(() => button('Skip this product').click());
+  expect(question().textContent).toContain('Linked to Midea AC');
+  act(() => button('Count it: 4').click());
+  commitImport.mockRejectedValueOnce(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 409, data: { error: { message: 'Row 1: Stock changed' } } } }));
+  await act(async () => button('Import products').click());
+  expect(commitImport).toHaveBeenCalledWith({ id: 'draft', decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: 'p1', inventoryAction: 'OPEN_BRANCH' }] });
+  expect(container.querySelector('#import-row-1 [role=alert]')?.textContent).toBe('Stock changed');
 });
