@@ -24,6 +24,17 @@ export function PlaceStockPage() {
     request.current = null; setQuantity(''); setReason(''); setSaved(true);
     await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] })]);
   } });
+  const allKey = useRef('');
+  const units = products.data?.reduce((total, row) => total + (row.stock.unassigned ?? 0), 0) ?? 0;
+  const placeAll = useMutation({ mutationFn: branchStockApi.placeAll, onSuccess: async () => {
+    allKey.current = ''; setProductId(''); setSaved(true);
+    await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] })]);
+  } });
+  const confirmAll = () => {
+    if (!scope.canWrite || !window.confirm(`Place all ${units} units of ${products.data?.length} products in ${scope.selectedBranch?.name}? / وضع كل المخزون غير الموزع في هذا الفرع؟`)) return;
+    allKey.current ||= createClientIdempotencyKey('place-all');
+    setSaved(false); placeAll.mutate(allKey.current);
+  };
   if (user?.role !== 'ADMIN') return <Card role="alert">Only administrators can place or write off unassigned stock. / توزيع المخزون غير الموزع وشطبه للمسؤولين فقط.</Card>;
   const submit = (event: React.FormEvent) => {
     event.preventDefault(); if (!scope.canWrite || !product) return;
@@ -38,6 +49,11 @@ export function PlaceStockPage() {
     {products.isLoading && <Card role="status">Loading unassigned stock… / جارٍ تحميل المخزون غير الموزع…</Card>}
     {products.isError && <><StockError error={products.error} /><Button variant="secondary" onClick={() => products.refetch()}>Retry / إعادة المحاولة</Button></>}
     {products.data?.length === 0 && <Card>No unassigned stock remains. / لم يتبق مخزون غير موزع.</Card>}
+    {Boolean(products.data?.length) && <Card className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-slate-700"><strong>{products.data?.length}</strong> products ({units} units) are not in any branch. If they are all in one place, put them there in one step. / ضع كل المخزون في الفرع المحدد دفعة واحدة.</p>
+      <Button onClick={confirmAll} disabled={!scope.canWrite} isLoading={placeAll.isPending}>Place all in {scope.selectedBranch?.name ?? 'a branch'} / توزيع الكل</Button>
+    </Card>}
+    {placeAll.isError && <StockError error={placeAll.error} />}
     {Boolean(products.data?.length) && <div className="grid items-start gap-5 lg:grid-cols-2">
       <Card><form className="space-y-4" onSubmit={submit}>
         <FormField label="Product / المنتج" required>{field => <Select {...field} required value={productId} onChange={e => { setProductId(e.target.value); setSaved(false); }}><option value="">Choose a product / اختر منتجًا</option>{products.data?.map(row => <option key={row.id} value={row.id}>{row.name} · {row.sku} · {row.stock.unassigned}</option>)}</Select>}</FormField>

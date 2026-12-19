@@ -243,8 +243,8 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
         `Import complete: ${result.summary.created} created, ${result.summary.merged} merged` +
           (result.summary.missingEntries ? `, ${result.summary.missingEntries} Missing – to check entries` : '')
       );
-      if (result.summary.unplaced)
-        toast(`${result.summary.unplaced} products kept their stock: place their unassigned stock in a branch first.`, { duration: 10_000 });
+      if (result.summary.placed)
+        toast(`${result.summary.placed} products had old stock in no branch. It is now counted in this branch, with the file's quantity.`, { duration: 10_000 });
       close();
     } catch (cause) {
       setError(messageOf(cause));

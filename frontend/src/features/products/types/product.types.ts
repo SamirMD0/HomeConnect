@@ -387,7 +387,7 @@ export interface ProductCostFillPreview {
 
 export interface ProductImportCommitResult {
   importId: string;
-  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number; missingEntries?: number; missingUnits?: number; unplaced?: number };
+  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number; missingEntries?: number; missingUnits?: number; placed?: number };
   items: Array<{ rowNumber: number; action: string; productId?: string }>;
 }
 
