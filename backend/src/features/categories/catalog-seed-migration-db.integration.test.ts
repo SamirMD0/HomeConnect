@@ -11,7 +11,7 @@ const file = path.resolve('backend/prisma/migrations/20261224100000_catalog_fami
 const family = 'Small Appliances';
 
 (enabled ? describe : describe.skip)('catalogue families and brands migration, on an isolated database', () => {
-  it('keeps the ID and products of a category the shop already had, adds nothing twice, and survives the startup seed', async () => {
+  it('leaves a category the shop already had in place, adds nothing twice, and survives the startup seed', async () => {
     const rollback = new Error('rollback');
     await expect(prisma.$transaction(async (tx) => {
       const statements = splitSqlStatements(readFileSync(file, 'utf8'));
@@ -27,7 +27,7 @@ const family = 'Small Appliances';
       const before = await counts();
       await run();
       expect(await counts()).toEqual(before);
-      expect(await tx.category.findUniqueOrThrow({ where: { id: blenders.id }, include: { parent: true } })).toMatchObject({ parent: { name: 'Food Preparation', parentId: small.id } });
+      expect(await tx.category.findUniqueOrThrow({ where: { id: blenders.id }, include: { parent: true } })).toMatchObject({ parentId: small.id });
 
       const client = { $transaction: (work: (inner: typeof tx) => unknown) => work(tx) } as unknown as typeof prisma;
       await seedDefaultCategories(client);

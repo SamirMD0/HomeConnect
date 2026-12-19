@@ -225,14 +225,12 @@ BEGIN
         WHERE "parentId" = sub_id AND lower("name") = lower(item.category);
       CONTINUE WHEN leaf_id IS NOT NULL;
 
-      -- The same category directly under the family keeps its ID and products
-      -- and moves into its sub-family.
+      -- The same category directly under the family is left where the shop has it,
+      -- with its products, and no second one is added.
       SELECT existing."id" INTO leaf_id FROM "categories" AS existing
         WHERE existing."parentId" = family_id AND lower(existing."name") = lower(item.category) AND existing."id" <> sub_id
           AND NOT EXISTS (SELECT 1 FROM "categories" AS child WHERE child."parentId" = existing."id");
-      IF leaf_id IS NOT NULL THEN
-        UPDATE "categories" SET "parentId" = sub_id, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = leaf_id;
-      ELSE
+      IF leaf_id IS NULL THEN
         INSERT INTO "categories" ("id", "name", "parentId", "updatedAt")
           VALUES (gen_random_uuid(), item.category, sub_id, CURRENT_TIMESTAMP);
       END IF;
