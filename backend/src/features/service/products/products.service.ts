@@ -963,8 +963,8 @@ export class ProductsService {
   }
 }
 
-function toBrandNormalizeProduct(product: { id: string; sku: string; name: string; brand: string | null }) {
-  return { id: product.id, sku: product.sku, name: product.name, brand: product.brand };
+function toBrandNormalizeProduct(product: { model: string; id: string; sku: string; name: string; brand: string | null }) {
+  return { id: product.id, model: product.model, sku: product.sku, name: product.name, brand: product.brand };
 }
 
 function stockSnapshot(product: Product): Prisma.InputJsonObject {

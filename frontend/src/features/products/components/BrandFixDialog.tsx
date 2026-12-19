@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import React, { useEffect, useReducer, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -67,7 +68,7 @@ export const BrandFixPreview: React.FC<{ result: ProductBrandNormalizeDryRunResu
   <div><h3 className="font-bold text-blue-950">Authoritative preview / المعاينة المعتمدة</h3><p className="text-sm text-blue-800"><strong>{result.affectedCount}</strong> products will change to <span dir="auto" className="font-semibold">{result.targetBrand}</span> / سيتم تعديل {result.affectedCount} منتج</p></div>
   {result.warnings.map((warning) => <p key={warning} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" dir="auto">{warning}</p>)}
   <ul className="max-h-56 space-y-2 overflow-auto rounded-lg border border-blue-100 bg-white p-3">
-    {result.products.map((product) => <li key={product.id} className="flex items-center justify-between gap-3 text-sm"><span dir="auto" className="font-medium text-slate-800">{product.name}</span><span className="shrink-0 font-mono text-xs text-slate-500">{product.sku}</span></li>)}
+    {result.products.map((product) => <li key={product.id} className="flex items-center justify-between gap-3 text-sm"><span dir="auto" className="font-medium text-slate-800">{product.name}</span><span className="shrink-0 font-mono text-xs text-slate-500">{displayModel(product)}</span></li>)}
     {result.products.length === 0 && <li className="text-sm text-slate-500">No products need changing / لا توجد منتجات تحتاج إلى تعديل.</li>}
   </ul>
 </section>;

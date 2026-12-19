@@ -1,7 +1,7 @@
 import { api } from '../../../services/api';
 import type { StockView, PaginationMeta } from '../types/inventory.types';
 
-export interface TransferLine { id: string; productId: string; quantity: number; receivedQuantity: number | null; shortQuantity: number | null; product: { name: string; sku: string } }
+export interface TransferLine { id: string; productId: string; quantity: number; receivedQuantity: number | null; shortQuantity: number | null; product: { name: string; model?: string; sku: string } }
 export interface StockTransfer {
   id: string; number: string; status: 'DRAFT' | 'SENT' | 'RECEIVED' | 'CANCELLED';
   fromBranchId: string; toBranchId: string; fromBranch: { name: string }; toBranch: { name: string };
@@ -10,7 +10,7 @@ export interface StockTransfer {
   createdBy: { fullName: string } | null; sentBy: { fullName: string } | null; receivedBy: { fullName: string } | null; cancelledBy: { fullName: string } | null;
   items: TransferLine[];
 }
-export interface UnassignedProduct { id: string; name: string; sku: string; stock: StockView }
+export interface UnassignedProduct { id: string; name: string; model?: string; sku: string; stock: StockView }
 const data = async <T>(promise: Promise<{ data: { data: T } }>) => (await promise).data.data;
 export const branchStockApi = {
   branches: () => data<{ destinations: Array<{ id: string; name: string }>; sources: Array<{ id: string; name: string }> }>(api.get('/inventory/transfers/branches')),

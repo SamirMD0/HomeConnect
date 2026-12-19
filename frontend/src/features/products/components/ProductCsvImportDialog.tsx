@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import { branchCount, importStock } from '../importStock';
 import React, { useContext, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -841,7 +842,7 @@ const StockQuestion: React.FC<{
   ];
   return (
     <div className="mb-3 rounded-lg border border-brand-200 bg-brand-50/60 p-3 text-sm" data-testid={`stock-question-${row.rowNumber}`}>
-      <p className="text-slate-700">Linked to <strong dir="auto">{target.name}</strong> ({target.sku})</p>
+      <p className="text-slate-700">Linked to <strong dir="auto">{target.name}</strong> ({displayModel(target)})</p>
       <p className="mt-1 text-slate-900">
         {counted ? <>Already counted in <bdi>{branchName}</bdi>: <strong>{old}</strong>. </> : <>Not counted in <bdi>{branchName}</bdi> yet. Old count: <strong>{old}</strong>{old > 0 && ' (in no branch)'}. </>}
         File: <strong>{inFile}</strong>. {counted ? 'Change it?' : 'Count it now?'}
@@ -910,10 +911,10 @@ const ConflictRow: React.FC<{
                 </p>
               )}
               <p className="font-semibold">
-                {match.sku} — {match.name}
+                {match.name}
               </p>
               <p>
-                {match.brand ?? 'No brand'} · {match.model}
+                {match.brand ?? 'No brand'} · {displayModel(match)}
               </p>
               <p>
                 Stock {match.stockQuantity} ·{' '}
@@ -977,7 +978,7 @@ const ConflictRow: React.FC<{
                 <option value="">Choose…</option>
                 {row.matches.map((match) => (
                   <option key={match.id} value={match.id}>
-                    {match.sku} — {match.name}
+                    {displayModel(match)} — {match.name}
                   </option>
                 ))}
               </select>

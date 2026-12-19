@@ -2,7 +2,7 @@ import type { StockMovement } from '../../types/inventory.types';
 
 export interface ReceivingActor { id: string; fullName: string; username: string }
 export interface ReceivingSupplier { id: string; name: string; isActive: boolean }
-export interface ReceivingProduct { id: string; sku: string; name: string; stockQuantity: number }
+export interface ReceivingProduct { id: string; model?: string; sku: string; name: string; stockQuantity: number }
 
 export type SupplierReceivingStatus = 'POSTED' | 'VOIDED';
 export type SupplierReceivingItemStatus = 'ACTIVE' | 'REVERSED';

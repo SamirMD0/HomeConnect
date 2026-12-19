@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import React from 'react';
 import { AlertTriangle, Archive, ExternalLink, PackagePlus, RotateCcw, ScanLine, ShoppingCart } from 'lucide-react';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
@@ -84,7 +85,7 @@ export const ProductPreviewPanel: React.FC<ProductPreviewPanelProps> = ({
         )}
         {alsoMatchedSku && (
           <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <AlertTriangle className="h-4 w-4" /> This barcode is also another product&apos;s SKU / هذا الباركود هو أيضًا رمز منتج آخر
+            <AlertTriangle className="h-4 w-4" /> This barcode is also another product&apos;s code / هذا الباركود هو أيضًا رمز منتج آخر
           </div>
         )}
 
@@ -99,10 +100,9 @@ export const ProductPreviewPanel: React.FC<ProductPreviewPanelProps> = ({
           <div className="min-w-0 space-y-4">
             <div>
               <h3 className="user-text text-xl font-bold text-slate-900" dir="auto">{item.name}</h3>
-              <p className="user-text mt-1 text-sm text-slate-600" dir="auto">{item.model}{item.brand ? ` · ${item.brand}` : ''}</p>
+              <p className="user-text mt-1 text-sm text-slate-600" dir="auto">{displayModel(item)}{item.brand ? ` · ${item.brand}` : ''}</p>
             </div>
             <dl className="grid gap-3 sm:grid-cols-2">
-              <PreviewValue label="SKU" value={item.sku} mono />
               <PreviewValue label="Barcode / الباركود" value={item.barcode ?? '—'} mono />
               <PreviewValue label="Price / السعر" value={price ? formatMoney(price) : '—'} />
               <div>

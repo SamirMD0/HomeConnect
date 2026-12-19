@@ -186,6 +186,7 @@ export interface ProductBrandNormalizeInput {
 }
 
 export interface ProductBrandNormalizeProduct {
+  model?: string;
   id: string;
   sku: string;
   name: string;
@@ -439,7 +440,7 @@ export interface ProductBulkResult {
   requested: number;
   done: number;
   doneIds: string[];
-  kept: Array<{ id: string; name: string | null; sku: string | null; reason: ProductBulkKeepReason }>;
+  kept: Array<{ id: string; name: string | null; sku: string | null; model?: string | null; reason: ProductBulkKeepReason }>;
   keptByReason: Partial<Record<ProductBulkKeepReason, number>>;
 }
 

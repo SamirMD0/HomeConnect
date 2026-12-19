@@ -20,7 +20,7 @@ const actor = { select: { id: true, fullName: true } };
 const include = {
   fromBranch: { select: { id: true, name: true } }, toBranch: { select: { id: true, name: true } },
   createdBy: actor, sentBy: actor, receivedBy: actor, cancelledBy: actor,
-  items: { include: { product: { select: { id: true, name: true, sku: true } } }, orderBy: { productId: 'asc' as const } },
+  items: { include: { product: { select: { id: true, name: true, model: true, sku: true } } }, orderBy: { productId: 'asc' as const } },
 } satisfies Prisma.StockTransferInclude;
 const conflict = (message: string) => new AppError(message, 409, 'TRANSFER_CONFLICT');
 const whole = (quantity: number) => Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= 100_000;

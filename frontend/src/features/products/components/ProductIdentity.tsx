@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import React from 'react';
 import { PackageSearch } from 'lucide-react';
 import { Product } from '../types/product.types';
@@ -11,9 +12,6 @@ import { productLabels } from '../utils/product-labels';
  * model with a separator. In this catalogue brand is how staff narrow a shelf
  * ("the Kozano one"), and burying it mid-sentence in 11px grey made it the
  * least legible field on a page that filters by it.
- *
- * SKU and barcode share a line: both are codes, both are read digit by digit,
- * and pairing them costs one row instead of two.
  */
 export const ProductIdentity: React.FC<{ product: Product; onView: () => void }> = ({ product, onView }) => (
   <span className="min-w-0 flex-1">
@@ -30,12 +28,9 @@ export const ProductIdentity: React.FC<{ product: Product; onView: () => void }>
     >
       {product.name}
     </button>
-    <span className="user-text mt-0.5 block truncate text-xs text-slate-600" dir="auto">{product.model}</span>
+    <span className="user-text mt-0.5 block truncate text-xs text-slate-600" dir="auto">{displayModel(product)}</span>
     {product.categoryPath && <span className="mt-0.5 block truncate text-xs text-slate-500" title={product.categoryPath}>{product.categoryPath}</span>}
-    <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-500">
-      <span className="font-semibold text-slate-600">{product.sku}</span>
-      {product.barcode && <span className="text-slate-400"> · {product.barcode}</span>}
-    </span>
+    {product.barcode && <span className="block truncate font-mono text-xs text-slate-500">{product.barcode}</span>}
   </span>
 );
 

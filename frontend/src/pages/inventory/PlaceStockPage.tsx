@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../shared/product-model';
 import React, { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -56,7 +57,7 @@ export function PlaceStockPage() {
     {placeAll.isError && <StockError error={placeAll.error} />}
     {Boolean(products.data?.length) && <div className="grid items-start gap-5 lg:grid-cols-2">
       <Card><form className="space-y-4" onSubmit={submit}>
-        <FormField label="Product / المنتج" required>{field => <Select {...field} required value={productId} onChange={e => { setProductId(e.target.value); setSaved(false); }}><option value="">Choose a product / اختر منتجًا</option>{products.data?.map(row => <option key={row.id} value={row.id}>{row.name} · {row.sku} · {row.stock.unassigned}</option>)}</Select>}</FormField>
+        <FormField label="Product / المنتج" required>{field => <Select {...field} required value={productId} onChange={e => { setProductId(e.target.value); setSaved(false); }}><option value="">Choose a product / اختر منتجًا</option>{products.data?.map(row => <option key={row.id} value={row.id}>{row.name} · {displayModel(row)} · {row.stock.unassigned}</option>)}</Select>}</FormField>
         <FormField label="Action / الإجراء">{field => <Select {...field} value={kind} onChange={e => setKind(e.target.value as typeof kind)}><option value="place">Place in selected branch / توزيع على الفرع المحدد</option><option value="write-off">Write off what cannot be found / شطب ما لا يمكن العثور عليه</option></Select>}</FormField>
         <FormField label="Quantity / الكمية" required hint={product ? `Unassigned / غير موزع: ${product.stock.unassigned}` : undefined}>{field => <Input {...field} type="number" min={1} max={Math.min(product?.stock.unassigned ?? 100000, 100000)} step={1} required value={quantity} onChange={e => setQuantity(e.target.value)} />}</FormField>
         <FormField label="Reason / السبب" required>{field => <Textarea {...field} dir="auto" maxLength={1000} required value={reason} onChange={e => setReason(e.target.value)} />}</FormField>

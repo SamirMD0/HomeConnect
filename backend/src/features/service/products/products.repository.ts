@@ -72,6 +72,7 @@ const productSortColumn = (sortBy: ProductListSortBy) => sortBy === 'stock' ? 's
 type ProductListSortBy = 'name' | 'model' | 'brand' | 'price' | 'stock' | 'createdAt' | 'updatedAt';
 
 const productBrandNormalizeSelect = {
+  model: true,
   id: true,
   sku: true,
   name: true,

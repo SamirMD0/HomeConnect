@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { Prisma, ServiceAuditAction, ServiceAuditRecordType, StockMovementType } from '@prisma/client';
 import { AppError, NotFoundError } from '../../../lib/errors';
@@ -511,7 +512,7 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
         matches.set(product.id, { product, result });
         conflicts.push({ kind: 'POSSIBLE', productId: product.id, message: `Possibly the same as ${product.name}` });
       } else if (result.bucket === 'DIFFERENT') {
-        differentFrom.push({ productId: product.id, label: `${product.sku} — ${product.name}`, reasons: result.reasons });
+        differentFrom.push({ productId: product.id, label: `${displayModel(product)} — ${product.name}`, reasons: result.reasons });
       }
     }
 

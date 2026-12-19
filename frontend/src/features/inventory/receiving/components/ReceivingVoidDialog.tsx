@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../../shared/product-model';
 import { AlertTriangle } from 'lucide-react';
 import React, { useState } from 'react';
 import { Button, FormField, Modal, Textarea } from '../../../../components/ui';
@@ -61,7 +62,7 @@ export const ReceivingVoidDialog: React.FC<{
         <h3 className="mb-2 text-sm font-bold">Stock to be reversed / المخزون الذي سيُعكس</h3>
         <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
           {lines.map((line) => <li key={line.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-            <span className="user-text" dir="auto">{line.product.name} <span className="font-mono text-xs text-slate-500">{line.product.sku}</span></span>
+            <span className="user-text" dir="auto">{line.product.name} <span className="font-mono text-xs text-slate-500">{displayModel(line.product)}</span></span>
             <span className="font-bold tabular-nums text-red-700">−{line.quantity}</span>
           </li>)}
         </ul>
