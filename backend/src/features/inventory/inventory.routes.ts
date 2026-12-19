@@ -25,5 +25,6 @@ inventoryRoutes.use('/receivings', branchScopeMiddleware, recordScopeGuard('rece
 inventoryRoutes.get('/onboarding/pending', validate(onboardingWorklistSchema, 'query'), InventoryController.pendingOnboarding);
 inventoryRoutes.post('/onboarding/batch', requireServiceAdmin, validate(batchVerifyOpeningCountSchema), InventoryController.batchVerifyOpeningCount);
 inventoryRoutes.get('/summary', InventoryController.summary);
+inventoryRoutes.get('/branch-summary', InventoryController.branchSummary);
 inventoryRoutes.get('/low-stock', validate(lowStockListSchema, 'query'), InventoryController.lowStock);
 inventoryRoutes.get('/movements', validate(inventoryMovementListSchema, 'query'), InventoryController.movements);

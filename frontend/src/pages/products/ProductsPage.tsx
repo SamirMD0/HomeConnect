@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FileUp, LayoutGrid, List, Package, Plus, ScanLine, Tags } from 'lucide-react';
+import { CircleDollarSign, FileUp, LayoutGrid, List, Package, Plus, ScanLine, Tags } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, buttonClasses } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -8,6 +8,8 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Pagination } from '../../components/ui/Pagination';
 import { SkeletonTable } from '../../components/ui/Skeleton';
 import { ProductArchiveDialog } from '../../features/products/components/ProductArchiveDialog';
+import { ProductBranchTotals } from '../../features/products/components/ProductBranchTotals';
+import { ProductCostFillDialog } from '../../features/products/components/ProductCostFillDialog';
 import { ProductBulkActionsBar } from '../../features/products/components/ProductBulkActionsBar';
 import { ProductBulkActionDialog, ProductBulkActionRequest } from '../../features/products/components/ProductBulkActionDialog';
 import { ProductDetailsDrawer } from '../../features/products/components/ProductDetailsDrawer';
@@ -44,6 +46,7 @@ export const ProductsPage: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [formOpen, setFormOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [costFillOpen, setCostFillOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [archiveProduct, setArchiveProduct] = useState<Product | null>(null);
   const [restoreProduct, setRestoreProduct] = useState<Product | null>(null);
@@ -93,7 +96,7 @@ export const ProductsPage: React.FC = () => {
    * `shouldRefocusScanInput` ignores modifier chords, other fields, and any
    * moment a dialog is open.
    */
-  const dialogOpen = formOpen || importOpen || Boolean(focusedId) || Boolean(archiveProduct) || Boolean(restoreProduct) || Boolean(bulkRequest);
+  const dialogOpen = formOpen || importOpen || costFillOpen || Boolean(focusedId) || Boolean(archiveProduct) || Boolean(restoreProduct) || Boolean(bulkRequest);
 
   /**
    * Scans made on a paired phone. Recorded into the same list as desk scans;
@@ -239,11 +242,13 @@ export const ProductsPage: React.FC = () => {
         <Link to="/products/brands" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Brands / الماركات</Link>
         <Link to="/products/categories" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Categories</Link>
         {canAdmin && <Button variant="secondary" icon={<FileUp />} onClick={() => setImportOpen(true)}>Import CSV</Button>}
+        {canAdmin && <Button variant="secondary" icon={<CircleDollarSign />} onClick={() => setCostFillOpen(true)}>Fill missing costs</Button>}
         {canAdd && <Button icon={<Plus />} onClick={() => { setEditingProduct(null); setFormOpen(true); }}>{businessLabels.product.addProduct}</Button>}
       </>}
     />
 
     <ProductStats totalMatching={products.data?.pagination.totalItems} filters={filters} onFilter={updateFilters} />
+    <ProductBranchTotals />
 
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200">
       <div className="flex gap-1">
@@ -318,6 +323,7 @@ export const ProductsPage: React.FC = () => {
 
     <ProductFormDialog open={formOpen} product={editingProduct} onClose={closeForm} onViewDuplicate={(id) => { closeForm(); focus(id); }} />
     <ProductCsvImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+    <ProductCostFillDialog open={costFillOpen} onClose={() => setCostFillOpen(false)} />
     <ProductDetailsDrawer productId={focusedId} initialSection={focusedSection} onClose={() => focus(null)} onEdit={openEdit} onArchive={openArchive} onRestore={openRestore} />
     <ProductArchiveDialog key={archiveProduct?.id ?? 'archive'} product={archiveProduct} onClose={() => setArchiveProduct(null)} />
     <ProductRestoreDialog key={restoreProduct?.id ?? 'restore'} product={restoreProduct} onClose={() => setRestoreProduct(null)} />

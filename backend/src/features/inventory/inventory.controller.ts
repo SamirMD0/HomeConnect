@@ -42,6 +42,11 @@ export class InventoryController {
     catch (error) { next(error); }
   }
 
+  static async branchSummary(req: Request, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await InventoryService.getBranchSummary(req.branchScope!) }); }
+    catch (error) { next(error); }
+  }
+
   static async lowStock(req: Request, res: Response, next: NextFunction) {
     try {
       const result = await InventoryService.getLowStockProducts(req.query as unknown as LowStockListQuery, req.user!, req.branchScope!);

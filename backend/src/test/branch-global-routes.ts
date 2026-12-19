@@ -43,6 +43,8 @@ export const globalRouteGroups = [
   "GET /api/v1/products/imports/:importId",
   "PATCH /api/v1/products/imports/:importId",
   "POST /api/v1/products/imports/:importId/commit",
+  "POST /api/v1/products/cost-fill/preview",
+  "POST /api/v1/products/cost-fill/apply",
   "GET /api/v1/products/check-duplicate",
   "POST /api/v1/products/brands/normalize",
   "GET /api/v1/products/brands",

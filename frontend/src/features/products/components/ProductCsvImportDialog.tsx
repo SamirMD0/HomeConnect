@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCircle2, FileUp, GitMerge, ShieldAlert } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
+import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
 import { useCategories } from '../../categories/categories';
 import type { Category } from '../../categories/categories';
 import {
@@ -59,23 +60,37 @@ export function importFamilySections(preview: ProductImportPreview) {
 export function suggestedCategoryMappings(preview: ProductImportPreview, categories: Category[]) {
   const byId = new Map(categories.map((category) => [category.id, category]));
   const normalize = (name?: string | null) => name?.trim().toLocaleUpperCase('en-US');
+  /** Names above a category, nearest first: [sub-family, family] or [family]. */
+  const above = (category: Category) => {
+    const names: Array<string | undefined> = [];
+    for (let parent = byId.get(category.parentId ?? ''); parent && names.length < 3; parent = byId.get(parent.parentId ?? ''))
+      names.push(normalize(parent.name));
+    return names;
+  };
   return Object.fromEntries(
     importCategoryGroups(preview).flatMap((group) => {
       if (!group.suggestedCategory) return [];
       if (group.candidates?.length) {
         // Organized CSV: try the file's category, then its sub-family, then its
         // family, then the type guessed from the name. A name shared by several
-        // app categories prefers the one under the file's own family.
+        // app categories prefers the file's own family › sub-family › category path,
+        // then the one under the file's own family.
+        const path = (group.path ?? '').split(' › ').map(normalize);
+        const exact = path.length > 1
+          ? categories.find((category) => {
+              if (!category.assignable || normalize(category.name) !== path[path.length - 1]) return false;
+              const [subFamily, family] = above(category);
+              // A category named like its sub-family is written once in the path.
+              return family === path[0] && subFamily === (path.length > 2 ? path[1] : path[path.length - 1]);
+            })
+          : undefined;
+        if (exact) return [[group.key, exact.id]];
         for (const candidate of group.candidates) {
           const named = categories.filter(
             (category) => category.assignable && normalize(category.name) === normalize(candidate)
           );
           const match =
-            named.find(
-              (category) =>
-                category.parentId &&
-                normalize(byId.get(category.parentId)?.name) === normalize(group.sourceFamily)
-            ) ?? (named.length === 1 ? named[0] : undefined);
+            named.find((category) => above(category).includes(normalize(group.sourceFamily))) ?? (named.length === 1 ? named[0] : undefined);
           if (match) return [[group.key, match.id]];
         }
         return [];
@@ -88,8 +103,7 @@ export function suggestedCategoryMappings(preview: ProductImportPreview, categor
         (category) =>
           category.assignable &&
           normalize(category.name) === normalize(group.suggestedCategory) &&
-          category.parentId &&
-          normalize(byId.get(category.parentId)?.name) === normalize(family ?? undefined)
+          above(category).includes(normalize(family ?? undefined))
       );
       return match ? [[group.key, match.id]] : [];
     })
@@ -116,6 +130,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   onClose,
 }) => {
   const categories = useCategories();
+  const branchScope = useContext(BranchScopeContext);
   const brands = useProductBrands();
   const createImport = useCreateProductImport();
   const updateImport = useUpdateProductImport();
@@ -228,6 +243,8 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
         `Import complete: ${result.summary.created} created, ${result.summary.merged} merged` +
           (result.summary.missingEntries ? `, ${result.summary.missingEntries} Missing – to check entries` : '')
       );
+      if (result.summary.unplaced)
+        toast(`${result.summary.unplaced} products kept their stock: place their unassigned stock in a branch first.`, { duration: 10_000 });
       close();
     } catch (cause) {
       setError(messageOf(cause));
@@ -261,8 +278,15 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   );
   const categoryLabel = (id: string | null | undefined) => {
     const category = (categories.data ?? []).find((item) => item.id === id);
-    const parent = (categories.data ?? []).find((item) => item.id === category?.parentId);
-    return category ? (parent ? `${parent.name} → ${category.name}` : category.name) : 'Mapped category';
+    if (!category) return 'Mapped category';
+    const parent = (categories.data ?? []).find((item) => item.id === category.parentId);
+    const family = (categories.data ?? []).find((item) => item.id === parent?.parentId);
+    return [family?.name, parent?.name, category.name].filter(Boolean).join(' → ');
+  };
+  /** The top-level family of a category one or two levels down. */
+  const familyOf = (category: Category) => {
+    const parent = (categories.data ?? []).find((item) => item.id === category.parentId);
+    return parent?.parentId ?? parent?.id;
   };
   const classificationPicker = (key: string) => (
     <div className="grid gap-3 md:grid-cols-2">
@@ -292,13 +316,10 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
           >
             <option value="">Choose category…</option>
             {(categories.data ?? [])
-              .filter(
-                (category) =>
-                  category.assignable && category.parentId === classificationFamilies[key]
-              )
+              .filter((category) => category.assignable && familyOf(category) === classificationFamilies[key])
               .map((category) => (
                 <option key={category.id} value={category.id}>
-                  {category.name}
+                  {categoryLabel(category.id).split(' → ').slice(1).join(' → ')}
                 </option>
               ))}
           </select>
@@ -328,6 +349,9 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
       }
     >
       <div className="space-y-5">
+        {branchScope && (branchScope.selectedBranch
+          ? <p className="text-sm text-slate-700">Stock goes to <strong dir="auto">{branchScope.selectedBranch.name}</strong>. Close this and change the branch at the top of the app if the file belongs to another one.</p>
+          : <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Choose one branch at the top of the app before importing, so the stock goes to the right place.</p>)}
         {error && (
           <p
             role="alert"
@@ -806,7 +830,7 @@ const ConflictRow: React.FC<{
               set({
                 action: event.target.value as ProductImportDecision['action'],
                 targetProductId: undefined,
-                inventoryAction: 'KEEP',
+                inventoryAction: 'OPEN_BRANCH',
               })
             }
           >
@@ -867,6 +891,7 @@ const ConflictRow: React.FC<{
                   })
                 }
               >
+                <option value="OPEN_BRANCH">Add to this branch if not counted yet</option>
                 <option value="KEEP">Keep current stock</option>
                 {target && !target.hasOpeningBalance && (
                   <option value="OPENING">Use CSV as opening count</option>

@@ -201,6 +201,36 @@ describe('organized CSV helpers', () => {
     expect(suggestedCategoryMappings(preview, categories)).toEqual({ 'csv:Pots > Cookware > Kitchenware': 'pots-kitchen' });
   });
 
+  it('follows the full family, sub-family and category path', () => {
+    const tree = [
+      { id: 'home', name: 'Home Appliances', parentId: null, assignable: false },
+      { id: 'home-other', name: 'Unspecified', parentId: 'home', assignable: false },
+      { id: 'home-needs', name: 'Needs Identification', parentId: 'home-other', assignable: true },
+      { id: 'water', name: 'Water Dispensers', parentId: 'home', assignable: false },
+      { id: 'water-leaf', name: 'Water Dispensers', parentId: 'water', assignable: true },
+      { id: 'small', name: 'Small Appliances', parentId: null, assignable: false },
+      { id: 'floor', name: 'Floor Care', parentId: 'small', assignable: false },
+      { id: 'floor-needs', name: 'Needs Identification', parentId: 'floor', assignable: true },
+      { id: 'prep', name: 'Food Preparation', parentId: 'small', assignable: false },
+      { id: 'blenders', name: 'Blenders', parentId: 'prep', assignable: true },
+    ] as Category[];
+    const preview = {
+      rows: [
+        organized('Mystery', ['Needs Identification', 'Floor Care', 'Small Appliances']),
+        organized('Mystery', ['Needs Identification', 'Unspecified', 'Home Appliances']),
+        organized('Cooler', ['Water Dispensers', 'Home Appliances']),
+        // The old report names no category; the detected type is found inside its sub-family.
+        { ...conflictRow, description: 'DSP BLENDER 350W', productType: 'Blenders' },
+      ],
+    } as ProductImportPreview;
+    expect(suggestedCategoryMappings(preview, tree)).toEqual({
+      'csv:Needs Identification > Floor Care > Small Appliances': 'floor-needs',
+      'csv:Needs Identification > Unspecified > Home Appliances': 'home-needs',
+      'csv:Water Dispensers > Home Appliances': 'water-leaf',
+      'type:Blenders': 'blenders',
+    });
+  });
+
   it('prefills the preview suggestions and accepts an excluded or corrected invalid row', () => {
     const rows = [
       { ...conflictRow, suggestedDecision: { action: 'MERGE', targetProductId: 'p', inventoryAction: 'KEEP' } },

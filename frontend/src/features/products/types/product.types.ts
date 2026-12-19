@@ -263,7 +263,7 @@ export interface CreateProductInput extends ProductPricingConfigurationInput {
 
 export type ProductImportRowStatus = 'READY' | 'CONFLICT' | 'INVALID';
 export type ProductImportDecisionAction = 'CREATE' | 'MERGE' | 'COMBINE' | 'EXCLUDE';
-export type ProductImportInventoryAction = 'KEEP' | 'OPENING' | 'RECONCILE';
+export type ProductImportInventoryAction = 'KEEP' | 'OPEN_BRANCH' | 'OPENING' | 'RECONCILE';
 
 export interface ProductImportMatch {
   id: string;
@@ -369,9 +369,25 @@ export interface ProductImportDecision {
   quantity?: number;
 }
 
+export interface ProductCostFillOption { costUsd: string; origin: 'CSV' | 'APP'; code: string; name: string; nameMatches: boolean }
+export interface ProductCostFillRow {
+  productId: string;
+  sku: string;
+  code: string;
+  name: string;
+  brand: string | null;
+  status: 'MATCH' | 'CHECK';
+  reason: 'NAME_DIFFERS' | 'DIFFERENT_COSTS' | null;
+  options: ProductCostFillOption[];
+}
+export interface ProductCostFillPreview {
+  rows: ProductCostFillRow[];
+  counts: { missing: number; matched: number; check: number; notFound: number; otherCurrency: number; fileCosts: number; fileWithoutCost: number };
+}
+
 export interface ProductImportCommitResult {
   importId: string;
-  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number; missingEntries?: number; missingUnits?: number };
+  summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number; missingEntries?: number; missingUnits?: number; unplaced?: number };
   items: Array<{ rowNumber: number; action: string; productId?: string }>;
 }
 

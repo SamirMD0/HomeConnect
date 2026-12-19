@@ -152,13 +152,13 @@ describe('smart matching in the preview', () => {
     db.stockMovement.findMany.mockResolvedValue([]);
   });
 
-  it('suggests merging into a product with the same brand and model, keeping its stock', async () => {
+  it('suggests merging into a product with the same brand and model, adding stock only to a branch not counted yet', async () => {
     db.productImport.findUnique.mockResolvedValue({ ...draft(mapped), brand: ALL_PRODUCT_IMPORT_BRANDS, rows: [organized({})] });
     db.product.findMany.mockResolvedValue([existing({ model: 'AC-12', name: 'Old AC name' })]);
     const preview = await ProductImportService.getDraft(importId, user);
     expect(preview.rows[0]).toMatchObject({
       matchBucket: 'SAME', status: 'CONFLICT', costMissing: true,
-      suggestedDecision: { action: 'MERGE', targetProductId: productId, inventoryAction: 'KEEP' },
+      suggestedDecision: { action: 'MERGE', targetProductId: productId, inventoryAction: 'OPEN_BRANCH' },
       matches: [expect.objectContaining({ id: productId, bucket: 'SAME' })],
     });
     expect(preview.counts).toMatchObject({ costMissing: 1, buckets: { same: 1, possible: 0, different: 0, new: 0 } });

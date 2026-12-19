@@ -1,6 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ProductImportService } from './product-import.service';
+import { ProductCostFillService } from './product-cost-fill.service';
 import type {
+  ApplyCostFillInput,
+  PreviewCostFillInput,
   CommitProductImportInput,
   CreateProductImportInput,
   ProductImportParamsInput,
@@ -14,6 +17,16 @@ const contextFrom = (req: Request) => ({
 });
 
 export class ProductImportController {
+  static async previewCostFill(req: Request<unknown, unknown, PreviewCostFillInput>, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await ProductCostFillService.preview(req.body, req.user!) }); }
+    catch (error) { next(error); }
+  }
+
+  static async applyCostFill(req: Request<unknown, unknown, ApplyCostFillInput>, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await ProductCostFillService.apply(req.body, req.user!, contextFrom(req as Request)) }); }
+    catch (error) { next(error); }
+  }
+
   static async create(req: Request<unknown, unknown, CreateProductImportInput>, res: Response, next: NextFunction) {
     try { res.status(201).json({ success: true, data: await ProductImportService.createDraft(req.body, req.user!) }); }
     catch (error) { next(error); }

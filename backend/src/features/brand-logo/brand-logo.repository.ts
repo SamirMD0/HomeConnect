@@ -9,6 +9,11 @@ export class BrandLogoRepository {
     });
   }
 
+  /** Names only: the brand pickers never need the logo bytes. */
+  static listNames() {
+    return prisma.brandLogo.findMany({ where: { isActive: true }, select: { displayName: true }, orderBy: [{ displayName: 'asc' }, { id: 'asc' }] });
+  }
+
   static findById(id: string, tx?: Prisma.TransactionClient) {
     return (tx ?? prisma).brandLogo.findUnique({ where: { id } });
   }

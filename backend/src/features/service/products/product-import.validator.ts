@@ -29,7 +29,7 @@ const importDecisionSchema = z.object({
   mergeFields: z.array(z.enum(['name', 'model', 'brand', 'category', 'specifications'])).max(5).optional(),
   /** Replaces the file's quantity; only accepted for a row whose sole issue is its quantity. */
   quantity: z.number().int().min(0).max(100_000).optional(),
-  inventoryAction: z.enum(['KEEP', 'OPENING', 'RECONCILE']).optional(),
+  inventoryAction: z.enum(['KEEP', 'OPEN_BRANCH', 'OPENING', 'RECONCILE']).optional(),
 }).strict().superRefine((value, context) => {
   if (value.action === 'MERGE' && !value.targetProductId) {
     context.addIssue({ code: 'custom', path: ['targetProductId'], message: 'Select the existing product to merge into' });
@@ -44,6 +44,19 @@ export const commitProductImportSchema = z.object({
   accountPassword: ignoredAccountPassword,
 }).strict();
 
+export const previewCostFillSchema = z.object({
+  csvText: z.string().min(1).max(MAX_PRODUCT_IMPORT_BYTES).optional(),
+}).strict();
+
+export const applyCostFillSchema = z.object({
+  items: z.array(z.object({
+    productId: databaseUuidSchema('Invalid product ID'),
+    costUsd: z.string().regex(/^\d{1,10}\.\d{2}$/, 'Cost must be a USD amount').refine((value) => Number(value) > 0, 'Cost must be more than zero'),
+  }).strict()).min(1, 'Select at least one product').max(MAX_PRODUCT_IMPORT_ROWS),
+}).strict();
+
+export type PreviewCostFillInput = z.infer<typeof previewCostFillSchema>;
+export type ApplyCostFillInput = z.infer<typeof applyCostFillSchema>;
 export type CreateProductImportInput = z.infer<typeof createProductImportSchema>;
 export type ProductImportParamsInput = z.infer<typeof productImportParamsSchema>;
 export type UpdateProductImportInput = z.infer<typeof updateProductImportSchema>;

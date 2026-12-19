@@ -23,6 +23,7 @@ import {
   UpdateProductPricingInput, ProductPricingPreview,
   UpdateProductSkuInput, UpdateProductStockInput,
   UpdateProductFeaturesInput,
+  ProductCostFillPreview,
   ProductImportCommitResult,
   ProductImportDecision,
   ProductImportPreview,
@@ -91,6 +92,10 @@ export const productsApi = {
   removeImage: async (id: string): Promise<Product> => (await api.delete(`/products/${id}/image`)).data.data,
   pricingPreview: async (id:string,installmentMonths?:number):Promise<ProductPricingPreview> => (await api.get(`/products/${id}/pricing-preview`,{params:{installmentMonths}})).data.data,
   updatePricing: async(id:string,input:UpdateProductPricingInput):Promise<Product> => (await api.patch(`/products/${id}/pricing`,input)).data.data,
+  previewCostFill: async (input: { csvText?: string }): Promise<ProductCostFillPreview> =>
+    (await api.post('/products/cost-fill/preview', input)).data.data,
+  applyCostFill: async (items: Array<{ productId: string; costUsd: string }>): Promise<{ filled: number; skipped: number }> =>
+    (await api.post('/products/cost-fill/apply', { items })).data.data,
   createImport: async (input: { fileName: string; csvText: string; sourceSystem: string; brand: string }): Promise<ProductImportPreview> =>
     (await api.post('/products/imports', input)).data.data,
   getImport: async (id: string): Promise<ProductImportPreview> =>

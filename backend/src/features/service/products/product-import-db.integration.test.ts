@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../../../lib/prisma';
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
+import { InventoryService } from '../../inventory/inventory.service';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { ALL_PRODUCT_IMPORT_BRANDS } from './product-catalog-defaults';
 import { ProductImportService } from './product-import.service';
@@ -92,6 +93,56 @@ const branchQuantity = async (externalCode: string) => {
     expect(result).toMatchObject({ summary: { created: 0, merged: 3 } });
     expect(await productsOf()).toEqual(before);
     expect(await branchQuantity(code('MZBL2C'))).toBe(2);
+  }, 60_000);
+
+  it('a second branch gets its own units, adds up combined codes, and is opened only once', async () => {
+    const second = randomUUID();
+    await prisma.branch.create({ data: { id: second, code: `S2-${marker}`, name: `Second branch ${marker}`, createdById: adminId } });
+    const there = { ...context, branchScope: { mode: 'single' as const, branchIds: [second] } };
+    const juicer = (sku: string, quantity: number) => `Small Appliances,Beverage Preparation,Citrus Juicers,Queen Press 90W - ${sku},${sku},${quantity},Queen,,90,,,,,,,,Source only,,SMALL,J,9`;
+    const pair = (a: number, b: number) => [header, juicer(code('QP-77'), a), juicer(code('QP77'), b)].join('\n');
+    const first = await draft(pair(1, 1));
+    await ProductImportService.commit(first.id, { decisions: suggested(first) }, user, context);
+
+    const text = `${file([4, 5, -2])}\n${pair(2, 3).split('\n').slice(1).join('\n')}`;
+    const preview = await draft(text);
+    expect(preview.rows.every((row) => row.suggestedDecision?.inventoryAction === 'OPEN_BRANCH')).toBe(true);
+    const result = await ProductImportService.commit(preview.id, { decisions: suggested(preview) }, user, there);
+    expect(result).toMatchObject({ summary: { created: 0, merged: 5, openingCounts: 4, missingEntries: 1, missingUnits: 2, unplaced: 0 } });
+    const unitsThere = async (externalCode: string) => {
+      const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode } });
+      return (await prisma.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId: identifier.productId, branchId: second } } })).quantity;
+    };
+    const expected = async () => [await unitsThere(code('MZBL2C')), await unitsThere(code('AC18')), await unitsThere(code('HRF')), await unitsThere(code('QP77'))];
+    expect(await expected()).toEqual([4, 5, 0, 5]);
+    expect(await branchQuantity(code('MZBL2C'))).toBe(2);
+
+    const again = await draft(text);
+    expect(await ProductImportService.commit(again.id, { decisions: suggested(again) }, user, there)).toMatchObject({ summary: { merged: 5, openingCounts: 0, missingEntries: 0 } });
+    expect(await expected()).toEqual([4, 5, 0, 5]);
+
+    const totals = await InventoryService.getBranchSummary({ mode: 'single', branchIds: [second] });
+    expect(totals).toEqual([{ branchId: second, code: `S2-${marker}`, name: `Second branch ${marker}`, products: 3, units: 14 }]);
+    await prisma.branch.update({ where: { id: second }, data: { isActive: false } });
+  }, 90_000);
+
+  it('a merge fills a blank category and never replaces a chosen one', async () => {
+    const family = await prisma.category.create({ data: { name: `Family ${marker}` } });
+    const category = (name: string) => prisma.category.create({ data: { name: `${name} ${marker}`, parentId: family.id } });
+    const [first, other] = [await category('First'), await category('Other')];
+    const importInto = async (categoryId: string) => {
+      const preview = await draft(file([2, 3, -1]).replaceAll('Small Appliances', family.name));
+      const mapped = await ProductImportService.updateDraft(preview.id, { categoryMappings: Object.fromEntries(preview.categoryGroups.map((group) => [group.key, group.sourceFamily === family.name ? categoryId : null])) }, user);
+      const decisions = suggested(mapped).filter((decision) => decision.rowNumber === 1);
+      for (const row of mapped.rows.slice(1)) decisions.push({ rowNumber: row.rowNumber, action: 'EXCLUDE' } as never);
+      await ProductImportService.commit(preview.id, { decisions }, user, context);
+    };
+    const current = async () => (await prisma.product.findFirstOrThrow({ where: { model: code('MZBL2C') } })).categoryId;
+    expect(await current()).toBeNull();
+    await importInto(first.id);
+    expect(await current()).toBe(first.id);
+    await importInto(other.id);
+    expect(await current()).toBe(first.id);
   }, 60_000);
 
   it('refuses a second opening count in the same branch', async () => {
