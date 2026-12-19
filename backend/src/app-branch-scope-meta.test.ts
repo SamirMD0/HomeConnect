@@ -95,6 +95,7 @@ const scopedStockRoutes = new Set([
   'POST /api/v1/inventory/transfers', 'GET /api/v1/inventory/transfers/:transferId',
   'POST /api/v1/inventory/transfers/:transferId/send', 'POST /api/v1/inventory/transfers/:transferId/receive',
   'POST /api/v1/inventory/transfers/:transferId/cancel', 'GET /api/v1/inventory/unassigned',
+  'POST /api/v1/products/imports/:importId/commit', 'POST /api/v1/inventory/unassigned/place-all',
   'POST /api/v1/inventory/unassigned/place', 'POST /api/v1/inventory/unassigned/write-off',
   // M9 stock exceptions, mounted behind the inventory branch scope.
   'GET /api/v1/inventory/stock-exceptions', 'POST /api/v1/inventory/stock-exceptions',

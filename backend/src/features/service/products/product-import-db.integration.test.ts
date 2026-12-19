@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../../../app';
 import { prisma } from '../../../lib/prisma';
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
@@ -108,7 +111,7 @@ const branchQuantity = async (externalCode: string) => {
     const preview = await draft(text);
     expect(preview.rows.every((row) => row.suggestedDecision?.inventoryAction === 'OPEN_BRANCH')).toBe(true);
     const result = await ProductImportService.commit(preview.id, { decisions: suggested(preview) }, user, there);
-    expect(result).toMatchObject({ summary: { created: 0, merged: 5, openingCounts: 4, missingEntries: 1, missingUnits: 2, unplaced: 0 } });
+    expect(result).toMatchObject({ summary: { created: 0, merged: 5, openingCounts: 4, missingEntries: 1, missingUnits: 2, placed: 0 } });
     const unitsThere = async (externalCode: string) => {
       const identifier = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode } });
       return (await prisma.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId: identifier.productId, branchId: second } } })).quantity;
@@ -124,6 +127,31 @@ const branchQuantity = async (externalCode: string) => {
     const totals = await InventoryService.getBranchSummary({ mode: 'single', branchIds: [second] });
     expect(totals).toEqual([{ branchId: second, code: `S2-${marker}`, name: `Second branch ${marker}`, products: 3, units: 14 }]);
     await prisma.branch.update({ where: { id: second }, data: { isActive: false } });
+  }, 90_000);
+
+  it('saves through the app route with the selected branch, and counts old unplaced stock there', async () => {
+    const third = randomUUID();
+    await prisma.branch.create({ data: { id: third, code: `S3-${marker}`, name: `Third branch ${marker}`, createdById: adminId } });
+    const old = await prisma.product.create({ data: { sku: `OLD-${marker}`, model: code('OLD1'), name: 'Queen Old Juicer', brand: 'Queen', trackStock: true, createdById: adminId } });
+    await runFinancialTransaction((tx) => BranchStockService.change(tx, { productId: old.id, branchId: null, quantityChange: 9, movementType: 'OPENING_BALANCE', userId: adminId, reason: 'Old stock', valuation: { kind: 'AVERAGE' } }));
+    const preview = await draft(`${header}\nSmall Appliances,Beverage Preparation,Citrus Juicers,Queen Old Juicer,${code('OLD1')},4,Queen,,,,,,,,,,Source only,,SMALL,J,9`);
+    const send = (scope: string) => request(app).post(`/api/v1/products/imports/${preview.id}/commit`)
+      .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', scope)
+      .send({ decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: old.id, inventoryAction: 'OPEN_BRANCH' }] });
+    expect((await send('all')).status).toBe(409);
+    const saved = await send(third);
+    expect(saved.body).toMatchObject({ success: true, data: { summary: { merged: 1, placed: 1 } } });
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: old.id } })).toMatchObject({ unassignedQuantity: 0, stockQuantity: 4 });
+    expect((await prisma.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId: old.id, branchId: third } } })).quantity).toBe(4);
+
+    const other = await prisma.product.create({ data: { sku: `OLD2-${marker}`, model: code('OLD2'), name: 'Queen Old Kettle', trackStock: true, createdById: adminId } });
+    await runFinancialTransaction((tx) => BranchStockService.change(tx, { productId: other.id, branchId: null, quantityChange: 6, movementType: 'OPENING_BALANCE', userId: adminId, reason: 'Old stock', valuation: { kind: 'AVERAGE' } }));
+    const placed = await request(app).post('/api/v1/inventory/unassigned/place-all')
+      .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', third).send({ idempotencyKey: `all-${marker}` });
+    expect(placed.status).toBe(200);
+    expect(placed.body.data.products).toBeGreaterThanOrEqual(1);
+    expect(await prisma.product.findUniqueOrThrow({ where: { id: other.id } })).toMatchObject({ unassignedQuantity: 0, stockQuantity: 6 });
+    await prisma.branch.update({ where: { id: third }, data: { isActive: false } });
   }, 90_000);
 
   it('a merge fills a blank category and never replaces a chosen one', async () => {

@@ -7,7 +7,7 @@ const { importService } = vi.hoisted(() => ({ importService: {
   createDraft: vi.fn(), getDraft: vi.fn(), updateDraft: vi.fn(), commit: vi.fn(),
 } }));
 vi.mock('./product-import.service', () => ({ ProductImportService: importService }));
-vi.mock('../../../lib/prisma', () => ({ prisma: { $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]) }, transactionModel: {}, activityLogModel: {} }));
+vi.mock('../../../lib/prisma', async () => ({ prisma: { ...(await import('../../../test/branch-scope-fixture.js')).singleBranchRouteModels() }, transactionModel: {}, activityLogModel: {} }));
 
 const importId = '11111111-1111-4111-8111-111111111111';
 const secret = process.env.JWT_SECRET!;

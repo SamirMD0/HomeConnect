@@ -31,7 +31,7 @@ productsRoutes.post('/', validate(createProductSchema), ProductsController.creat
 productsRoutes.post('/imports', requireServiceAdmin, validate(createProductImportSchema), ProductImportController.create);
 productsRoutes.get('/imports/:importId', requireServiceAdmin, validate(productImportParamsSchema, 'params'), ProductImportController.get);
 productsRoutes.patch('/imports/:importId', requireServiceAdmin, validate(productImportParamsSchema, 'params'), validate(updateProductImportSchema), ProductImportController.update);
-productsRoutes.post('/imports/:importId/commit', requireServiceAdmin, validate(productImportParamsSchema, 'params'), validate(commitProductImportSchema), ProductImportController.commit);
+productsRoutes.post('/imports/:importId/commit', requireServiceAdmin, branchScopeMiddleware, validate(productImportParamsSchema, 'params'), validate(commitProductImportSchema), ProductImportController.commit);
 productsRoutes.post('/cost-fill/preview', requireServiceAdmin, validate(previewCostFillSchema), ProductImportController.previewCostFill);
 productsRoutes.post('/cost-fill/apply', requireServiceAdmin, validate(applyCostFillSchema), ProductImportController.applyCostFill);
 productsRoutes.get('/check-duplicate', validate(productDuplicateQuerySchema, 'query'), ProductsController.checkDuplicate);
