@@ -14,37 +14,38 @@ export function readOpenGroups(raw: string | null): string[] {
   }
 }
 
-function loadStored(): string[] {
+function loadStored(key: string): string[] {
   try {
-    return readOpenGroups(window.localStorage.getItem(OPEN_GROUPS_KEY));
+    return readOpenGroups(window.localStorage.getItem(key));
   } catch {
     return [];
   }
 }
 
 /**
- * Which sidebar dropdowns are open. Remembered per device. Arriving on a page
+ * Which sidebar dropdowns are open. Remembered per user. Arriving on a page
  * opens the group holding it, so the active link is visible; the user can
  * still close that group by hand.
  */
-export function useOpenGroups(activeSectionId?: string) {
+export function useOpenGroups(activeSectionId?: string, userId?: string, pathname?: string) {
+  const key = OPEN_GROUPS_KEY + '.' + userId;
   const [open, setOpen] = useState<string[]>(() => {
-    const stored = loadStored();
+    const stored = loadStored(key);
     return activeSectionId && !stored.includes(activeSectionId) ? [...stored, activeSectionId] : stored;
   });
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(OPEN_GROUPS_KEY, JSON.stringify(open));
+      window.localStorage.setItem(key, JSON.stringify(open));
     } catch {
       /* storage unavailable */
     }
-  }, [open]);
+  }, [key, open]);
 
   // Navigating into a group opens it (and keeps it open afterwards).
   useEffect(() => {
     if (activeSectionId) setOpen((current) => (current.includes(activeSectionId) ? current : [...current, activeSectionId]));
-  }, [activeSectionId]);
+  }, [activeSectionId, pathname]);
 
   const isOpen = useCallback((id: string) => open.includes(id), [open]);
 

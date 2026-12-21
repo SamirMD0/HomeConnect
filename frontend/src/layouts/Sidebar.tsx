@@ -11,6 +11,7 @@ import {
   type NavigationItem,
   type NavigationSection,
 } from './navigation';
+import { ShellMenus, type SetShell, type ShellPreferences } from './ShellMenus';
 import { useOpenGroups } from './useOpenGroups';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/shadcn/popover';
 import { UpdateChip } from '../features/updates/UpdateChip';
@@ -20,19 +21,17 @@ import { usePrintJobsWaitingCount } from '../features/print-jobs/usePrintJobs';
 import { useTreasuryBadge } from '../features/treasury/hooks';
 
 export interface SidebarProps {
+  preferences?: ShellPreferences;
+  onChangeLayout?: SetShell;
+  overlay?: boolean;
   collapsed: boolean;
   onToggle: () => void;
   onLogout: () => void;
 }
 
-/**
- * Primary application navigation. Two states:
- *  - expanded (272px): section headings + icons + labels + role-gated items.
- *  - rail (72px): icons only, native tooltip via the `title` attribute.
- * Width changes are a CSS transition on the shell; there's no framer-motion
- * animation of the layout, so the main content doesn't reflow every frame.
- */
-export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  collapsed, onToggle, onLogout, preferences = { mode: 'standard', rtl: false }, onChangeLayout = () => {}, overlay,
+}) => {
   const { user } = useAuth();
   const location = useLocation();
   const role = user?.role;
@@ -47,7 +46,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
     treasury: { count: treasuryBadge, label: 'pending handovers and unclosed days / تسليمات معلقة وأيام غير مقفلة' },
   };
   const activeKey = findActiveItem(location.pathname, role)?.key;
-  const groups = useOpenGroups(findActiveSection(location.pathname, role)?.id);
+  const groups = useOpenGroups(findActiveSection(location.pathname, role)?.id, user?.id, location.pathname);
+  const nav = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    nav.current?.querySelector('[aria-current="page"], [data-active="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [location.pathname, collapsed, groups.isOpen]);
   const toggleLabel = collapsed ? 'Expand navigation' : 'Collapse navigation';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
@@ -74,86 +77,60 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
         'no-print relative z-20 flex shrink-0 flex-col overflow-hidden',
         'glass-panel m-2 rounded-2xl border text-slate-700 lg:m-3',
         'transition-[width] duration-150 ease-out motion-reduce:transition-none',
-        collapsed ? 'w-[4.5rem]' : 'w-[17rem] max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:bg-slate-100 max-lg:shadow-xl'
+        collapsed ? 'w-[4.5rem]' : 'w-[16rem]',
+        overlay && 'absolute inset-y-0 start-0 z-40 bg-slate-100 shadow-xl'
       )}
     >
       <div
         className={cn(
-          'flex h-[4.5rem] shrink-0 items-center gap-2.5 px-4',
-          collapsed && 'justify-center px-0'
+          'flex h-16 shrink-0 items-center gap-2.5 px-4',
+          collapsed && 'h-24 flex-col justify-center gap-1 px-0'
         )}
       >
         <img src="/homeconnects-logo.webp" alt="" className="h-11 w-11 shrink-0 object-contain" />
-        {!collapsed && (
-          <>
-            <p className="min-w-0 flex-1 truncate text-[17px] font-bold tracking-tight text-slate-900">Home Connect</p>
-            {toggle}
-          </>
-        )}
+        {!collapsed && <p className="min-w-0 flex-1 truncate text-[17px] font-bold tracking-tight text-slate-900">Home Connect</p>}
+        {toggle}
       </div>
 
-      {collapsed && <div className="flex justify-center pb-2">{toggle}</div>}
-
       <nav
+        ref={nav}
         aria-label="Primary navigation"
         className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-2 [scrollbar-width:thin]"
       >
+        {!collapsed && <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">{preferences.rtl ? 'الرئيسية' : 'Main'}</p>}
         {NAVIGATION.map((section) => {
           const items = section.items.filter((item) => isItemVisible(item, role));
-          if (items.length === 0) return null;
-          const renderItem = (item: NavigationItem) => (
-            <SidebarNavItem
-              key={item.key}
-              item={item}
-              active={item.key === activeKey}
-              collapsed={collapsed}
-              badge={badges[item.key]}
-            />
-          );
-          if (section.flat) {
-            return (
-              <div key={section.id}>
-                {collapsed && <div className="mx-2 mb-2 h-px bg-slate-300/60" aria-hidden="true" />}
-                <ul className="space-y-0.5">{items.map(renderItem)}</ul>
-              </div>
-            );
-          }
+          if (!items.length) return null;
           const waiting = items.reduce((total, item) => total + (badges[item.key]?.count ?? 0), 0);
           const containsActive = items.some((item) => item.key === activeKey);
-          if (collapsed) {
-            return (
-              <SidebarRailGroup
-                key={section.id}
-                section={section}
-                waiting={waiting}
-                containsActive={containsActive}
-              >
-                <ul className="space-y-0.5">
-                  {items.map((item) => (
-                    <SidebarNavItem
-                      key={item.key}
-                      item={item}
-                      active={item.key === activeKey}
-                      collapsed={false}
-                      badge={badges[item.key]}
-                    />
-                  ))}
-                </ul>
-              </SidebarRailGroup>
-            );
-          }
           const open = groups.isOpen(section.id);
+          const links = (
+            <ul className={cn('space-y-0.5', !collapsed && 'ms-4 mt-0.5 border-s border-slate-300/60 ps-1.5')}>
+              {items.map((item) => (
+                <SidebarNavItem key={item.key} item={item} active={item.key === activeKey} badge={badges[item.key]} />
+              ))}
+            </ul>
+          );
           return (
-            <div key={section.id}>
-              <SidebarGroupHeader
-                section={section}
-                open={open}
-                waiting={open ? 0 : waiting}
-                containsActive={containsActive}
-                onToggle={() => groups.toggle(section.id)}
-              />
-              {open && <ul className="mt-0.5 space-y-0.5 ml-4 border-l border-slate-300/60 pl-1.5">{items.map(renderItem)}</ul>}
-            </div>
+            <React.Fragment key={section.id}>
+              {collapsed ? (
+                <SidebarRailGroup section={section} waiting={waiting} containsActive={containsActive} rtl={preferences.rtl}>
+                  {links}
+                </SidebarRailGroup>
+              ) : (
+                <div>
+                  <SidebarGroupHeader section={section} open={open} waiting={open ? 0 : waiting}
+                    containsActive={containsActive} onToggle={() => groups.toggle(section.id)} />
+                  {open && links}
+                </div>
+              )}
+              {section.id === 'dashboards' && (
+                <>
+                  <ShellMenus collapsed={collapsed} {...preferences} change={onChangeLayout} />
+                  <div className="mx-2 my-2 border-t border-slate-300/60" />
+                </>
+              )}
+            </React.Fragment>
           );
         })}
       </nav>
@@ -198,9 +175,9 @@ const SidebarGroupHeader: React.FC<SidebarGroupHeaderProps> = ({ section, open, 
       aria-expanded={open}
       aria-label={groupLabel(section, waiting)}
       className={cn(
-        'group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none',
+        'group flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm outline-none',
         'transition-colors duration-150 motion-reduce:transition-none',
-        containsActive ? 'text-slate-900' : 'text-slate-700 hover:bg-white/55 hover:text-slate-900',
+        containsActive ? 'bg-white/80 text-brand-700 shadow-sm' : 'text-slate-700 hover:bg-white/55 hover:text-slate-900',
         'focus-visible:ring-2 focus-visible:ring-ring/60'
       )}
     >
@@ -208,7 +185,7 @@ const SidebarGroupHeader: React.FC<SidebarGroupHeaderProps> = ({ section, open, 
         aria-hidden="true"
         className={cn('h-[18px] w-[18px] shrink-0', containsActive ? 'text-brand-600' : 'text-slate-500 group-hover:text-slate-700')}
       />
-      <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 text-left">
+      <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 text-start">
         <span className="max-w-[75%] flex-none truncate font-semibold">{section.heading.en}</span>
         <span dir="rtl" className="min-w-0 truncate text-[11px] font-normal text-slate-500">
           {section.heading.ar}
@@ -219,7 +196,7 @@ const SidebarGroupHeader: React.FC<SidebarGroupHeaderProps> = ({ section, open, 
         aria-hidden="true"
         className={cn(
           'h-4 w-4 shrink-0 text-slate-400 transition-transform duration-150 motion-reduce:transition-none',
-          open ? 'rotate-0' : '-rotate-90'
+          open ? 'rotate-0' : '-rotate-90 rtl:rotate-90'
         )}
       />
     </button>
@@ -230,11 +207,12 @@ interface SidebarRailGroupProps {
   section: NavigationSection;
   waiting: number;
   containsActive: boolean;
+  rtl: boolean;
   children: React.ReactNode;
 }
 
 /** Collapsed rail: one icon per group; clicking it lists the group's pages. */
-const SidebarRailGroup: React.FC<SidebarRailGroupProps> = ({ section, waiting, containsActive, children }) => {
+const SidebarRailGroup: React.FC<SidebarRailGroupProps> = ({ section, waiting, containsActive, rtl, children }) => {
   const [open, setOpen] = React.useState(false);
   const Icon = section.icon;
   const label = groupLabel(section, waiting);
@@ -243,6 +221,7 @@ const SidebarRailGroup: React.FC<SidebarRailGroupProps> = ({ section, waiting, c
       <PopoverTrigger asChild>
         <button
           type="button"
+          data-active={containsActive}
           aria-label={label}
           title={label}
           className={cn(
@@ -256,10 +235,10 @@ const SidebarRailGroup: React.FC<SidebarRailGroupProps> = ({ section, waiting, c
             aria-hidden="true"
             className={cn('h-[18px] w-[18px]', containsActive ? 'text-brand-600' : 'text-slate-500 group-hover:text-slate-700')}
           />
-          <WaitingPill count={waiting} className="absolute right-1 top-0.5" />
+          <WaitingPill count={waiting} className="absolute end-1 top-0.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="right" align="start" className="w-64 p-2" onClick={() => setOpen(false)}>
+      <PopoverContent side={rtl ? 'left' : 'right'} dir={rtl ? 'rtl' : 'ltr'} align="start" className="max-h-[85vh] w-64 overflow-auto p-2" onClick={() => setOpen(false)}>
         <p className="mb-1.5 flex items-baseline justify-between px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
           <span>{section.heading.en}</span>
           <span dir="rtl" className="normal-case tracking-normal">{section.heading.ar}</span>
@@ -273,12 +252,11 @@ const SidebarRailGroup: React.FC<SidebarRailGroupProps> = ({ section, waiting, c
 interface SidebarNavItemProps {
   item: NavigationItem;
   active: boolean;
-  collapsed: boolean;
   /** Items waiting for attention, e.g. unlinked supplier bills. */
   badge?: { count: number; label: string };
 }
 
-const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, active, collapsed, badge }) => {
+const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, active, badge }) => {
   const Icon = item.icon;
   const visibleLabel = item.shortLabel ?? item.label;
   const badgeCount = badge?.count ?? 0;
@@ -290,12 +268,12 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, active, collapsed
         to={item.path}
         aria-current={active ? 'page' : undefined}
         aria-label={accessibleName}
-        title={collapsed ? accessibleName : undefined}
+        title={accessibleName}
         className={cn(
           'group relative flex items-center gap-3 rounded-lg text-sm outline-none',
           'transition-colors duration-150 motion-reduce:transition-none',
-          collapsed ? 'justify-center px-0 py-2.5' : 'px-3 py-2',
-          active ? 'bg-white/80 text-brand-700 shadow-sm ring-1 ring-white' : 'text-slate-700 hover:bg-white/55 hover:text-slate-900',
+          'px-2.5 py-1.5',
+          active ? 'bg-brand-100/80 text-brand-700 ring-1 ring-brand-200/60' : 'text-slate-700 hover:bg-white/55 hover:text-slate-900',
           'focus-visible:ring-2 focus-visible:ring-ring/60'
         )}
       >
@@ -305,24 +283,19 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, active, collapsed
             active ? 'text-brand-600' : 'text-slate-500 group-hover:text-slate-700'
           )}
         />
-        {!collapsed && (
-          <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
-            <span className={cn('max-w-[75%] flex-none truncate', active ? 'font-semibold' : 'font-medium')}>{visibleLabel.en}</span>
-            <span
-              dir="rtl"
-              className={cn('min-w-0 truncate text-[11px] font-normal', active ? 'text-brand-700/80' : 'text-slate-500')}
-            >
-              {visibleLabel.ar}
-            </span>
+        <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
+          <span className={cn('max-w-[75%] flex-none truncate', active ? 'font-semibold' : 'font-medium')}>{visibleLabel.en}</span>
+          <span
+            dir="rtl"
+            className={cn('min-w-0 truncate text-[11px] font-normal', active ? 'text-brand-700/80' : 'text-slate-500')}
+          >
+            {visibleLabel.ar}
           </span>
-        )}
+        </span>
         {badgeText && (
           <span
             aria-hidden="true"
-            className={cn(
-              'rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold leading-5 text-white',
-              collapsed && 'absolute right-1 top-0.5'
-            )}
+            className="rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold leading-5 text-white"
           >
             {badgeText}
           </span>

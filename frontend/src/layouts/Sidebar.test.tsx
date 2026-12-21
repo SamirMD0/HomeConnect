@@ -44,8 +44,8 @@ describe('Sidebar', () => {
     authState.role = 'ADMIN';
     const html = render({ path: '/', collapsed: true });
     expect(html).not.toContain('>Sales<');
-    expect(html).toContain('aria-label="Customers / الزبائن"');
-    expect(html).toContain('title="Customers / الزبائن"');
+    expect(html).toContain('aria-label="Sales / المبيعات"');
+    expect(html).toContain('title="Sales / المبيعات"');
   });
 
   it('opens the group that holds the current page', () => {
@@ -97,7 +97,7 @@ describe('Sidebar', () => {
     authState.role = 'ADMIN';
     const html = render({ path: '/', collapsed: false });
     expect(html).toContain('dir="rtl"');
-    expect(html).toContain('الزبائن');
+    expect(html).toContain('المبيعات');
     expect(html).not.toMatch(/<aside[^>]*dir="rtl"/);
   });
 
