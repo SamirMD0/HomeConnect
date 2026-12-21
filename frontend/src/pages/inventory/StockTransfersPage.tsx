@@ -1,7 +1,7 @@
 import { displayModel } from '../../../../shared/product-model';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRightLeft, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, FormField, Input, PageHeader, Pagination, Select, Textarea, buttonClasses } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
@@ -9,6 +9,7 @@ import { branchStockApi, type StockTransfer } from '../../features/inventory/api
 import { StockError, StockScopeNote, useStockBranch } from '../../features/inventory/components/BranchStock';
 import { productsApi } from '../../features/products/api/products.api';
 import { ProductPicker } from '../../features/products/components/ProductPicker';
+import { useProduct } from '../../features/products/hooks/useProducts';
 import { createClientIdempotencyKey } from '../../features/customer-financial/utils/idempotency-key';
 
 const transferKey = ['inventory', 'transfers'] as const;
@@ -46,7 +47,16 @@ function TransferForm({ branchId, branchName }: { branchId: string; branchName: 
   const branches = useQuery({ queryKey: [...transferKey, 'branches'], queryFn: branchStockApi.branches });
   const [to, setTo] = useState('');
   const [notes, setNotes] = useState('');
-  const [items, setItems] = useState<Array<{ key: number; productId: string; quantity: string; available: number }>>([{ key: 1, productId: '', quantity: '1', available: 0 }]);
+  // A stock exception's "Transfer stock" button opens this form with its product chosen.
+  const [searchParams] = useSearchParams();
+  const prefillId = searchParams.get('product') ?? '';
+  const prefill = useProduct(prefillId);
+  const [items, setItems] = useState<Array<{ key: number; productId: string; quantity: string; available: number }>>([{ key: 1, productId: prefillId, quantity: '1', available: 0 }]);
+  useEffect(() => {
+    const product = prefill.data;
+    if (!prefillId || !product) return;
+    setItems(rows => rows.map(row => row.productId === prefillId && row.available === 0 ? { ...row, productId: product.trackStock ? product.id : '', available: product.trackStock ? product.stockQuantity : 0 } : row));
+  }, [prefillId, prefill.data]);
   const nextKey = useRef(2);
   const request = useRef<{ signature: string; key: string } | null>(null);
   const mutation = useMutation({ mutationFn: branchStockApi.create, onSuccess: async row => { await client.invalidateQueries({ queryKey: transferKey }); navigate(`/inventory/transfers/${row.id}`); } });

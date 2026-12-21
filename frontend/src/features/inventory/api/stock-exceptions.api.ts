@@ -73,19 +73,19 @@ export const stockExceptionKeys = {
 };
 
 export const statusLabels: Record<string, string> = {
-  OPEN: 'Open / مفتوح',
-  CLOSED: 'Closed / مغلق',
-  WAITING_REPAIR: 'Waiting for repair / بانتظار التصليح',
-  SENT_TO_SUPPLIER: 'Sent to supplier / أُرسل للمورد',
-  BACK_TO_STOCK: 'Back to stock / عاد للمخزون',
-  WRITTEN_OFF: 'Written off / شُطب',
+  OPEN: 'Open',
+  CLOSED: 'Closed',
+  WAITING_REPAIR: 'Waiting for repair',
+  SENT_TO_SUPPLIER: 'Sent to supplier',
+  BACK_TO_STOCK: 'Back to stock',
+  WRITTEN_OFF: 'Written off',
 };
 export const closeReasonLabels: Record<MissingCloseReason, string> = {
-  FOUND: 'Found / وُجد',
-  SALE: 'It was a sale / كانت عملية بيع',
-  LOST: 'Lost / مفقود',
+  FOUND: 'Found',
+  SALE: 'Sold',
+  LOST: 'Lost',
 };
 export const kindLabels: Record<StockExceptionKind, string> = {
-  MISSING: 'Missing – to check / ناقص – للتحقق',
-  NOT_SELLABLE: 'Not sellable / غير صالح للبيع',
+  MISSING: 'Missing – to check',
+  NOT_SELLABLE: 'Not sellable',
 };

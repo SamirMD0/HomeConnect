@@ -84,12 +84,12 @@ describe('inventory frontend', () => {
 
   it('renders the product inventory panel, history, and all five action choices', () => {
     const html = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="p1" /></MemoryRouter>);
-    for (const label of ['Add / إضافة', 'Remove / إزالة', 'Count / جرد', 'Damage/loss / تلف أو فقدان', 'Return / إعادة']) expect(html).toContain(label);
+    for (const label of ['Add', 'Remove', 'Count', 'Damage or loss', 'Return']) expect(html).toContain(`${label}</button>`);
     expect(html).toContain('Movement history / سجل الحركات');
     expect(html).toContain('1 → 3');
-    expect(html).toContain('Report missing / تسجيل ناقص');
-    expect(html).toContain('Not sellable / غير صالح للبيع');
-    expect(html).toContain('Missing – to check / ناقص: 2');
+    expect(html).toContain('Report missing</button>');
+    expect(html).toContain('Set aside</button>');
+    expect(html).toContain('Missing – to check: 2');
     expect(html).toContain('/inventory/stock-exceptions?tab=MISSING&amp;product=p1');
   });
 

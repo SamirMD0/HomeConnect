@@ -1,6 +1,8 @@
 import { useContext } from 'react';
 import axios from 'axios';
 import { Link } from 'react-router-dom';
+import { PackageCheck } from 'lucide-react';
+import { buttonClasses } from '../../../components/ui';
 import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
 import type { StockView } from '../types/inventory.types';
 
@@ -35,6 +37,6 @@ export function BranchStockBreakdown({ stock }: { stock: StockView }) {
       {stock.inTransit !== undefined && <div className="flex justify-between gap-4 px-4 py-2.5 text-slate-600"><dt>In transit (outside on-hand) / بالطريق (خارج المتوفر)</dt><dd className="font-semibold tabular-nums">{stock.inTransit}</dd></div>}
       <div className="flex justify-between gap-4 bg-slate-50 px-4 py-3 font-bold"><dt>Total on hand / إجمالي المتوفر</dt><dd className="tabular-nums">{stock.total}</dd></div>
     </dl>
-    {(stock.unassigned ?? 0) > 0 && <p className="border-t border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Place the old stock before opening another branch count. / وزّع المخزون السابق قبل جرد فرع جديد. <Link className="font-semibold underline" to="/inventory/place-stock">Place stock / توزيع المخزون</Link></p>}
+    {(stock.unassigned ?? 0) > 0 && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><span>Place the old stock before opening another branch count. / وزّع المخزون السابق قبل جرد فرع جديد.</span><Link className={buttonClasses('secondary', 'sm')} to="/inventory/place-stock"><PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />Place stock</Link></div>}
   </section>;
 }
