@@ -48,7 +48,10 @@ describe('stock exceptions page', () => {
     });
     expect(html).toContain('Missing – to check');
     expect(html).toContain('>3<');
-    expect(html).toContain('>4<');
+    expect(html).toContain('>2<');
+    expect(html).toContain('Not sellable');
+    expect(html).not.toContain('Held aside');
+    expect(html).not.toContain('1 units');
     expect(html).toContain('1 missing entry is older than 7 days');
     expect(html).toContain('Fan 40cm');
     expect(html).toContain('aria-label="Review Fan 40cm"');

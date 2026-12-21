@@ -1,3 +1,4 @@
+import { unitsText } from '../utils/units';
 import { Link } from 'react-router-dom';
 import { PackageX } from 'lucide-react';
 import { buttonClasses } from '../../../components/ui';
@@ -20,7 +21,7 @@ export function StockExceptionAlerts() {
       >
         <PackageX className={`h-4 w-4 ${overdue ? 'text-red-700' : 'text-slate-500'}`} aria-hidden="true" />
         <span className="rounded-md bg-white px-2 py-1 tabular-nums ring-1 ring-slate-200">{openMissing}</span>
-        Missing – to check ({openMissingUnits} units)
+        Missing – to check ({unitsText(openMissingUnits)})
         {overdue && <span className="text-red-700">· {overdueMissing} older than {overdueDays} days</span>}
       </Link>
     </nav>

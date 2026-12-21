@@ -1,3 +1,4 @@
+import { unitsText } from '../../features/inventory/utils/units';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -77,11 +78,11 @@ export function StockExceptionsPage() {
     {summary.data && <div className="grid gap-3 sm:grid-cols-2">
       <Card dense className="flex items-center gap-3">
         <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-red-50 text-red-700"><PackageSearch className="h-5 w-5" aria-hidden="true" /></span>
-        <div><p className="text-xs font-medium text-slate-500">Missing</p><p className="text-2xl font-bold tabular-nums text-slate-900">{summary.data.openMissingUnits}<span className="ms-1 text-sm font-medium text-slate-500">units</span></p></div>
+        <div><p className="text-xs font-medium text-slate-500">Missing</p><p className="text-2xl font-bold tabular-nums text-slate-900">{summary.data.openMissingUnits}<span className="ms-1 text-sm font-medium text-slate-500">{summary.data.openMissingUnits === 1 ? 'unit' : 'units'}</span></p></div>
       </Card>
       <Card dense className="flex items-center gap-3">
         <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-amber-50 text-amber-700"><Ban className="h-5 w-5" aria-hidden="true" /></span>
-        <div><p className="text-xs font-medium text-slate-500">Held aside</p><p className="text-2xl font-bold tabular-nums text-slate-900">{summary.data.heldUnits}<span className="ms-1 text-sm font-medium text-slate-500">units</span></p></div>
+        <div><p className="text-xs font-medium text-slate-500">Not sellable</p><p className="text-2xl font-bold tabular-nums text-slate-900">{summary.data.openNotSellableUnits}<span className="ms-1 text-sm font-medium text-slate-500">{summary.data.openNotSellableUnits === 1 ? 'unit' : 'units'}</span></p></div>
       </Card>
     </div>}
     <div role="tablist" aria-label="Exception lists" className="flex flex-wrap gap-2">
@@ -133,7 +134,7 @@ export function StockExceptionsPage() {
             <div className="min-w-0"><bdi className="font-semibold">{row.product.name}</bdi>{row.product.model && <span className="block text-xs text-slate-500" dir="ltr">{row.product.model}</span>}</div>
             <StatusBadge row={row} />
           </div>
-          <p className="text-sm"><span className={`font-semibold tabular-nums ${row.kind === 'MISSING' ? 'text-red-700' : ''}`}>{row.quantity} units</span><span className="mx-2">·</span><bdi>{row.branchName}</bdi><span className="mx-2">·</span><bdi dir="auto">{row.reason}</bdi></p>
+          <p className="text-sm"><span className={`font-semibold tabular-nums ${row.kind === 'MISSING' ? 'text-red-700' : ''}`}>{unitsText(row.quantity)}</span><span className="mx-2">·</span><bdi>{row.branchName}</bdi><span className="mx-2">·</span><bdi dir="auto">{row.reason}</bdi></p>
           <p className="text-xs text-slate-500">{row.source === 'IMPORT' ? 'From import' : <>Reported by <bdi>{row.reportedByName}</bdi></>} · {day(row.reportedAt)} · {days(row.ageDays)}{row.cost?.heldValueUsd && row.heldQuantity > 0 ? <> · <span className="tabular-nums">{formatUsdCost(row.cost.heldValueUsd)}</span></> : null}</p>
           <Button variant="secondary" size="sm" icon={<ClipboardCheck />} aria-label={`Review ${row.product.name}`} onClick={() => set({ entry: row.id })}>Review</Button>
         </li>)}</ul>
@@ -253,10 +254,10 @@ function EntryModal({ row, onClose }: { row: StockExceptionDetail; onClose: () =
         </div>
         {picked && <div className="space-y-3">
           {held === 0 && canClose && <p className="text-sm text-slate-600">This entry came from an import and holds no units. Closing it moves no stock and no money.</p>}
-          {picked.id === 'FOUND' && held > 0 && <p className="text-sm text-emerald-800">The {held} units return to sellable stock in <bdi>{row.branchName}</bdi>. If they turned up in another branch, close as found here, then transfer.</p>}
-          {picked.id === 'LOST' && held > 0 && <p className="text-sm text-red-800">The {held} units are written off as a stock loss{row.cost?.heldValueUsd ? ` (${formatUsdCost(row.cost.heldValueUsd)})` : ''}.</p>}
-          {picked.id === 'BACK_TO_STOCK' && <p className="text-sm text-emerald-800">The {held} units return to sellable stock.</p>}
-          {picked.id === 'WRITTEN_OFF' && <p className="text-sm text-red-800">The {held} units are written off as damage or loss{row.cost?.heldValueUsd ? ` (${formatUsdCost(row.cost.heldValueUsd)})` : ''}. This posts a stock loss.</p>}
+          {picked.id === 'FOUND' && held > 0 && <p className="text-sm text-emerald-800">The {unitsText(held)} {held === 1 ? 'returns' : 'return'} to sellable stock in <bdi>{row.branchName}</bdi>. If they turned up in another branch, close as found here, then transfer.</p>}
+          {picked.id === 'LOST' && held > 0 && <p className="text-sm text-red-800">The {unitsText(held)} {held === 1 ? 'is' : 'are'} written off as a stock loss{row.cost?.heldValueUsd ? ` (${formatUsdCost(row.cost.heldValueUsd)})` : ''}.</p>}
+          {picked.id === 'BACK_TO_STOCK' && <p className="text-sm text-emerald-800">The {unitsText(held)} {held === 1 ? 'returns' : 'return'} to sellable stock.</p>}
+          {picked.id === 'WRITTEN_OFF' && <p className="text-sm text-red-800">The {unitsText(held)} {held === 1 ? 'is' : 'are'} written off as damage or loss{row.cost?.heldValueUsd ? ` (${formatUsdCost(row.cost.heldValueUsd)})` : ''}. This posts a stock loss.</p>}
           {needsSale && <div className="space-y-2 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p>Record the sale first, then pick it here. The held units are used for that sale.</p>
