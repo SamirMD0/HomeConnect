@@ -45,7 +45,7 @@ describe('product duplicate detection frontend', () => {
 
     expect(html).toContain('Barcode already used by');
     expect(html).toContain('Existing Fan');
-    expect(html).toContain('Open / فتح');
+    expect(html).toContain('Open');
     expect(hasBlockingProductDuplicate([taken])).toBe(true);
     expect(isProductSaveDisabled(false, [taken])).toBe(true);
     expect(isProductSaveDisabled(false, [])).toBe(false);
@@ -57,8 +57,8 @@ describe('product duplicate detection frontend', () => {
     const tree = ProductDuplicateWarning({ matches: [warning], onContinue, onView: vi.fn() }) as ReactElement;
     const html = renderToStaticMarkup(<MemoryRouter>{tree}</MemoryRouter>);
 
-    expect(html).toContain('Same name and model / نفس الاسم والموديل');
-    expect(html).toContain('Continue Anyway / المتابعة على أي حال');
+    expect(html).toContain('Same name and model');
+    expect(html).toContain('Continue Anyway');
     expect(isProductSaveDisabled(false, [warning])).toBe(false);
     findButton(tree, 'Continue Anyway')?.props.onClick?.();
     expect(onContinue).toHaveBeenCalledTimes(1);
@@ -69,7 +69,7 @@ describe('product duplicate detection frontend', () => {
     const blocked = renderToStaticMarkup(<MemoryRouter><ProductDuplicateWarning matches={[match('SKU_TAKEN')]} onContinue={() => undefined} onView={() => undefined} /></MemoryRouter>);
     const skuInline = renderToStaticMarkup(<MemoryRouter><ProductDuplicateInlineError field="SKU" matches={[match('SKU_TAKEN')]} onView={() => undefined} /></MemoryRouter>);
 
-    expect(near).toContain('Same model and brand / نفس الموديل والماركة');
+    expect(near).toContain('Same model and brand');
     expect(blocked).not.toContain('Continue Anyway');
     expect(skuInline).toContain('SKU already used by');
     expect(skuInline).toContain('Existing Fan');

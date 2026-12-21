@@ -41,7 +41,7 @@ export const StockMovementDialog: React.FC<Props> = ({ productId, productName, c
     const parsed = quantity === '' ? Number.NaN : quantity;
     const submittedReason = type === 'STOCK_COUNT' ? 'Physical stock count' : reason.trim();
     const nextErrors = validateMovementForm(type, parsed, submittedReason);
-    if (after != null && after < 0) nextErrors.quantity = `Cannot reduce ${currentQuantity} by ${parsed} / لا يمكن تخفيض ${currentQuantity} بمقدار ${parsed}`;
+    if (after != null && after < 0) nextErrors.quantity = `Cannot reduce ${currentQuantity} by ${parsed}`;
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
     setServerError('');
@@ -56,10 +56,10 @@ export const StockMovementDialog: React.FC<Props> = ({ productId, productName, c
         reason: submittedReason,
         note: note.trim() || null,
       } });
-      toast.success(result.message ?? 'Stock updated / تم تحديث المخزون');
+      toast.success(result.message ?? 'Stock updated');
       onClose();
     } catch (error) {
-      setServerError(axios.isAxiosError(error) ? error.response?.data?.error?.message ?? 'Stock action failed / فشلت حركة المخزون' : 'Stock action failed / فشلت حركة المخزون');
+      setServerError(axios.isAxiosError(error) ? error.response?.data?.error?.message ?? 'Stock action failed' : 'Stock action failed');
     }
   };
 
@@ -67,11 +67,11 @@ export const StockMovementDialog: React.FC<Props> = ({ productId, productName, c
     <form onSubmit={submit} className="space-y-4">
       <StockScopeNote />
       {serverError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" dir="auto">{serverError}</p>}
-      <label className="block text-sm font-semibold text-slate-700">{type === 'STOCK_COUNT' ? 'Counted in this branch / الجرد في هذا الفرع' : 'Quantity / الكمية'}<input aria-label={type === 'STOCK_COUNT' ? 'Counted in this branch / الجرد في هذا الفرع' : 'Quantity / الكمية'} type="number" min="0" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value === '' ? '' : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />{errors.quantity && <span className="mt-1 block text-xs text-red-600">{errors.quantity}</span>}</label>
+      <label className="block text-sm font-semibold text-slate-700">{type === 'STOCK_COUNT' ? 'Counted in this branch' : 'Quantity'}<input aria-label={type === 'STOCK_COUNT' ? 'Counted in this branch' : 'Quantity'} type="number" min="0" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value === '' ? '' : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />{errors.quantity && <span className="mt-1 block text-xs text-red-600">{errors.quantity}</span>}</label>
       <div className={`rounded-lg border p-3 text-center text-lg font-bold tabular-nums ${after != null && after < 0 ? 'border-red-300 bg-red-50 text-red-700' : 'border-brand-200 bg-brand-50 text-brand-800'}`}>{currentQuantity} → {after ?? '—'}</div>
-      {type !== 'STOCK_COUNT' && <label className="block text-sm font-semibold text-slate-700">Reason / السبب<textarea dir="auto" value={reason} onChange={(event) => setReason(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" />{errors.reason && <span className="mt-1 block text-xs text-red-600">{errors.reason}</span>}</label>}
-      <label className="block text-sm font-semibold text-slate-700">Note (optional) / ملاحظة (اختياري)<textarea dir="auto" value={note} onChange={(event) => setNote(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" /></label>
-      <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2">{type === 'STOCK_COUNT' ? 'Cancel' : 'Cancel / إلغاء'}</button><button disabled={!scope.canWrite || mutation.isPending} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{mutation.isPending ? (type === 'STOCK_COUNT' ? 'Saving…' : 'Saving… / جارٍ الحفظ') : (type === 'STOCK_COUNT' ? 'Confirm' : 'Confirm / تأكيد')}</button></div>
+      {type !== 'STOCK_COUNT' && <label className="block text-sm font-semibold text-slate-700">Reason<textarea dir="auto" value={reason} onChange={(event) => setReason(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" />{errors.reason && <span className="mt-1 block text-xs text-red-600">{errors.reason}</span>}</label>}
+      <label className="block text-sm font-semibold text-slate-700">Note (optional)<textarea dir="auto" value={note} onChange={(event) => setNote(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" /></label>
+      <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2">{type === 'STOCK_COUNT' ? 'Cancel' : 'Cancel'}</button><button disabled={!scope.canWrite || mutation.isPending} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{mutation.isPending ? (type === 'STOCK_COUNT' ? 'Saving…' : 'Saving…') : (type === 'STOCK_COUNT' ? 'Confirm' : 'Confirm')}</button></div>
     </form>
   </Modal>;
 };

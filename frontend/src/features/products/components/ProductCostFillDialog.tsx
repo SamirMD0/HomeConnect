@@ -79,7 +79,7 @@ export const ProductCostFillDialog: React.FC<{ open: boolean; onClose: () => voi
   return <Modal
     isOpen={open}
     onClose={close}
-    title="Fill missing costs / تعبئة التكلفة الناقصة"
+    title="Fill missing costs"
     description="Copies the cost from the same product, matched by code and name. Products that already have a cost are never changed."
     maxWidth="max-w-5xl"
     footer={<>

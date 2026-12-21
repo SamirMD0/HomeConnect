@@ -24,10 +24,10 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
   const allSelected = products.length > 0 && selectedCount === products.length;
   useEffect(() => { if (ref.current) ref.current.indeterminate = selectedCount > 0 && !allSelected; }, [allSelected, selectedCount]);
 
-  return <section className="space-y-3" aria-label="Product grid / شبكة المنتجات">
+  return <section className="space-y-3" aria-label="Product grid">
     <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
       <input ref={ref} type="checkbox" checked={allSelected} onChange={(event) => onSelectAll(event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
-      Select all on this page / تحديد الكل في هذه الصفحة
+      Select all on this page
     </label>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {products.map((product) => <ProductCard key={product.id} product={product} variant="grid" selected={selectedIds.has(product.id)} canAdmin={canAdmin} onSelect={(selected) => onSelect(product.id, selected)} onView={() => onView(product)} onEdit={() => onEdit(product)} onInventory={() => onInventory(product)} onArchive={() => onArchive(product)} onRestore={() => onRestore(product)} />)}
@@ -37,7 +37,7 @@ export const ProductGrid: React.FC<ProductGridProps> = ({
 
 /** Mirrors the real card's shape — brand line, name, codes, badge, price row. */
 export const ProductGridSkeleton: React.FC = () => (
-  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-label="Loading product grid / جارٍ تحميل شبكة المنتجات">
+  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-label="Loading product grid">
     {Array.from({ length: 8 }, (_, index) => (
       <div key={index} className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <Skeleton className="aspect-square rounded-none" />
