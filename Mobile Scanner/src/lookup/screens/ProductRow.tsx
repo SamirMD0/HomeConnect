@@ -52,7 +52,7 @@ function BranchDropdown({ summary }: { summary: BranchStockSummary }) {
             {row.name}
           </Text>
           <Text className={cn('text-[13px]', row.selected ? 'font-sans-bold' : 'font-sans-semibold')} style={{ fontVariant: ['tabular-nums'] }}>
-            {row.quantity}
+            {row.counted ? row.quantity : '–'}
           </Text>
         </View>
       ))}
@@ -101,7 +101,7 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
         accessibilityRole="button"
         accessibilityLabel={[code, item.name, item.brand, price, hasChips && summary ? summary.spoken : pill.label].filter(Boolean).join(', ')}
         onPress={() => onOpen(item.id)}
-        className="min-h-[72px] flex-row items-start gap-3 px-3 pb-1.5 pt-2.5 active:bg-muted"
+        className={cn('flex-row items-start gap-3 px-3 pt-2.5 active:bg-muted', summary ? 'pb-0.5' : 'min-h-[72px] pb-1.5')}
       >
         <ProductImage product={item} size={48} />
         <View className="min-w-0 flex-1 gap-0.5">
@@ -137,7 +137,7 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
           className="ml-[72px] min-h-11 flex-row items-center gap-2 pr-3 active:opacity-70"
         >
           {hasChips ? <BranchChips summary={summary} /> : null}
-          {showPill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
+          {showPill ? <StatusPill className="self-center" label={pill.label} tone={pill.tone} /> : null}
           <View className="ml-auto h-7 w-7 items-center justify-center rounded-full bg-muted" style={{ transform: [{ rotate: expanded ? '180deg' : '0deg' }] }}>
             <ChevronDown size={16} color={colors['muted-foreground']} />
           </View>

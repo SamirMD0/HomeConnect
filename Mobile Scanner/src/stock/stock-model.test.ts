@@ -103,6 +103,9 @@ describe('branch quantities', () => {
   it('lists every visible branch with its full name, zeros and a total', () => {
     const summary = branchStockSummary([...rows.slice(0, 2), { ...rows[2]!, quantity: 0 }], null)!;
     expect(summary.rows.map((row) => [row.name, row.quantity])).toEqual([['Barja', 1], ['Jadra', 2], ['Warehouse', 0]]);
+    // A branch never counted (openedAt null) reads uncounted; copies without openedAt stay counted.
+    const uncounted = branchStockSummary([{ branchId: 'm', name: 'Main', quantity: 0, openedAt: null }, { branchId: 'b', name: 'Barja', quantity: 0 }], null)!;
+    expect(uncounted.rows.map((row) => [row.name, row.counted])).toEqual([['Main', false], ['Barja', true]]);
     expect(summary.total).toBe(3);
     expect(summary.spoken).toBe('1 in Barja, 2 in Jadra');
   });

@@ -143,7 +143,7 @@ export const signed = (value: number) => (value > 0 ? `+${value}` : String(value
 
 // ------------------------------------------------------- quantity per branch
 
-export type BranchQuantityInput = { branchId: string; name?: string; quantity: number };
+export type BranchQuantityInput = { branchId: string; name?: string; quantity: number; openedAt?: string | null };
 
 /** Per-branch rows: the cloud copy sends `branchQuantities`, the PC on shop Wi-Fi sends `stock.branches`. */
 /** Unassigned and in-transit units, for administrators only: staff never get these lines. */
@@ -163,7 +163,7 @@ export interface BranchStockSummary {
   /** `1B 2J 3W`: branches with stock only, the selected branch first. */
   chips: { branchId: string; text: string; letters: string; quantity: number; selected: boolean }[];
   /** Every visible branch with its full name, zeros included, selected first. */
-  rows: { branchId: string; name: string; quantity: number; selected: boolean }[];
+  rows: { branchId: string; name: string; quantity: number; selected: boolean; /** False only when the branch was never counted (openedAt is null); copies without openedAt count as counted. */ counted: boolean }[];
   /** Admin only: stock held outside any branch, and units on their way between branches. */
   unassigned: number;
   inTransit: number;
@@ -203,7 +203,7 @@ export function branchStockSummary(
   extras: { unassigned?: number; inTransit?: number } = {}
 ): BranchStockSummary | null {
   if (!rows?.length) return null;
-  const all = rows.map((row) => ({ branchId: row.branchId, name: row.name?.trim() || names[row.branchId] || 'Branch', quantity: row.quantity }));
+  const all = rows.map((row) => ({ branchId: row.branchId, name: row.name?.trim() || names[row.branchId] || 'Branch', quantity: row.quantity, counted: row.openedAt !== null }));
   const letters = branchLetters(all.map((row) => row.name));
   const ordered = all
     .map((row, index) => ({ ...row, letters: letters[index]!, selected: row.branchId === selectedBranchId }))
@@ -211,7 +211,7 @@ export function branchStockSummary(
   const withStock = ordered.filter((row) => row.quantity > 0);
   return {
     chips: withStock.map((row) => ({ branchId: row.branchId, text: `${row.quantity}${row.letters}`, letters: row.letters, quantity: row.quantity, selected: row.selected })),
-    rows: ordered.map(({ branchId, name, quantity, selected }) => ({ branchId, name, quantity, selected })),
+    rows: ordered.map(({ branchId, name, quantity, selected, counted }) => ({ branchId, name, quantity, selected, counted })),
     unassigned: Math.max(0, extras.unassigned ?? 0),
     inTransit: Math.max(0, extras.inTransit ?? 0),
     total: all.reduce((sum, row) => sum + row.quantity, 0) + Math.max(0, extras.unassigned ?? 0),
