@@ -8,6 +8,11 @@ describe('product stock status', () => {
     [{ trackStock: true, stockQuantity: 0, lowStockThreshold: 2 }, 'OUT_OF_STOCK'],
     [{ trackStock: true, stockQuantity: 2, lowStockThreshold: 2 }, 'LOW_STOCK'],
     [{ trackStock: true, stockQuantity: 3, lowStockThreshold: 2 }, 'IN_STOCK'],
+    // No limit set: low at 2 or fewer. An explicit limit, even 0, wins.
+    [{ trackStock: true, stockQuantity: 2, lowStockThreshold: null }, 'LOW_STOCK'],
+    [{ trackStock: true, stockQuantity: 3, lowStockThreshold: null }, 'IN_STOCK'],
+    [{ trackStock: true, stockQuantity: 1, lowStockThreshold: 0 }, 'IN_STOCK'],
+    [{ trackStock: true, stockQuantity: 0, lowStockThreshold: null, counted: false }, 'NOT_COUNTED'],
   ] as const)('derives %s', (input, expected) => expect(deriveProductStockStatus(input)).toBe(expected));
 
   it('offers a filter for every badge it can derive, plus the never-onboarded case', () => {
