@@ -14,7 +14,7 @@ export function useStockBranch() {
 export function StockScopeNote() {
   const scope = useStockBranch();
   return <p role="status" className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">
-    {scope.canWrite ? <>Stock changes apply to<bdi className="font-semibold">{scope.selectedBranch?.name}</bdi></> : 'Choose one branch to change stock. All branches is for viewing.'}
+    {scope.canWrite ? <>Stock changes apply to <bdi className="font-semibold">{scope.selectedBranch?.name}</bdi></> : 'Choose one branch to change stock. All branches is for viewing.'}
   </p>;
 }
 

@@ -77,8 +77,8 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
         <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><X className="h-5 w-5" /></button>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-5 py-5">
-        {item && <nav aria-label="Product sections" className="sticky top-0 z-20 -mx-5 -mt-5 mb-5 flex gap-2 overflow-x-auto border-b border-slate-200 bg-white/95 px-5 py-3 shadow-sm backdrop-blur">{sectionLinks.filter((link) => !['audit', 'cost'].includes(link.id) || user?.role === 'ADMIN').map((link) => <a key={link.id} href={`#product-${link.id}`} onClick={(event) => { event.preventDefault(); scrollToProductSection(link.id); }} className="shrink-0 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700">{link.label}</a>)}</nav>}
+      <div className="flex-1 overflow-y-auto px-5 pb-5">
+        {item && <nav aria-label="Product sections" className="sticky top-0 z-20 -mx-5 mb-5 flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-5 py-3 shadow-sm">{sectionLinks.filter((link) => !['audit', 'cost'].includes(link.id) || user?.role === 'ADMIN').map((link) => <a key={link.id} href={`#product-${link.id}`} onClick={(event) => { event.preventDefault(); scrollToProductSection(link.id); }} className="shrink-0 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700">{link.label}</a>)}</nav>}
         {product.isLoading && <p role="status" className="text-sm text-slate-500">Loading product…</p>}
         {product.isError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">Unable to load product details. Close this panel and try again.</p>}
         {!product.isLoading && !product.isError && !item && <p role="status" className="text-sm text-slate-600">Product not found.</p>}

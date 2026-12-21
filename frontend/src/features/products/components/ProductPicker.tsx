@@ -4,7 +4,7 @@ import { canCreateProducts } from '../../../../../shared/product-permissions';
 import { AuthContext } from '../../../context/AuthContext';
 import { Check, Plus, X } from 'lucide-react';
 import { Button, Card } from '../../../components/ui';
-import { businessLabels } from '../../../shared/labels/business-labels';
+import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
 import { useProductInventory } from '../../inventory/hooks/useInventory';
 import { useCreateProduct, useProduct } from '../hooks/useProducts';
 import { useProductSearch } from '../hooks/useProductSearch';
@@ -30,6 +30,10 @@ export interface CatalogProductPickerProps {
   requireOpeningCount?: boolean;
   disabledProductIds?: ReadonlySet<string>;
   renderResolvedProduct?: (product: Product | null) => React.ReactNode;
+  /** English-only screens (stock transfers) drop the Arabic half of every label. */
+  english?: boolean;
+  /** With a product already chosen, keep the result list hidden until the user searches again. */
+  hideResultsUntilSearch?: boolean;
 }
 
 export const ProductPicker: React.FC<LegacyProps | CatalogProductPickerProps> = (props) => (
@@ -50,33 +54,35 @@ const CatalogProductPicker: React.FC<CatalogProductPickerProps> = (props) => {
     setSelectedProduct(product);
     props.onSelect(product);
   };
+  const t = (label: string) => props.english ? englishLabel(label) : label;
+  const showResults = !(props.hideResultsUntilSearch && selected && !search.query.trim());
   return <div className="space-y-3">
-    <ProductSearchInput value={search.query} onChange={search.setQuery} isLoading={search.products.isFetching} resultCount={products.length} />
+    <ProductSearchInput value={search.query} onChange={search.setQuery} isLoading={search.products.isFetching} resultCount={products.length} english={props.english} />
     {selected && <Card dense className="flex items-center justify-between gap-3 border-brand-200 bg-brand-50">
       <ProductSummary product={selected} />
-      <Button type="button" variant="ghost" size="sm" icon={<X />} onClick={() => choose(null)}>Clear / مسح</Button>
+      <Button type="button" variant="ghost" size="sm" icon={<X />} onClick={() => choose(null)}>{t('Clear / مسح')}</Button>
     </Card>}
-    {needsHydration && hydration.isLoading && <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Loading selected product… / جارٍ تحميل المنتج المحدد…</p>}
+    {needsHydration && hydration.isLoading && <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">{t('Loading selected product… / جارٍ تحميل المنتج المحدد…')}</p>}
     {needsHydration && hydration.isError && <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-      <span>Unable to load selected product / تعذر تحميل المنتج المحدد</span>
-      <Button type="button" size="sm" variant="ghost" onClick={() => hydration.refetch()}>Retry / إعادة المحاولة</Button>
+      <span>{t('Unable to load selected product / تعذر تحميل المنتج المحدد')}</span>
+      <Button type="button" size="sm" variant="ghost" onClick={() => hydration.refetch()}>{t('Retry / إعادة المحاولة')}</Button>
     </div>}
     {props.renderResolvedProduct?.(selected)}
-    <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+    {showResults && <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
       {products.map((product) => props.requireOpeningCount && product.trackStock
         ? <OpeningCountProductResult key={product.id} product={product} duplicate={Boolean(props.disabledProductIds?.has(product.id))} selected={props.selectedProductId === product.id} onSelect={choose} />
         : <ProductResult key={product.id} product={product} reason={props.disabledProductIds?.has(product.id)
-          ? 'Already selected / تم اختيار المنتج مسبقًا'
-          : props.requireOpeningCount ? 'Needs a verified opening count / يحتاج جردًا افتتاحيًا مؤكدًا' : null} selected={props.selectedProductId === product.id} onSelect={choose} />)}
-      {search.products.isLoading && <p className="p-3 text-sm text-slate-500">Loading products… / جارٍ تحميل المنتجات…</p>}
+          ? t('Already selected / تم اختيار المنتج مسبقًا')
+          : props.requireOpeningCount ? t('Needs a verified opening count / يحتاج جردًا افتتاحيًا مؤكدًا') : null} selected={props.selectedProductId === product.id} onSelect={choose} />)}
+      {search.products.isLoading && <p className="p-3 text-sm text-slate-500">{t('Loading products… / جارٍ تحميل المنتجات…')}</p>}
       {search.products.isError && <div role="alert" className="flex items-center justify-between gap-2 p-3 text-sm text-red-700">
-        <span>Unable to search products / تعذر البحث عن المنتجات</span>
-        <Button type="button" size="sm" variant="ghost" onClick={() => search.products.refetch()}>Retry / إعادة المحاولة</Button>
+        <span>{t('Unable to search products / تعذر البحث عن المنتجات')}</span>
+        <Button type="button" size="sm" variant="ghost" onClick={() => search.products.refetch()}>{t('Retry / إعادة المحاولة')}</Button>
       </div>}
       {!search.products.isLoading && !search.products.isError && products.length === 0 && <p className="p-3 text-sm text-slate-500">
-        No products match{search.debouncedQuery ? ` “${search.debouncedQuery}”` : ''} / لا توجد منتجات مطابقة
+        No products match{search.debouncedQuery ? ` “${search.debouncedQuery}”` : ''}{props.english ? '' : ' / لا توجد منتجات مطابقة'}
       </p>}
-    </div>
+    </div>}
   </div>;
 };
 
