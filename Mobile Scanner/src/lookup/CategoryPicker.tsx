@@ -7,7 +7,7 @@ import { Pressable } from '../ui/Pressable';
 import { cn } from '../lib/utils';
 import { useColors } from '../theme/ThemeProvider';
 import { useDebouncedSearch } from './FilterControls';
-import { LEVEL_HEADINGS, LEVEL_NAMES, UNCATEGORIZED, searchCategories, type CategoryNode, type CategoryTree } from './category-tree';
+import { LEVEL_HEADINGS, LEVEL_NAMES, UNCATEGORIZED, searchCategories, type CategoryNode, type CategoryTree } from '@shared/category-tree';
 
 type Row =
   | { kind: 'all'; key: string; label: string; value: string; count?: number }

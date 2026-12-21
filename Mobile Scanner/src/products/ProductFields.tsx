@@ -6,7 +6,7 @@ import { Camera, ChevronDown } from 'lucide-react-native';
 import { getBrands, getCategories } from '../api/catalog-api';
 import { useLookup } from '../lookup/useLookup';
 import { AppInput } from '../components/AppInput';
-import { buildCategoryTree, categoryLabel } from '../lookup/category-tree';
+import { buildCategoryTree, categoryLabel } from '@shared/category-tree';
 import { CategoryPicker } from '../lookup/CategoryPicker';
 import { OptionList } from '../lookup/OptionList';
 import { Text } from '../components/ui/text';

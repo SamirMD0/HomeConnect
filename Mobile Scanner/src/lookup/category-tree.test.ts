@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCategoryTree, categoryLabel, searchCategories } from './category-tree';
+import { buildCategoryTree, categoryLabel, searchCategories } from '@shared/category-tree';
 
 const rows = [
   { id: 'tv', name: 'TV', parentId: null, isActive: true },

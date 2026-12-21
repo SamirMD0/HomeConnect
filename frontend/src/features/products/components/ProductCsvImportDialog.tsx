@@ -3,8 +3,9 @@ import { displayModel } from '../../../../../shared/product-model';
 import { branchCount, importStock } from '../importStock';
 import React, { useContext, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { AlertTriangle, CheckCircle2, FileUp } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileUp, X } from 'lucide-react';
 import { AddCategory } from '../../categories/AddCategory';
+import { CategorySelect } from '../../categories/CategorySelect';
 import { BrandCombobox } from './BrandCombobox';
 import type { ImportRowEdit } from '../types/product.types';
 import { Button } from '../../../components/ui/Button';
@@ -166,7 +167,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const [sourceSystem, setSourceSystem] = useState('legacy-inventory');
   const [preview, setPreview] = useState<ProductImportPreview | null>(null);
   const [mappings, setMappings] = useState<Record<string, string | null>>({});
-  const [classificationFamilies, setClassificationFamilies] = useState<Record<string, string>>({});
   const [classificationDirty, setClassificationDirty] = useState(false);
   const [decisions, setDecisions] = useState<Record<number, ProductImportDecision>>({});
   const [refreshing, setRefreshing] = useState(false);
@@ -207,7 +207,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     setMappings({});
     setDecisions({});
     setError('');
-    setClassificationFamilies({});
     setClassificationDirty(false);
   };
   const close = () => {
@@ -341,7 +340,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   /** key is a mapping key: `row:<n>` for one product, or a category group key. */
   const chooseFamily = (key: string, familyId: string) => {
     setClassificationDirty(true);
-    setClassificationFamilies((current) => ({ ...current, [key]: familyId }));
     setMappings((current) => {
       const next = { ...current };
       if (familyId === '__none__') next[key] = null;
@@ -360,9 +358,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     });
   };
 
-  const familyOptions = (categories.data ?? []).filter(
-    (category) => category.isActive && category.parentId === null && category.childCount > 0
-  );
   const categoryLabel = (id: string | null | undefined) => {
     const category = (categories.data ?? []).find((item) => item.id === id);
     if (!category) return 'Mapped category';
@@ -370,49 +365,16 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     const family = (categories.data ?? []).find((item) => item.id === parent?.parentId);
     return [family?.name, parent?.name, category.name].filter(Boolean).join(' → ');
   };
-  /** The top-level family of a category one or two levels down. */
-  const familyOf = (category: Category) => {
-    const parent = (categories.data ?? []).find((item) => item.id === category.parentId);
-    return parent?.parentId ?? parent?.id;
-  };
-  const classificationPicker = (key: string) => (
-    <div className="grid gap-3 md:grid-cols-2">
-      <label className="text-sm">
-        Family
-        <select
-          className={`${control} mt-1`}
-          value={classificationFamilies[key] ?? ''}
-          onChange={(event) => chooseFamily(key, event.target.value)}
-        >
-          <option value="">Choose family…</option>
-          <option value="__none__">Uncategorized</option>
-          {familyOptions.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {classificationFamilies[key] && classificationFamilies[key] !== '__none__' && (
-        <label className="text-sm">
-          Category
-          <select
-            className={`${control} mt-1`}
-            value={mappings[key] ?? ''}
-            onChange={(event) => chooseCategory(key, event.target.value)}
-          >
-            <option value="">Choose category…</option>
-            {(categories.data ?? [])
-              .filter((category) => category.assignable && familyOf(category) === classificationFamilies[key])
-              .map((category) => (
-                <option key={category.id} value={category.id}>
-                  {categoryLabel(category.id).split(' → ').slice(1).join(' → ')}
-                </option>
-              ))}
-          </select>
-        </label>
-      )}
-    </div>
+  const classificationPicker = (key: string, hideLabel = false) => (
+    <CategorySelect
+      categories={categories.data ?? []}
+      loading={categories.isLoading}
+      inline={!hideLabel}
+      hideLabel={hideLabel}
+      value={mappings[key] ?? ''}
+      emptyLabel={Object.prototype.hasOwnProperty.call(mappings, key) ? undefined : 'Choose a category'}
+      onChange={(id) => (id ? chooseCategory(key, id) : chooseFamily(key, '__none__'))}
+    />
   );
 
   return (
@@ -638,18 +600,25 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                   <option value="">All statuses</option>{['New product','Existing product','Needs review','Has an error'].map(label => <option key={label}>{label}</option>)}
                 </select>
                 <Button variant="secondary" onClick={() => setSelected(visible.map(r => r.rowNumber))}>Select all filtered</Button>
-                <button type="button" onClick={() => setSelected([])}>Clear selection ({selected.length})</button>
+                <Button variant="secondary" icon={<X />} onClick={() => setSelected([])}>Clear selection ({selected.length})</Button>
                 <Button onClick={analyze} isLoading={updateImport.isPending}>Save edits and re-check</Button>
               </div>
               {selected.length > 0 && <div className="flex flex-wrap items-end gap-2 rounded-xl bg-slate-50 p-3 text-sm">
                 <BrandCombobox label="Brand for selection" value={bulkBrand} onChange={setBulkBrand} />
                 <Button variant="secondary" onClick={() => editRows(selected, () => ({ brand: bulkBrand || null }))}>Set brand</Button>
-                <select aria-label="Set category" className={control + ' max-w-64'} value="" onChange={e => {
-                  const value = e.target.value;
-                  setMappings({ ...mappings, ...Object.fromEntries(selected.map(id => ['row:' + id, value === '__none__' ? null : value])) });
-                  setClassificationDirty(true);
-                }}><option value="" disabled>Set category</option><option value="__none__">Uncategorized</option>
-                {categories.data?.filter(c => c.assignable).map(c => <option key={c.id} value={c.id}>{categoryLabel(c.id)}</option>)}</select>
+                <div className="w-64">
+                  <CategorySelect
+                    label="Set category for selection"
+                    categories={categories.data ?? []}
+                    loading={categories.isLoading}
+                    value=""
+                    emptyLabel="Choose a category"
+                    onChange={value => {
+                      setMappings({ ...mappings, ...Object.fromEntries(selected.map(id => ['row:' + id, value || null])) });
+                      setClassificationDirty(true);
+                    }}
+                  />
+                </div>
                 <Button variant="secondary" onClick={() => {
                   editRows(selected, row => row.original ?? {name: row.description, model: row.externalCode, brand: row.brand});
                   const next = { ...mappings };
@@ -681,11 +650,16 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                       <td className="w-1/4 p-1"><input aria-label={'Name ' + id} className={control} maxLength={200} value={value.name} onChange={e => editRows([id], () => ({ name: e.target.value }))}/></td>
                       <td className="w-40 p-1"><BrandCombobox label={'Brand ' + id} value={value.brand ?? ''} onChange={brand => editRows([id], () => ({ brand: brand || null }))}/></td>
                       <td className="w-40 p-1"><input aria-label={'Model ' + id} className={control} maxLength={120} value={value.model} onChange={e => editRows([id], () => ({ model: e.target.value }))}/></td>
-                      <td className="w-48 p-1"><select aria-label={'Category ' + id} className={control} value={category === null ? '__none__' : category ?? ''} onChange={e => e.target.value === '__none__' ? chooseFamily(key,'__none__') : chooseCategory(key,e.target.value)}>
-                        <option value="" disabled>Choose…</option><option value="__none__">Uncategorized</option>
-                        {categories.data?.filter(c => c.assignable).map(c => <option key={c.id} value={c.id}>{categoryLabel(c.id)}</option>)}
-                      </select>
-                      <AddCategory rows={categories.data ?? []} onCreated={created => chooseCategory(key, created)} /></td>
+                      <td className="w-48 p-1"><CategorySelect
+                        label={'Category ' + id}
+                        hideLabel
+                        categories={categories.data ?? []}
+                        loading={categories.isLoading}
+                        value={category ?? ''}
+                        emptyLabel={category === undefined ? 'Choose a category' : undefined}
+                        onChange={next => next ? chooseCategory(key, next) : chooseFamily(key, '__none__')}
+                        footer={({ parentId, close }) => <AddCategory rows={categories.data ?? []} defaultParentId={parentId} onCreated={created => { chooseCategory(key, created); close(); }} />}
+                      /></td>
                       <td className="p-2">{row.missingQuantity ? -row.missingQuantity : row.fileQuantity ?? row.quantity}</td>
                       <td className="p-2 whitespace-nowrap">{count.now} → {count.after}<div className="text-slate-500">{count.sum}</div></td>
                       <td className="p-2">{edits[id] ? 'Re-check' : statusLabel(row)}</td>

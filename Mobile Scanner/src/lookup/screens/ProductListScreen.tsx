@@ -11,7 +11,7 @@ import { useLookup, useLookupPages } from '../useLookup';
 import { useDebouncedSearch } from '../FilterControls';
 import { SearchBar } from '../../components/SearchBar';
 import { ProductCard, ProductRow } from './ProductRow';
-import { buildCategoryTree, categoryLabel } from '../category-tree';
+import { buildCategoryTree, categoryLabel } from '@shared/category-tree';
 import { CategoryPicker } from '../CategoryPicker';
 import { OptionList } from '../OptionList';
 import { Text } from '../../components/ui/text';

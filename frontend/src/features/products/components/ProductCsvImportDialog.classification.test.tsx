@@ -132,11 +132,17 @@ afterEach(() => {
 
 const button = (text: string) =>
   [...container.querySelectorAll('button')].find((element) => element.textContent === text)!;
-const change = (select: HTMLSelectElement, value: string) =>
-  act(() => {
-    select.value = value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+const pickers = () => [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup=dialog][aria-label=Category]')];
+const choose = (picker: HTMLButtonElement, ...path: string[]) => {
+  act(() => picker.click());
+  for (const name of path) {
+    const option = [...container.querySelectorAll<HTMLButtonElement>('[data-option]')].find((element) =>
+      element.textContent?.startsWith(name)
+    );
+    expect(option, name).toBeTruthy();
+    act(() => option!.click());
+  }
+};
 
 it('automatically assigns known products and restricts unidentified products to the chosen family', async () => {
   act(() => root.render(<ProductCsvImportDialog open onClose={() => {}} />));
@@ -150,25 +156,29 @@ it('automatically assigns known products and restricts unidentified products to 
     id: 'draft',
     categoryMappings: { 'type:Hair Dryers': 'dryer' },
   });
-  expect(container.querySelector('fieldset')?.textContent).toContain('Beauty');
-  expect(container.querySelector('fieldset')?.querySelector('select')).toBeNull();
-  expect(container.querySelectorAll('select[aria-label^=Category]')).toHaveLength(2);
+  // One picker in the classification step, and one per CSV row in the table.
+  expect(container.querySelectorAll('button[aria-haspopup=dialog][aria-label^="Category "]')).toHaveLength(2);
+  expect(pickers()).toHaveLength(1);
+  expect(pickers()[0].textContent).toContain('Choose a category');
 
-  change(container.querySelector('select')!, 'beauty');
-  const categorySelect = container.querySelectorAll('select')[1];
-  expect([...categorySelect.options].map((option) => option.text)).toEqual([
-    'Choose category…',
-    'Hair Dryers',
-  ]);
-  change(categorySelect, 'dryer');
+  // Family first, then only that family's categories.
+  act(() => pickers()[0].click());
+  expect([...container.querySelectorAll('[data-option]')].map((el) => el.textContent?.trim())).toEqual(
+    expect.arrayContaining(['Beauty', 'Home Appliances'])
+  );
+  act(() => [...container.querySelectorAll<HTMLButtonElement>('[data-option]')].find((el) => el.textContent?.startsWith('Beauty'))!.click());
+  const names = [...container.querySelectorAll('section[aria-label=Sub-families] [data-option]')].map((el) => el.textContent?.trim());
+  expect(names).toEqual(['Hair Dryers']);
+  act(() => container.querySelector<HTMLButtonElement>('section[aria-label=Sub-families] [data-option]')!.click());
   expect(button('Import products').disabled).toBe(true);
   await act(async () => button('Save classifications and continue').click());
   expect(button('Import products').disabled).toBe(false);
 
-  change(container.querySelector('select')!, 'home');
+  // Browsing another family changes nothing until a category is chosen.
+  choose(pickers()[0], 'Home Appliances');
+  const home = [...container.querySelectorAll('section[aria-label=Sub-families] [data-option]')].map((el) => el.textContent?.trim());
+  expect(home).toEqual(['Air Conditioners']);
+  expect(button('Import products').disabled).toBe(false);
+  act(() => container.querySelector<HTMLButtonElement>('section[aria-label=Sub-families] [data-option]')!.click());
   expect(button('Import products').disabled).toBe(true);
-  expect([...container.querySelectorAll('select')[1].options].map((option) => option.text)).toEqual(
-    ['Choose category…', 'Air Conditioners']
-  );
-  expect(container.querySelectorAll('select')[1].value).toBe('');
 });
