@@ -1,8 +1,8 @@
 import { ParentWarning } from '../../features/categories/AddCategory';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Package, Pencil, Plus, RefreshCw, Save, Search, Trash2, X } from 'lucide-react';
-import { Button, FormField, Input, Modal, Select, buttonClasses } from '../../components/ui';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, Package, Pencil, Plus, RefreshCw, Save, Search, Trash2, X } from 'lucide-react';
+import { Button, FormField, IconButton, Input, Modal, Select, buttonClasses } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
 import {
   useCategories,
@@ -22,7 +22,8 @@ export function CategoriesPage() {
   const rows = [...(query.data ?? [])].sort(
     (a, b) => a.path.localeCompare(b.path, 'en') || a.id.localeCompare(b.id)
   );
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Only families show until a row is opened; a search opens its matches.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [term, setTerm] = useState('');
   const [creation, setCreation] = useState({ parentId: '', title: 'Add family' });
   const start = (title: string, parentId = '') => {
@@ -49,17 +50,13 @@ export function CategoriesPage() {
   const visible = (id: string | null): Category[] =>
     (children.get(id) ?? [])
       .filter(row => !wanted || shown.has(row.id))
-      .flatMap(row => [row, ...(collapsed.has(row.id) && !wanted ? [] : visible(row.id))]);
+      .flatMap(row => [row, ...(expanded.has(row.id) || wanted ? visible(row.id) : [])]);
   const parents = rows.filter(row => row.childCount > 0);
   const save = async (input: CategoryInput) => {
     setError('');
     try {
       await mutation.mutateAsync({ id: editing?.id, input });
-      if (input.parentId) setCollapsed(current => {
-        const next = new Set(current);
-        next.delete(input.parentId!);
-        return next;
-      });
+      if (input.parentId) setExpanded(current => new Set(current).add(input.parentId!));
       setEditing(undefined);
     } catch (failure) {
       setError(message(failure));
@@ -105,8 +102,8 @@ export function CategoriesPage() {
             <Input aria-label="Search categories" placeholder="Search categories" dir="auto" className="pl-8" value={term} onChange={(event) => setTerm(event.target.value)} />
           </div>
           {term && <Button variant="secondary" icon={<X />} onClick={() => setTerm('')}>Clear</Button>}
-          <Button variant="secondary" icon={<ChevronsUpDown />} onClick={() => setCollapsed(new Set())}>Expand all</Button>
-          <Button variant="secondary" icon={<ChevronsDownUp />} onClick={() => setCollapsed(new Set(parents.map(row => row.id)))}>Collapse all</Button>
+          <Button variant="secondary" icon={<ChevronsUpDown />} onClick={() => setExpanded(new Set(parents.map(row => row.id)))}>Expand all</Button>
+          <Button variant="secondary" icon={<ChevronsDownUp />} onClick={() => setExpanded(new Set())}>Collapse all</Button>
         </div>
       )}
       {query.data && (
@@ -125,54 +122,33 @@ export function CategoriesPage() {
               {visible(null).map(row => {
                 const parent = byId.get(row.parentId ?? '');
                 const inactive = parent?.isActive === false || byId.get(parent?.parentId ?? '')?.isActive === false;
-                const level = row.level === 1 ? 'Family' : row.childCount ? 'Sub-family' : 'Category';
+                const level = row.level === 1 ? 'Family' : row.level === 2 ? 'Sub-family' : 'Category';
                 return <tr key={row.id} className="border-t border-slate-100">
                   <td className="p-3" style={{ paddingLeft: 12 + 24 * (row.level - 1) }}>
-                    {row.childCount > 0 ? <button type="button" aria-label={'Toggle ' + row.name} className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded text-slate-600 hover:bg-slate-100" aria-expanded={!collapsed.has(row.id) || Boolean(wanted)} onClick={() => {
-                      const next = new Set(collapsed);
+                    {row.childCount > 0 ? <button type="button" aria-label={'Toggle ' + row.name} className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded text-slate-600 hover:bg-slate-100" aria-expanded={expanded.has(row.id) || Boolean(wanted)} onClick={() => {
+                      const next = new Set(expanded);
                       if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
-                      setCollapsed(next);
-                    }}>{collapsed.has(row.id) && !wanted ? <ChevronRight className="h-4 w-4" aria-hidden="true" /> : <ChevronDown className="h-4 w-4" aria-hidden="true" />}</button> : <span className="mr-2 inline-block w-6" />}
+                      setExpanded(next);
+                    }}>{expanded.has(row.id) || wanted ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}</button> : <span className="mr-2 inline-block w-6" />}
                     <Link title={row.path} dir="auto" className="font-medium text-brand-700 hover:underline" to={`/products?categoryId=${encodeURIComponent(row.id)}`}>{row.name}</Link>
                   </td>
                   <td className="p-3 text-slate-500">{row.level} · {level}</td>
                   <td className="p-3">{row.productCount}</td><td className="p-3 font-semibold">{total(row)}</td>
                   <td className="p-3">{!row.isActive ? 'Inactive' : inactive ? 'Inactive parent' : 'Active'}</td>
-                  <td className="flex flex-wrap gap-2 p-3">
-                    {admin && row.level === 1 && <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => start('Add sub-family', row.id)}>Add sub-family</Button>}
-                    {admin && row.level < 3 && <Button size="sm" variant="secondary" icon={<Plus />} onClick={() => start('Add category', row.id)}>Add category</Button>}
-                    {admin && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          icon={<Pencil />}
-                          onClick={() => {
-                            setError('');
-                            setEditing(row);
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          icon={<Trash2 />}
-                          disabled={row.productCount > 0 || row.childCount > 0}
-                          title={
-                            row.productCount || row.childCount
-                              ? 'In-use categories cannot be deleted. Deactivate instead.'
-                              : 'Delete empty category'
-                          }
-                          onClick={() => {
-                            setError('');
-                            setDeleting(row);
-                          }}
-                        >
-                          Delete
-                        </Button>
-                      </>
-                    )}
+                  <td className="p-3">
+                    {admin && <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
+                      {row.level === 1 && <IconButton size="sm" label={'Add sub-family to ' + row.name} icon={<FolderPlus />} onClick={() => start('Add sub-family', row.id)} />}
+                      {row.level < 3 && <IconButton size="sm" label={'Add category to ' + row.name} icon={<Plus />} onClick={() => start('Add category', row.id)} />}
+                      <IconButton size="sm" label={'Edit ' + row.name} icon={<Pencil />} onClick={() => { setError(''); setEditing(row); }} />
+                      <IconButton
+                        size="sm"
+                        label={'Delete ' + row.name}
+                        title={row.productCount || row.childCount ? 'In-use categories cannot be deleted. Deactivate instead.' : 'Delete empty category'}
+                        icon={<Trash2 />}
+                        disabled={row.productCount > 0 || row.childCount > 0}
+                        onClick={() => { setError(''); setDeleting(row); }}
+                      />
+                    </div>}
                   </td>
                 </tr>;
               })}
