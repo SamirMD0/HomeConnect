@@ -11,8 +11,11 @@ import {
   dueIn,
   money,
   paidTotal,
+  dropAutoPayments,
+  followCash,
   priceIn,
   saleTotal,
+  startCash,
   suggestSource,
   type ChequeDraft,
   type PaymentMethod,
@@ -98,7 +101,7 @@ export function NewSaleScreen() {
   ) as Record<string, string>;
   const sellingBranchId = data.branchId;
   const change = (patch: Partial<PhoneSale>) => {
-    if (sale) draft.edit({ ...sale, ...patch });
+    if (sale) draft.edit(followCash({ ...sale, ...patch }));
   };
 
   const addProduct = async (product: ProductRead, eventKey?: string) => {
@@ -110,7 +113,7 @@ export function NewSaleScreen() {
     const stock = productStock(product, branchNames);
     if (existing >= 0) {
       const lines = current.lines.map((line, index) => (index === existing ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line));
-      await draft.store.edit({ ...current, lines, stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey });
+      await draft.store.edit(followCash({ ...current, lines, stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }));
       setPicker(null);
       return;
     }
@@ -128,7 +131,7 @@ export function NewSaleScreen() {
       unitPrice: priceIn(current.currency, price, (product.priceCurrency ?? 'USD') as SaleCurrency, data.lbpRate),
       ...source,
     };
-    await draft.store.edit({ ...current, lines: [...current.lines, line], stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey });
+    await draft.store.edit(followCash({ ...current, lines: [...current.lines, line], stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }));
     setPicker(null);
   };
 
@@ -170,17 +173,24 @@ export function NewSaleScreen() {
   const editLine = (index: number, patch: Partial<SaleLine>) =>
     sale && change({ lines: sale.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
   const editPayment = (index: number, patch: Partial<SalePayment>) =>
-    sale && change({ payments: sale.payments.map((payment, i) => (i === index ? { ...payment, ...patch } : payment)) });
+    sale && change({ payments: sale.payments.map((payment, i) => (i === index ? { ...payment, ...patch, ...('amount' in patch || 'method' in patch || 'currency' in patch ? { auto: false } : {}) } : payment)) });
   const addPayment = (currency: SaleCurrency) =>
     sale &&
     change({
-      payments: [...sale.payments, { key: Crypto.randomUUID(), method: 'CASH', currency, amount: dueIn(currency, remaining, sale.currency, data.lbpRate), boxId: '' }],
+      payments: [...sale.payments.map((payment) => (payment.auto ? { ...payment, auto: false } : payment)), { key: Crypto.randomUUID(), method: 'CASH', currency, amount: dueIn(currency, remaining, sale.currency, data.lbpRate), boxId: '' }],
     });
   const setMode = (mode: PhoneSale['mode']) => {
     if (!sale) return;
     // A quick sale leaves now: lines waiting or transferred first go back to here.
     const lines = mode === 'QUICK' ? sale.lines.map((line) => (line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER' ? { ...line, stockSource: 'HERE' as const, stockBranchId: null } : line)) : sale.lines;
-    change({ mode, lines, ...(mode === 'QUICK' ? { salesChannel: 'SHOP_DIRECT' as const, debtDueDate: '' } : {}) });
+    const next = { ...sale, mode, lines, ...(mode === 'QUICK' ? { salesChannel: 'SHOP_DIRECT' as const, debtDueDate: '' } : {}) };
+    // Quick starts the automatic cash payment again; an invoice never keeps one (it would be paid in full silently).
+    draft.edit(followCash(mode === 'QUICK' ? startCash(next, Crypto.randomUUID()) : dropAutoPayments(next)));
+  };
+  const pressCash = () => {
+    if (!sale) return;
+    const cleared = { ...sale, customerId: null, customerActionId: null, customerName: '' };
+    draft.edit(followCash(startCash(cleared, Crypto.randomUUID())));
   };
   const discard = () =>
     Alert.alert('Discard this sale?', 'This removes the unsaved sale from this phone.', [
@@ -202,7 +212,7 @@ export function NewSaleScreen() {
             submissionKey: payload.idempotencyKey,
             branchId: draft.scope.branchId,
             payload: { ...payload },
-            summary: `${original.mode === 'QUICK' ? 'Quick sale' : 'Invoice'} · ${original.customerName || 'Walk-in'}`,
+            summary: `${original.mode === 'QUICK' ? 'Quick sale' : 'Invoice'} · ${original.customerName || 'Cash customer'}`,
           });
           return { kind: 'queued', actionId: action.id };
         }
@@ -285,7 +295,7 @@ export function NewSaleScreen() {
                         key={currency}
                         label={currency}
                         selected={sale.currency === currency}
-                        onPress={() => (sale.lines.length || sale.payments.length ? draft.setError('Remove the lines and payments to change the sale currency.') : change({ currency }))}
+                        onPress={() => (sale.lines.length || sale.payments.some((payment) => !payment.auto) ? draft.setError('Remove the lines and payments to change the sale currency.') : change({ currency }))}
                       />
                     ))}
                     <Text className="text-xs text-muted-foreground">
@@ -295,7 +305,7 @@ export function NewSaleScreen() {
                   <Text className="text-xs text-muted-foreground">{`Selling branch: ${branchNames[sellingBranchId] ?? 'none'}`}</Text>
                 </FormBlock>
 
-                <FormBlock title="Customer" hint={sale.mode === 'QUICK' ? 'Walk-in unless you choose' : 'Needed for an invoice'}>
+                <FormBlock title="Customer" hint={sale.mode === 'QUICK' ? 'Cash unless you choose a customer' : 'Needed for an invoice'}>
                   {sale.customerId || sale.customerActionId ? (
                     <View className="flex-row items-center gap-3">
                       <Avatar name={sale.customerName} />
@@ -316,6 +326,7 @@ export function NewSaleScreen() {
                     <Text className="text-xs text-muted-foreground">New customer: the shop PC adds them first, then saves this sale.</Text>
                   ) : null}
                   <View className="flex-row flex-wrap gap-2">
+                    {sale.mode === 'QUICK' ? <ChoiceChip label="Cash" selected={!sale.customerId && !sale.customerActionId} onPress={pressCash} /> : null}
                     <ChoiceChip label={sale.customerId || sale.customerActionId ? 'Change' : 'Choose customer'} selected={false} onPress={() => setPicker('customer')} />
                     {draft.session.can('customers.create') ? <ChoiceChip label="New customer" selected={false} onPress={() => setPicker('create')} /> : null}
                   </View>
@@ -483,7 +494,7 @@ export function NewSaleScreen() {
           <View className="gap-3">
             <InfoRows
               rows={[
-                ['Customer', sale.customerName || 'Walk-in'],
+                ['Customer', sale.customerName || 'Cash customer'],
                 ['Branch', branchNames[sellingBranchId]],
                 ['Total', money(total, sale.currency)],
                 ['Paid now', money(paid, sale.currency)],

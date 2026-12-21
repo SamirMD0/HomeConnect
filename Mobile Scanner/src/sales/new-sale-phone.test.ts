@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { foldSearch, matchesSearch } from '@shared/search-fold';
 import type { TreasuryBox } from '../funds/funds-model';
+import { dropAutoPayments, followCash } from '@shared/new-sale-model';
 import { buildPhoneSalePayload, defaultBox, emptySale, phoneSaleProblems, productStock, saleBoxChoices, sourceOptions, type PhoneSale } from './new-sale-phone';
 
 const box = (id: string, kind: string, currency: 'USD' | 'LBP', extra: Partial<TreasuryBox> = {}): TreasuryBox =>
@@ -82,8 +83,23 @@ describe('M10 phone New sale: stock and checks', () => {
   const sale = (patch: Partial<PhoneSale>): PhoneSale => ({
     ...emptySale('2026-12-16'),
     customerName: '',
+    payments: [],
     lines: [{ key: 'l1', productId: 'p1', name: 'Fridge', sku: 'F1', trackStock: true, quantity: 2, unitPrice: '20.00', stockSource: 'HERE', stockBranchId: null }],
     ...patch,
+  });
+
+  it('starts a quick sale with an automatic cash payment that follows the total and is never sent', () => {
+    const fresh = emptySale('2026-12-16');
+    expect(fresh.payments).toEqual([expect.objectContaining({ method: 'CASH', currency: 'USD', auto: true, boxId: '' })]);
+    const sold = followCash({ ...fresh, lines: sale({}).lines });
+    expect(sold.payments[0]!.amount).toBe('40.00');
+    expect(buildPhoneSalePayload({ ...sold, customerName: '' }, 'key-1', 0).payments[0]).not.toHaveProperty('auto');
+    expect(dropAutoPayments({ ...sold, mode: 'INVOICE' }).payments).toEqual([]);
+  });
+
+  it('opens an old saved draft unchanged: a payment without auto is the cashier\'s own', () => {
+    const old = sale({ payments: [{ key: 'p', method: 'CASH', currency: 'USD', amount: '15.00', boxId: 'my-usd' }] });
+    expect(followCash(old)).toBe(old);
   });
 
   it('never lets sellable stock go below zero: selling more than the place holds is a problem', () => {
