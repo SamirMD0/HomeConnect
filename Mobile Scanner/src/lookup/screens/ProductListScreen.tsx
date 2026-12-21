@@ -41,7 +41,7 @@ const sheetDefaults = { brand: '', category: '', sort: 'name' };
 /**
  * Stock hub: Low / Out tiles, a search with a scan button,
  * status chips (filtered by the PC), a Brand / Category / Sort sheet, and a
- * list or photo grid. Scan is the main action; Count, Receive and the
+ * list or photo grid. Scan opens from the search field and the tab bar; Count, Receive and the
  * low-stock report sit in the ⋯ menu.
  */
 export function ProductListScreen() {
@@ -236,7 +236,7 @@ export function ProductListScreen() {
         columnWrapperStyle={grid ? { gap: 10 } : undefined}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-4 pt-4 pb-28"
+        contentContainerClassName="px-4 pt-4 pb-6"
         contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center', gap: grid ? 10 : 0 }}
         ListHeaderComponent={header}
         initialNumToRender={10}
@@ -299,17 +299,6 @@ export function ProductListScreen() {
           />
         }
       />
-      <Pressable
-        testID="stock-scan"
-        accessibilityRole="button"
-        accessibilityLabel="Scan"
-        onPress={() => router.push('/scan')}
-        style={{ position: 'absolute', right: 16, bottom: 20 }}
-        className="h-14 flex-row items-center gap-2 rounded-full bg-primary px-5 shadow-lg active:bg-brand-700"
-      >
-        <ScanLine size={20} color={colors['primary-foreground']} />
-        <Text className="font-sans-bold text-base text-primary-foreground">Scan</Text>
-      </Pressable>
       <FilterSheet
         visible={sheet}
         onClose={() => setSheet(false)}
