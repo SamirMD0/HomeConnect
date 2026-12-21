@@ -1,5 +1,6 @@
 import { Tabs, useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { FONT_SCALE_CAP } from '../../src/components/ui/text';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GlassPanel } from '../../src/components/ui/glass';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -16,10 +17,9 @@ export default function TabLayout() {
   const router = useRouter(),
     insets = useSafeAreaInsets();
   const colors = useColors();
-  const { width } = useWindowDimensions();
-  // Five slots share the width; at 360 dp "Customers" needs a smaller label.
-  // (adjustsFontSizeToFit below only works on the phone, not on web.)
-  const labelSize = width < 380 ? 10.5 : 12;
+  // Five slots share 360 dp (72 each): one size for every label, capped by FONT_SCALE_CAP,
+  // so "Customers" is not smaller than "Home".
+  const labelSize = 11;
   return (
     <View style={{ flex: 1 }}>
       <Tabs
@@ -41,13 +41,11 @@ export default function TabLayout() {
             elevation: 0,
           },
           tabBarItemStyle: { paddingHorizontal: 0 },
-          // Shrinks to fit instead of cutting words ("Custo...").
           tabBarLabel: ({ color, children }) => (
             <Text
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.75}
-              style={{ color, fontSize: labelSize, letterSpacing: width < 380 ? -0.2 : 0, fontFamily: 'PlusJakartaSans_600SemiBold', marginTop: 2, maxWidth: '100%' }}
+              style={{ color, fontSize: labelSize, fontFamily: 'PlusJakartaSans_600SemiBold', marginTop: 2, maxWidth: '100%', includeFontPadding: false }}
             >
               {children}
             </Text>

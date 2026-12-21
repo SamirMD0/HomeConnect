@@ -21,7 +21,7 @@ import { clientFrom } from '../api/products-api';
 import { PaymentMethod, recordSupplierPayment } from '../api/supplier-transactions-api';
 import { listSuppliers, SupplierSummary } from '../api/suppliers-api';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { selectedBranchHeaders } from '../branches/branch-selection';
 import { receiptQueue, uploadFailureMessage } from '../services/receipt-queue';
 import { prepareReceiptPhoto } from '../services/receipt-photo';
@@ -401,6 +401,7 @@ export function SupplierPaymentScreen({
               <View className="flex-row items-center gap-3 rounded-2xl bg-muted px-4">
                 <Text className="font-sans-bold text-3xl text-muted-foreground">{currency === 'USD' ? '$' : 'LBP'}</Text>
                 <TextInput
+                  maxFontSizeMultiplier={FONT_SCALE_CAP}
                   testID="supplier-payment-amount"
                   accessibilityLabel={`Payment amount in ${currency}`}
                   value={amount}
@@ -465,6 +466,7 @@ export function SupplierPaymentScreen({
           <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
             <Search size={18} color={colors['slate-500']} />
             <TextInput
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               accessibilityLabel="Search suppliers"
               value={filter}
               onChangeText={setFilter}

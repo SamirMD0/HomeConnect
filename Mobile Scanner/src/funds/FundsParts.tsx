@@ -40,7 +40,7 @@ export function ChoiceChips<T extends string>({ label, options, value, onChange 
               accessibilityRole="radio"
               accessibilityState={{ selected }}
               onPress={() => onChange(option.value)}
-              className={cn('min-h-11 justify-center rounded-full border px-4', selected ? 'border-primary bg-primary' : 'border-border bg-card active:bg-muted')}
+              className={cn('min-h-11 items-center justify-center rounded-full border px-4 py-1.5', selected ? 'border-primary bg-primary' : 'border-border bg-card active:bg-muted')}
             >
               <Text className={cn('font-sans-semibold text-sm', selected ? 'text-primary-foreground' : 'text-foreground')} style={{ writingDirection: 'auto' }}>
                 {option.label}

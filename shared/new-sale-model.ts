@@ -13,6 +13,8 @@ export interface SaleLine {
   productId: string | null;
   name: string;
   sku: string | null;
+  /** Shown as the product's label; absent in drafts saved before it existed. */
+  model?: string | null;
   trackStock: boolean;
   quantity: number;
   unitPrice: string;

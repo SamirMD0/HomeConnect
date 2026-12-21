@@ -3,6 +3,7 @@ export interface OrderLine {
   productId: string;
   name: string;
   sku: string;
+  model?: string | null;
   quantity: string;
   unitPrice: string;
   discountAmount: string;

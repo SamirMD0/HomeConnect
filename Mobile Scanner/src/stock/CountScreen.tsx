@@ -1,4 +1,5 @@
 import { BranchStockNote } from './BranchStockNote';
+import { productCode } from '../lib/product-code';
 import { useEffect, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, View } from 'react-native';
@@ -366,7 +367,7 @@ function CountCard({ line, locked, onCount }: { line: CountLine; locked: boolean
         <Text numberOfLines={2} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
           {line.name}
         </Text>
-        <Text className="text-[13px] text-muted-foreground">{line.sku}</Text>
+        <Text className="text-[13px] text-muted-foreground">{productCode(line)}</Text>
       </View>
       <View className="flex-row items-center justify-between">
         <Text className="text-sm text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>{`PC stock ${line.expected}`}</Text>

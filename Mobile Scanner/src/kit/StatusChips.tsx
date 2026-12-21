@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
 import { Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { Pressable } from '../ui/Pressable';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { cn } from '../lib/utils';
 import { useColors } from '../theme/ThemeProvider';
 import { BottomSheet } from './BottomSheet';
@@ -84,7 +84,7 @@ export function ChoiceChip({
       accessibilityLabel={onRemove ? `Remove ${label}` : count !== undefined ? `${label}, ${count}` : label}
       onPress={onRemove ?? onPress}
       className={cn(
-        'h-10 flex-row items-center gap-1.5 rounded-full border px-3.5',
+        'min-h-11 flex-row items-center gap-1.5 rounded-full border px-3.5 py-1',
         selected ? 'border-foreground bg-foreground' : 'border-border bg-card',
         'active:opacity-80'
       )}
@@ -187,6 +187,7 @@ export function FilterSheet({
               <View className="h-11 flex-row items-center gap-2 rounded-xl bg-muted px-3">
                 <Search size={16} color={colors['slate-500']} />
                 <TextInput
+                  maxFontSizeMultiplier={FONT_SCALE_CAP}
                   accessibilityLabel={`Search ${section.title.toLowerCase()}`}
                   placeholder={`Search ${section.title.toLowerCase()}`}
                   placeholderTextColor={colors['slate-400']}
@@ -221,7 +222,7 @@ export function SheetButton({ label, onPress, primary }: { label: string; onPres
       accessibilityRole="button"
       onPress={onPress}
       className={cn(
-        'h-12 flex-1 items-center justify-center rounded-full',
+        'min-h-12 flex-1 items-center justify-center rounded-full px-3 py-2',
         primary ? 'bg-primary active:bg-brand-700' : 'border border-border bg-card active:bg-muted'
       )}
     >

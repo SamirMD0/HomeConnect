@@ -61,6 +61,16 @@ describe('existing screen APIs backed by phone SQLite', () => {
     expect((await getCategories(client)).map(item => item.id)).toEqual(['root', 'child']);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('finds a product by model number in any case, and counts brands in SQL over the same scope', async () => {
+    expect((await listProducts(client, { search: 'f1' })).items.map(item => item.id)).toEqual(['product']);
+    expect((await listProducts(client, { search: 'F2' })).items).toHaveLength(0);
+    await applyRecords(db, 'records', [
+      { entity: 'product', id: 'p2', rev: '2', branchId: null, op: 'upsert', data: { ...product, id: 'p2', sku: 'FAN-009', brand: 'Cedar' } },
+      { entity: 'product', id: 'p3', rev: '2', branchId: 'b', op: 'upsert', data: { ...product, id: 'p3', sku: 'FAN-010', brand: 'Other branch brand' } },
+      { entity: 'product', id: 'p4', rev: '2', branchId: null, op: 'upsert', data: { ...product, id: 'p4', sku: 'FAN-011', brand: '' } },
+    ]);
+    expect(await source.read('https://relay.example/api/v1/products/brands')).toEqual({ brands: [{ canonical: 'Cedar', productCount: 2 }] });
+  });
   it('filters the cloud copy to products the PC flagged as cost missing', async () => {
     await applyRecords(db, 'records', [{ entity: 'product', id: 'nocost', rev: '2', branchId: null, op: 'upsert', data: { ...product, id: 'nocost', sku: 'FAN-002', costMissing: true } }]);
     expect((await listProducts(client, { costMissing: true })).items.map(item => item.id)).toEqual(['nocost']);

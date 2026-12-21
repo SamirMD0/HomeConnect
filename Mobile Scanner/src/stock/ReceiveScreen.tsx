@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +8,7 @@ import { listSuppliers } from '../api/suppliers-api';
 import { HcApiError } from '../api/hc-client';
 import { getProduct } from '../api/catalog-api';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
 import { cn } from '../lib/utils';
@@ -223,6 +224,7 @@ export function ReceiveScreen() {
           <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
             <Search size={18} color={colors['slate-500']} />
             <TextInput
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               value={supplierSearch}
               onChangeText={setSupplierSearch}
               placeholder="Search suppliers"
@@ -270,7 +272,7 @@ export function ReceiveScreen() {
                     <Text numberOfLines={2} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
                       {last.name}
                     </Text>
-                    <Text className="text-[13px] text-muted-foreground">{last.sku}</Text>
+                    <Text className="text-[13px] text-muted-foreground">{productCode(last)}</Text>
                   </View>
                   <View className="items-center">
                     <QuantityStepper
@@ -324,7 +326,7 @@ export function ReceiveScreen() {
                     <Text numberOfLines={2} className="font-sans-semibold text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>
                       {line.name}
                     </Text>
-                    <Text className="text-xs text-muted-foreground">{line.sku}</Text>
+                    <Text className="text-xs text-muted-foreground">{productCode(line)}</Text>
                   </View>
                 </View>
                 <View className="flex-row items-center justify-between">

@@ -1,4 +1,5 @@
 import { theme } from '../theme';
+import { FONT_SCALE_CAP } from './ui/text';
 import { StyleSheet, Text, View } from 'react-native';
 import { ScanResult } from '../types/scanner.types';
 import { StatusBanner } from './StatusBanner';
@@ -11,8 +12,8 @@ interface ProductResultProps {
 function ResultRow({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text selectable style={styles.rowValue}>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.rowLabel}>{label}</Text>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} selectable style={styles.rowValue}>
         {value}
       </Text>
     </View>
@@ -41,19 +42,18 @@ export function ProductResult({ result }: ProductResultProps) {
           <ProductImage product={product as ProductImageSource} size={64} />
         ) : null}
         <View style={styles.headingText}>
-          <Text style={styles.name}>{product.name}</Text>
-          <Text style={styles.match}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.name}>{product.name}</Text>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.match}>
             Matched by {result.matchedBy === 'BARCODE' ? 'barcode' : 'SKU'}
           </Text>
         </View>
         <View style={[styles.badge, !product.isActive && styles.archivedBadge]}>
-          <Text style={[styles.badgeText, !product.isActive && styles.archivedText]}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={[styles.badgeText, !product.isActive && styles.archivedText]}>
             {product.isActive ? 'Active' : 'Archived'}
           </Text>
         </View>
       </View>
       <ResultRow label="Model" value={product.model} />
-      <ResultRow label="SKU" value={product.sku} />
       <ResultRow label="Barcode" value={product.barcode ?? 'Not set'} />
       <ResultRow label="Brand" value={product.brand ?? 'Not set'} />
       <ResultRow label="Product ID" value={product.id} />

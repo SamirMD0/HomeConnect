@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { useFocusEffect } from 'expo-router';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -50,8 +51,8 @@ export function PendingActionsScreen({ archivesOnly = false }: { archivesOnly?: 
           key={row.id}
           style={{ padding: 16, gap: 8, backgroundColor: theme.colors.surface, borderRadius: 12 }}
         >
-          <Text style={{ color: theme.colors.text, fontWeight: '700' }}>{row.summary}</Text>
-          <Text style={{ color: theme.colors.muted }}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={{ color: theme.colors.text, fontWeight: '700' }}>{row.summary}</Text>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={{ color: theme.colors.muted }}>
             {new Date(row.created_at).toLocaleString()}
           </Text>
           <StatusBanner

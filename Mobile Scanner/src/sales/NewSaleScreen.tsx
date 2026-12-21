@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { ClipboardCheck, Minus, Plus, Receipt, RotateCcw, Trash2, X } from 'lucide-react-native';
@@ -20,7 +21,7 @@ import {
   type SalePayment,
 } from '@shared/new-sale-model';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { DateField } from '../kit/DateField';
 import { useColors } from '../theme/ThemeProvider';
@@ -121,6 +122,7 @@ export function NewSaleScreen() {
       productId: product.id,
       name: product.name,
       sku: product.sku,
+      model: product.model ?? null,
       trackStock: product.trackStock,
       quantity: 1,
       unitPrice: priceIn(current.currency, price, (product.priceCurrency ?? 'USD') as SaleCurrency, data.lbpRate),
@@ -329,7 +331,7 @@ export function NewSaleScreen() {
                             <Text numberOfLines={2} className="font-sans-semibold text-[15px]" style={{ writingDirection: 'auto', textAlign: 'left' }}>
                               {line.name}
                             </Text>
-                            {line.sku ? <Text className="text-xs text-muted-foreground">{line.sku}</Text> : null}
+                            {productCode(line) ? <Text className="text-xs text-muted-foreground">{productCode(line)}</Text> : null}
                           </View>
                           <Pressable
                             accessibilityRole="button"
@@ -630,6 +632,7 @@ function LineField({ label, value, onChange }: { label: string; value: string; o
     <View className="flex-1 gap-1">
       <Text className="text-[11px] text-muted-foreground">{label}</Text>
       <TextInput
+        maxFontSizeMultiplier={FONT_SCALE_CAP}
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}

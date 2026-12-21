@@ -4,7 +4,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } 
 import { CameraView, useCameraPermissions, type BarcodeType } from 'expo-camera';
 import { Camera, CameraOff, CornerDownLeft } from 'lucide-react-native';
 import { Pressable } from '../ui/Pressable';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { useColors } from '../theme/ThemeProvider';
 import { cn } from '../lib/utils';
 import { recentSubmission, shouldSuppressDuplicate, type RecentSubmission } from '../utils/duplicate-scan';
@@ -142,6 +142,7 @@ export function ScanPanel({
       <View className="flex-row items-center gap-2">
         <View className="h-14 min-w-0 flex-1 flex-row items-center rounded-2xl bg-muted px-4">
           <TextInput
+            maxFontSizeMultiplier={FONT_SCALE_CAP}
             testID="scan-code-input"
             accessibilityLabel="Barcode or SKU"
             placeholder="Type or paste a code"

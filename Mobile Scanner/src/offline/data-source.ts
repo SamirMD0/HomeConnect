@@ -94,12 +94,13 @@ export class CloudDataSource {
     if (path === '/branches/accessible') return query('branch');
     if (path === '/categories') return query('category');
     if (path === '/products/brands') {
-      const counts = new Map<string, number>();
-      for (const item of await query('product'))
-        if (item.brand) counts.set(item.brand, (counts.get(item.brand) ?? 0) + 1);
-      return {
-        brands: [...counts].map(([canonical, productCount]) => ({ canonical, productCount })),
-      };
+      // Counted in SQL over the same branch/role scope as `query`: parsing every product
+      // just to count brands lagged the phone, and every sync repeats it.
+      const rows = await this.db.query<{ brand: string; n: number }>(
+        `SELECT json_extract(data,'$.brand') AS brand, COUNT(*) AS n FROM records WHERE entity='product' AND ${scope} AND json_extract(data,'$.brand') IS NOT NULL AND json_extract(data,'$.brand')<>'' GROUP BY brand ORDER BY brand COLLATE NOCASE`,
+        [...branches]
+      );
+      return { brands: rows.map((row) => ({ canonical: row.brand, productCount: Number(row.n) })) };
     }
     if (path === '/products/scan') {
       const code = normalizeScanCode(q.get('code') ?? '');
@@ -241,8 +242,13 @@ export class CloudDataSource {
     if (entity) {
       // Customers (M10): Arabic-tolerant (أ/إ/ا, ة/ه, ى/ي, no tashkeel) and phone digits, like the PC.
       const folded = entity === 'customer' && Boolean(search);
-      const conditions = searchWhere && !folded ? [searchWhere] : [],
-        values: SqlValue[] = folded ? [] : [...searchValues];
+      // `code` holds SKU and barcode; staff search by model number, which only lives in the JSON.
+      const entitySearch =
+        entity === 'product' && searchWhere
+          ? searchWhere.replace(/\)$/, " OR json_extract(data,'$.model') LIKE ? ESCAPE '\\')")
+          : searchWhere;
+      const conditions = entitySearch && !folded ? [entitySearch] : [],
+        values: SqlValue[] = folded ? [] : entity === 'product' && search ? [...searchValues, like] : [...searchValues];
       if (q.has('isActive')) {
         conditions.push("json_extract(data,'$.isActive')=?");
         values.push(q.get('isActive') === 'true' ? 1 : 0);

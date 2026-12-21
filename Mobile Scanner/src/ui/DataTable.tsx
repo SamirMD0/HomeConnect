@@ -1,4 +1,5 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from './Pressable';
 import { theme } from '../theme';
 
@@ -38,6 +39,7 @@ export function DataTable<T>({
         <View style={styles.head} accessibilityRole="header">
           {columns.map((column) => (
             <Text
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               key={column.key}
               style={[
                 styles.headText,
@@ -70,6 +72,7 @@ export function DataTable<T>({
             >
               {columns.map((column) => (
                 <Text
+                  maxFontSizeMultiplier={FONT_SCALE_CAP}
                   key={column.key}
                   style={[
                     styles.cell,

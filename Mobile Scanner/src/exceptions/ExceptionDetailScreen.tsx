@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import { Check, PackageCheck, PackageX } from 'lucide-react-native';
@@ -73,7 +74,7 @@ function Entry({ row, role, branchId }: { row: ExceptionRecord; role: string; br
               <Text accessibilityRole="header" className="min-w-0 flex-1 font-sans-bold text-xl" style={{ writingDirection: 'auto', textAlign: 'left' }}>{row.name}</Text>
               <StatusPill label={pill.label} tone={pill.tone} />
             </View>
-            <Text className="text-[13px] text-muted-foreground">{[row.sku, row.model, row.branchName].filter(Boolean).join(' · ')}</Text>
+            <Text className="text-[13px] text-muted-foreground">{[productCode(row), row.branchName].filter(Boolean).join(' · ')}</Text>
             {queued.map((id) => <OutboxStatus key={id} id={id} />)}
           </View>
           <InfoRows rows={[
