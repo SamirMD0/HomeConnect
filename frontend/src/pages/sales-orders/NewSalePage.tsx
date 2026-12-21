@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Banknote, Minus, PackagePlus, Plus, Receipt, ShoppingCart, Store, Trash2, User, Wallet, Zap } from 'lucide-react';
+import { AlertTriangle, Banknote, Minus, PackagePlus, Plus, Receipt, ShoppingCart, Store, Trash2, Wallet, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { canCreateProducts } from '../../../../shared/product-permissions';
 import { Badge, Button, Card, FormField, IconButton, Input, PageHeader, Select } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
 import { useBranchScope } from '../../features/branches/scope/BranchScopeProvider';
+import { CustomerModeButtons } from '../../features/sales-orders/components/CustomerModeButtons';
 import { CustomerPicker } from '../../features/customers/components/CustomerPicker';
 import { ProductPicker } from '../../features/products/components/ProductPicker';
 import { useCreateProduct, useProduct } from '../../features/products/hooks/useProducts';
@@ -176,10 +177,7 @@ export function NewSalePage() {
       <div className="space-y-4">
         <Card className="space-y-3">
           <h2 className="text-base font-semibold text-slate-900">Customer / الزبون</h2>
-          {draft.mode === 'QUICK' && <div className="grid grid-cols-2 gap-2" role="group" aria-label="Who is buying">
-            <Button type="button" variant={showPicker ? 'secondary' : 'primary'} aria-pressed={!showPicker} icon={<Banknote />} onClick={pressCash}>Cash</Button>
-            <Button type="button" variant={showPicker ? 'primary' : 'secondary'} aria-pressed={showPicker} icon={<User />} onClick={() => setChoosingCustomer(true)}>Choose customer</Button>
-          </div>}
+          {draft.mode === 'QUICK' && <CustomerModeButtons cash={!showPicker} onCash={pressCash} onChoose={() => setChoosingCustomer(true)} />}
           {showPicker && <CustomerPicker value={draft.customerId ?? ''} onChange={(id) => set({ customerId: id || null })} />}
           {draft.mode === 'INVOICE' && <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="Sale channel">{(field) => <Select {...field} value={draft.salesChannel} onChange={(event) => set({ salesChannel: event.target.value as SaleDraft['salesChannel'] })}>

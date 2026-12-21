@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type { Product } from '../../products/types/product.types';
 import type { CreateSalesOrderInput } from '../types/sales-orders.types';
+import { buildNewSalePayload, type SaleCurrency } from '../new-sale/new-sale-model';
 import {
   compareMoney,
   isPositiveMoney,
@@ -63,7 +64,7 @@ export function quickOrderCustomerOptional(state: QuickOrderFormState, isAdmin: 
 
 export function validateQuickOrder(
   state: QuickOrderFormState,
-  context: { isAdmin: boolean; today: string }
+  context: { isAdmin: boolean; today: string; /** Cash and named paid-in-full sales go through checkout, which any role may make without a name. */ customerOptional?: boolean }
 ): QuickOrderErrors {
   const errors: QuickOrderErrors = {};
   const totals = quickOrderTotals(state);
@@ -87,7 +88,7 @@ export function validateQuickOrder(
     }
   }
 
-  if (!quickOrderCustomerOptional(state, context.isAdmin) && !state.customerId) {
+  if (!(context.customerOptional && totals.remaining === '0.00') && !quickOrderCustomerOptional(state, context.isAdmin) && !state.customerId) {
     errors.customerId = totals.remaining !== '0.00'
       ? 'Choose a customer for an order with a remaining balance / اختر زبونًا للطلب الذي يتبقى عليه رصيد'
       : 'Employees must choose a customer for every sales order / يجب على الموظف اختيار زبون لكل طلب بيع';
@@ -138,6 +139,28 @@ export function quickOrderStockAdvice(product: Product, quantity: number): {
     label: `${product.stockQuantity} in stock / ${product.stockQuantity} في المخزون`,
     overSelling: false,
   };
+}
+
+/** Paid-in-full sales are saved by checkout, which takes the stock out now; Partial and Debt keep the plain sales-order route. */
+export const quickOrderUsesCheckout = (state: Pick<QuickOrderFormState, 'paymentMode'>): boolean => state.paymentMode === 'PAID';
+
+/** The checkout request for a paid-in-full scanner sale: one line from the selling branch, one full cash payment. */
+export function buildQuickCheckoutPayload(input: { product: Product; state: QuickOrderFormState; today: string; boxId: string; idempotencyKey: string }) {
+  const { product, state } = input;
+  const currency = (product.priceCurrency ?? 'USD') as SaleCurrency;
+  const unitPrice = normalizeMoney(state.unitPrice);
+  return buildNewSalePayload({
+    mode: 'QUICK', currency, orderDate: input.today, customerId: state.customerId || null, salesChannel: 'SHOP_DIRECT',
+    deliveryDate: '', deliveryFee: '0', deliveryAddress: '', debtDueDate: '', notes: state.notes,
+    lines: [{ key: 'line', productId: product.id, name: product.name, sku: product.sku, trackStock: product.trackStock, quantity: state.quantity, unitPrice, stockSource: 'HERE', stockBranchId: null }],
+    payments: [{ key: 'cash', method: 'CASH', currency, amount: quickOrderTotals(state).total, boxId: input.boxId }],
+  }, input.idempotencyKey);
+}
+
+/** Checkout refuses more than the selling branch holds: the figure to show, or null when the sale is fine or unknown. */
+export function branchStockProblem(product: Pick<Product, 'trackStock'>, quantity: number, here: number | undefined): string | null {
+  if (!product.trackStock || here === undefined || quantity <= here) return null;
+  return `Only ${here} here`;
 }
 
 export const quickOrderErrorMessage = (error: unknown): string => axios.isAxiosError(error)
