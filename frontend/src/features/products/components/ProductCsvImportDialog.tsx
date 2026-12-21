@@ -369,7 +369,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     <CategorySelect
       categories={categories.data ?? []}
       loading={categories.isLoading}
-      inline={!hideLabel}
       hideLabel={hideLabel}
       value={mappings[key] ?? ''}
       emptyLabel={Object.prototype.hasOwnProperty.call(mappings, key) ? undefined : 'Choose a category'}

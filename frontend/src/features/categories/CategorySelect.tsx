@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/category-tree';
 import { AddCategory } from './AddCategory';
 import { Button, FormField, Input } from '../../components/ui';
+import { portalToBody } from '../../components/ui/portal';
 import { cn } from '../../lib/cn';
 import { useCategories, type Category } from './categories';
 
@@ -21,8 +22,6 @@ interface Props {
   /** Filter mode: "All categories" and "No category" are choices and a whole family can be picked. */
   filter?: boolean;
   loading?: boolean;
-  /** Draw the panel in the page flow (dialogs) instead of floating over it (filter bars). */
-  inline?: boolean;
   /** Replaces the default label; also the accessible name of the button. */
   label?: string;
   /** Keep the label for screen readers only (a table cell already names the column). */
@@ -45,7 +44,6 @@ export function CategorySelect({
   disabled,
   filter = false,
   loading = false,
-  inline = false,
   label,
   hideLabel,
   emptyLabel,
@@ -57,6 +55,7 @@ export function CategorySelect({
   const [openIds, setOpenIds] = useState<string[]>([]);
   const [place, setPlace] = useState<React.CSSProperties>({});
   const wrapRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const panelId = useId();
@@ -90,21 +89,56 @@ export function CategorySelect({
     if (returnFocus) triggerRef.current?.focus();
   };
 
+  // Floating panel: fixed to the viewport (in a portal, so no ancestor's backdrop-filter
+  // or transform can shift it), under the field, or above it when there is no room below.
+  const reposition = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect) return false;
+    if (rect.bottom < 0 || rect.top > window.innerHeight) return false; // the field left the view
+    const width = Math.min(700, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const below = window.innerHeight - rect.bottom - 12;
+    const above = rect.top - 12;
+    setPlace(
+      below < 380 && above > below
+        ? { left, width, bottom: window.innerHeight - rect.top + 4, maxHeight: above }
+        : { left, width, top: rect.bottom + 4, maxHeight: Math.max(below, 240) }
+    );
+    return true;
+  };
+
   useEffect(() => {
     if (!open) return;
-    // Escape closes only the panel, not a dialog around it: Modal listens on the document.
+    // Escape closes only the panel, not a dialog around it: Modal listens on the document,
+    // and this window listener runs first. Tab stays inside the panel for the same reason
+    // (the Modal's focus trap would otherwise pull focus back into the dialog).
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key === 'Escape') {
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        close();
+        return;
+      }
+      const panel = panelRef.current;
+      if (event.key !== 'Tab' || !panel || !(document.activeElement instanceof Node) || !panel.contains(document.activeElement)) return;
       event.stopImmediatePropagation();
-      event.preventDefault();
-      close();
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]),input,select,[tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (first && last && !event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (first && last && event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      }
     };
     const onDown = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) close(false);
+      const target = event.target as Node;
+      if (!wrapRef.current?.contains(target) && !panelRef.current?.contains(target)) close(false);
     };
-    // A floating panel is fixed to the viewport, so it must not outlive a scroll or resize.
-    const onMove = (event: Event) => {
-      if (!inline && !(event.target instanceof Node && wrapRef.current?.contains(event.target))) close(false);
+    const onMove = () => {
+      if (!reposition()) close(false);
     };
     window.addEventListener('keydown', onKey, true);
     document.addEventListener('mousedown', onDown);
@@ -124,17 +158,7 @@ export function CategorySelect({
     // Start where the current choice lives, minus the choice itself when it is a leaf.
     const chain = value && tree.byId.has(value) ? chainOf(value) : [];
     setOpenIds(chain.filter((id) => (tree.byId.get(id)?.children.length ?? 0) > 0));
-    if (!inline && triggerRef.current) {
-      // Fixed placement escapes scrolling tables and dialogs; flip above when there is no room below.
-      const rect = triggerRef.current.getBoundingClientRect();
-      const width = Math.min(704, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-      setPlace(
-        window.innerHeight - rect.bottom < 380 && rect.top > 380
-          ? { left, width, bottom: window.innerHeight - rect.top + 4 }
-          : { left, width, top: rect.bottom + 4 }
-      );
-    }
+    reposition();
     setOpen(true);
     window.setTimeout(() => searchRef.current?.focus(), 0);
   };
@@ -169,7 +193,7 @@ export function CategorySelect({
   const moveFocus = (event: React.KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const items = Array.from(
-      wrapRef.current?.querySelectorAll<HTMLElement>('[data-option],input[data-search]') ?? []
+      panelRef.current?.querySelectorAll<HTMLElement>('[data-option],input[data-search]') ?? []
     ).filter((el) => el.offsetParent !== null);
     const index = items.indexOf(document.activeElement as HTMLElement);
     const next = items[index + (event.key === 'ArrowDown' ? 1 : -1)];
@@ -204,7 +228,7 @@ export function CategorySelect({
             else choose(node.id);
           }}
         >
-          <span dir="auto" className="min-w-0 truncate">
+          <span dir="auto" title={node.name} className="min-w-0 break-words">
             {node.name}
           </span>
           <span className="flex shrink-0 items-center gap-1 text-xs text-slate-500">
@@ -218,15 +242,13 @@ export function CategorySelect({
 
   const panel = (
     <div
+      ref={panelRef}
       id={panelId}
       role="dialog"
       aria-label={name}
       onKeyDown={moveFocus}
-      style={inline ? undefined : place}
-      className={cn(
-        'rounded-xl border border-slate-200 bg-white shadow-lg',
-        inline ? 'mt-2' : 'fixed z-[70]'
-      )}
+      style={place}
+      className="fixed z-[70] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-2">
         <div className="relative min-w-[12rem] flex-1">
@@ -289,11 +311,11 @@ export function CategorySelect({
                 onClick={() => choose(node.id)}
               >
                 <span className="min-w-0">
-                  <span dir="auto" className="block truncate">
+                  <span dir="auto" title={node.name} className="block break-words">
                     {node.name}
                   </span>
                   {node.parentPath && (
-                    <span dir="auto" className="block truncate text-xs font-normal text-slate-500">
+                    <span dir="auto" title={node.parentPath} className="block break-words text-xs font-normal text-slate-500">
                       {node.parentPath}
                     </span>
                   )}
@@ -340,7 +362,7 @@ export function CategorySelect({
                           className={optionClass(value === parent.id)}
                           onClick={() => choose(parent.id)}
                         >
-                          <span dir="auto" className="min-w-0 truncate">
+                          <span dir="auto" title={`All of ${parent.name}`} className="min-w-0 break-words">
                             All of {parent.name}
                           </span>
                           {parent.count !== undefined && (
@@ -402,7 +424,7 @@ export function CategorySelect({
           </button>
         )}
       </FormField>
-      {open && panel}
+      {open && portalToBody(panel)}
     </div>
   );
 }
@@ -417,7 +439,6 @@ export function CategoryPicker({
     <div>
       <CategorySelect
         {...props}
-        inline
         categories={rows}
         loading={query.isLoading}
         footer={
