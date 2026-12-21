@@ -158,11 +158,11 @@ export function PurchaseLineEditor({
             <Search size={18} color={colors['slate-500']} />
             <TextInput
               maxFontSizeMultiplier={FONT_SCALE_CAP}
-              accessibilityLabel="Search name, SKU or barcode"
+              accessibilityLabel="Search name, model or barcode"
               value={search}
               onChangeText={setSearch}
               autoCorrect={false}
-              placeholder="Name, SKU or barcode"
+              placeholder="Name, model or barcode"
               placeholderTextColor={colors['slate-400']}
               className="h-full flex-1 text-base text-foreground"
             />

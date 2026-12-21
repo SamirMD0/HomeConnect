@@ -9,7 +9,7 @@ import { Pressable } from '../../ui/Pressable';
 import { cn } from '../../lib/utils';
 import { productCode } from '../../lib/product-code';
 import { useColors } from '../../theme/ThemeProvider';
-import { branchStockSummary, shelfPrice, stockPill, type BranchStockSummary } from '../../stock/stock-model';
+import { branchStockSummary, productBranchQuantities, shelfPrice, stockPill, type BranchStockSummary } from '../../stock/stock-model';
 
 const RTL_TEXT = { writingDirection: 'auto', textAlign: 'left' } as const;
 
@@ -71,7 +71,7 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
   const pill = stockPill(item);
   const price = shelfPrice(item);
   const code = productCode(item);
-  const summary = item.trackStock ? branchStockSummary(item.branchQuantities, selectedBranchId, branchNames) : null;
+  const summary = item.trackStock ? branchStockSummary(productBranchQuantities(item), selectedBranchId, branchNames) : null;
   const chips = summary && summary.chips.length ? summary : null;
   // "N in stock" gives way to the branch quantities; Low, Out, Not tracked and Not counted stay.
   const showPill = !chips || pill.tone !== 'success';
@@ -149,7 +149,7 @@ export const ProductCard = memo(function ProductCard({ item, admin, selectedBran
   const pill = stockPill(item);
   const price = shelfPrice(item);
   const code = productCode(item);
-  const summary = item.trackStock ? branchStockSummary(item.branchQuantities, selectedBranchId, branchNames) : null;
+  const summary = item.trackStock ? branchStockSummary(productBranchQuantities(item), selectedBranchId, branchNames) : null;
   const chips = summary && summary.chips.length ? summary : null;
   return (
     <Pressable

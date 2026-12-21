@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StockMovementRead } from '@shared/lookup-contracts';
 import { productCode } from '../lib/product-code';
-import { branchLetters, branchStockSummary, chipFromParam, movementLabel, movementLine, sessionSummary, shelfPrice, signed, stockChips, stockGauge, stockPill } from './stock-model';
+import { branchLetters, branchStockSummary, productBranchQuantities, chipFromParam, movementLabel, movementLine, sessionSummary, shelfPrice, signed, stockChips, stockGauge, stockPill } from './stock-model';
 import { buildAttention, stockHref, stockReportHref } from '../screens/home-model';
 
 describe('stock chips', () => {
@@ -108,6 +108,11 @@ describe('branch quantities', () => {
   it('tells branches that share a first letter apart with the shortest distinct prefix', () => {
     expect(branchLetters(['Barja', 'Bekaa', 'Warehouse'])).toEqual(['Ba', 'Be', 'W']);
     expect(branchLetters(['Barja', 'Baalbek'])).toEqual(['Bar', 'Baa']);
+  });
+  it('reads the cloud copy and the PC (shop Wi-Fi) field alike', () => {
+    expect(productBranchQuantities({ branchQuantities: rows })).toBe(rows);
+    expect(productBranchQuantities({ stock: { branches: rows } })).toBe(rows);
+    expect(productBranchQuantities({})).toBeUndefined();
   });
   it('has nothing to show without branch quantities', () => {
     expect(branchStockSummary(undefined)).toBeNull();

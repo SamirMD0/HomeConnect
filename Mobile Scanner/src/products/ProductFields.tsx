@@ -47,6 +47,14 @@ export function ProductFields({ form, onChange }: { form: ProductForm; onChange:
   const brandOptions = useMemo(() => (brands.data ?? []).map((brand) => ({ value: brand.canonical, label: brand.canonical })), [brands.data]);
   // Every active category a product can be put in, with or without products yet; no counts here.
   const categoryTree = useMemo(() => buildCategoryTree(categories.data ?? [], { assignableOnly: true }), [categories.data]);
+  // The saved category may be inactive or now have children, so it is not in the tree: read it from the full list.
+  const categoryText = !form.categoryId
+    ? ''
+    : categoryTree.byId.has(form.categoryId)
+      ? categoryLabel(categoryTree, form.categoryId)
+      : categories.data
+        ? (categories.data.find((category) => category.id === form.categoryId)?.path ?? 'Unknown category')
+        : 'Loading…';
   const set = (field: 'name' | 'model' | 'barcode' | 'price' | 'brand' | 'categoryId') => (value: string) =>
     onChange({ ...form, [field]: value });
   return (
@@ -60,7 +68,7 @@ export function ProductFields({ form, onChange }: { form: ProductForm; onChange:
             onSelect={(value) => { set('brand')(value); close(); }} />
         )}
       </PickerField>
-      <PickerField label="Category" testID="product-category" current={categoryLabel(categoryTree, form.categoryId, '')}>
+      <PickerField label="Category" testID="product-category" current={categoryText}>
         {(close) => (
           <CategoryPicker tree={categoryTree} value={form.categoryId} mode="assign" noneLabel="None"
             onSelect={(value) => { set('categoryId')(value); close(); }} />

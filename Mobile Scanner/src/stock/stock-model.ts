@@ -145,6 +145,11 @@ export const signed = (value: number) => (value > 0 ? `+${value}` : String(value
 
 export type BranchQuantityInput = { branchId: string; name?: string; quantity: number };
 
+/** Per-branch rows: the cloud copy sends `branchQuantities`, the PC on shop Wi-Fi sends `stock.branches`. */
+export function productBranchQuantities(product: { branchQuantities?: BranchQuantityInput[]; stock?: { branches?: BranchQuantityInput[] } | null }) {
+  return product.branchQuantities ?? product.stock?.branches;
+}
+
 export interface BranchStockSummary {
   /** `1B 2J 3W`: branches with stock only, the selected branch first. */
   chips: { branchId: string; text: string; letters: string; quantity: number; selected: boolean }[];

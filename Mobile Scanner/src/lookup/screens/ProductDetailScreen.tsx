@@ -30,7 +30,7 @@ import {
 } from '../../kit';
 import { PriceCardBlock } from '../../cards/CardParts';
 import { ProductExceptionBlock } from '../../exceptions/ExceptionParts';
-import { branchStockSummary, movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
+import { branchStockSummary, productBranchQuantities, movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
 import { useFeature } from '../../navigation/useFeature';
 
 /**
@@ -75,7 +75,7 @@ export function ProductDetailScreen() {
       : []),
   ];
   // The branches this user may see, as the phone's copy holds them (staff: their own).
-  const branches = data?.branchQuantities ?? [];
+  const branches = (data && productBranchQuantities(data)) ?? [];
   // Sellable units in the selected branch: a report can never take more.
   const selectedBranchId = session.branch.selected?.id;
   // In the cloud copy stockQuantity is already the selected branch's figure, so the
