@@ -8,7 +8,8 @@ export type NotificationKind =
   | 'PAYMENT_RECORDED'
   | 'HANDOVER_WAITING' | 'HANDOVER_CONFIRMED' | 'HANDOVER_REJECTED'
   | 'PRINT_DONE' | 'PRINT_DISMISSED'
-  | 'STOCK_MISSING_REPORTED' | 'STOCK_EXCEPTION_UPDATED';
+  | 'STOCK_MISSING_REPORTED' | 'STOCK_EXCEPTION_UPDATED'
+  | 'REPAIR_CREATED' | 'CUSTOMER_CREATED';
 
 export interface BellNotification {
   id: string;
@@ -56,6 +57,7 @@ const KIND_TONE: Record<string, KitTone> = {
   HANDOVER_WAITING: 'warning', HANDOVER_CONFIRMED: 'success', HANDOVER_REJECTED: 'danger',
   PRINT_DONE: 'success', PRINT_DISMISSED: 'neutral',
   STOCK_MISSING_REPORTED: 'danger', STOCK_EXCEPTION_UPDATED: 'brand',
+  REPAIR_CREATED: 'brand', CUSTOMER_CREATED: 'brand',
 };
 export const notificationTone = (kind: string): KitTone => KIND_TONE[kind] ?? 'brand';
 

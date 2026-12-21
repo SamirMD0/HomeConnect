@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, HandCoins, PackageX, Printer, Receipt, Truck, Undo2, Wallet, Wrench,
+  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, HandCoins, PackageX, Printer, Receipt, Truck, Undo2, UserPlus, Wallet, Wrench,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { BranchScopeContext } from '../branches/scope/BranchScopeProvider';
@@ -35,6 +35,8 @@ const KIND_LOOK: Record<NotificationKind, { icon: React.ComponentType<{ classNam
   PRINT_DISMISSED: { icon: Printer, tone: 'neutral' },
   STOCK_MISSING_REPORTED: { icon: PackageX, tone: 'danger' },
   STOCK_EXCEPTION_UPDATED: { icon: PackageX, tone: 'brand' },
+  REPAIR_CREATED: { icon: Wrench, tone: 'brand' },
+  CUSTOMER_CREATED: { icon: UserPlus, tone: 'brand' },
 };
 
 const ACTIVITY_LOOK: Record<ActivityItem['kind'], { icon: React.ComponentType<{ className?: string }>; tone: Tone }> = {
