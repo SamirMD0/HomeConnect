@@ -40,12 +40,12 @@ export const ProductIdentity: React.FC<{ product: Product; onView: () => void }>
  * tracked" and "never entered inventory" look identical on the shelf but need
  * different work: one is a deliberate setting, the other is an omission.
  */
-export const ProductNotInInventoryChip: React.FC<{ product: Product }> = ({ product }) => {
+export const ProductNotInInventoryChip: React.FC<{ product: Product; short?: boolean }> = ({ product, short }) => {
   if (!product.notInInventory) return null;
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-600/15">
+    <span title={productLabels.notInInventory} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-600/15">
       <PackageSearch className="h-3.5 w-3.5" aria-hidden="true" />
-      {productLabels.notInInventory}
+      {short ? 'Not entered' : productLabels.notInInventory}
     </span>
   );
 };

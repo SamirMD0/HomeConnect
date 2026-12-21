@@ -27,19 +27,18 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
 }) => (
   <>
     <div className="hidden overflow-x-auto rounded-lg border border-slate-200 bg-white lg:block">
-      <table className="w-full min-w-225 text-left text-sm text-slate-700">
+      <table className="w-full min-w-[860px] text-left text-sm text-slate-700">
         <thead className="border-b border-slate-200 bg-slate-100 text-slate-700 font-semibold">
           <tr>
             <th scope="col" className="w-11 px-3 py-2.5">
               <SelectAllCheckbox products={products} selectedIds={selectedIds} onSelectAll={onSelectAll} />
             </th>
-            <th scope="col" className="w-full max-w-0 px-4 py-2.5"><ColumnHeading english="Product" /></th>
-            {canAdmin && <th scope="col" className="whitespace-nowrap px-4 py-2.5"><ColumnHeading english="Cost" align="right" /></th>}
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5"><ColumnHeading english="Cash Price" align="right" /></th>
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5"><ColumnHeading english="Installment" align="right" /></th>
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5"><ColumnHeading english="Status" /></th>
-            <th scope="col" className="whitespace-nowrap px-4 py-2.5"><ColumnHeading english="Stock" /></th>
-            <th scope="col" className="sticky right-0 whitespace-nowrap bg-slate-50 px-4 py-2.5"><ColumnHeading english="Actions" align="right" /></th>
+            <th scope="col" className="w-full min-w-[19rem] px-3 py-2.5"><ColumnHeading english="Product" /></th>
+            {canAdmin && <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Cost" align="right" /></th>}
+            <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Cash Price" align="right" /></th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Installment" align="right" /></th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Stock" /></th>
+            <th scope="col" className="sticky right-0 whitespace-nowrap bg-slate-50 px-3 py-2.5"><ColumnHeading english="Actions" align="right" /></th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -61,37 +60,37 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   />
                 </td>
 
-                <td className="w-full max-w-0 px-4 py-3 align-top">
+                <td className="w-full min-w-[19rem] px-3 py-3 align-top">
                   <div className="flex min-w-0 items-start gap-3">
                     <button type="button" onClick={() => onView(product)} aria-label={`Open ${product.name} details`} title={`Open ${product.name} details`} className="h-10 w-10 shrink-0 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500"><ProductImageView productId={product.id} image={product.image} alt={product.name} className="h-10 w-10 rounded-md border border-slate-200" /></button>
-                    <ProductIdentity product={product} onView={() => onView(product)} />
+                    <div className="min-w-0 flex-1">
+                      <ProductIdentity product={product} onView={() => onView(product)} />
+                      {(!product.isActive || product.notInInventory) && <div className="mt-1 flex flex-wrap items-center gap-1.5">{!product.isActive && <ProductStatusBadge isActive={false} />}<ProductNotInInventoryChip product={product} short /></div>}
+                    </div>
                   </div>
                 </td>
 
                 {canAdmin && (
-                  <td className="whitespace-nowrap px-4 py-3 text-right align-top">
+                  <td className="whitespace-nowrap px-3 py-3 text-right align-top">
                     <Money value={product.pricing?.costPrice ?? undefined} className="text-slate-600" />
                   </td>
                 )}
 
-                <td className="whitespace-nowrap px-4 py-3 text-right align-top">
+                <td className="whitespace-nowrap px-3 py-3 text-right align-top">
                   <CashPriceCell product={product} />
                 </td>
 
-                <td className="whitespace-nowrap px-4 py-3 text-right align-top">
+                <td className="whitespace-nowrap px-3 py-3 text-right align-top">
                   <InstallmentCell product={product} />
                 </td>
 
-                <td className="whitespace-nowrap px-4 py-3 align-top"><ProductStatusBadge isActive={product.isActive} /></td>
-                <td className="whitespace-nowrap px-4 py-3 align-top">
+                <td className="whitespace-nowrap px-3 py-3 align-top">
                   <div className="flex flex-col items-start gap-1">
-                    <ProductStockBadge status={product.stockStatus} />
-          <ProductBalances product={product} />
-                    <ProductNotInInventoryChip product={product} />
+                    <ProductBalances product={product} lead={<ProductStockBadge status={product.stockStatus} />} />
                   </div>
                 </td>
 
-                <td className={`sticky right-0 whitespace-nowrap px-4 py-3 align-top ${rowBg}`}>
+                <td className={`sticky right-0 whitespace-nowrap px-3 py-3 align-top ${rowBg}`}>
                   <div className="flex items-center justify-end gap-1.5">
                     <IconButton label="View details" onClick={() => onView(product)} primary><Eye className="h-4 w-4" /></IconButton>
                     <IconButton label="Edit product" onClick={() => onEdit(product)}><Edit3 className="h-4 w-4" /></IconButton>

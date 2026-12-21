@@ -26,73 +26,52 @@ export const VISIBLE_BRANCH_ROWS = 4;
  * branch emphasised, then the total. Admins also see stock that is in no branch
  * and stock in transit when there is some.
  */
-export function ProductBalances({ product }: { product: Product }) {
+export function ProductBalances({ product, lead }: { product: Product; lead?: React.ReactNode }) {
   const { branchId } = useStockBranch();
   const user = useContext(AuthContext)?.user;
   const [expanded, setExpanded] = useState(false);
   const { stock, stockStatus } = product;
-  if (!product.trackStock) return <span>-</span>;
-  if (!stock) {
-    return (
-      <div className="text-xs tabular-nums text-slate-600">
-        Total <b>{stockStatus === 'NOT_COUNTED' ? '-' : product.stockQuantity}</b>
-      </div>
-    );
-  }
+  if (!product.trackStock) return <div className="flex items-center gap-2">{lead}<span>-</span></div>;
+  const total = stockStatus === 'NOT_COUNTED' ? '–' : (stock ? stock.total : product.stockQuantity);
+  const head = (
+    <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {lead}
+      <span className="text-xs tabular-nums text-slate-600">Total <b className="text-slate-900">{total}</b></span>
+    </div>
+  );
+  if (!stock) return head;
   const admin = user?.role === 'ADMIN';
   const ordered = [...stock.branches].sort(
     (a, b) => Number(b.branchId === branchId) - Number(a.branchId === branchId)
   );
   const shown = expanded ? ordered : ordered.slice(0, VISIBLE_BRANCH_ROWS);
   const hidden = ordered.length - shown.length;
+  const cell = 'flex min-w-0 items-baseline justify-between gap-1.5';
   return (
-    <div className="min-w-[8.5rem] max-w-[12rem] text-xs">
-      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 tabular-nums">
+    <div className="min-w-[9rem] max-w-[13rem] text-xs">
+      {head}
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 tabular-nums">
         {shown.map((row) => {
           const counted = Boolean(row.openedAt);
           const current = row.branchId === branchId;
           return (
-            <React.Fragment key={row.branchId}>
-              <dt
-                dir="auto"
-                title={row.name}
-                className={`truncate ${current ? 'font-semibold text-brand-700' : 'text-slate-600'}`}
-              >
-                {row.name}
-              </dt>
+            <div key={row.branchId} className={cell}>
+              <dt dir="auto" title={row.name} className={`truncate ${current ? 'font-semibold text-brand-700' : 'text-slate-600'}`}>{row.name}</dt>
               <dd
                 title={counted ? undefined : 'Not counted yet'}
-                className={`text-right ${
-                  !counted
-                    ? 'text-slate-400'
-                    : current
-                      ? 'font-bold text-brand-700'
-                      : row.quantity === 0
-                        ? 'text-slate-400'
-                        : 'font-semibold text-slate-800'
-                }`}
+                className={!counted ? 'text-slate-400' : current ? 'font-bold text-brand-700' : row.quantity === 0 ? 'text-slate-400' : 'font-semibold text-slate-800'}
               >
                 {counted ? row.quantity : '–'}
               </dd>
-            </React.Fragment>
+            </div>
           );
         })}
         {admin && !!stock.unassigned && stock.unassigned > 0 && (
-          <>
-            <dt className="truncate text-amber-800">Not in a branch</dt>
-            <dd className="text-right font-semibold text-amber-800">{stock.unassigned}</dd>
-          </>
+          <div className={cell}><dt className="truncate text-amber-800">No branch</dt><dd className="font-semibold text-amber-800" title="Not in a branch">{stock.unassigned}</dd></div>
         )}
         {admin && !!stock.inTransit && stock.inTransit > 0 && (
-          <>
-            <dt className="truncate text-blue-700">In transit</dt>
-            <dd className="text-right font-semibold text-blue-700">{stock.inTransit}</dd>
-          </>
+          <div className={cell}><dt className="truncate text-blue-700">In transit</dt><dd className="font-semibold text-blue-700">{stock.inTransit}</dd></div>
         )}
-        <dt className="mt-0.5 border-t border-slate-200 pt-0.5 font-semibold text-slate-700">Total</dt>
-        <dd className="mt-0.5 border-t border-slate-200 pt-0.5 text-right font-bold text-slate-900">
-          {stockStatus === 'NOT_COUNTED' ? '–' : stock.total}
-        </dd>
       </dl>
       {ordered.length > VISIBLE_BRANCH_ROWS && (
         <Button
