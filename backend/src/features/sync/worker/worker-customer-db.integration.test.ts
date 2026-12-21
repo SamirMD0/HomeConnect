@@ -127,8 +127,8 @@ describe.runIf(treasuryDbEnabled)('customer.create quick add through real PC HTT
     // The bell says both were refused.
     const notes = await f.db.userNotification.findMany({ where: { userId: f.employee.id }, select: { kind: true, title: true } });
     expect(notes).toEqual(expect.arrayContaining([
-      { kind: 'ACTION_REFUSED', title: 'New customer: refused by the PC' },
-      { kind: 'ACTION_REFUSED', title: 'New repair job: refused by the PC' },
+      { kind: 'ACTION_REFUSED', title: 'New customer Bad <b>: refused by the PC' },
+      { kind: 'ACTION_REFUSED', title: 'New repair job Synthetic fridge: refused by the PC' },
     ]));
   }, 60000);
 

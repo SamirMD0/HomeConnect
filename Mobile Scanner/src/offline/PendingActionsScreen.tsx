@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { FONT_SCALE_CAP } from '../components/ui/text';
+import { FONT_SCALE_CAP } from '../components/ui/font-scale';
 import { useFocusEffect } from 'expo-router';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';

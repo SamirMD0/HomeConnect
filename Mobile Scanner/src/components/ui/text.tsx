@@ -3,12 +3,9 @@ import { createContext, useContext } from 'react';
 import { Text as RNText, type TextProps } from 'react-native';
 import { cn } from '../../lib/utils';
 
-/**
- * Android's "Font size" setting can reach 200%. Pills, chips and buttons have
- * fixed heights, so type is allowed to grow by 10% at most. Every Text,
- * TextInput and navigator label uses this one number.
- */
-export const FONT_SCALE_CAP = 1.1;
+import { FONT_SCALE_CAP } from './font-scale';
+
+export { FONT_SCALE_CAP };
 
 /** Android adds invisible space above and below glyphs; it pushes labels low in pills. */
 const NO_FONT_PADDING = { includeFontPadding: false } as const;
