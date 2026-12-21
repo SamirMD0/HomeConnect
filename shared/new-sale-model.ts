@@ -116,7 +116,7 @@ export const autoCashPayment = (key: string, draft: SaleDraft): SalePayment => (
  * Keeps every `auto` cash payment on the full total in the sale currency.
  * Returns the same object when nothing changes, so effects do not loop.
  */
-export function followCash(draft: SaleDraft): SaleDraft {
+export function followCash<T extends SaleDraft>(draft: T): T {
   if (!draft.payments.some((payment) => payment.auto)) return draft;
   const amount = fromCents(draftTotal(draft), draft.currency);
   let changed = false;
@@ -131,13 +131,13 @@ export function followCash(draft: SaleDraft): SaleDraft {
 }
 
 /** Turns on Cash for a Quick sale: one automatic payment when there are none yet. */
-export function startCash(draft: SaleDraft, key: string): SaleDraft {
+export function startCash<T extends SaleDraft>(draft: T, key: string): T {
   if (draft.mode !== 'QUICK' || draft.payments.length) return draft;
   return followCash({ ...draft, payments: [autoCashPayment(key, draft)] });
 }
 
 /** Leaving Quick: an automatic payment would silently pay an invoice in full, so it goes. */
-export const dropAutoPayments = (draft: SaleDraft): SaleDraft =>
+export const dropAutoPayments = <T extends SaleDraft>(draft: T): T =>
   draft.payments.some((payment) => payment.auto) ? { ...draft, payments: draft.payments.filter((payment) => !payment.auto) } : draft;
 
 /** Checks the cashier can see before saving. Empty means ready. */
