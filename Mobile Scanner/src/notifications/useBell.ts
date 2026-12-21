@@ -52,8 +52,8 @@ export function useBell(filter: ActivityFilter = 'all', withActivity = false) {
         return { items: mergeActivity(feeds, filter), updatedAt };
       }
       const query = new URLSearchParams({ limit: '40', ...(filter === 'all' ? {} : { type: filter }) });
-      const data = await requestJson<{ items: (ActivityRow & { route?: string })[] }>(`${client.baseUrl}/api/v1/dashboard/activity?${query}`, { method: 'GET', headers: authedHeaders(client) });
-      return { items: mergeActivity([{ items: (data.items ?? []).map((row) => ({ ...row, amount: row.amount ?? null, currency: row.currency ?? null, route: row.route ?? null })) }], filter), updatedAt: null };
+      const data = await requestJson<{ meta?: unknown; data?: { items?: (ActivityRow & { route?: string })[] } }>(`${client.baseUrl}/api/v1/dashboard/activity?${query}`, { method: 'GET', headers: authedHeaders(client) });
+      return { items: mergeActivity([{ items: (data.data?.items ?? []).map((row) => ({ ...row, amount: row.amount ?? null, currency: row.currency ?? null, route: row.route ?? null })) }], filter), updatedAt: null };
     },
     refetchInterval: cloud ? 3000 : 30_000,
     retry: false,

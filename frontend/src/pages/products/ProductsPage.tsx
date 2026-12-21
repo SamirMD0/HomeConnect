@@ -81,7 +81,8 @@ export const ProductsPage: React.FC = () => {
   const products = useProducts(filters);
   const brands = useProductBrands();
   const categories = useCategories();
-  const focusedId = params.get('focus');
+  // `?product=<id>` is the link a notification or activity row carries; the drawer loads the product by id.
+  const focusedId = params.get('focus') ?? params.get('product');
   const focusedSection = params.get('section') === 'stock' ? 'stock' : undefined;
 
   const recentScans = useRecentScans();
@@ -420,6 +421,7 @@ export const resolveProductPageSize = (raw: string | null): number => {
 
 export const productFocusSearchParams = (current: URLSearchParams, id: string | null, section?: 'stock') => {
   const next = new URLSearchParams(current);
+  next.delete('product');
   if (id) next.set('focus', id); else next.delete('focus');
   if (id && section) next.set('section', section); else next.delete('section');
   return next;
