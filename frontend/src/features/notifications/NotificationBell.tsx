@@ -98,7 +98,8 @@ export function NotificationBell() {
     setOpen(false);
     const current = scope?.selection;
     if (branchId && current?.kind === 'branch' && current.branchId !== branchId && scope?.branches.some((branch) => branch.id === branchId)) {
-      if (/[0-9a-f]{8}-[0-9a-f]{4}-|[?&](product|entry)=/i.test(route)) followRecordToBranch(branchId);
+      // Only the customer and supplier profiles use useLeaveOnBranchChange, which clears this; any other page would leave it set.
+      if (/^\/(customers|suppliers)\/[^/?]+$/.test(route.split('?')[0]!)) followRecordToBranch(branchId);
       scope.select({ kind: 'branch', branchId });
     }
     navigate(route);
