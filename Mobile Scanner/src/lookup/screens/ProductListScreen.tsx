@@ -4,13 +4,16 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FlatList, RefreshControl, View, useWindowDimensions } from 'react-native';
 import { BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, PackagePlus, ScanLine, Tag } from 'lucide-react-native';
 import type { ProductRead } from '@shared/lookup-contracts';
-import { countProducts, getBrands, getCategories, listProducts, type ProductSort } from '../../api/catalog-api';
+import { countProducts, getBrands, getCategories, getCategoryCounts, listProducts, type ProductSort } from '../../api/catalog-api';
 import { reportName } from '../../reports/reports-hub';
 import { scanLookup } from '../../api/products-api';
 import { useLookup, useLookupPages } from '../useLookup';
 import { useDebouncedSearch } from '../FilterControls';
 import { SearchBar } from '../../components/SearchBar';
 import { ProductCard, ProductRow } from './ProductRow';
+import { buildCategoryTree, categoryLabel } from '../category-tree';
+import { CategoryPicker } from '../CategoryPicker';
+import { OptionList } from '../OptionList';
 import { Text } from '../../components/ui/text';
 import { Pressable } from '../../ui/Pressable';
 import { useColors } from '../../theme/ThemeProvider';
@@ -60,7 +63,9 @@ export function ProductListScreen() {
     [grid, setGrid] = useState(false),
     [scanError, setScanError] = useState(''),
     [costOnly, setCostOnly] = useState(false),
-    [openBranches, setOpenBranches] = useState<string | null>(null);
+    [openBranches, setOpenBranches] = useState<string | null>(null),
+    // Brands and categories load when the filter sheet is first opened, not with the list.
+    [filtersSeen, setFiltersSeen] = useState(false);
   // Cost is admin only: staff never see the filter or the flag.
   const admin = session.user?.role === 'ADMIN';
   const filters = {
@@ -74,8 +79,18 @@ export function ProductListScreen() {
   const sortBy = (cloud ? 'name' : values.sort) as ProductSort;
   const products = useLookupPages(key('products', { ...filters, sortBy }), (page) => listProducts(client, filters, page, sortBy), session.can('stock'));
   const items = products.data?.pages.flatMap((page) => page.items) ?? [];
-  const brands = useQuery({ queryKey: key('brands'), queryFn: () => getBrands(client) });
-  const categories = useQuery({ queryKey: key('categories'), queryFn: () => getCategories(client) });
+  const brands = useQuery({ queryKey: key('brands'), queryFn: () => getBrands(client), enabled: filtersSeen, staleTime: 5 * 60_000 });
+  const categories = useQuery({ queryKey: key('categories'), queryFn: () => getCategories(client), enabled: filtersSeen, staleTime: 5 * 60_000 });
+  // The phone counts its own active products per category; on Wi-Fi the PC's /categories carries counts.
+  const categoryCounts = useQuery({ queryKey: key('category-counts'), queryFn: () => getCategoryCounts(client), enabled: filtersSeen && cloud, staleTime: 5 * 60_000 });
+  const categoryTree = useMemo(
+    () => buildCategoryTree(categories.data ?? [], { counts: categoryCounts.data, hideEmpty: true }),
+    [categories.data, categoryCounts.data]
+  );
+  const brandOptions = useMemo(
+    () => (brands.data ?? []).map((brand) => ({ value: brand.canonical, label: brand.canonical, count: brand.productCount })),
+    [brands.data]
+  );
   // Tiles show the PC's stock counts; costs stay on the admin desktop.
   const low = useQuery({ queryKey: key('product-count', { status: 'LOW_STOCK' }), queryFn: () => countProducts(client, 'LOW_STOCK'), enabled: !cloud, staleTime: 60_000 });
   const out = useQuery({ queryKey: key('product-count', { status: 'OUT_OF_STOCK' }), queryFn: () => countProducts(client, 'OUT_OF_STOCK'), enabled: !cloud, staleTime: 60_000 });
@@ -192,7 +207,10 @@ export function ProductListScreen() {
         chips={stockChips(cloud)}
         value={chip}
         onChange={setChip}
-        onFilter={() => setSheet(true)}
+        onFilter={() => {
+          setFiltersSeen(true);
+          setSheet(true);
+        }}
         activeFilters={activeFilterCount(values, sheetDefaults)}
       />
       {admin ? (
@@ -300,12 +318,25 @@ export function ProductListScreen() {
         onApply={(next) => setValues(next as typeof sheetDefaults)}
         sections={[
           ...(cloud ? [] : [{ key: 'sort', title: 'Sort by', options: sortOptions }]),
-          { key: 'brand', title: 'Brand', searchable: true, options: [{ value: '', label: 'Any' }, ...(brands.data ?? []).map((brand) => ({ value: brand.canonical, label: brand.canonical }))] },
+          {
+            key: 'brand',
+            title: 'Brand',
+            options: [],
+            picker: {
+              valueLabel: (value) => value || 'Any',
+              render: ({ value, onSelect }) =>
+                brands.isPending ? <EntityRowSkeleton count={4} /> : <OptionList label="Brand" options={brandOptions} value={value} onSelect={onSelect} noneLabel="Any brand" />,
+            },
+          },
           {
             key: 'category',
-            searchable: true,
             title: 'Category',
-            options: [{ value: '', label: 'Any' }, ...(categories.data ?? []).filter((category) => category.isActive).map((category) => ({ value: category.id, label: category.path }))],
+            options: [],
+            picker: {
+              valueLabel: (value) => categoryLabel(categoryTree, value),
+              render: ({ value, onSelect }) =>
+                categories.isPending ? <EntityRowSkeleton count={4} /> : <CategoryPicker tree={categoryTree} value={value} onSelect={onSelect} mode="filter" />,
+            },
           },
         ]}
       >

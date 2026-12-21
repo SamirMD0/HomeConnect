@@ -90,6 +90,10 @@ export interface CategoryRead {
   path: string;
   isActive: boolean;
   assignable: boolean;
+  /** Null for a family. Synced category records and the PC both carry it; older copies may not. */
+  parentId?: string | null;
+  /** Products directly in this category (the PC's figure); absent on the phone's copy. */
+  productCount?: number;
 }
 export interface BrandRead {
   canonical: string;

@@ -70,6 +70,7 @@ describe('existing screen APIs backed by phone SQLite', () => {
       { entity: 'product', id: 'p4', rev: '2', branchId: null, op: 'upsert', data: { ...product, id: 'p4', sku: 'FAN-011', brand: '' } },
     ]);
     expect(await source.read('https://relay.example/api/v1/products/brands')).toEqual({ brands: [{ canonical: 'Cedar', productCount: 2 }] });
+    expect(await source.read('https://relay.example/api/v1/categories/product-counts')).toEqual({ counts: { child: 3 } });
   });
   it('filters the cloud copy to products the PC flagged as cost missing', async () => {
     await applyRecords(db, 'records', [{ entity: 'product', id: 'nocost', rev: '2', branchId: null, op: 'upsert', data: { ...product, id: 'nocost', sku: 'FAN-002', costMissing: true } }]);

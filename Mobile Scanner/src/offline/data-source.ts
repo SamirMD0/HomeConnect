@@ -93,6 +93,14 @@ export class CloudDataSource {
     const searchValues = search ? [like, like, like] : [];
     if (path === '/branches/accessible') return query('branch');
     if (path === '/categories') return query('category');
+    if (path === '/categories/product-counts') {
+      // Active products per category on this phone (same scope as `query`), so the filter can hide empty categories.
+      const rows = await this.db.query<{ category: string; n: number }>(
+        `SELECT json_extract(data,'$.categoryId') AS category, COUNT(*) AS n FROM records WHERE entity='product' AND ${scope} AND json_extract(data,'$.isActive')=1 AND json_extract(data,'$.categoryId') IS NOT NULL GROUP BY category`,
+        [...branches]
+      );
+      return { counts: Object.fromEntries(rows.map((row) => [row.category, Number(row.n)])) };
+    }
     if (path === '/products/brands') {
       // Counted in SQL over the same branch/role scope as `query`: parsing every product
       // just to count brands lagged the phone, and every sync repeats it.
