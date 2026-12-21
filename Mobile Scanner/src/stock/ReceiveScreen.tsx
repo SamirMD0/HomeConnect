@@ -47,7 +47,7 @@ type Banner = { tone: 'success' | 'warning' | 'danger'; message: string } | null
 const PAGE = { width: '100%', maxWidth: 640, alignSelf: 'center' } as const;
 
 /**
- * Receive goods into shared stock, as the desktop New receiving page does:
+ * Receive from supplier into shared stock, as the desktop New receiving page does:
  * scan products (each scan adds one), set quantities, then review supplier,
  * reference and date before saving. The form and its idempotency key are
  * saved on the phone, so a retry after a lost response returns the same
@@ -168,7 +168,7 @@ export function ReceiveScreen() {
   if (!store || !record)
     return (
       <>
-        <Stack.Screen options={{ title: 'Receive goods' }} />
+        <Stack.Screen options={{ title: 'Receive from supplier' }} />
         {draft.error ? <InlineError message={draft.error} /> : null}
       </>
     );
@@ -176,7 +176,7 @@ export function ReceiveScreen() {
   if (record.phase === 'saved' && record.result)
     return (
       <>
-        <Stack.Screen options={{ title: 'Receive goods' }} />
+        <Stack.Screen options={{ title: 'Receive from supplier' }} />
         <ScrollView contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
           {queuedId(record.result) ? (
             <OutboxStatus id={queuedId(record.result)!} />
@@ -251,7 +251,7 @@ export function ReceiveScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Receive goods' }} />
+      <Stack.Screen options={{ title: 'Receive from supplier' }} />
       <View className="flex-1 bg-background">
         <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={PAGE}>
           {banner ? <BannerLine banner={banner} /> : null}
@@ -262,10 +262,10 @@ export function ReceiveScreen() {
             </View>
           ) : (
             <>
-              <ScanPanel onCode={onCode} disabled={submitting} hint="Each scan adds one" />
               <View className="flex-row">
                 <BigChip label="Search products" icon={Search} onPress={() => setMode('products')} />
               </View>
+              <ScanPanel compact onCode={onCode} disabled={submitting} hint="Each scan adds one" />
               {last ? (
                 <View testID="receive-current" className="gap-3 rounded-3xl border border-border bg-card p-4">
                   <View className="gap-0.5">
@@ -284,7 +284,7 @@ export function ReceiveScreen() {
                   </View>
                 </View>
               ) : (
-                <Text className="py-6 text-center text-sm text-muted-foreground">Scan the first product</Text>
+                <Text className="py-6 text-center text-sm text-muted-foreground">Search or type a code to add the first product</Text>
               )}
             </>
           )}

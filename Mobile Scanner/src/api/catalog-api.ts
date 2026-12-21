@@ -58,6 +58,7 @@ export const getCategories = (client: AuthedClient) =>
   lookupGet<CategoryRead[]>(client, '/categories');
 
 /** Active products per category on the phone's copy (cloud only; the PC's /categories carries its own counts). */
+/** `{ counts, uncategorized }` */
 export async function getCategoryCounts(client: AuthedClient) {
-  return (await lookupGet<{ counts: Record<string, number> }>(client, '/categories/product-counts')).counts;
+  return (await lookupGet<{ counts: Record<string, number>; uncategorized: number }>(client, '/categories/product-counts'));
 }

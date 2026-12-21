@@ -7,10 +7,10 @@ import { Pressable } from '../ui/Pressable';
 import { cn } from '../lib/utils';
 import { useColors } from '../theme/ThemeProvider';
 import { useDebouncedSearch } from './FilterControls';
-import { searchCategories, type CategoryNode, type CategoryTree } from './category-tree';
+import { LEVEL_HEADINGS, LEVEL_NAMES, UNCATEGORIZED, searchCategories, type CategoryNode, type CategoryTree } from './category-tree';
 
 type Row =
-  | { kind: 'all'; key: string; label: string; node: CategoryNode | null }
+  | { kind: 'all'; key: string; label: string; value: string; count?: number }
   | { kind: 'node'; key: string; node: CategoryNode; withPath: boolean };
 
 /**
@@ -45,13 +45,15 @@ export function CategoryPicker({
     }
     const list = here ? here.children : tree.roots;
     return [
-      ...(here ? [] : [{ kind: 'all', key: 'none', label: noneLabel, node: null } as Row]),
-      ...(here && mode === 'filter' ? [{ kind: 'all', key: `all-${here.id}`, label: `All of ${here.name}`, node: here } as Row] : []),
+      ...(here ? [] : [{ kind: 'all', key: 'none', label: noneLabel, value: '' } as Row]),
+      ...(!here && mode === 'filter' && tree.uncategorized !== undefined ? [{ kind: 'all', key: UNCATEGORIZED, label: 'No category', value: UNCATEGORIZED, count: tree.uncategorized } as Row] : []),
+      ...(here && mode === 'filter' ? [{ kind: 'all', key: `all-${here.id}`, label: `All of ${here.name}`, value: here.id, count: here.count } as Row] : []),
       ...list.map((node) => ({ kind: 'node', key: node.id, node, withPath: false }) as Row),
     ];
   }, [term, tree, here, mode, noneLabel]);
 
-  const choose = (node: CategoryNode | null) => onSelect(node?.id ?? '');
+  const choose = (node: CategoryNode) => onSelect(node.id);
+  const listLevel = Math.min(3, (here?.level ?? 0) + 1);
   const activate = (node: CategoryNode) => {
     if (!term && node.children.length) return setTrail((current) => [...current, node.id]);
     // A family that only opens in assign mode is never chosen; searching can reach it, so open it.
@@ -78,6 +80,11 @@ export function CategoryPicker({
           </Text>
         </Pressable>
       ) : null}
+      {!term ? (
+        <Text className="px-2 font-sans-semibold text-xs uppercase text-muted-foreground">
+          {LEVEL_HEADINGS[listLevel - 1]}
+        </Text>
+      ) : null}
       <FlatList
         data={rows}
         keyExtractor={(row) => row.key}
@@ -86,13 +93,13 @@ export function CategoryPicker({
         windowSize={7}
         renderItem={({ item }) => {
           if (item.kind === 'all') {
-            const selected = (item.node?.id ?? '') === value;
+            const selected = item.value === value;
             return (
-              <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={() => choose(item.node)} className="min-h-12 flex-row items-center gap-3 rounded-xl px-2 py-2 active:bg-muted">
+              <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={() => onSelect(item.value)} className="min-h-12 flex-row items-center gap-3 rounded-xl px-2 py-2 active:bg-muted">
                 <Text numberOfLines={2} className={cn('min-w-0 flex-1 text-base', selected ? 'font-sans-bold' : 'font-sans-semibold')} style={{ writingDirection: 'auto', textAlign: 'left' }}>
                   {item.label}
                 </Text>
-                {item.node?.count !== undefined && tree.counted ? <Count value={item.node.count} /> : null}
+                {item.count !== undefined && (tree.counted || item.value === UNCATEGORIZED) ? <Count value={item.count} /> : null}
                 {selected ? <Check size={18} color={colors.primary} /> : null}
               </Pressable>
             );
@@ -112,9 +119,9 @@ export function CategoryPicker({
                 <Text numberOfLines={2} className={cn('text-base', selected && 'font-sans-bold')} style={{ writingDirection: 'auto', textAlign: 'left' }}>
                   {node.name}
                 </Text>
-                {item.withPath && node.parentPath ? (
+                {item.withPath ? (
                   <Text numberOfLines={1} className="text-xs text-muted-foreground" style={{ writingDirection: 'auto', textAlign: 'left' }}>
-                    {node.parentPath}
+                    {[LEVEL_NAMES[node.level - 1], node.parentPath].filter(Boolean).join(' · ')}
                   </Text>
                 ) : null}
               </View>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StockMovementRead } from '@shared/lookup-contracts';
 import { productCode } from '../lib/product-code';
-import { branchLetters, branchStockSummary, productBranchQuantities, chipFromParam, movementLabel, movementLine, sessionSummary, shelfPrice, signed, stockChips, stockGauge, stockPill } from './stock-model';
+import { branchLetters, branchStockSummary, productBranchQuantities, productExtraStock, chipFromParam, movementLabel, movementLine, sessionSummary, shelfPrice, signed, stockChips, stockGauge, stockPill } from './stock-model';
 import { buildAttention, stockHref, stockReportHref } from '../screens/home-model';
 
 describe('stock chips', () => {
@@ -23,6 +23,7 @@ describe('stock pill', () => {
     expect(stockPill({ stockStatus: 'LOW_STOCK', stockQuantity: 2, trackStock: true })).toEqual({ label: '2 low', tone: 'warning' });
     expect(stockPill({ stockStatus: 'OUT_OF_STOCK', stockQuantity: 0, trackStock: true })).toEqual({ label: 'Out', tone: 'danger' });
     expect(stockPill({ stockStatus: 'IN_STOCK', stockQuantity: 5, trackStock: false })).toEqual({ label: 'Not tracked', tone: 'neutral' });
+    expect(stockPill({ stockStatus: 'NOT_COUNTED', stockQuantity: 0, trackStock: true })).toEqual({ label: 'Not counted', tone: 'neutral' });
   });
 });
 
@@ -113,6 +114,14 @@ describe('branch quantities', () => {
     expect(productBranchQuantities({ branchQuantities: rows })).toBe(rows);
     expect(productBranchQuantities({ stock: { branches: rows } })).toBe(rows);
     expect(productBranchQuantities({})).toBeUndefined();
+  });
+  it('adds unassigned and in-transit lines for administrators only, and totals match', () => {
+    const product = { unassignedQuantity: 4, inTransitQuantity: 2, stock: null };
+    expect(productExtraStock(product, false)).toEqual({});
+    const admin = branchStockSummary(rows, null, {}, productExtraStock(product, true))!;
+    expect([admin.unassigned, admin.inTransit, admin.total]).toEqual([4, 2, 10]);
+    expect(productExtraStock({ stock: { unassigned: 1, inTransit: 0 } }, true)).toEqual({ unassigned: 1, inTransit: 0 });
+    expect(branchStockSummary(rows, null, {}, productExtraStock(product, false))!.total).toBe(6);
   });
   it('has nothing to show without branch quantities', () => {
     expect(branchStockSummary(undefined)).toBeNull();

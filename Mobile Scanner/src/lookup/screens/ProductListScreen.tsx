@@ -84,7 +84,7 @@ export function ProductListScreen() {
   // The phone counts its own active products per category; on Wi-Fi the PC's /categories carries counts.
   const categoryCounts = useQuery({ queryKey: key('category-counts'), queryFn: () => getCategoryCounts(client), enabled: filtersSeen && cloud, staleTime: 5 * 60_000 });
   const categoryTree = useMemo(
-    () => buildCategoryTree(categories.data ?? [], { counts: categoryCounts.data, hideEmpty: true }),
+    () => buildCategoryTree(categories.data ?? [], { counts: categoryCounts.data?.counts, uncategorized: categoryCounts.data?.uncategorized, hideEmpty: true }),
     [categories.data, categoryCounts.data]
   );
   const brandOptions = useMemo(
@@ -128,7 +128,7 @@ export function ProductListScreen() {
         ]
       : []),
     { label: 'Price check', icon: Tag, onPress: () => router.push('/(tabs)/stock/price-check') },
-    ...(available('receive') ? [{ label: 'Receive goods', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') }] : []),
+    ...(available('receive') ? [{ label: 'Receive from supplier', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') }] : []),
     // Counting corrects totals, which the PC allows administrators only (and needs the shop Wi-Fi).
     ...(available('count') ? [{ label: 'Stock count', icon: ClipboardList, onPress: () => router.push('/(tabs)/stock/count') }] : []),
     ...(session.can('reports.read')

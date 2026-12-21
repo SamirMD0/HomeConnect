@@ -25,6 +25,7 @@ export function ScanPanel({
   hint,
   autoOpen = false,
   height,
+  compact = false,
 }: {
   /** Return true when the code was found and used (flashes the frame). */
   onCode: (code: string) => Promise<boolean | void>;
@@ -33,6 +34,8 @@ export function ScanPanel({
   /** Open the camera straight away (price check). */
   autoOpen?: boolean;
   height?: number;
+  /** Typed code first and a small camera button; the camera frame opens only on tap (count, receive). */
+  compact?: boolean;
 }) {
   const colors = useColors();
   const { height: screen } = useWindowDimensions();
@@ -91,6 +94,7 @@ export function ScanPanel({
 
   return (
     <View className="gap-3">
+      {compact && !cameraOn ? null : (
       <View
         collapsable={false}
         className="overflow-hidden rounded-3xl bg-slate-900"
@@ -139,6 +143,7 @@ export function ScanPanel({
           </View>
         ) : null}
       </View>
+      )}
       <View className="flex-row items-center gap-2">
         <View className="h-14 min-w-0 flex-1 flex-row items-center rounded-2xl bg-muted px-4">
           <TextInput
@@ -167,6 +172,17 @@ export function ScanPanel({
         >
           <CornerDownLeft size={22} color={colors['primary-foreground']} />
         </Pressable>
+        {compact && !cameraOn ? (
+          <Pressable
+            testID="open-camera"
+            accessibilityRole="button"
+            accessibilityLabel="Open camera"
+            onPress={() => void openCamera()}
+            className="h-14 w-14 items-center justify-center rounded-2xl border border-border bg-card active:bg-muted"
+          >
+            <Camera size={22} color={colors.foreground} />
+          </Pressable>
+        ) : null}
       </View>
       {message ? <Text className="text-sm text-red-700">{message}</Text> : hint ? <Text className="text-[13px] text-muted-foreground">{hint}</Text> : null}
     </View>

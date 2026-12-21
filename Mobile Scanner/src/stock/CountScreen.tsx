@@ -125,7 +125,7 @@ export function CountScreen() {
       <BranchStockNote />
         <EmptyState
           title="Administrators only"
-          message="A stock count corrects this branch’s stock, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
+          message="A stock count corrects this branch’s stock, which only an administrator can do on the PC. Use Receive from supplier or Adjust stock to add stock."
         />
       </>
     );
@@ -265,10 +265,10 @@ export function CountScreen() {
             </View>
           ) : (
             <>
-              <ScanPanel onCode={onCode} disabled={submitting} hint="Each scan adds one" />
               <View className="flex-row">
                 <BigChip label="Search products" icon={Search} onPress={() => setSearching(true)} />
               </View>
+              <ScanPanel compact onCode={onCode} disabled={submitting} hint="Each scan adds one" />
               {current ? (
                 <CountCard
                   line={current}
@@ -278,7 +278,7 @@ export function CountScreen() {
                   }
                 />
               ) : (
-                <Text className="py-6 text-center text-sm text-muted-foreground">Scan the first product</Text>
+                <Text className="py-6 text-center text-sm text-muted-foreground">Search or type a code to add the first product</Text>
               )}
             </>
           )}

@@ -34,7 +34,7 @@ export function stockPill(product: Pick<ProductRead, 'stockStatus' | 'stockQuant
   if (!product.trackStock || product.stockStatus === 'NOT_TRACKED') return { label: 'Not tracked', tone: 'neutral' };
   if (product.stockStatus === 'OUT_OF_STOCK') return { label: 'Out', tone: 'danger' };
   if (product.stockStatus === 'LOW_STOCK') return { label: `${product.stockQuantity} low`, tone: 'warning' };
-  if (product.stockStatus === 'NOT_IN_INVENTORY') return { label: 'Not counted', tone: 'neutral' };
+  if (product.stockStatus === 'NOT_IN_INVENTORY' || product.stockStatus === 'NOT_COUNTED') return { label: 'Not counted', tone: 'neutral' };
   return { label: `${product.stockQuantity} in stock`, tone: 'success' };
 }
 
@@ -146,6 +146,15 @@ export const signed = (value: number) => (value > 0 ? `+${value}` : String(value
 export type BranchQuantityInput = { branchId: string; name?: string; quantity: number };
 
 /** Per-branch rows: the cloud copy sends `branchQuantities`, the PC on shop Wi-Fi sends `stock.branches`. */
+/** Unassigned and in-transit units, for administrators only: staff never get these lines. */
+export function productExtraStock(
+  product: { unassignedQuantity?: number; inTransitQuantity?: number; stock?: { unassigned?: number; inTransit?: number } | null },
+  admin: boolean
+) {
+  if (!admin) return {};
+  return { unassigned: product.stock?.unassigned ?? product.unassignedQuantity, inTransit: product.stock?.inTransit ?? product.inTransitQuantity };
+}
+
 export function productBranchQuantities(product: { branchQuantities?: BranchQuantityInput[]; stock?: { branches?: BranchQuantityInput[] } | null }) {
   return product.branchQuantities ?? product.stock?.branches;
 }
@@ -155,6 +164,10 @@ export interface BranchStockSummary {
   chips: { branchId: string; text: string; letters: string; quantity: number; selected: boolean }[];
   /** Every visible branch with its full name, zeros included, selected first. */
   rows: { branchId: string; name: string; quantity: number; selected: boolean }[];
+  /** Admin only: stock held outside any branch, and units on their way between branches. */
+  unassigned: number;
+  inTransit: number;
+  /** Branches plus unassigned: the product's real total (in-transit units are on the way, not on a shelf). */
   total: number;
   /** "2 in Barja, 1 in Jadra": full names, for screen readers. */
   spoken: string;
@@ -186,7 +199,8 @@ export function branchLetters(names: string[]): string[] {
 export function branchStockSummary(
   rows: readonly BranchQuantityInput[] | undefined,
   selectedBranchId?: string | null,
-  names: Readonly<Record<string, string>> = {}
+  names: Readonly<Record<string, string>> = {},
+  extras: { unassigned?: number; inTransit?: number } = {}
 ): BranchStockSummary | null {
   if (!rows?.length) return null;
   const all = rows.map((row) => ({ branchId: row.branchId, name: row.name?.trim() || names[row.branchId] || 'Branch', quantity: row.quantity }));
@@ -198,7 +212,9 @@ export function branchStockSummary(
   return {
     chips: withStock.map((row) => ({ branchId: row.branchId, text: `${row.quantity}${row.letters}`, letters: row.letters, quantity: row.quantity, selected: row.selected })),
     rows: ordered.map(({ branchId, name, quantity, selected }) => ({ branchId, name, quantity, selected })),
-    total: all.reduce((sum, row) => sum + row.quantity, 0),
+    unassigned: Math.max(0, extras.unassigned ?? 0),
+    inTransit: Math.max(0, extras.inTransit ?? 0),
+    total: all.reduce((sum, row) => sum + row.quantity, 0) + Math.max(0, extras.unassigned ?? 0),
     spoken: withStock.map((row) => `${row.quantity} in ${row.name}`).join(', '),
   };
 }

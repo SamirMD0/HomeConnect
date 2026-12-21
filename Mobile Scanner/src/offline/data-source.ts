@@ -99,7 +99,11 @@ export class CloudDataSource {
         `SELECT json_extract(data,'$.categoryId') AS category, COUNT(*) AS n FROM records WHERE entity='product' AND ${scope} AND json_extract(data,'$.isActive')=1 AND json_extract(data,'$.categoryId') IS NOT NULL GROUP BY category`,
         [...branches]
       );
-      return { counts: Object.fromEntries(rows.map((row) => [row.category, Number(row.n)])) };
+      const [none] = await this.db.query<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM records WHERE entity='product' AND ${scope} AND json_extract(data,'$.isActive')=1 AND COALESCE(json_extract(data,'$.categoryId'),'')=''`,
+        [...branches]
+      );
+      return { counts: Object.fromEntries(rows.map((row) => [row.category, Number(row.n)])), uncategorized: Number(none?.n ?? 0) };
     }
     if (path === '/products/brands') {
       // Counted in SQL over the same branch/role scope as `query`: parsing every product
@@ -267,7 +271,9 @@ export class CloudDataSource {
         conditions.push("json_extract(data,'$.brand')=?");
         values.push(q.get('brand')!);
       }
-      if (q.has('categoryId')) {
+      if (q.get('categoryId') === 'uncategorized') {
+        conditions.push("COALESCE(json_extract(data,'$.categoryId'),'')=''");
+      } else if (q.has('categoryId')) {
         conditions.push(
           "json_extract(data,'$.categoryId') IN (WITH RECURSIVE descendants(id) AS (SELECT ? UNION SELECT r.id FROM records r JOIN descendants d ON json_extract(r.data,'$.parentId')=d.id WHERE r.entity='category') SELECT id FROM descendants)"
         );

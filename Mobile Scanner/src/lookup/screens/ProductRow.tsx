@@ -9,7 +9,7 @@ import { Pressable } from '../../ui/Pressable';
 import { cn } from '../../lib/utils';
 import { productCode } from '../../lib/product-code';
 import { useColors } from '../../theme/ThemeProvider';
-import { branchStockSummary, productBranchQuantities, shelfPrice, stockPill, type BranchStockSummary } from '../../stock/stock-model';
+import { branchStockSummary, productBranchQuantities, productExtraStock, shelfPrice, stockPill, type BranchStockSummary } from '../../stock/stock-model';
 
 const RTL_TEXT = { writingDirection: 'auto', textAlign: 'left' } as const;
 
@@ -30,6 +30,19 @@ function BranchChips({ summary }: { summary: BranchStockSummary }) {
   );
 }
 
+function ExtraLine({ label, value }: { label: string; value: number }) {
+  return (
+    <View className="flex-row items-center justify-between gap-3">
+      <Text numberOfLines={1} className="min-w-0 flex-1 text-[13px] text-muted-foreground">
+        {label}
+      </Text>
+      <Text className="font-sans-semibold text-[13px]" style={{ fontVariant: ['tabular-nums'] }}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 function BranchDropdown({ summary }: { summary: BranchStockSummary }) {
   return (
     <View testID="branch-dropdown" className="mx-3 mb-3 ml-[72px] gap-1.5 rounded-xl bg-muted px-3 py-2.5">
@@ -43,6 +56,8 @@ function BranchDropdown({ summary }: { summary: BranchStockSummary }) {
           </Text>
         </View>
       ))}
+      {summary.unassigned > 0 ? <ExtraLine label="Not in a branch" value={summary.unassigned} /> : null}
+      {summary.inTransit > 0 ? <ExtraLine label="In transit" value={summary.inTransit} /> : null}
       <View className="flex-row items-center justify-between gap-3 border-t border-border pt-1.5">
         <Text className="font-sans-semibold text-[13px]">Total</Text>
         <Text className="font-sans-bold text-[13px]" style={{ fontVariant: ['tabular-nums'] }}>
@@ -71,10 +86,11 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
   const pill = stockPill(item);
   const price = shelfPrice(item);
   const code = productCode(item);
-  const summary = item.trackStock ? branchStockSummary(productBranchQuantities(item), selectedBranchId, branchNames) : null;
-  const chips = summary && summary.chips.length ? summary : null;
+  const summary = item.trackStock ? branchStockSummary(productBranchQuantities(item), selectedBranchId, branchNames, productExtraStock(item, admin)) : null;
+  // Every tracked product with branch rows gets the dropdown, zeros included; the chips list only branches with stock.
+  const hasChips = Boolean(summary?.chips.length);
   // "N in stock" gives way to the branch quantities; Low, Out, Not tracked and Not counted stay.
-  const showPill = !chips || pill.tone !== 'success';
+  const showPill = !hasChips || pill.tone !== 'success';
   const noCost = admin && item.costMissing;
   return (
     <View
@@ -83,7 +99,7 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
       <Pressable
         testID={`product-${item.id}`}
         accessibilityRole="button"
-        accessibilityLabel={[code, item.name, item.brand, price, chips ? chips.spoken : pill.label].filter(Boolean).join(', ')}
+        accessibilityLabel={[code, item.name, item.brand, price, hasChips && summary ? summary.spoken : pill.label].filter(Boolean).join(', ')}
         onPress={() => onOpen(item.id)}
         className="min-h-[72px] flex-row items-start gap-3 px-3 pb-1.5 pt-2.5 active:bg-muted"
       >
@@ -102,7 +118,7 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
           <Text numberOfLines={2} className="text-[13px] text-muted-foreground" style={RTL_TEXT}>
             {item.name}
           </Text>
-          {!chips && showPill ? <StatusPill className="mt-1" label={pill.label} tone={pill.tone} /> : null}
+          {!summary ? <StatusPill className="mt-1" label={pill.label} tone={pill.tone} /> : null}
         </View>
         <View className="shrink-0 items-end gap-1">
           <Text className="font-sans-bold text-[15px]" style={{ fontVariant: ['tabular-nums'] }}>
@@ -111,23 +127,23 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
           {noCost ? <Text className="text-[11px] text-red-700">No cost</Text> : null}
         </View>
       </Pressable>
-      {chips ? (
+      {summary ? (
         <Pressable
           testID={`product-branches-${item.id}`}
           accessibilityRole="button"
-          accessibilityLabel={`Stock by branch: ${chips.spoken}. ${expanded ? 'Hide' : 'Show'} all branches`}
+          accessibilityLabel={`Stock by branch${hasChips ? `: ${summary.spoken}` : ': none in stock'}. ${expanded ? 'Hide' : 'Show'} all branches`}
           accessibilityState={{ expanded }}
           onPress={() => onToggle(item.id)}
           className="ml-[72px] min-h-11 flex-row items-center gap-2 pr-3 active:opacity-70"
         >
-          <BranchChips summary={chips} />
+          {hasChips ? <BranchChips summary={summary} /> : null}
           {showPill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
           <View className="ml-auto h-7 w-7 items-center justify-center rounded-full bg-muted" style={{ transform: [{ rotate: expanded ? '180deg' : '0deg' }] }}>
             <ChevronDown size={16} color={colors['muted-foreground']} />
           </View>
         </Pressable>
       ) : null}
-      {chips && expanded && summary ? <BranchDropdown summary={summary} /> : null}
+      {summary && expanded ? <BranchDropdown summary={summary} /> : null}
     </View>
   );
 });
@@ -149,7 +165,7 @@ export const ProductCard = memo(function ProductCard({ item, admin, selectedBran
   const pill = stockPill(item);
   const price = shelfPrice(item);
   const code = productCode(item);
-  const summary = item.trackStock ? branchStockSummary(productBranchQuantities(item), selectedBranchId, branchNames) : null;
+  const summary = item.trackStock ? branchStockSummary(productBranchQuantities(item), selectedBranchId, branchNames, productExtraStock(item, admin)) : null;
   const chips = summary && summary.chips.length ? summary : null;
   return (
     <Pressable

@@ -17,6 +17,8 @@ export interface CategoryInput {
 export interface CategoryNode {
   id: string;
   name: string;
+  /** 1 = Family, 2 = Sub-family, 3 = Category. */
+  level: number;
   /** "Family → Sub-family" above this node; empty for a family. */
   parentPath: string;
   assignable: boolean;
@@ -30,18 +32,26 @@ export interface CategoryTree {
   byId: Map<string, CategoryNode>;
   /** True when counts are known, so rows can show them and empty ones were hidden. */
   counted: boolean;
+  /** Active products with no category, when the source can count them (the phone's copy). */
+  uncategorized?: number;
 }
 
 export const PATH_SEPARATOR = ' → ';
 
+export const UNCATEGORIZED = 'uncategorized';
+export const LEVEL_NAMES = ['Family', 'Sub-family', 'Category'] as const;
+export const LEVEL_HEADINGS = ['Families', 'Sub-families', 'Categories'] as const;
+
 /**
  * @param counts active products per category id (the phone's copy). Without it the
  * rows' own `productCount` is used (the PC); with neither, no counts are shown.
- * @param hideEmpty drop categories with no products below them (needs counts).
+ * @param hideEmpty hide empty sub-families and categories (needs counts). Families
+ * always stay, and a family with no products at all keeps its children so the
+ * drill-down still works.
  */
 export function buildCategoryTree(
   rows: readonly CategoryInput[],
-  options: { counts?: Readonly<Record<string, number>>; hideEmpty?: boolean; assignableOnly?: boolean } = {}
+  options: { counts?: Readonly<Record<string, number>>; uncategorized?: number; hideEmpty?: boolean; assignableOnly?: boolean } = {}
 ): CategoryTree {
   const active = rows.filter((row) => row.isActive !== false);
   const ids = new Set(active.map((row) => row.id));
@@ -74,7 +84,7 @@ export function buildCategoryTree(
   const own = (row: CategoryInput) => (options.counts ? (options.counts[row.id] ?? 0) : (row.productCount ?? 0));
   const nodes = new Map<string, CategoryNode>();
   for (const row of active)
-    nodes.set(row.id, { id: row.id, name: row.name, parentPath: '', assignable: row.assignable !== false, count: hasCounts ? own(row) : undefined, children: [] });
+    nodes.set(row.id, { id: row.id, name: row.name, level: 1, parentPath: '', assignable: row.assignable !== false, count: hasCounts ? own(row) : undefined, children: [] });
   const roots: CategoryNode[] = [];
   const byName = (a: CategoryNode, b: CategoryNode) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
   for (const row of active) {
@@ -84,24 +94,31 @@ export function buildCategoryTree(
   }
 
   // Roll counts up, fill parent paths, and prune.
-  const finish = (node: CategoryNode, parentPath: string): CategoryNode | null => {
+  const finish = (node: CategoryNode, parentPath: string, level: number): CategoryNode | null => {
     node.parentPath = parentPath;
-    const next = node.children.map((child) => finish(child, parentPath ? `${parentPath}${PATH_SEPARATOR}${node.name}` : node.name)).filter((child): child is CategoryNode => child !== null);
+    node.level = Math.min(3, level);
+    const next = node.children.map((child) => finish(child, parentPath ? `${parentPath}${PATH_SEPARATOR}${node.name}` : node.name, level + 1)).filter((child): child is CategoryNode => child !== null);
     node.children = next.sort(byName);
     if (hasCounts) node.count = (node.count ?? 0) + next.reduce((sum, child) => sum + (child.count ?? 0), 0);
-    if (options.hideEmpty && hasCounts && !node.count) return null;
     // Assigning a product needs a leaf: a family with sub-families only opens.
     if (options.assignableOnly && !next.length && !node.assignable) return null;
     return node;
   };
-  const kept = roots.map((root) => finish(root, '')).filter((node): node is CategoryNode => node !== null).sort(byName);
+  const kept = roots.map((root) => finish(root, '', 1)).filter((node): node is CategoryNode => node !== null).sort(byName);
+  if (options.hideEmpty && hasCounts) {
+    const prune = (node: CategoryNode, keepAll: boolean) => {
+      if (!keepAll) node.children = node.children.filter((child) => Boolean(child.count));
+      node.children.forEach((child) => prune(child, keepAll));
+    };
+    kept.forEach((family) => prune(family, !family.count));
+  }
   const byId = new Map<string, CategoryNode>();
   const index = (node: CategoryNode) => {
     byId.set(node.id, node);
     node.children.forEach(index);
   };
   kept.forEach(index);
-  return { roots: kept, byId, counted: hasCounts };
+  return { roots: kept, byId, counted: hasCounts, uncategorized: options.uncategorized };
 }
 
 /** Categories whose name contains `term`, at any level, with their parent path for context. */
@@ -118,6 +135,7 @@ export function searchCategories(tree: CategoryTree, term: string, limit = 60): 
 
 /** "Family → Sub → Category" for the chosen id, or the fallback. */
 export function categoryLabel(tree: CategoryTree, id: string, fallback = 'Any'): string {
+  if (id === UNCATEGORIZED) return 'No category';
   const node = id ? tree.byId.get(id) : undefined;
   if (!node) return fallback;
   return node.parentPath ? `${node.parentPath}${PATH_SEPARATOR}${node.name}` : node.name;

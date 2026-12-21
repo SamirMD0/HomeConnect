@@ -13,12 +13,20 @@ const rows = [
 describe('category tree', () => {
   it('rolls product counts up to parents and hides categories with no active products', () => {
     const tree = buildCategoryTree(rows, { counts: { oled: 3, led: 1, fan: 0 }, hideEmpty: true });
-    expect(tree.roots.map((node) => [node.name, node.count])).toEqual([['TV', 4]]);
+    // Families always stay, with counts (even 0); empty categories below a family with products go.
+    expect(tree.roots.map((node) => [node.name, node.count])).toEqual([['Fans', 0], ['TV', 4]]);
     expect(tree.byId.get('led')!.children.map((node) => node.id)).toEqual(['oled']);
     expect(tree.byId.get('led')!.count).toBe(4);
-    expect(tree.byId.has('old') || tree.byId.has('gone') || tree.byId.has('fan')).toBe(false);
+    expect(tree.byId.has('old') || tree.byId.has('gone')).toBe(false);
+    expect(tree.byId.get('oled')!.level).toBe(3);
     expect(categoryLabel(tree, 'oled')).toBe('TV → LED → OLED 4K');
     expect(searchCategories(tree, 'oled').map((node) => node.parentPath)).toEqual(['TV → LED']);
+  });
+  it('keeps every active family and its children when no product has a category yet', () => {
+    const tree = buildCategoryTree(rows, { counts: {}, hideEmpty: true, uncategorized: 5 });
+    expect(tree.roots.map((node) => [node.name, node.count])).toEqual([['Fans', 0], ['TV', 0]]);
+    expect(tree.byId.has('oled')).toBe(true);
+    expect(tree.uncategorized).toBe(5);
   });
   it('shows everything without counts, and falls back to path when parentId is absent', () => {
     const tree = buildCategoryTree(rows.map(({ parentId: _parentId, ...row }, index) => ({ ...row, path: ['TV', 'TV → LED', 'TV → LED → OLED 4K', 'TV → CRT', 'Fans', 'Archived'][index]! })));

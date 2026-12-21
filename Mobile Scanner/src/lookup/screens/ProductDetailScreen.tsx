@@ -30,7 +30,7 @@ import {
 } from '../../kit';
 import { PriceCardBlock } from '../../cards/CardParts';
 import { ProductExceptionBlock } from '../../exceptions/ExceptionParts';
-import { branchStockSummary, productBranchQuantities, movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
+import { branchStockSummary, productBranchQuantities, productExtraStock, movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
 import { useFeature } from '../../navigation/useFeature';
 
 /**
@@ -81,7 +81,7 @@ export function ProductDetailScreen() {
   // In the cloud copy stockQuantity is already the selected branch's figure, so the
   // title names that branch; the list below it shows every visible branch and the total.
   const branchNames = Object.fromEntries(session.branch.branches.map((branch) => [branch.id, branch.name]));
-  const branchSummary = branchStockSummary(branches, selectedBranchId, branchNames);
+  const branchSummary = branchStockSummary(branches, selectedBranchId, branchNames, data ? productExtraStock(data, session.user?.role === 'ADMIN') : {});
   const selectedRow = branchSummary?.rows.find((row) => row.selected);
   const stockTitle = branches.length <= 1 ? 'Stock' : selectedRow ? `Stock · ${selectedRow.name}` : 'Stock · all branches';
   const sellableHere = branches.find((branch) => branch.branchId === selectedBranchId)?.quantity ?? (branches.length === 1 ? branches[0]!.quantity : null);
@@ -178,7 +178,19 @@ export function ProductDetailScreen() {
                           <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branch.quantity}</Text>
                         </View>
                       ))}
-                      {branchSummary && branches.length > 1 ? (
+                      {branchSummary && branchSummary.unassigned > 0 ? (
+                        <View className="flex-row items-center justify-between gap-3">
+                          <Text className="min-w-0 flex-1 text-sm text-muted-foreground">Not in a branch</Text>
+                          <Text className="font-sans-semibold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branchSummary.unassigned}</Text>
+                        </View>
+                      ) : null}
+                      {branchSummary && branchSummary.inTransit > 0 ? (
+                        <View className="flex-row items-center justify-between gap-3">
+                          <Text className="min-w-0 flex-1 text-sm text-muted-foreground">In transit</Text>
+                          <Text className="font-sans-semibold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branchSummary.inTransit}</Text>
+                        </View>
+                      ) : null}
+                      {branchSummary && (branches.length > 1 || branchSummary.unassigned > 0) ? (
                         <View className="flex-row items-center justify-between gap-3 border-t border-border pt-1.5">
                           <Text className="min-w-0 flex-1 font-sans-semibold text-sm">Total</Text>
                           <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branchSummary.total}</Text>
