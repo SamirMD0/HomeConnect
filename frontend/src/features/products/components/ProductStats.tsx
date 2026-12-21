@@ -4,7 +4,7 @@ import { cn } from '../../../lib/cn';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { useInventorySummary } from '../../inventory/hooks/useInventory';
 import { ProductFilters as ProductFilterValues, ProductStockFilter } from '../types/product.types';
-import { productLabels } from '../utils/product-labels';
+import { productLabelsEn as productLabels } from '../../../shared/labels/english-labels';
 
 interface ProductStatsProps {
   /** Rows matching the filters currently applied, across all pages. */

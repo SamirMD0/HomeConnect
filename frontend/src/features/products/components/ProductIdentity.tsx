@@ -23,7 +23,7 @@ export const ProductIdentity: React.FC<{ product: Product; onView: () => void }>
     <button
       type="button"
       onClick={onView}
-      className="user-text block max-w-full truncate text-left font-semibold text-slate-900 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"
+      className="user-text block max-w-full break-words text-left font-semibold leading-snug text-slate-900 line-clamp-2 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"
       dir="auto"
     >
       {product.name}

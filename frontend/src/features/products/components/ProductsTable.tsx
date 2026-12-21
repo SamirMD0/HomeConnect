@@ -27,13 +27,22 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
 }) => (
   <>
     <div className="hidden overflow-x-auto rounded-lg border border-slate-200 bg-white lg:block">
-      <table className="w-full min-w-[860px] text-left text-sm text-slate-700">
+      <table className={`w-full table-fixed text-left text-sm text-slate-700 ${canAdmin ? 'min-w-[970px]' : 'min-w-[890px]'}`}>
+        <colgroup>
+          <col className="w-10" />
+          <col />
+          {canAdmin && <col className="w-20" />}
+          <col className="w-[110px]" />
+          <col className="w-[100px]" />
+          <col className="w-[170px]" />
+          <col className="w-[170px]" />
+        </colgroup>
         <thead className="border-b border-slate-200 bg-slate-100 text-slate-700 font-semibold">
           <tr>
-            <th scope="col" className="w-11 px-3 py-2.5">
+            <th scope="col" className="px-3 py-2.5">
               <SelectAllCheckbox products={products} selectedIds={selectedIds} onSelectAll={onSelectAll} />
             </th>
-            <th scope="col" className="w-full min-w-[19rem] px-3 py-2.5"><ColumnHeading english="Product" /></th>
+            <th scope="col" className="px-3 py-2.5"><ColumnHeading english="Product" /></th>
             {canAdmin && <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Cost" align="right" /></th>}
             <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Cash Price" align="right" /></th>
             <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Installment" align="right" /></th>
@@ -60,7 +69,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   />
                 </td>
 
-                <td className="w-full min-w-[19rem] px-3 py-3 align-top">
+                <td className="px-3 py-3 align-top">
                   <div className="flex min-w-0 items-start gap-3">
                     <button type="button" onClick={() => onView(product)} aria-label={`Open ${product.name} details`} title={`Open ${product.name} details`} className="h-10 w-10 shrink-0 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500"><ProductImageView productId={product.id} image={product.image} alt={product.name} className="h-10 w-10 rounded-md border border-slate-200" /></button>
                     <div className="min-w-0 flex-1">
@@ -80,11 +89,11 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   <CashPriceCell product={product} />
                 </td>
 
-                <td className="whitespace-nowrap px-3 py-3 text-right align-top">
+                <td className="px-3 py-3 text-right align-top">
                   <InstallmentCell product={product} />
                 </td>
 
-                <td className="whitespace-nowrap px-3 py-3 align-top">
+                <td className="px-3 py-3 align-top">
                   <div className="flex flex-col items-start gap-1">
                     <ProductBalances product={product} lead={<ProductStockBadge status={product.stockStatus} />} />
                   </div>
@@ -192,9 +201,12 @@ const CashPriceCell: React.FC<{ product: Product }> = ({ product }) => {
   }
 
   if (product.price) {
+    // Quick orders charge netPrice (price less discount), so that is the main figure.
+    const discounted = product.netPrice != null && product.netPrice !== product.price;
     return (
       <>
-        <Money value={product.price} className="font-semibold text-slate-700" />
+        <Money value={product.netPrice ?? product.price} className="font-semibold text-slate-700" />
+        {discounted && <span dir="ltr" className="mt-0.5 block text-[11px] tabular-nums text-slate-400 line-through" title="List price before discount">{formatMoney(product.price)}</span>}
         <PricingFormulaCaption product={product} />
       </>
     );
