@@ -34,9 +34,9 @@ export function ProductBalances({ product, lead }: { product: Product; lead?: Re
   if (!product.trackStock) return <div className="flex items-center gap-2">{lead}<span>-</span></div>;
   const total = stockStatus === 'NOT_COUNTED' ? '–' : (stock ? stock.total : product.stockQuantity);
   const head = (
-    <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+    <div className="mb-1 flex flex-nowrap items-center gap-x-2">
+      <span className="shrink-0 text-xs tabular-nums text-slate-600">Total <b className="text-slate-900">{total}</b></span>
       {lead}
-      <span className="text-xs tabular-nums text-slate-600">Total <b className="text-slate-900">{total}</b></span>
     </div>
   );
   if (!stock) return head;
@@ -48,15 +48,15 @@ export function ProductBalances({ product, lead }: { product: Product; lead?: Re
   const hidden = ordered.length - shown.length;
   const cell = 'flex min-w-0 items-baseline justify-between gap-1.5';
   return (
-    <div className="min-w-[9rem] max-w-[13rem] text-xs">
+    <div className="min-w-[9rem] max-w-[15rem] text-xs">
       {head}
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 tabular-nums">
+      <dl className={`grid gap-x-3 gap-y-0.5 tabular-nums ${ordered.some((row) => row.name.length > 9) ? 'grid-cols-1' : 'grid-cols-2'}`}>
         {shown.map((row) => {
           const counted = Boolean(row.openedAt);
           const current = row.branchId === branchId;
           return (
             <div key={row.branchId} className={cell}>
-              <dt dir="auto" title={row.name} className={`truncate ${current ? 'font-semibold text-brand-700' : 'text-slate-600'}`}>{row.name}</dt>
+              <dt dir="auto" title={row.name} className={`break-words ${current ? 'font-semibold text-brand-700' : 'text-slate-600'}`}>{row.name}</dt>
               <dd
                 title={counted ? undefined : 'Not counted yet'}
                 className={!counted ? 'text-slate-400' : current ? 'font-bold text-brand-700' : row.quantity === 0 ? 'text-slate-400' : 'font-semibold text-slate-800'}
@@ -67,10 +67,10 @@ export function ProductBalances({ product, lead }: { product: Product; lead?: Re
           );
         })}
         {admin && !!stock.unassigned && stock.unassigned > 0 && (
-          <div className={cell}><dt className="truncate text-amber-800">No branch</dt><dd className="font-semibold text-amber-800" title="Not in a branch">{stock.unassigned}</dd></div>
+          <div className={cell}><dt className="break-words text-amber-800">No branch</dt><dd className="font-semibold text-amber-800" title="Not in a branch">{stock.unassigned}</dd></div>
         )}
         {admin && !!stock.inTransit && stock.inTransit > 0 && (
-          <div className={cell}><dt className="truncate text-blue-700">In transit</dt><dd className="font-semibold text-blue-700">{stock.inTransit}</dd></div>
+          <div className={cell}><dt className="break-words text-blue-700">In transit</dt><dd className="font-semibold text-blue-700">{stock.inTransit}</dd></div>
         )}
       </dl>
       {ordered.length > VISIBLE_BRANCH_ROWS && (

@@ -59,7 +59,7 @@ const CatalogProductPicker: React.FC<CatalogProductPickerProps> = (props) => {
   return <div className="space-y-3">
     <ProductSearchInput value={search.query} onChange={search.setQuery} isLoading={search.products.isFetching} resultCount={products.length} english={props.english} />
     {selected && <Card dense className="flex items-center justify-between gap-3 border-brand-200 bg-brand-50">
-      <ProductSummary product={selected} />
+      <ProductSummary product={selected} english={props.english} />
       <Button type="button" variant="ghost" size="sm" icon={<X />} onClick={() => choose(null)}>{t('Clear / مسح')}</Button>
     </Card>}
     {needsHydration && hydration.isLoading && <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">{t('Loading selected product… / جارٍ تحميل المنتج المحدد…')}</p>}
@@ -128,10 +128,10 @@ const LegacyProductPicker: React.FC<LegacyProps> = ({ value, onChange }) => {
   </fieldset>;
 };
 
-const ProductSummary: React.FC<{ product: Product }> = ({ product }) => <div>
+const ProductSummary: React.FC<{ product: Product; english?: boolean }> = ({ product, english }) => <div>
   <p className="user-text font-semibold" dir="auto">{product.name}</p>
   <p className="text-xs text-slate-600">{displayModel(product)}{product.barcode ? ` · ${product.barcode}` : ''}</p>
-  {product.trackStock && <p className="text-xs text-slate-600">In stock: {product.stockQuantity} / المتوفر: {product.stockQuantity}</p>}
+  {product.trackStock && <p className="text-xs text-slate-600">{english ? `In stock: ${product.stockQuantity}` : `In stock: ${product.stockQuantity} / المتوفر: ${product.stockQuantity}`}</p>}
 </div>;
 
 const OpeningCountProductResult: React.FC<{

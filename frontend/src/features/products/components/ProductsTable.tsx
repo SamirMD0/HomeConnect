@@ -27,14 +27,14 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
 }) => (
   <>
     <div className="hidden overflow-x-auto rounded-lg border border-slate-200 bg-white lg:block">
-      <table className={`w-full table-fixed text-left text-sm text-slate-700 ${canAdmin ? 'min-w-[970px]' : 'min-w-[890px]'}`}>
+      <table className={`w-full table-fixed text-left text-sm text-slate-700 ${canAdmin ? 'min-w-[1010px]' : 'min-w-[930px]'}`}>
         <colgroup>
           <col className="w-10" />
           <col />
           {canAdmin && <col className="w-20" />}
           <col className="w-[110px]" />
           <col className="w-[100px]" />
-          <col className="w-[170px]" />
+          <col className="w-[210px]" />
           <col className="w-[170px]" />
         </colgroup>
         <thead className="border-b border-slate-200 bg-slate-100 text-slate-700 font-semibold">
