@@ -24,7 +24,11 @@ export interface SaleLine {
   placed?: boolean;
 }
 export interface ChequeDraft { number: string; bankName: string; partyName: string; issueDate: string; dueDate: string }
-export interface SalePayment { key: string; method: PaymentMethod; currency: SaleCurrency; amount: string; boxId: string; cheque?: ChequeDraft }
+export interface SalePayment {
+  key: string; method: PaymentMethod; currency: SaleCurrency; amount: string; boxId: string; cheque?: ChequeDraft;
+  /** A cash payment that follows the sale total (Quick sale). Absent in old drafts = false. Never sent to the server. */
+  auto?: boolean;
+}
 
 const cents = (value: string | number) => Math.round(Number(String(value).replace(/,/g, '') || 0) * 100);
 const fromCents = (value: number, currency: SaleCurrency) => currency === 'LBP' ? String(Math.round(value / 100)) : (value / 100).toFixed(2);
@@ -100,6 +104,42 @@ export interface SaleDraft {
   payments: SalePayment[];
 }
 
+/** The sale total in cents, with the delivery fee only where the sale has one. */
+const draftTotal = (draft: SaleDraft) => saleTotal(draft.lines, draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT' ? draft.deliveryFee : '0');
+
+/** A new automatic cash payment (the box is filled in by the payment row). */
+export const autoCashPayment = (key: string, draft: SaleDraft): SalePayment => ({
+  key, method: 'CASH', currency: draft.currency, amount: fromCents(draftTotal(draft), draft.currency), boxId: '', auto: true,
+});
+
+/**
+ * Keeps every `auto` cash payment on the full total in the sale currency.
+ * Returns the same object when nothing changes, so effects do not loop.
+ */
+export function followCash(draft: SaleDraft): SaleDraft {
+  if (!draft.payments.some((payment) => payment.auto)) return draft;
+  const amount = fromCents(draftTotal(draft), draft.currency);
+  let changed = false;
+  const payments = draft.payments.map((payment) => {
+    if (!payment.auto) return payment;
+    const sameCurrency = payment.currency === draft.currency;
+    if (sameCurrency && payment.amount === amount) return payment;
+    changed = true;
+    return { ...payment, currency: draft.currency, amount, ...(sameCurrency ? {} : { boxId: '' }) };
+  });
+  return changed ? { ...draft, payments } : draft;
+}
+
+/** Turns on Cash for a Quick sale: one automatic payment when there are none yet. */
+export function startCash(draft: SaleDraft, key: string): SaleDraft {
+  if (draft.mode !== 'QUICK' || draft.payments.length) return draft;
+  return followCash({ ...draft, payments: [autoCashPayment(key, draft)] });
+}
+
+/** Leaving Quick: an automatic payment would silently pay an invoice in full, so it goes. */
+export const dropAutoPayments = (draft: SaleDraft): SaleDraft =>
+  draft.payments.some((payment) => payment.auto) ? { ...draft, payments: draft.payments.filter((payment) => !payment.auto) } : draft;
+
 /** Checks the cashier can see before saving. Empty means ready. */
 export function saleProblems(draft: SaleDraft, lbpRate: number, canInvoice: boolean): string[] {
   const problems: string[] = [];
@@ -108,8 +148,9 @@ export function saleProblems(draft: SaleDraft, lbpRate: number, canInvoice: bool
   if (draft.mode === 'INVOICE' && !draft.customerId) problems.push('Choose the customer for the invoice.');
   const total = saleTotal(draft.lines, draft.salesChannel === 'SHOP_DIRECT' ? '0' : draft.deliveryFee);
   const paid = paidTotal(draft.payments, draft.currency, lbpRate);
-  if (draft.payments.some((payment) => !payment.boxId)) problems.push('Every payment needs a box.');
-  if (draft.payments.some((payment) => cents(payment.amount) <= 0)) problems.push('Remove empty payments.');
+  // With no products yet the automatic cash payment is still empty: only "Add at least one product" shows.
+  if (draft.lines.length && draft.payments.some((payment) => !payment.boxId)) problems.push('Every payment needs a box.');
+  if (draft.lines.length && draft.payments.some((payment) => cents(payment.amount) <= 0)) problems.push('Remove empty payments.');
   if (draft.payments.some((payment) => payment.currency !== draft.currency) && !lbpRate) problems.push('Set today\'s exchange rate first.');
   if (paid > total) problems.push('Payments are more than the total. Give the change back and enter what you keep.');
   if (draft.mode === 'QUICK' && paid !== total) problems.push('A quick sale is paid in full now.');
