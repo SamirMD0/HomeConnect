@@ -140,3 +140,60 @@ export function sessionSummary<T>(lines: T[], quantity: (line: T) => number) {
 
 /** "+3" / "-2" / "0" for a count difference already worked out by stock-logic. */
 export const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
+
+// ------------------------------------------------------- quantity per branch
+
+export type BranchQuantityInput = { branchId: string; name?: string; quantity: number };
+
+export interface BranchStockSummary {
+  /** `1B 2J 3W`: branches with stock only, the selected branch first. */
+  chips: { branchId: string; text: string; letters: string; quantity: number; selected: boolean }[];
+  /** Every visible branch with its full name, zeros included, selected first. */
+  rows: { branchId: string; name: string; quantity: number; selected: boolean }[];
+  total: number;
+  /** "2 in Barja, 1 in Jadra": full names, for screen readers. */
+  spoken: string;
+}
+
+/** First letter of each branch name; names sharing a first letter get the shortest prefixes that tell them apart. */
+export function branchLetters(names: string[]): string[] {
+  const clean = names.map((name) => name.trim());
+  return clean.map((name, index) => {
+    if (!name) return '•';
+    const chars = Array.from(name);
+    const same = clean.map((other, at) => ({ other, at })).filter(({ other, at }) => at !== index && Array.from(other)[0]?.toLowerCase() === chars[0]!.toLowerCase());
+    if (!same.length) return chars[0]!.toUpperCase();
+    for (let length = 2; length <= chars.length; length += 1) {
+      const prefix = chars.slice(0, length).join('').toLowerCase();
+      if (same.every(({ other }) => !Array.from(other).slice(0, length).join('').toLowerCase().startsWith(prefix) || Array.from(other).length < length)) {
+        return chars[0]!.toUpperCase() + chars.slice(1, length).join('').toLowerCase();
+      }
+    }
+    return name;
+  });
+}
+
+/**
+ * Per-branch quantities for the stock list. `rows` is what the phone already
+ * projected to the branches this user may see: nothing is added here, so staff
+ * never get a branch they cannot access. `names` fills in a missing branch name.
+ */
+export function branchStockSummary(
+  rows: readonly BranchQuantityInput[] | undefined,
+  selectedBranchId?: string | null,
+  names: Readonly<Record<string, string>> = {}
+): BranchStockSummary | null {
+  if (!rows?.length) return null;
+  const all = rows.map((row) => ({ branchId: row.branchId, name: row.name?.trim() || names[row.branchId] || 'Branch', quantity: row.quantity }));
+  const letters = branchLetters(all.map((row) => row.name));
+  const ordered = all
+    .map((row, index) => ({ ...row, letters: letters[index]!, selected: row.branchId === selectedBranchId }))
+    .sort((a, b) => Number(b.selected) - Number(a.selected));
+  const withStock = ordered.filter((row) => row.quantity > 0);
+  return {
+    chips: withStock.map((row) => ({ branchId: row.branchId, text: `${row.quantity}${row.letters}`, letters: row.letters, quantity: row.quantity, selected: row.selected })),
+    rows: ordered.map(({ branchId, name, quantity, selected }) => ({ branchId, name, quantity, selected })),
+    total: all.reduce((sum, row) => sum + row.quantity, 0),
+    spoken: withStock.map((row) => `${row.quantity} in ${row.name}`).join(', '),
+  };
+}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StockMovementRead } from '@shared/lookup-contracts';
-import { chipFromParam, movementLabel, movementLine, sessionSummary, shelfPrice, signed, stockChips, stockGauge, stockPill } from './stock-model';
+import { productCode } from '../lib/product-code';
+import { branchLetters, branchStockSummary, chipFromParam, movementLabel, movementLine, sessionSummary, shelfPrice, signed, stockChips, stockGauge, stockPill } from './stock-model';
 import { buildAttention, stockHref, stockReportHref } from '../screens/home-model';
 
 describe('stock chips', () => {
@@ -78,5 +79,38 @@ describe('scan session bar', () => {
     expect(signed(5)).toBe('+5');
     expect(signed(-2)).toBe('-2');
     expect(signed(0)).toBe('0');
+  });
+});
+
+describe('product code', () => {
+  it('is the trimmed model, falling back to the SKU when the model is empty or a placeholder', () => {
+    expect(productCode({ model: ' 65C6K ', sku: 'HC-000996' })).toBe('65C6K');
+    for (const model of ['', '  ', '-', 'N/A', 'n/a', null, undefined]) expect(productCode({ model, sku: 'HC-000996' })).toBe('HC-000996');
+  });
+});
+
+describe('branch quantities', () => {
+  const rows = [
+    { branchId: 'b', name: 'Barja', quantity: 1 },
+    { branchId: 'j', name: 'Jadra', quantity: 2 },
+    { branchId: 'w', name: 'Warehouse', quantity: 3 },
+  ];
+  it('uses one letter per branch, selected first, only branches with stock', () => {
+    expect(branchStockSummary(rows, 'j')!.chips.map((chip) => chip.text)).toEqual(['2J', '1B', '3W']);
+    expect(branchStockSummary([...rows.slice(0, 2), { ...rows[2]!, quantity: 0 }], 'b')!.chips.map((chip) => chip.text)).toEqual(['1B', '2J']);
+  });
+  it('lists every visible branch with its full name, zeros and a total', () => {
+    const summary = branchStockSummary([...rows.slice(0, 2), { ...rows[2]!, quantity: 0 }], null)!;
+    expect(summary.rows.map((row) => [row.name, row.quantity])).toEqual([['Barja', 1], ['Jadra', 2], ['Warehouse', 0]]);
+    expect(summary.total).toBe(3);
+    expect(summary.spoken).toBe('1 in Barja, 2 in Jadra');
+  });
+  it('tells branches that share a first letter apart with the shortest distinct prefix', () => {
+    expect(branchLetters(['Barja', 'Bekaa', 'Warehouse'])).toEqual(['Ba', 'Be', 'W']);
+    expect(branchLetters(['Barja', 'Baalbek'])).toEqual(['Bar', 'Baa']);
+  });
+  it('has nothing to show without branch quantities', () => {
+    expect(branchStockSummary(undefined)).toBeNull();
+    expect(branchStockSummary([])).toBeNull();
   });
 });

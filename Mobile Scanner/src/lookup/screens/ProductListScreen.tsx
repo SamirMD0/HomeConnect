@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { FlatList, Image, RefreshControl, View, useWindowDimensions } from 'react-native';
+import { FlatList, RefreshControl, View, useWindowDimensions } from 'react-native';
 import { BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, PackagePlus, ScanLine, Tag } from 'lucide-react-native';
 import type { ProductRead } from '@shared/lookup-contracts';
 import { countProducts, getBrands, getCategories, listProducts, type ProductSort } from '../../api/catalog-api';
@@ -10,7 +10,7 @@ import { scanLookup } from '../../api/products-api';
 import { useLookup, useLookupPages } from '../useLookup';
 import { useDebouncedSearch } from '../FilterControls';
 import { SearchBar } from '../../components/SearchBar';
-import { NoPhoto, ProductImage, useProductPhoto } from '../../components/ui/product-image';
+import { ProductCard, ProductRow } from './ProductRow';
 import { Text } from '../../components/ui/text';
 import { Pressable } from '../../ui/Pressable';
 import { useColors } from '../../theme/ThemeProvider';
@@ -24,14 +24,13 @@ import {
   KpiStrip,
   QuickActionSheet,
   StatusChips,
-  StatusPill,
   activeFilterCount,
   type QuickAction,
 } from '../../kit';
 import { TransfersTile } from '../../transfers/TransferParts';
 import { ExceptionsTile } from '../../exceptions/ExceptionParts';
 import { useCanAddProducts } from '../../products/useCanAddProducts';
-import { chipFromParam, shelfPrice, sortOptions, stockChips, stockPill, type StockChip } from '../../stock/stock-model';
+import { chipFromParam, sortOptions, stockChips, type StockChip } from '../../stock/stock-model';
 import { useFeature } from '../../navigation/useFeature';
 
 const sheetDefaults = { brand: '', category: '', sort: 'name' };
@@ -60,7 +59,8 @@ export function ProductListScreen() {
     [menu, setMenu] = useState(false),
     [grid, setGrid] = useState(false),
     [scanError, setScanError] = useState(''),
-    [costOnly, setCostOnly] = useState(false);
+    [costOnly, setCostOnly] = useState(false),
+    [openBranches, setOpenBranches] = useState<string | null>(null);
   // Cost is admin only: staff never see the filter or the flag.
   const admin = session.user?.role === 'ADMIN';
   const filters = {
@@ -84,6 +84,12 @@ export function ProductListScreen() {
   const columns = width >= 600 ? 3 : 2;
   const listWidth = Math.min(width, 760) - 32;
   const cardWidth = (listWidth - 10 * (columns - 1)) / columns;
+  const selectedBranchId = session.branch.selected?.id ?? null;
+  const branchNames = useMemo(() => Object.fromEntries(session.branch.branches.map((branch) => [branch.id, branch.name])), [session.branch.branches]);
+  // Stable callbacks: a memoised row only redraws when its own props change.
+  const openProduct = useCallback((id: string) => router.push({ pathname: '/(tabs)/stock/product/[id]', params: { id } }), [router]);
+  // One row's branch list is open at a time.
+  const toggleBranches = useCallback((id: string) => setOpenBranches((current) => (current === id ? null : id)), []);
 
   /** A typed or pasted barcode / SKU that the PC knows opens the product directly. */
   const submitSearch = async () => {
@@ -165,7 +171,7 @@ export function ProductListScreen() {
         <View className="min-w-0 flex-1">
           <SearchBar
             label="Search products"
-            placeholder="Name, SKU or barcode"
+            placeholder="Name, model or barcode"
             value={search}
             onChangeText={setSearch}
             onSubmitEditing={() => void submitSearch()}
@@ -215,65 +221,27 @@ export function ProductListScreen() {
         contentContainerClassName="px-4 pt-4 pb-28"
         contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center', gap: grid ? 10 : 0 }}
         ListHeaderComponent={header}
-        renderItem={({ item, index }) => {
-          const pill = stockPill(item);
-          const price = shelfPrice(item);
-          const open = () => router.push({ pathname: '/(tabs)/stock/product/[id]', params: { id: item.id } });
-          if (grid)
-            return (
-              <Pressable
-                testID={`product-card-${item.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={[item.name, price, pill.label].filter(Boolean).join(', ')}
-                onPress={open}
-                style={{ width: cardWidth }}
-                className="overflow-hidden rounded-2xl border border-border bg-card active:opacity-90"
-              >
-                <CardMedia product={item} width={cardWidth} />
-                <View className="gap-1.5 p-3">
-                  <Text numberOfLines={2} className="min-h-10 font-sans-semibold text-sm leading-5" style={{ writingDirection: 'auto', textAlign: 'left' }}>
-                    {item.name}
-                  </Text>
-                  <View className="flex-row items-center justify-between gap-2">
-                    <Text numberOfLines={1} className="shrink font-sans-bold text-[15px]" style={{ fontVariant: ['tabular-nums'] }}>
-                      {price ?? '—'}
-                    </Text>
-                    <StatusPill label={pill.label} tone={pill.tone} />
-                  </View>
-                </View>
-              </Pressable>
-            );
-          return (
-            <Pressable
-              testID={`product-${item.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={[item.name, item.sku, price, pill.label].filter(Boolean).join(', ')}
-              onPress={open}
-              className={cn(
-                'min-h-[72px] flex-row items-center gap-3 border-x border-border bg-card px-3 py-2.5 active:bg-muted',
-                index === 0 ? 'rounded-t-2xl border-t' : 'border-t',
-                index === items.length - 1 && 'rounded-b-2xl border-b'
-              )}
-            >
-              <ProductImage product={item} size={48} />
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text numberOfLines={2} className="font-sans-semibold text-[15px] leading-5" style={{ writingDirection: 'auto', textAlign: 'left' }}>
-                  {item.name}
-                </Text>
-                <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
-                  {[item.sku, item.brand].filter(Boolean).join(' · ')}
-                </Text>
-              </View>
-              <View className="shrink-0 items-end gap-1">
-                <Text className="font-sans-bold text-[15px]" style={{ fontVariant: ['tabular-nums'] }}>
-                  {price ?? '—'}
-                </Text>
-                <StatusPill label={pill.label} tone={pill.tone} />
-                {admin && item.costMissing ? <StatusPill label="Cost missing" tone="danger" /> : null}
-              </View>
-            </Pressable>
-          );
-        }}
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        extraData={openBranches}
+        renderItem={({ item, index }) =>
+          grid ? (
+            <ProductCard item={item} width={cardWidth} admin={admin} selectedBranchId={selectedBranchId} branchNames={branchNames} onOpen={openProduct} />
+          ) : (
+            <ProductRow
+              item={item}
+              first={index === 0}
+              last={index === items.length - 1}
+              admin={admin}
+              selectedBranchId={selectedBranchId}
+              branchNames={branchNames}
+              expanded={openBranches === item.id}
+              onOpen={openProduct}
+              onToggle={toggleBranches}
+            />
+          )
+        }
         ListEmptyComponent={
           products.isPending ? (
             <View className="overflow-hidden rounded-2xl border border-border">
@@ -352,21 +320,6 @@ export function ProductListScreen() {
         ) : null}
       </FilterSheet>
       <QuickActionSheet visible={menu} onClose={() => setMenu(false)} title="Stock" actions={menuActions} />
-    </View>
-  );
-}
-
-/**
- * Grid card media: a square photo when one loads; otherwise (no photo, file
- * missing, cloud copy) a short strip with a small icon, so 4+ cards fit on a
- * 360 dp screen.
- */
-function CardMedia({ product, width }: { product: ProductRead; width: number }) {
-  const photo = useProductPhoto(product);
-  if (!photo.ready) return <NoPhoto width={width} height={Math.round(width / 2)} className="rounded-none border-0" label={product.name} />;
-  return (
-    <View style={{ width, height: width }} className="items-center justify-center bg-white">
-      <Image source={{ uri: photo.uri }} resizeMode="contain" onError={photo.markFailed} style={{ width, height: width }} accessibilityLabel={`Photo of ${product.name}`} />
     </View>
   );
 }
