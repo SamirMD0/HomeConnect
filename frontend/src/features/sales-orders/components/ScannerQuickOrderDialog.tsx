@@ -22,7 +22,6 @@ import {
   buildQuickCheckoutPayload,
   buildQuickOrderPayload,
   initialQuickOrderState,
-  quickOrderCustomerOptional,
   quickOrderErrorMessage,
   type QuickOrderErrors,
   type QuickOrderFormState,
@@ -77,7 +76,6 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
   const [createdOrder, setCreatedOrder] = useState<Pick<SalesOrder, 'id' | 'orderNumber'> | null>(null);
   const today = todayString();
   const totals = quickOrderTotals(state);
-  const customerOptional = quickOrderCustomerOptional(state, user?.role === 'ADMIN');
   // Paid in full is saved by checkout and takes the stock out now; Partial and Debt keep the old route and need a name.
   const viaCheckout = quickOrderUsesCheckout(state);
   const cash = viaCheckout && !choosing;
@@ -244,8 +242,8 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
                 {branchProblem && <p role="alert" className="text-sm font-medium text-amber-800">{branchProblem}</p>}
                 {boxProblem && <p role="alert" className="text-sm font-medium text-red-700">{boxProblem}</p>}
                 {!cash && <p className="text-sm text-slate-500">
-                  {customerOptional
-                    ? 'Optional for an admin-recorded fully paid sale / اختياري للبيع المدفوع بالكامل والمسجل بواسطة المدير'
+                  {viaCheckout
+                    ? 'Choose the customer for this sale'
                     : totals.remaining !== '0.00'
                       ? 'Required because a balance remains / مطلوب لوجود رصيد متبقٍ'
                       : 'Choose the customer for this sale'}

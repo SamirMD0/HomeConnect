@@ -64,7 +64,7 @@ export function NewSalePage() {
     const existing = draft.lines.find((line) => line.productId === product.id);
     if (existing) { set({ lines: draft.lines.map((line) => line === existing ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line) }); return; }
     const price = priceIn(draft.currency, productSellingPrice(product), product.priceCurrency ?? 'USD', lbpRate);
-    set({ lines: [...draft.lines, { key: key(), productId: product.id, name: product.name, sku: product.sku, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
+    set({ lines: [...draft.lines, { key: key(), productId: product.id, name: product.name, sku: product.sku, model: product.model?.trim() || null, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
   };
 
   useEffect(() => {
@@ -244,8 +244,11 @@ function LineRow({ line, mode, currency, sellingBranchId, branches, onChange, on
   const sourceValue = line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER' ? `${line.stockSource}:${line.stockBranchId}` : line.stockSource;
   return <div className="rounded-xl border border-slate-200 p-3">
     <div className="flex flex-wrap items-start gap-3">
-      <div className="min-w-0 flex-1"><p className="truncate font-medium text-slate-900">{line.name}</p>{line.sku && <p className="text-xs text-slate-500">{line.sku}</p>}</div>
-      <div className="flex items-center gap-1">
+      <div className="min-w-0 basis-full">
+        <p className="user-text line-clamp-2 break-words font-medium text-slate-900" dir="auto" title={line.name}>{line.name}</p>
+        {(line.model || line.sku) && <p className="user-text text-xs text-slate-500" dir="auto">{line.model || line.sku}</p>}
+      </div>
+      <div className="ml-auto flex items-center gap-1">
         <IconButton label="One less" icon={<Minus />} size="sm" variant="secondary" disabled={line.quantity <= 1} onClick={() => onChange({ quantity: line.quantity - 1 })} />
         <Input aria-label="Quantity" numeric className="w-14" value={line.quantity} onChange={(event) => onChange({ quantity: Math.min(999, Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1)) })} />
         <IconButton label="One more" icon={<Plus />} size="sm" variant="secondary" disabled={line.quantity >= 999} onClick={() => onChange({ quantity: line.quantity + 1 })} />
