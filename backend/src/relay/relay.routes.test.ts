@@ -20,7 +20,7 @@ const store = {
   writeRecords: vi.fn(), workerState: vi.fn(), claim: vi.fn(), getBlob: vi.fn(), saveResult: vi.fn(),
   registerDevice: vi.fn(), revokeDevice: vi.fn(), deleteDevice: vi.fn(), devices: vi.fn(), usage: vi.fn(), deviceStatus:vi.fn(),
   readRecords: vi.fn(), enqueue: vi.fn(), putBlob: vi.fn(), actionResults: vi.fn(),
-  beginSnapshot: vi.fn(), snapshotPage: vi.fn(), finishSnapshot: vi.fn(),
+  beginSnapshot: vi.fn(), snapshotPage: vi.fn(), finishSnapshot: vi.fn(), replaceUsers: vi.fn(),
 };
 const log = vi.fn();
 const makeApp = (now?: () => number) => createRelayApp({ store: store as unknown as RelayStore,
@@ -33,7 +33,7 @@ describe('isolated relay routes', () => {
     const app = makeApp();
     expect((await request(app).get('/relay/v1/worker/capabilities').set('Authorization', deviceAuth)).status).toBe(401);
     const response = await request(app).get('/relay/v1/worker/capabilities').set('Authorization', workerAuth);
-    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true });
+    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true });
     expect(store.touchWorker).not.toHaveBeenCalled();
     expect(store.upkeep).not.toHaveBeenCalled();
   });
@@ -119,6 +119,38 @@ describe('isolated relay routes', () => {
     });
     store.findDevice.mockResolvedValue({ ...paired, revokedAt: new Date() });
     expect((await request(app).get('/relay/v1/device/me').set('Authorization', deviceAuth)).body.error.code).toBe('DEVICE_REVOKED');
+  });
+
+  it('takes the complete account list from the worker only', async () => {
+    const app = makeApp();
+    const admin = { id: branchId, username: 'owner', fullName: 'Owner', role: 'ADMIN', branchIds: [otherBranch], active: true };
+    const clerk = { id: otherBranch, username: 'clerk', fullName: 'Clerk', role: 'ACCOUNTANT', branchIds: [], active: true };
+    store.replaceUsers.mockResolvedValue({ stored: 2 });
+    const send = (users: unknown, authorization = workerAuth) =>
+      request(app).post('/relay/v1/worker/users').set('Authorization', authorization).send({ users });
+    expect((await send([admin, clerk], deviceAuth)).status).toBe(401);
+    expect((await send([admin, clerk])).status).toBe(200);
+    expect(store.replaceUsers).toHaveBeenCalledWith([admin, clerk]);
+    store.replaceUsers.mockClear();
+    for (const users of [[], [clerk], [{ ...admin, active: false }, clerk], [admin, { ...clerk, id: admin.id }], [admin, { ...clerk, username: admin.username }]]) {
+      const response = await send(users);
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('INVALID_USER_LIST');
+    }
+    for (const users of [[{ ...admin, passwordHash: 'x' }], [{ ...admin, role: 'OWNER' }]])
+      expect((await send(users)).body.error.code).toBe('INVALID_INPUT');
+    expect(store.replaceUsers).not.toHaveBeenCalled();
+  });
+
+  it('answers /me with the account role and refuses an inactive account', async () => {
+    const app = makeApp();
+    const me = () => request(app).get('/relay/v1/device/me').set('Authorization', deviceAuth);
+    store.findDevice.mockResolvedValue({ ...paired, accountRole: 'ACCOUNTANT' });
+    expect((await me()).body).toMatchObject({ role: 'EMPLOYEE', accountRole: 'ACCOUNTANT' });
+    store.findDevice.mockResolvedValue({ ...paired, accountInactive: true });
+    const refused = await me();
+    expect(refused.status).toBe(401);
+    expect(refused.body.error.code).toBe('DEVICE_REVOKED');
   });
 
   it('validates roles on worker device registration', async () => {

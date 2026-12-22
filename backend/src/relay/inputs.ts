@@ -38,6 +38,13 @@ export const deviceInput = z.object({
   branchIds: z.array(uuid).max(100), name: z.string().min(1).max(200),
   tokenSha256: z.string().regex(/^[0-9a-f]{64}$/),
 }).strict();
+const account = z.object({
+  id: uuid, username: z.string().min(1).max(200), fullName: z.string().max(200),
+  role: z.enum(['ADMIN', 'ACCOUNTANT', 'EMPLOYEE']), branchIds: z.array(uuid).max(100), active: z.boolean(),
+}).strict();
+/** The PC's complete account list. */
+export const usersInput = z.object({ users: z.array(account).max(1000) }).strict();
+export type AccountInput = z.infer<typeof account>;
 export const recordsQuery = z.object({
   after: cursor.default('0').refine(value => BigInt(value) <= 9223372036854775807n),
   limit: z.coerce.number().int().min(1).max(500).default(500),

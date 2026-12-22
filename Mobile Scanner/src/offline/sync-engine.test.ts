@@ -20,6 +20,8 @@ const profile = ({ deviceId, userId, userName, role, branchIds }: CloudPairing) 
   userId,
   userName,
   role,
+  // Sent by the live-account relay; installed apps must ignore it.
+  accountRole: 'ACCOUNTANT',
   branchIds,
 });
 const row = (id: string, rev = '1', data: object = { name: id }): CloudRecord => ({

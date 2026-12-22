@@ -105,6 +105,44 @@ const input = (id = randomUUID()): ActionInput => ({
     await db.$disconnect();
   });
 
+  it('gives paired phones the live account once the PC has sent its list', async () => {
+    const app = createRelayApp({ store, workerTokenSha256: createHash('sha256').update('worker-fixture').digest('hex') });
+    const me = () => request(app).get('/relay/v1/device/me').set('Authorization', 'Bearer ' + deviceId);
+    const admin = { id: randomUUID(), username: 'owner', fullName: 'Owner', role: 'ADMIN' as const, branchIds: [branchId, otherBranch], active: true };
+    const user = { id: userId, username: 'sara', fullName: 'Sara Live', role: 'ADMIN' as const, branchIds: [branchId, otherBranch], active: true };
+    try {
+      // Before any sync the copy made at pairing still answers.
+      expect((await me()).body).toMatchObject({ role: 'EMPLOYEE', accountRole: 'EMPLOYEE', userName: device.userName, branchIds: [branchId] });
+      await store.replaceUsers([admin, user]);
+      expect((await me()).body).toMatchObject({ role: 'ADMIN', accountRole: 'ADMIN', userName: 'Sara Live', branchIds: [branchId, otherBranch] });
+      expect((await store.devices()).find(row => row.id === deviceId)).toMatchObject({ userName: 'Sara Live', role: 'ADMIN', branchIds: [branchId, otherBranch] });
+      // Role changed and a branch removed.
+      await store.replaceUsers([admin, { ...user, role: 'ACCOUNTANT', branchIds: [otherBranch] }]);
+      expect((await me()).body).toMatchObject({ role: 'EMPLOYEE', accountRole: 'ACCOUNTANT', branchIds: [otherBranch] });
+      // Deactivated.
+      await store.replaceUsers([admin, { ...user, active: false }]);
+      expect((await me()).body.error.code).toBe('DEVICE_REVOKED');
+      // Two accounts swap names in one list.
+      await store.replaceUsers([admin, user]);
+      await store.replaceUsers([{ ...admin, username: user.username }, { ...user, username: admin.username }]);
+      expect((await db.relayUser.findUniqueOrThrow({ where: { id: userId } })).username).toBe('owner');
+      // Missing from the list: inactive, and its username is free for a new account.
+      await store.replaceUsers([{ ...admin, username: 'owner' }]);
+      expect((await me()).status).toBe(401);
+      expect((await db.relayUser.findUniqueOrThrow({ where: { id: userId } })).active).toBe(false);
+      // An unchanged row is not rewritten.
+      const before = await db.relayUser.findMany({ orderBy: { id: 'asc' } });
+      await store.replaceUsers([{ ...admin, username: 'owner' }]);
+      expect(await db.relayUser.findMany({ orderBy: { id: 'asc' } })).toEqual(before);
+      // Never sent at all.
+      await db.relayUser.deleteMany({});
+      expect((await me()).body.error.code).toBe('DEVICE_REVOKED');
+    } finally {
+      await db.relayUser.deleteMany({});
+      await db.relayWorker.update({ where: { id: 1 }, data: { usersSyncedAt: null } });
+    }
+  });
+
   it('defaults legacy registrations to EMPLOYEE and persists role/branch changes on re-registration', async () => {
     expect((await store.devices()).find((row) => row.id === deviceId)).toMatchObject({
       role: 'EMPLOYEE',
@@ -129,6 +167,7 @@ const input = (id = randomUUID()): ActionInput => ({
         userId,
         userName: device.userName,
         role: 'ADMIN',
+        accountRole: 'ADMIN',
         branchIds: [otherBranch],
       });
       expect(me.body).not.toHaveProperty('tokenSha256');

@@ -3,7 +3,7 @@ import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox } from './
 import { RelayError } from './errors';
 import { estimateUsage } from './usage-estimate';
 import { ADMIN_ONLY_ENTITIES, isAdminOnlyEntity } from '../../../shared/admin-only-records';
-import type { ActionInput, DeviceInput, RecordsInput, ResultInput } from './inputs';
+import type { AccountInput, ActionInput, DeviceInput, RecordsInput, ResultInput } from './inputs';
 
 /** One records page stays under ~1.75 MB (relay body limit 2 MB). */
 const PAGE_BYTES = 1792 * 1024;
@@ -23,6 +23,15 @@ export interface RequestUsage {
   actionsReceived: number;
 }
 
+/** A paired phone with the access it has now, not only what it had when paired. */
+export type LiveDevice = RelayDevice & { accountRole: string; accountInactive: boolean };
+
+interface LiveAccount { role: string; fullName: string; branchIds: string[] }
+/** The relay and installed phones know two roles; an accountant sees what an employee sees. */
+const overlay = <T extends { userName: string; role: string; branchIds: string[] }>(device: T, account: LiveAccount) => ({
+  ...device, userName: account.fullName, role: account.role === 'ADMIN' ? 'ADMIN' : 'EMPLOYEE', branchIds: account.branchIds,
+});
+
 export class RelayStore {
   constructor(private readonly db: RelayClient) {}
   deviceStatus(id: string, input: { pinSet: boolean; lastUnlockAt: string | null }) {
@@ -32,8 +41,50 @@ export class RelayStore {
     });
   }
 
-  findDevice(tokenSha256: string) {
-    return this.db.relayDevice.findUnique({ where: { tokenSha256 } });
+  /**
+   * The phone and its live account in one query. Until the PC has sent an account
+   * list, the copy made at pairing answers.
+   */
+  async findDevice(tokenSha256: string): Promise<LiveDevice | null> {
+    const [row] = await this.db.$queryRaw<Array<RelayDevice & { synced: boolean; accountActive: boolean | null;
+      liveRole: string | null; liveName: string | null; liveBranches: string[] | null }>>`
+      SELECT d.id, d.user_id AS "userId", d.user_name AS "userName", d.role, d.branch_ids AS "branchIds", d.name,
+        d.token_sha256 AS "tokenSha256", d.created_at AS "createdAt", d.last_seen_at AS "lastSeenAt",
+        d.revoked_at AS "revokedAt", d.pin_set AS "pinSet", d.last_unlock_at AS "lastUnlockAt",
+        w.users_synced_at IS NOT NULL AS synced, u.active AS "accountActive", u.role AS "liveRole",
+        u.full_name AS "liveName", u.branch_ids AS "liveBranches"
+      FROM relay_devices d
+      LEFT JOIN relay_users u ON u.id = d.user_id
+      LEFT JOIN relay_worker w ON w.id = 1
+      WHERE d.token_sha256 = ${tokenSha256}`;
+    if (!row) return null;
+    const { synced, accountActive, liveRole, liveName, liveBranches, ...device } = row;
+    if (!synced) return { ...device, accountRole: device.role, accountInactive: false };
+    if (!accountActive) return { ...device, accountRole: device.role, accountInactive: true };
+    const account = { role: liveRole!, fullName: liveName!, branchIds: liveBranches! };
+    return { ...overlay(device, account), accountRole: account.role, accountInactive: false };
+  }
+
+  /** Replaces the account list with the PC's complete one; unchanged rows are not rewritten. */
+  replaceUsers(users: AccountInput[]) {
+    return this.db.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(74104, 1)`;
+      const ids = users.map(user => user.id);
+      // A missing account also gives up its username, so a new account can take it.
+      await tx.$executeRaw`UPDATE relay_users SET active = false, username = 'removed:' || id::text, updated_at = now()
+        WHERE NOT (id = ANY(${ids}::uuid[])) AND (active OR username <> 'removed:' || id::text)`;
+      await tx.$executeRaw`INSERT INTO relay_users AS r (id, username, full_name, role, branch_ids, active)
+        SELECT x.id::uuid, x.username, x."fullName", x.role,
+          ARRAY(SELECT jsonb_array_elements_text(x."branchIds")::uuid), x.active
+        FROM jsonb_to_recordset(${JSON.stringify(users)}::jsonb)
+          AS x(id text, username text, "fullName" text, role text, "branchIds" jsonb, active boolean)
+        ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, full_name = EXCLUDED.full_name,
+          role = EXCLUDED.role, branch_ids = EXCLUDED.branch_ids, active = EXCLUDED.active, updated_at = now()
+        WHERE (r.username, r.full_name, r.role, r.branch_ids, r.active) IS DISTINCT FROM
+          (EXCLUDED.username, EXCLUDED.full_name, EXCLUDED.role, EXCLUDED.branch_ids, EXCLUDED.active)`;
+      await tx.relayWorker.update({ where: { id: 1 }, data: { usersSyncedAt: new Date() } });
+      return { stored: users.length };
+    }, { timeout: 30000 });
   }
 
   touchDevice(id: string, now: Date) {
@@ -262,8 +313,15 @@ export class RelayStore {
     });
   }
 
-  devices() {
-    return this.db.relayDevice.findMany({ select: devicePublic, orderBy: { createdAt: 'desc' } });
+  async devices() {
+    const devices = await this.db.relayDevice.findMany({ select: devicePublic, orderBy: { createdAt: 'desc' } });
+    const state = await this.db.relayWorker.findUniqueOrThrow({ where: { id: 1 }, select: { usersSyncedAt: true } });
+    if (!state.usersSyncedAt) return devices;
+    const accounts = new Map((await this.db.relayUser.findMany()).map(account => [account.id, account]));
+    return devices.map(device => {
+      const account = accounts.get(device.userId);
+      return account?.active ? overlay(device, account) : device;
+    });
   }
 
   enqueue(device: RelayDevice, input: ActionInput) {

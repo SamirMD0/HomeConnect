@@ -21,8 +21,9 @@ import {
   snapshotBeginInput,
   snapshotPageInput,
   snapshotFinishInput,
+  usersInput,
 } from './inputs';
-import { RelayStore } from './store';
+import { RelayStore, type LiveDevice } from './store';
 
 export type RelayLog = { method: string; path: string; status: number; ms: number };
 export interface RelayOptions {
@@ -123,7 +124,7 @@ export function createRelayApp(options: RelayOptions = {}) {
   };
   app.get('/relay/v1/worker/capabilities', workerAuth, validate(emptyInput, 'query'), (_req, res) => {
     res.locals.health = true;
-    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true });
+    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true });
   });
 
   /*
@@ -229,6 +230,15 @@ export function createRelayApp(options: RelayOptions = {}) {
       res.json(await store.saveResult(res.locals.params.id, res.locals.body));
     }
   );
+  worker.post('/users', validate(usersInput, 'body'), async (_req, res) => {
+    const { users } = res.locals.body as z.infer<typeof usersInput>;
+    // A list that would lock every admin out, or that contradicts itself, is refused whole.
+    if (!users.some(user => user.active && user.role === 'ADMIN') ||
+      new Set(users.map(user => user.id)).size !== users.length ||
+      new Set(users.map(user => user.username)).size !== users.length)
+      throw new RelayError(400, 'INVALID_USER_LIST', 'The account list is not valid.');
+    res.json(await store.replaceUsers(users));
+  });
   worker.post('/devices', validate(deviceInput, 'body'), async (_req, res) => {
     if (timingSafeEqual(Buffer.from(res.locals.body.tokenSha256, 'hex'), expected)) {
       throw new RelayError(400, 'INVALID_DEVICE_TOKEN', 'Use a separate device token.');
@@ -270,7 +280,7 @@ export function createRelayApp(options: RelayOptions = {}) {
           throw new RelayError(401, 'UNAUTHORIZED', 'Device authentication required.');
         const paired = await store.findDevice(hash.toString('hex'));
         if (!paired) throw new RelayError(401, 'UNAUTHORIZED', 'Device authentication required.');
-        if (paired.revokedAt)
+        if (paired.revokedAt || paired.accountInactive)
           throw new RelayError(401, 'DEVICE_REVOKED', 'This device has been revoked.');
         res.locals.device = paired;
         if (!paired.lastSeenAt || now() - paired.lastSeenAt.getTime() >= 60000) {
@@ -286,7 +296,7 @@ export function createRelayApp(options: RelayOptions = {}) {
     express.json({ limit: MAX_BLOB_BYTES })
   );
   device.get('/me', validate(emptyInput, 'query'), (_req, res) => {
-    const paired = res.locals.device as RelayDevice;
+    const paired = res.locals.device as LiveDevice;
     res
       .set('Cache-Control', 'no-store')
       .json({
@@ -294,6 +304,7 @@ export function createRelayApp(options: RelayOptions = {}) {
         userId: paired.userId,
         userName: paired.userName,
         role: paired.role,
+        accountRole: paired.accountRole,
         branchIds: paired.branchIds,
       });
   });
