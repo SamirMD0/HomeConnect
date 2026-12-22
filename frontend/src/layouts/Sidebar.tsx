@@ -46,12 +46,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     'print-requests': { count: printRequests, label: `phone print request${printRequests === 1 ? '' : 's'} waiting` },
     treasury: { count: treasuryBadge, label: 'pending handovers and unclosed days / تسليمات معلقة وأيام غير مقفلة' },
   };
-  const activeKey = findActiveItem(location.pathname, role, isSuperAdmin)?.key;
-  const groups = useOpenGroups(findActiveSection(location.pathname, role, isSuperAdmin)?.id, user?.id, location.pathname);
+  const address = location.pathname + location.search;
+  const activeItem = findActiveItem(address, role, isSuperAdmin);
+  const activeKey = activeItem?.key;
+  const groups = useOpenGroups(findActiveSection(address, role, isSuperAdmin)?.id, user?.id, address, activeItem?.subgroup);
   const nav = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
     nav.current?.querySelector('[aria-current="page"], [data-active="true"]')?.scrollIntoView?.({ block: 'nearest' });
-  }, [location.pathname, collapsed, groups.isOpen]);
+  }, [address, collapsed, groups.isOpen]);
   const toggleLabel = collapsed ? 'Expand navigation' : 'Collapse navigation';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
@@ -76,9 +78,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       className={cn(
         'no-print relative z-20 flex shrink-0 flex-col overflow-hidden',
-        'glass-panel m-2 rounded-2xl border text-slate-700 lg:m-3',
+        'glass-panel m-2 rounded-xl border text-slate-700 lg:m-3',
         'transition-[width] duration-150 ease-out motion-reduce:transition-none',
-        collapsed ? 'w-[4.5rem]' : 'w-[16rem]',
+        collapsed ? 'w-[4.5rem]' : 'w-[15.125rem]',
         overlay && 'absolute inset-y-0 start-0 z-40 bg-slate-100 shadow-xl'
       )}
     >
@@ -105,11 +107,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
           const waiting = items.reduce((total, item) => total + (badges[item.key]?.count ?? 0), 0);
           const containsActive = items.some((item) => item.key === activeKey);
           const open = groups.isOpen(section.id);
+          const link = (item: NavigationItem) => (
+            <SidebarNavItem key={item.key} item={item} active={item.key === activeKey} badge={badges[item.key]} />
+          );
           const links = (
             <ul className={cn('space-y-0.5', !collapsed && 'ms-4 mt-0.5 border-s border-slate-300/60 ps-1.5')}>
-              {items.map((item) => (
-                <SidebarNavItem key={item.key} item={item} active={item.key === activeKey} badge={badges[item.key]} />
-              ))}
+              {items.map((item) => {
+                const sub = section.subgroups?.find((entry) => entry.id === item.subgroup);
+                if (!sub) return link(item);
+                const nested = items.filter((entry) => entry.subgroup === sub.id);
+                if (nested[0] !== item) return null;
+                const subOpen = groups.isOpen(sub.id);
+                return (
+                  <li key={sub.id}>
+                    <SidebarGroupHeader section={sub} open={subOpen}
+                      waiting={subOpen ? 0 : nested.reduce((total, entry) => total + (badges[entry.key]?.count ?? 0), 0)}
+                      containsActive={activeItem?.subgroup === sub.id} onToggle={() => groups.toggle(sub.id)} />
+                    {subOpen && <ul className="ms-4 mt-0.5 space-y-0.5 border-s border-slate-300/60 ps-1.5">{nested.map(link)}</ul>}
+                  </li>
+                );
+              })}
             </ul>
           );
           return (
@@ -142,7 +159,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 };
 
-function groupLabel(section: NavigationSection, waiting: number): string {
+function groupLabel(section: Pick<NavigationSection, 'heading'>, waiting: number): string {
   return `${section.heading.en} / ${section.heading.ar}${waiting > 0 ? `, ${waiting} waiting` : ''}`;
 }
 
@@ -159,7 +176,7 @@ function WaitingPill({ count, className }: { count: number; className?: string }
 }
 
 interface SidebarGroupHeaderProps {
-  section: NavigationSection;
+  section: Pick<NavigationSection, 'heading' | 'icon'>;
   open: boolean;
   /** Total waiting count of the group's items; shown only while closed. */
   waiting: number;
@@ -239,7 +256,8 @@ const SidebarRailGroup: React.FC<SidebarRailGroupProps> = ({ section, waiting, c
           <WaitingPill count={waiting} className="absolute end-1 top-0.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side={rtl ? 'left' : 'right'} dir={rtl ? 'rtl' : 'ltr'} align="start" className="max-h-[85vh] w-64 overflow-auto p-2" onClick={() => setOpen(false)}>
+      <PopoverContent side={rtl ? 'left' : 'right'} dir={rtl ? 'rtl' : 'ltr'} align="start" className="max-h-[85vh] w-64 overflow-auto p-2"
+        onClick={(event) => { if ((event.target as Element).closest('a')) setOpen(false); }}>
         <p className="mb-1.5 flex items-baseline justify-between px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
           <span>{section.heading.en}</span>
           <span dir="rtl" className="normal-case tracking-normal">{section.heading.ar}</span>

@@ -64,8 +64,12 @@ const DashboardShell: React.FC = () => {
 
   React.useEffect(() => {
     mainRef.current?.scrollTo?.(0, 0);
-    setDrawer(false);
   }, [location.pathname, narrow]);
+
+  // A link that only changes the query (Stock Adjustment) must close the drawer too.
+  React.useEffect(() => {
+    setDrawer(false);
+  }, [location.pathname, location.search, narrow]);
 
   const handleLogout = async () => {
     await logout();
@@ -101,7 +105,7 @@ const DashboardShell: React.FC = () => {
 
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden print:overflow-visible">
         <header className={cn(
-          'no-print glass-panel relative z-20 mb-3 me-3 mt-3 flex min-h-14 shrink-0 items-center justify-between gap-1 rounded-2xl px-2 lg:px-4',
+          'no-print glass-panel relative z-20 mb-3 me-3 mt-3 flex min-h-[3.625rem] shrink-0 items-center justify-between gap-1 rounded-xl px-2 lg:px-4',
           noRail && 'ms-3', mode === 'full' && 'm-0 mb-3 rounded-none'
         )}>
           <div className="flex min-w-0 items-center gap-2 overflow-hidden">
@@ -128,11 +132,13 @@ const DashboardShell: React.FC = () => {
               <NotificationBell />
             </div>
             <LockedMail />
+            {/* Space for the manual Lock button; B03A adds the button and the lock. */}
+            <span data-slot="lock" aria-hidden="true" className="hidden size-9 shrink-0 sm:block" />
             <UserAvatar name={user?.fullName} rtl={rtl} onLogout={handleLogout} />
           </div>
         </header>
         <main ref={mainRef} className={cn(
-          'app-main glass-panel relative mb-3 me-3 flex-1 overflow-y-auto p-4 lg:p-6',
+          'app-main glass-panel relative mb-3 me-3 min-w-0 flex-1 overflow-y-auto p-4',
           noRail && 'ms-3'
         )}>
           {branchScopeReady ? <Outlet /> : (

@@ -79,6 +79,14 @@ describe('Desktop shell', () => {
     expect(readPreferences('homeconnect.shell.two')).toEqual({ mode: 'mini', rtl: true });
   });
 
+  it('keeps a place in the top bar for the manual Lock button without a dead control', () => {
+    mount();
+    const slot = host.querySelector('header [data-slot="lock"]');
+    expect(slot).not.toBeNull();
+    expect(slot!.getAttribute('aria-hidden')).toBe('true');
+    expect(slot!.querySelector('button, a')).toBeNull();
+  });
+
   it('opens full-width navigation as a temporary drawer', () => {
     localStorage.setItem('homeconnect.shell.one', '{"mode":"full","rtl":false}');
     mount();

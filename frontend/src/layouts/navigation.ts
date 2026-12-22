@@ -58,6 +58,8 @@ export interface NavigationItem {
   requiresRole?: NavigationRole[];
   /** Also needs the super admin flag. */
   requiresSuperAdmin?: boolean;
+  /** Shown inside this nested disclosure of its section. */
+  subgroup?: string;
 }
 
 export interface NavigationSection {
@@ -67,6 +69,8 @@ export interface NavigationSection {
   /** Shown on the dropdown header and as the group button in the collapsed rail. */
   icon: LucideIcon;
   items: NavigationItem[];
+  /** Nested disclosures; each one sits where its first item is listed. */
+  subgroups?: readonly { id: string; heading: BilingualText; icon: LucideIcon }[];
 }
 
 const ADMIN_ONLY: NavigationRole[] = ['ADMIN'];
@@ -99,19 +103,14 @@ export const NAVIGATION: readonly NavigationSection[] = [
       { key: 'brands', label: { en: 'Brands', ar: 'الماركات' }, path: '/products/brands', icon: Tag },
       { key: 'inventory', label: { en: 'Stock Levels', ar: 'كميات المخزون' }, path: '/inventory', icon: Warehouse },
       { key: 'suppliers', label: { en: 'Suppliers', ar: 'المورّدون' }, path: '/suppliers', icon: Truck },
+      { key: 'place-stock', subgroup: 'stock', label: { en: 'Place Stock', ar: 'توزيع المخزون' }, path: '/inventory/place-stock', icon: PackagePlus },
+      { key: 'adjustment', subgroup: 'stock', label: { en: 'Stock Adjustment', ar: 'تعديل المخزون' }, shortLabel: { en: 'Adjustment', ar: 'تعديل' }, path: '/inventory?view=adjustment', icon: SlidersHorizontal },
+      { key: 'transfers', subgroup: 'stock', label: { en: 'Transfers', ar: 'نقل البضاعة' }, path: '/inventory/transfers', icon: ArrowLeftRight },
+      { key: 'stock-exceptions', subgroup: 'stock', label: { en: 'Stock Exceptions', ar: 'استثناءات المخزون' }, path: '/inventory/stock-exceptions', icon: PackageX },
+      { key: 'onboarding', subgroup: 'stock', label: { en: 'Opening Stock', ar: 'المخزون الافتتاحي' }, path: '/inventory/onboarding', icon: PackagePlus, requiresRole: ADMIN_ONLY },
       { key: 'pricing-presets', label: { en: 'Price Rules', ar: 'قواعد التسعير' }, path: '/pricing-presets', icon: Calculator },
     ],
-  },
-  {
-    id: 'stock',
-    heading: { en: 'Stock', ar: 'إدارة المخزون' },
-    icon: Warehouse,
-    items: [
-      { key: 'place-stock', label: { en: 'Place Stock', ar: 'توزيع المخزون' }, path: '/inventory/place-stock', icon: PackagePlus },
-      { key: 'transfers', label: { en: 'Transfers', ar: 'نقل البضاعة' }, path: '/inventory/transfers', icon: ArrowLeftRight },
-      { key: 'stock-exceptions', label: { en: 'Stock Exceptions', ar: 'استثناءات المخزون' }, path: '/inventory/stock-exceptions', icon: PackageX },
-      { key: 'onboarding', label: { en: 'Opening Stock', ar: 'المخزون الافتتاحي' }, path: '/inventory/onboarding', icon: PackagePlus, requiresRole: ADMIN_ONLY },
-    ],
+    subgroups: [{ id: 'stock', heading: { en: 'Stock', ar: 'إدارة المخزون' }, icon: Warehouse }],
   },
   {
     id: 'sales',
@@ -220,11 +219,20 @@ export function isPathActive(itemPath: string, currentPath: string): boolean {
   return currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
 }
 
+/** A link with a query (`/inventory?view=x`) is current only when the address carries it. */
+function matchesAddress(itemPath: string, address: string): boolean {
+  const [path = '', query] = itemPath.split('?');
+  const [currentPath = '', currentQuery] = address.split('?');
+  if (!query) return isPathActive(path, currentPath);
+  const current = new URLSearchParams(currentQuery);
+  return currentPath === path && [...new URLSearchParams(query)].every(([key, value]) => current.get(key) === value);
+}
+
 export function findActiveItem(currentPath: string, role: NavigationRole | undefined, isSuperAdmin = false): NavigationItem | undefined {
   const visible = NAVIGATION.flatMap((section) => section.items.filter((item) => isItemVisible(item, role, isSuperAdmin)));
   // Prefer the deepest-matching path so /products/123 wins over /
   return visible
-    .filter((item) => isPathActive(item.path, currentPath))
+    .filter((item) => matchesAddress(item.path, currentPath))
     .sort((a, b) => b.path.length - a.path.length)[0];
 }
 
