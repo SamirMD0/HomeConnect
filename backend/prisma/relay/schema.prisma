@@ -108,6 +108,9 @@ model RelayWorker {
   prunedThroughRev BigInt @default(0) @map("pruned_through_rev")
   // Durable hourly maintenance throttle, including across process restarts.
   lastUpkeepAt DateTime? @map("last_upkeep_at") @db.Timestamptz(6)
+  /// The one PC allowed to use the worker routes.
+  installationId String?   @map("installation_id") @db.Uuid
+  usersSyncedAt  DateTime? @map("users_synced_at") @db.Timestamptz(6)
 
   @@map("relay_worker")
 }
@@ -123,4 +126,17 @@ model RelaySnapshotRecord {
   data Json?
   @@id([snapshotId, entity, entityId])
   @@map("relay_snapshot_records")
+}
+
+/// The PC's complete account list. The username constraint is deferrable in SQL.
+model RelayUser {
+  id        String   @id @db.Uuid
+  username  String   @unique
+  fullName  String   @map("full_name")
+  role      String
+  branchIds String[] @map("branch_ids") @db.Uuid
+  active    Boolean
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("relay_users")
 }
