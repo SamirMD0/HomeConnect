@@ -45,3 +45,29 @@ The relay build automatically uses the matching direct Neon endpoint for Prisma 
 Open the Neon project's **Overview / Usage** and the account's **Billing / Usage** every day for the first week. Record the date, compute CU-hours, storage and transfer shown, plus how many phones and hours the shop used cloud sync. Confirm compute remains fixed at **0.25 CU** and suspends after **5 minutes**. Compare the console's current Free allowance with actual usage, then review the week with Claude before broader release. Request/body measurements from the local test are not measured Neon compute usage. [Neon usage dashboard](https://neon.com/docs/introduction/monitor-usage)
 
 To pause or roll back, uncheck **Enable phone cloud sync** and click **Save sync settings** on the PC. This pauses future PC cloud work; an in-flight action may still finish. Phones can retain cached records and continue contacting the relay until switched to shop-Wi-Fi mode or revoked. Switch each phone to its existing shop-Wi-Fi connection and sign in there. Check pending cloud actions on the PC. Do not re-enter work that is still waiting or whose result is uncertain; it could apply when cloud processing resumes. Do not delete a phone's local data or uninstall it while unsent work still needs review.
+
+## 7. Sign in on the phone
+
+Phones can sign in with a username and password once the relay has its own key.
+
+**Create the key (clicks only)**
+
+1. In [Render](https://dashboard.render.com), open **home-connect-relay → Environment → Edit**.
+2. Add the variable **RELAY_USER_KEY**, click **Generate** next to the value, then save. Render generates 32 random bytes in base64, which is the form the relay needs. If the relay then fails to start and its log says `RELAY_USER_KEY must be 32 bytes`, delete the value and click **Generate** again.
+3. Save a copy in the shop password manager. Never put it in the database, the repository or a message.
+
+**Release order**
+
+1. Back up the shop PC.
+2. Set **RELAY_USER_KEY** on Render, then deploy the relay.
+3. Update the main PC **before any other PC**.
+4. In Settings, check that accounts are synced and this is the main PC.
+5. Publish the phone update last.
+
+**If the key is lost or replaced**
+
+Nothing is lost on the PC. Phones already signed in keep working. Set a new key and deploy: the main PC notices and sends the accounts again at its next sync (**Sync now** does it at once). A password chosen on a phone that the PC had not yet received is lost; that person uses their code again, or gets a new one on the PC.
+
+**Check after the first deploy**
+
+Type a wrong password once on a phone. In the relay's **Logs**, the `signInFailed` line shows `forwardedHops`. It should be `1`. A higher number means the relay sits behind more than one proxy: set **RELAY_TRUST_PROXY_HOPS** to that number and deploy again.

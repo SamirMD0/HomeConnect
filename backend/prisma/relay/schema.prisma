@@ -21,6 +21,10 @@ model RelayDevice {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   lastSeenAt  DateTime? @map("last_seen_at") @db.Timestamptz(6)
   revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /// 'QR' (paired on the PC) or 'LOGIN' (signed in on the phone).
+  via         String    @default("QR")
+  /// When the PC told the admins about a phone that signed in.
+  announcedAt DateTime? @map("announced_at") @db.Timestamptz(6)
   actions     RelayOutbox[]
 
   @@map("relay_devices")
@@ -137,6 +141,16 @@ model RelayUser {
   branchIds String[] @map("branch_ids") @db.Uuid
   active    Boolean
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  /// Encrypted bcrypt hashes; the key is only in the relay's environment.
+  passwordEnc       String?   @map("password_enc")
+  codeEnc           String?   @map("code_enc")
+  codeExpiresAt     DateTime? @map("code_expires_at") @db.Timestamptz(6)
+  codeAttempts      Int       @default(0) @map("code_attempts")
+  credentialVersion Int       @default(0) @map("credential_version")
+  /// A password chosen on a phone that the PC has not collected yet.
+  credentialPending Boolean   @default(false) @map("credential_pending")
+  failedLogins      Int       @default(0) @map("failed_logins")
+  lockedUntil       DateTime? @map("locked_until") @db.Timestamptz(6)
 
   @@map("relay_users")
 }

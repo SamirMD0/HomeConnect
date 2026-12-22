@@ -33,7 +33,7 @@ describe('isolated relay routes', () => {
     const app = makeApp();
     expect((await request(app).get('/relay/v1/worker/capabilities').set('Authorization', deviceAuth)).status).toBe(401);
     const response = await request(app).get('/relay/v1/worker/capabilities').set('Authorization', workerAuth);
-    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true });
+    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true, relayLogin: false });
     expect(store.touchWorker).not.toHaveBeenCalled();
     expect(store.upkeep).not.toHaveBeenCalled();
   });
@@ -130,14 +130,14 @@ describe('isolated relay routes', () => {
       request(app).post('/relay/v1/worker/users').set('Authorization', authorization).send({ users });
     expect((await send([admin, clerk], deviceAuth)).status).toBe(401);
     expect((await send([admin, clerk])).status).toBe(200);
-    expect(store.replaceUsers).toHaveBeenCalledWith([admin, clerk]);
+    expect(store.replaceUsers).toHaveBeenCalledWith([admin, clerk], undefined);
     store.replaceUsers.mockClear();
     for (const users of [[], [clerk], [{ ...admin, active: false }, clerk], [admin, { ...clerk, id: admin.id }], [admin, { ...clerk, username: admin.username }]]) {
       const response = await send(users);
       expect(response.status).toBe(400);
       expect(response.body.error.code).toBe('INVALID_USER_LIST');
     }
-    for (const users of [[{ ...admin, passwordHash: 'x' }], [{ ...admin, role: 'OWNER' }]])
+    for (const users of [[{ ...admin, password: 'x' }], [{ ...admin, role: 'OWNER' }]])
       expect((await send(users)).body.error.code).toBe('INVALID_INPUT');
     expect(store.replaceUsers).not.toHaveBeenCalled();
   });
@@ -461,4 +461,14 @@ describe('isolated relay routes', () => {
       expect((await request(makeApp()).get('/relay/v1/device/records?' + query).set('Authorization', deviceAuth)).status).toBe(400);
     }
   );
+});
+
+describe('phone sign-in without a key', () => {
+  it('answers not ready without touching the database, and says so to the PC', async () => {
+    vi.clearAllMocks();
+    const app = makeApp();
+    const response = await request(app).post('/relay/v1/auth/login').send({ username: 'a', password: 'b', deviceName: 'c' });
+    expect([response.status, response.body.error.code]).toEqual([503, 'LOGIN_NOT_READY']);
+    for (const method of Object.values(store)) expect(method).not.toHaveBeenCalled();
+  });
 });

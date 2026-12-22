@@ -41,10 +41,23 @@ export const deviceInput = z.object({
 const account = z.object({
   id: uuid, username: z.string().min(1).max(200), fullName: z.string().max(200),
   role: z.enum(['ADMIN', 'ACCOUNTANT', 'EMPLOYEE']), branchIds: z.array(uuid).max(100), active: z.boolean(),
+  /** Sent together, only by a PC that knows phone sign-in; see `replaceUsers`. */
+  passwordHash: z.string().min(1).max(100).nullable().optional(),
+  codeHash: z.string().min(1).max(100).nullable().optional(),
+  codeExpiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  credentialVersion: z.number().int().min(1).max(2147483647).optional(),
 }).strict();
 /** The PC's complete account list. */
 export const usersInput = z.object({ users: z.array(account).max(1000) }).strict();
 export type AccountInput = z.infer<typeof account>;
+export const announcedInput = z.object({ ids: z.array(uuid).max(200) }).strict();
+const username = z.string().trim().min(1).max(200);
+const deviceName = z.string().trim().min(1).max(200);
+export const loginInput = z.object({ username, password: z.string().min(1).max(200), deviceName }).strict();
+/** The new password follows the PC's own rule. */
+export const activateInput = z.object({
+  username, code: z.string().min(1).max(40), newPassword: z.string().min(8).max(200), deviceName,
+}).strict();
 export const recordsQuery = z.object({
   after: cursor.default('0').refine(value => BigInt(value) <= 9223372036854775807n),
   limit: z.coerce.number().int().min(1).max(500).default(500),

@@ -18,12 +18,15 @@ import {
   recordsQuery,
   resultInput,
   actionInput,
+  announcedInput,
   snapshotBeginInput,
   snapshotPageInput,
   snapshotFinishInput,
   usersInput,
 } from './inputs';
 import { RelayStore, type LiveDevice } from './store';
+import { loginRouter } from './login';
+import { createUserCipher } from './user-crypto';
 
 export type RelayLog = { method: string; path: string; status: number; ms: number };
 export interface RelayOptions {
@@ -31,6 +34,10 @@ export interface RelayOptions {
   workerTokenSha256?: string;
   log?: (entry: RelayLog) => void;
   now?: () => number;
+  /** Base64 key for phone sign-in; without it sign-in is off. */
+  userKey?: string;
+  /** How many proxies sit in front of the relay (Render: one). */
+  trustProxyHops?: number;
 }
 
 /** How long the PC's wait request may stay open (Render allows far longer). */
@@ -85,8 +92,14 @@ export function createRelayApp(options: RelayOptions = {}) {
   const store = options.store ?? new RelayStore(createRelayClient());
   const now = options.now ?? Date.now;
   const log = options.log ?? ((entry) => console.info(JSON.stringify(entry)));
+  // A missing key leaves sign-in off; a wrong one stops the start.
+  const userKey = options.userKey ?? process.env.RELAY_USER_KEY;
+  const cipher = userKey ? createUserCipher(userKey) : undefined;
+  const hops = options.trustProxyHops ?? Number(process.env.RELAY_TRUST_PROXY_HOPS ?? 1);
+  if (!Number.isInteger(hops) || hops < 0 || hops > 5) throw new Error('RELAY_TRUST_PROXY_HOPS must be 0 to 5');
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', hops);
   app.set('json replacer', (_key: string, value: unknown) =>
     typeof value === 'bigint' ? value.toString() : value
   );
@@ -151,7 +164,7 @@ export function createRelayApp(options: RelayOptions = {}) {
   };
   app.get('/relay/v1/worker/capabilities', workerAuth, mainPc, validate(emptyInput, 'query'), (_req, res) => {
     res.locals.health = true;
-    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true });
+    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true, relayLogin: Boolean(cipher) });
   });
 
   /*
@@ -278,7 +291,13 @@ export function createRelayApp(options: RelayOptions = {}) {
       new Set(users.map(user => user.id)).size !== users.length ||
       new Set(users.map(user => user.username)).size !== users.length)
       throw new RelayError(400, 'INVALID_USER_LIST', 'The account list is not valid.');
-    res.json(await store.replaceUsers(users));
+    res.json(await store.replaceUsers(users, cipher));
+  });
+  worker.get('/users/pending', validate(emptyInput, 'query'), async (_req, res) => {
+    res.set('Cache-Control', 'no-store').json(await store.pendingForPc(cipher));
+  });
+  worker.post('/users/announced', validate(announcedInput, 'body'), async (_req, res) => {
+    res.json(await store.announced(res.locals.body.ids));
   });
   worker.post('/devices', validate(deviceInput, 'body'), async (_req, res) => {
     if (timingSafeEqual(Buffer.from(res.locals.body.tokenSha256, 'hex'), expected)) {
@@ -309,6 +328,9 @@ export function createRelayApp(options: RelayOptions = {}) {
     res.json(await store.usage());
   });
   app.use('/relay/v1/worker', worker);
+
+  app.use('/relay/v1/auth', loginRouter({ store, cipher, now, countBody, validate,
+    wake: () => wakeWorker('refresh') }));
 
   const device = express.Router();
   device.use(

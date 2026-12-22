@@ -1,16 +1,19 @@
 import { deviceStockProjection, projectCostVisibility, withoutAccountingFields } from '../../../shared/branch-stock-projection';
-import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox } from './client';
+import { Prisma, type RelayClient, type RelayDevice, type RelayOutbox, type RelayUser } from './client';
 import { RelayError } from './errors';
+import { credentialChange } from './credentials';
+import type { UserCipher } from './user-crypto';
 import { estimateUsage } from './usage-estimate';
 import { ADMIN_ONLY_ENTITIES, isAdminOnlyEntity } from '../../../shared/admin-only-records';
 import type { AccountInput, ActionInput, DeviceInput, RecordsInput, ResultInput } from './inputs';
 
 /** One records page stays under ~1.75 MB (relay body limit 2 MB). */
 const PAGE_BYTES = 1792 * 1024;
+export const CODE_MAX_TRIES = 5;
 /** JSON keys, ids and revision around each record's data. */
 const RECORD_OVERHEAD_BYTES = 256;
 const json = (value: Prisma.JsonValue) => value === null ? Prisma.JsonNull : value;
-const devicePublic = {
+export const devicePublic = {
   pinSet: true, lastUnlockAt: true,
   id: true, userId: true, userName: true, role: true, branchIds: true, name: true,
   createdAt: true, lastSeenAt: true, revokedAt: true,
@@ -25,6 +28,16 @@ export interface RequestUsage {
 
 /** A paired phone with the access it has now, not only what it had when paired. */
 export type LiveDevice = RelayDevice & { accountRole: string; accountInactive: boolean };
+
+interface NewDevice { id: string; name: string; tokenSha256: string }
+/** The phone's row for a sign-in, and the answer it gets (today's QR fields without the address). */
+async function createDevice(tx: Prisma.TransactionClient, account: RelayUser, device: NewDevice) {
+  const role = account.role === 'ADMIN' ? 'ADMIN' : 'EMPLOYEE';
+  await tx.relayDevice.create({ data: { ...device, userId: account.id, userName: account.fullName,
+    role, branchIds: account.branchIds, via: 'LOGIN' } });
+  return { deviceId: device.id, userId: account.id, userName: account.fullName, role,
+    branchIds: account.branchIds, username: account.username, accountRole: account.role };
+}
 
 interface LiveAccount { role: string; fullName: string; branchIds: string[] }
 /** The relay and installed phones know two roles; an accountant sees what an employee sees. */
@@ -50,7 +63,7 @@ export class RelayStore {
       liveRole: string | null; liveName: string | null; liveBranches: string[] | null }>>`
       SELECT d.id, d.user_id AS "userId", d.user_name AS "userName", d.role, d.branch_ids AS "branchIds", d.name,
         d.token_sha256 AS "tokenSha256", d.created_at AS "createdAt", d.last_seen_at AS "lastSeenAt",
-        d.revoked_at AS "revokedAt", d.pin_set AS "pinSet", d.last_unlock_at AS "lastUnlockAt",
+        d.revoked_at AS "revokedAt", d.pin_set AS "pinSet", d.last_unlock_at AS "lastUnlockAt", d.via, d.announced_at AS "announcedAt",
         w.users_synced_at IS NOT NULL AS synced, u.active AS "accountActive", u.role AS "liveRole",
         u.full_name AS "liveName", u.branch_ids AS "liveBranches"
       FROM relay_devices d
@@ -66,25 +79,120 @@ export class RelayStore {
   }
 
   /** Replaces the account list with the PC's complete one; unchanged rows are not rewritten. */
-  replaceUsers(users: AccountInput[]) {
+  replaceUsers(users: AccountInput[], cipher?: UserCipher) {
+    // Plain hashes never become a query parameter: a database error could echo it.
+    const profiles = users.map(({ id, username, fullName, role, branchIds, active }) =>
+      ({ id, username, fullName, role, branchIds, active }));
     return this.db.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(74104, 1)`;
       const ids = users.map(user => user.id);
       // A missing account also gives up its username, so a new account can take it.
-      await tx.$executeRaw`UPDATE relay_users SET active = false, username = 'removed:' || id::text, updated_at = now()
+      await tx.$executeRaw`UPDATE relay_users SET active = false, username = 'removed:' || id::text, updated_at = now(),
+          password_enc = NULL, code_enc = NULL, code_expires_at = NULL, credential_pending = false
         WHERE NOT (id = ANY(${ids}::uuid[])) AND (active OR username <> 'removed:' || id::text)`;
       await tx.$executeRaw`INSERT INTO relay_users AS r (id, username, full_name, role, branch_ids, active)
         SELECT x.id::uuid, x.username, x."fullName", x.role,
           ARRAY(SELECT jsonb_array_elements_text(x."branchIds")::uuid), x.active
-        FROM jsonb_to_recordset(${JSON.stringify(users)}::jsonb)
+        FROM jsonb_to_recordset(${JSON.stringify(profiles)}::jsonb)
           AS x(id text, username text, "fullName" text, role text, "branchIds" jsonb, active boolean)
         ON CONFLICT (id) DO UPDATE SET username = EXCLUDED.username, full_name = EXCLUDED.full_name,
           role = EXCLUDED.role, branch_ids = EXCLUDED.branch_ids, active = EXCLUDED.active, updated_at = now()
         WHERE (r.username, r.full_name, r.role, r.branch_ids, r.active) IS DISTINCT FROM
           (EXCLUDED.username, EXCLUDED.full_name, EXCLUDED.role, EXCLUDED.branch_ids, EXCLUDED.active)`;
+      const sent = cipher ? users.filter(user => user.credentialVersion !== undefined) : [];
+      if (sent.length) {
+        // Locked, so a phone using a code at the same moment waits for this list.
+        await tx.$executeRaw`SELECT 1 FROM relay_users WHERE id = ANY(${sent.map(user => user.id)}::uuid[]) FOR UPDATE`;
+        const rows = new Map((await tx.relayUser.findMany({ where: { id: { in: sent.map(user => user.id) } } }))
+          .map(row => [row.id, row]));
+        for (const account of sent) {
+          const change = credentialChange(rows.get(account.id)!, account, cipher!);
+          if (change) await tx.relayUser.update({ where: { id: account.id }, data: change });
+        }
+      }
       await tx.relayWorker.update({ where: { id: 1 }, data: { usersSyncedAt: new Date() } });
       return { stored: users.length };
     }, { timeout: 30000 });
+  }
+
+  /** What waits for the PC: phone passwords, cancelled codes and new phones. */
+  async pendingForPc(cipher?: UserCipher) {
+    const users = await this.db.relayUser.findMany({
+      where: { active: true, OR: [{ credentialPending: true }, { codeEnc: { not: null }, codeAttempts: { gte: CODE_MAX_TRIES } }] },
+    });
+    const passwords = users.flatMap(user => {
+      const hash = user.credentialPending ? cipher?.decrypt(user.passwordEnc, user.id, 'password') : null;
+      return hash ? [{ id: user.id, version: user.credentialVersion, hash }] : [];
+    });
+    const cancelledCodes = users.filter(user => user.codeEnc && user.codeAttempts >= CODE_MAX_TRIES)
+      .map(user => ({ id: user.id, version: user.credentialVersion }));
+    const newDevices = await this.db.relayDevice.findMany({
+      where: { via: 'LOGIN', announcedAt: null }, orderBy: { createdAt: 'asc' }, take: 200,
+      select: { id: true, userId: true, name: true, createdAt: true },
+    });
+    return { keyId: cipher?.keyId ?? null, passwords, cancelledCodes, newDevices };
+  }
+
+  async announced(ids: string[]) {
+    await this.db.relayDevice.updateMany({ where: { id: { in: ids }, announcedAt: null }, data: { announcedAt: new Date() } });
+    return { ok: true };
+  }
+
+  async accountsSynced() {
+    const state = await this.db.relayWorker.findUnique({ where: { id: 1 }, select: { usersSyncedAt: true } });
+    return Boolean(state?.usersSyncedAt);
+  }
+
+  accountByUsername(username: string) {
+    return this.db.relayUser.findUnique({ where: { username } });
+  }
+
+  /** One statement, so tries arriving together are all counted. */
+  loginFailed(id: string, now: Date) {
+    return this.db.$executeRaw`UPDATE relay_users SET failed_logins = failed_logins + 1,
+      locked_until = CASE WHEN failed_logins >= 4
+        THEN ${now}::timestamptz + LEAST(power(2, LEAST(failed_logins - 4, 4)), 15) * interval '1 minute'
+        ELSE locked_until END
+      WHERE id = ${id}::uuid`;
+  }
+
+  loginSucceeded(id: string) {
+    return this.db.relayUser.updateMany({
+      where: { id, OR: [{ failedLogins: { gt: 0 } }, { lockedUntil: { not: null } }] },
+      data: { failedLogins: 0, lockedUntil: null },
+    });
+  }
+
+  /** Null if the account changed since the password was checked. */
+  createLoginDevice(account: RelayUser, device: NewDevice) {
+    return this.db.$transaction(async tx => {
+      await tx.$executeRaw`SELECT 1 FROM relay_users WHERE id = ${account.id}::uuid FOR UPDATE`;
+      const live = await tx.relayUser.findFirst({ where: { id: account.id, active: true,
+        credentialVersion: account.credentialVersion, passwordEnc: account.passwordEnc } });
+      return live ? createDevice(tx, live, device) : null;
+    });
+  }
+
+  /** Counts one code try; null when there is no usable code to compare. */
+  async countCodeTry(username: string, now: Date) {
+    const rows = await this.db.$queryRaw<Array<{ id: string }>>`UPDATE relay_users SET code_attempts = code_attempts + 1
+      WHERE username = ${username} AND active AND code_enc IS NOT NULL AND code_attempts < ${CODE_MAX_TRIES}
+        AND code_expires_at > ${now}::timestamptz
+      RETURNING id`;
+    return rows[0] ? this.db.relayUser.findUnique({ where: { id: rows[0].id } }) : null;
+  }
+
+  /** Saves the password, uses up the code and signs the phone in; null if it was used or replaced meanwhile. */
+  activateDevice(account: RelayUser, passwordEnc: string, device: NewDevice) {
+    return this.db.$transaction(async tx => {
+      const saved = await tx.relayUser.updateMany({
+        where: { id: account.id, active: true, credentialVersion: account.credentialVersion, codeEnc: account.codeEnc },
+        data: { passwordEnc, codeEnc: null, codeExpiresAt: null, codeAttempts: 0, credentialPending: true,
+          failedLogins: 0, lockedUntil: null, updatedAt: new Date() },
+      });
+      if (!saved.count) return null;
+      return createDevice(tx, await tx.relayUser.findUniqueOrThrow({ where: { id: account.id } }), device);
+    });
   }
 
   touchDevice(id: string, now: Date) {
