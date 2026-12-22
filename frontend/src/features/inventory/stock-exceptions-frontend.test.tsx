@@ -26,12 +26,12 @@ const missing: StockException = {
 const notSellable: StockException = { ...missing, id: 'e2', kind: 'NOT_SELLABLE', kindLabel: 'Not sellable', status: 'WAITING_REPAIR', statusLabel: 'Waiting for repair', overdue: false, ageDays: 2 };
 const detail = (row: StockException): StockExceptionDetail => ({ ...row, events: [{ id: 'ev1', action: 'REPORTED', fromStatus: null, toStatus: row.status, toStatusLabel: row.statusLabel, note: row.reason, byName: 'Ali', at: row.reportedAt }] });
 
-function render(url: string, seed: (client: QueryClient) => void) {
+function render(url: string, seed: (client: QueryClient) => void, branches = [branch]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(stockExceptionKeys.summary, summary);
   seed(client);
   return renderToStaticMarkup(<QueryClientProvider client={client}><MemoryRouter initialEntries={[url]}>
-    <BranchScopeContext.Provider value={{ ready: true, branches: [branch], selectedBranch: branch, selection: { kind: 'branch', branchId: 'b1' }, select: () => undefined }}>
+    <BranchScopeContext.Provider value={{ ready: true, branches, selectedBranch: branch, selection: { kind: 'branch', branchId: 'b1' }, select: () => undefined }}>
       <StockExceptionsPage />
     </BranchScopeContext.Provider>
   </MemoryRouter></QueryClientProvider>);
@@ -46,17 +46,27 @@ describe('stock exceptions page', () => {
       client.setQueryData(listKey('MISSING'), { items: [missing], pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } });
       client.setQueryData(stockExceptionKeys.detail('e1'), detail(missing));
     });
-    expect(html).toContain('Missing – to check / ناقص – للتحقق');
-    expect(html).toContain('Missing <strong>3</strong>');
-    expect(html).toContain('Held <strong>4</strong>');
+    expect(html).toContain('Missing – to check');
+    expect(html).toContain('>3<');
+    expect(html).toContain('>2<');
+    expect(html).toContain('Not sellable');
+    expect(html).not.toContain('Held aside');
+    expect(html).not.toContain('1 units');
     expect(html).toContain('1 missing entry is older than 7 days');
     expect(html).toContain('Fan 40cm');
-    expect(html).toContain('2 units / وحدة');
+    expect(html).toContain('aria-label="Review Fan 40cm"');
     expect(html).toContain('$20.00');
-    // Close dialog: the three reasons, the count and transfer links.
-    for (const label of ['Found / وُجد', 'It was a sale / كانت عملية بيع', 'Lost / مفقود']) expect(html).toContain(label);
+    expect(html).not.toMatch(/[\u0600-\u06ff]/);
+    // Entry dialog: what happened, the three choices, count and transfer as buttons.
+    expect(html).toContain('What happened?');
+    for (const label of ['Found', 'Sold', 'Lost']) expect(html).toContain(`>${label}</span>`);
     expect(html).toContain('/inventory?product=p1');
-    expect(html).toContain('/inventory/transfers/new');
+    expect(html).toContain('Count stock');
+    expect(html).toContain('/inventory/transfers/new?product=p1');
+    expect(html).toContain('Transfer stock');
+    // The history stays collapsed until asked for.
+    expect(html).toContain('History (1)');
+    expect(html).not.toContain('Not on the shelf</span><time');
   });
 
   it('lets staff view but not close a Missing entry, and hides cost', () => {
@@ -67,7 +77,7 @@ describe('stock exceptions page', () => {
       client.setQueryData(stockExceptionKeys.detail('e1'), detail(staffRow));
     });
     expect(html).toContain('Only an admin closes a missing entry.');
-    expect(html).not.toContain('Close this entry');
+    expect(html).not.toContain('What happened?');
     expect(html).not.toContain('$20.00');
   });
 
@@ -77,11 +87,24 @@ describe('stock exceptions page', () => {
       client.setQueryData(listKey('NOT_SELLABLE'), { items: [notSellable], pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } });
       client.setQueryData(stockExceptionKeys.detail('e2'), detail(notSellable));
     });
-    expect(html).toContain('Change status / تغيير الحالة');
-    expect(html).toContain('Back to stock / عاد للمخزون');
-    const form = html.slice(html.indexOf('Change status / تغيير الحالة'));
-    expect(form).toContain('<option value="BACK_TO_STOCK"');
-    expect(form).not.toContain('<option value="WRITTEN_OFF"');
+    expect(html).toContain('What happened?');
+    const form = html.slice(html.indexOf('What happened?'));
+    expect(form).toContain('>Back to stock</span>');
+    expect(form).toContain('>Sent to supplier</span>');
+    expect(form).not.toContain('>Written off</span>');
+  });
+});
+
+describe('entry in another branch', () => {
+  beforeEach(() => { auth.role = 'ADMIN'; summaryHook.data = summary; });
+  it('offers a switch button instead of the choices', () => {
+    const other: StockException = { ...missing, branchId: 'b2', branchName: 'Jadra' };
+    const html = render('/inventory/stock-exceptions?entry=e1', client => {
+      client.setQueryData(listKey('MISSING'), { items: [other], pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 } });
+      client.setQueryData(stockExceptionKeys.detail('e1'), detail(other));
+    }, [branch, { ...branch, id: 'b2', name: 'Jadra', code: 'J' }]);
+    expect(html).toMatch(/Switch to (<!-- -->)?<bdi>Jadra<\/bdi>/);
+    expect(html).not.toContain('role="radiogroup"');
   });
 });
 

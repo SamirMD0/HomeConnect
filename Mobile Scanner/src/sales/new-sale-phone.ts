@@ -8,6 +8,7 @@ import type { ProductRead } from '@shared/lookup-contracts';
 import {
   buildNewSalePayload,
   saleProblems,
+  startCash,
   type BranchStock,
   type PaymentMethod,
   type SaleCurrency,
@@ -98,8 +99,9 @@ export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string
   return problems;
 }
 
+/** A new sale is a Quick sale with an automatic full cash payment: add products and confirm. */
 export function emptySale(orderDate: string): SaleDraft {
-  return { mode: 'QUICK', currency: 'USD', orderDate, customerId: null, salesChannel: 'SHOP_DIRECT', deliveryDate: '', deliveryFee: '0', deliveryAddress: '', debtDueDate: '', notes: '', lines: [], payments: [] };
+  return startCash({ mode: 'QUICK', currency: 'USD', orderDate, customerId: null, salesChannel: 'SHOP_DIRECT', deliveryDate: '', deliveryFee: '0', deliveryAddress: '', debtDueDate: '', notes: '', lines: [], payments: [] }, 'auto-cash');
 }
 
 /** The phone's draft: the shared sale plus the customer's name for the screen. */

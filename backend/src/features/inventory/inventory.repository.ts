@@ -1,3 +1,4 @@
+import { DEFAULT_LOW_STOCK_LIMIT } from '../../../../shared/low-stock';
 import type { BranchScope } from '../branches/branch-scope';
 import { Prisma, StockMovementType, SupplierReceivingStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
@@ -221,7 +222,7 @@ export class InventoryRepository {
       name: string;
       barcode: string | null;
       stockQuantity: number;
-      lowStockThreshold: number;
+      lowStockThreshold: number | null;
       total: bigint;
     }>>(Prisma.sql`
       SELECT p."id", p."sku", p."model", p."name", p."barcode", p."stockQuantity", p."lowStockThreshold",
@@ -230,7 +231,7 @@ export class InventoryRepository {
       WHERE p."trackStock" = true
         AND (
           p."stockQuantity" = 0
-          OR (p."lowStockThreshold" IS NOT NULL AND p."stockQuantity" <= p."lowStockThreshold")
+          OR p."stockQuantity" <= COALESCE(p."lowStockThreshold", ${DEFAULT_LOW_STOCK_LIMIT})
         )
         AND (${search} = '' OR p."name" ILIKE ${pattern} OR p."model" ILIKE ${pattern} OR p."sku" ILIKE ${pattern} OR COALESCE(p."barcode", '') ILIKE ${pattern})
       ORDER BY p."stockQuantity" ASC, p."name" ASC, p."id" ASC
@@ -314,8 +315,7 @@ export class InventoryRepository {
           COUNT(*) FILTER (WHERE p."trackStock") AS "trackedProducts",
           COUNT(*) FILTER (
             WHERE p."trackStock" AND p."stockQuantity" > 0
-              AND p."lowStockThreshold" IS NOT NULL
-              AND p."stockQuantity" <= p."lowStockThreshold"
+              AND p."stockQuantity" <= COALESCE(p."lowStockThreshold", ${DEFAULT_LOW_STOCK_LIMIT})
           ) AS "lowStockProducts",
           COUNT(*) FILTER (WHERE p."trackStock" AND p."stockQuantity" = 0) AS "outOfStockProducts",
           COALESCE(SUM(p."stockQuantity") FILTER (WHERE p."trackStock"), 0) AS "totalUnits",

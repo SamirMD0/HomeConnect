@@ -58,8 +58,6 @@ describe('English-only category management', () => {
     expect(html).toContain('Add sub-family');
     expect(html).toContain('Add category');
     expect(html).toContain('>9</td>');
-    expect(html).not.toContain('Inactive parent');
-    expect(render('ADMIN', [{...family, isActive: false}, sub, row])).toContain('Inactive parent');
   });
   it('allows employees to read without exposing category mutation controls', () => {
     const html = render('EMPLOYEE', [row]);

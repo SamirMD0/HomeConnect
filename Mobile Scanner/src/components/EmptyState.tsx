@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { FONT_SCALE_CAP } from './ui/text';
 import { StyleSheet, Text, View } from 'react-native';
 import { AppButton } from './AppButton';
 import { theme } from '../theme';
@@ -19,8 +20,8 @@ export function EmptyState({
       <View style={styles.tile}>
         <IconTile icon={icon} tone="neutral" size={56} />
       </View>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.message}>{message}</Text>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.title}>{title}</Text>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.message}>{message}</Text>
       {action && <AppButton {...action} />}
     </View>
   );

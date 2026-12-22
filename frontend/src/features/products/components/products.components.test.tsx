@@ -104,9 +104,9 @@ describe('product management frontend', () => {
   it('renders create-time stock controls without quantity and explains the opening-count guard', () => {
     const tracked = renderToStaticMarkup(<ProductStockSection mode="create" value={{ trackStock: true, stockQuantity: 0, lowStockThreshold: 2 }} onChange={() => undefined} />);
     const untracked = renderToStaticMarkup(<ProductStockSection mode="create" value={{ trackStock: false, stockQuantity: 0, lowStockThreshold: null }} onChange={() => undefined} />);
-    expect(tracked).toContain('Track stock / تتبع المخزون');
-    expect(tracked).toContain('Low-stock threshold / حد المخزون المنخفض');
-    expect(tracked).not.toContain('Current quantity / الكمية الحالية');
+    expect(tracked).toContain('Track stock');
+    expect(tracked).toContain('Low-stock threshold');
+    expect(tracked).not.toContain('Current quantity');
     expect(tracked).toContain('The opening count must be verified before any stock action');
     expect(untracked).toContain('disabled=""');
     expect(untracked).not.toContain('The opening count must be verified before any stock action');
@@ -125,9 +125,9 @@ describe('product management frontend', () => {
         </QueryClientProvider>
       </AuthContext.Provider>
     );
-    expect(html).toContain('Add Product / إضافة منتج');
-    expect(html).toContain('Stock settings / إعدادات المخزون');
-    expect(html).not.toContain('Current quantity / الكمية الحالية');
+    expect(html).toContain('Add Product');
+    expect(html).toContain('Stock settings');
+    expect(html).not.toContain('Current quantity');
   });
 
   it('builds a quantity-free create payload and clears the threshold when tracking is off', () => {
@@ -144,7 +144,7 @@ describe('product management frontend', () => {
 
   it('offers the opening-count follow-through after creating a tracked product', () => {
     const html = renderToStaticMarkup(<CreatedTrackedProductToast onVerify={() => undefined} />);
-    expect(html).toContain('Verify opening count now / تأكيد الجرد الافتتاحي الآن');
+    expect(html).toContain('Verify opening count now');
   });
   it('keeps the mobile product list card markup stable', () => {
     const html = renderToStaticMarkup(<MemoryRouter><ProductMobileCard product={product} selected={false} canAdmin onSelect={() => undefined} onView={() => undefined} onEdit={() => undefined} onArchive={() => undefined} onRestore={() => undefined} /></MemoryRouter>);
@@ -238,8 +238,8 @@ describe('product management frontend', () => {
       login: () => undefined, logout: async () => undefined, updateUser: () => undefined,
     }}><QueryClientProvider client={queryClient}><MemoryRouter><ProductDetailsDrawer productId={product.id} initialSection="stock" onClose={() => undefined} onEdit={() => undefined} onArchive={() => undefined} onRestore={() => undefined} /></MemoryRouter></QueryClientProvider></AuthContext.Provider>);
     expect(html).toContain('In stock');
-    expect(html).toContain('4 units / وحدة');
-    expect(html).toContain('Product sections / أقسام المنتج');
+    expect(html).toContain('4 units');
+    expect(html).toContain('Product sections');
     expect(html).toContain('href="#product-stock"');
     expect(html).toContain('id="product-stock"');
     expect(html).toContain(`/products/${product.id}/label`);
@@ -258,7 +258,7 @@ describe('product management frontend', () => {
       <QueryClientProvider client={queryClient}><MemoryRouter><ProductDetailsDrawer productId={product.id} initialSection="info" onClose={() => undefined}
         onEdit={() => undefined} onArchive={() => undefined} onRestore={() => undefined} /></MemoryRouter></QueryClientProvider></AuthContext.Provider>);
     if (role === 'ADMIN') {
-      for (const text of ['Average cost (USD)', 'متوسط التكلفة', '$304.00', '$6,080.00', 'Last purchase price', '$290.00',
+      for (const text of ['Average cost (USD)', '$304.00', '$6,080.00', 'Last purchase price', '$290.00',
         'Labels and price rules use the last purchase price', 'including goods in transit', '<bdi']) expect(markup).toContain(text);
     } else {
       expect(markup).not.toContain('Average cost (USD)');
@@ -269,8 +269,8 @@ describe('product management frontend', () => {
 
   it('labels the temporary brand text field honestly until CP-RW7', () => {
     const html = renderToStaticMarkup(<ProductFilters filters={{}} search="" onSearchChange={() => undefined} onChange={() => undefined} onSearchSubmit={() => undefined} onReset={() => undefined} searchInputRef={{ current: null }} />);
-    expect(html).toContain('Filter by brand / تصفية حسب الماركة');
-    expect(html).not.toContain('All Brands / كل الماركات');
+    expect(html).toContain('Filter by brand');
+    expect(html).not.toContain('All Brands');
   });
 
   it('accepts Arabic text and validates discount amounts using cents', () => {
@@ -382,7 +382,7 @@ describe('product management frontend', () => {
     const grid = (item: Product) => renderToStaticMarkup(<MemoryRouter><ProductCard product={item} variant="grid" selected={false} canAdmin onSelect={() => undefined} onView={() => undefined} onEdit={() => undefined} onArchive={() => undefined} onRestore={() => undefined} /></MemoryRouter>);
     expect(grid({ ...product, image: { source: 'URL', url: 'https://cdn.example.com/fan.png' } })).toContain('https://cdn.example.com/fan.png');
     expect(grid({ ...product, image: null })).toContain('lucide-package');
-    expect(renderToStaticMarkup(<ProductImageBroken className="broken-tile" />)).toContain('Image could not be loaded / تعذر تحميل الصورة');
+    expect(renderToStaticMarkup(<ProductImageBroken className="broken-tile" />)).toContain('Image could not be loaded');
   });
 
   it('prints SKU identity without exposing direction attributes', () => {
@@ -474,7 +474,7 @@ describe('product management frontend', () => {
     });
     const html = renderToStaticMarkup(<QueryClientProvider client={queryClient}><ProductPicker value={{ productId: product.id, manualProductName: '', manualProductModel: '', manualProductBrand: '', manualProductNotes: '' }} onChange={() => undefined} /></QueryClientProvider>);
     expect(html).toContain('8901643123456');
-    expect(html).toContain('Select Existing / اختيار منتج');
+    expect(html).toContain('Select Existing');
   });
 
   it('renders the shared server-search picker without a capped native select', () => {

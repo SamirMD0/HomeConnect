@@ -1,7 +1,7 @@
 import React, { FormEvent, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Modal } from '../../../components/ui/Modal';
-import { businessLabels } from '../../../shared/labels/business-labels';
+import { businessLabelsEn as businessLabels } from '../../../shared/labels/english-labels';
 import { useRestoreProduct } from '../hooks/useProducts';
 import { Product } from '../types/product.types';
 import { normalizeProductError } from '../utils/product-form-errors';
@@ -14,14 +14,14 @@ export const ProductRestoreDialog: React.FC<{ product: Product | null; onClose: 
     event.preventDefault();
     if (!product) return;
     mutation.mutate({ id: product.id, input: {} }, {
-      onSuccess: () => { toast.success('Product restored / تمت استعادة المنتج'); onClose(); },
+      onSuccess: () => { toast.success('Product restored'); onClose(); },
       onError: (failure) => setError(normalizeProductError(failure).message),
     });
   };
   return <Modal isOpen={Boolean(product)} onClose={onClose} title={businessLabels.product.restoreProduct}>
     <form onSubmit={submit} className="space-y-4">
       <p className="text-base font-semibold text-slate-900" dir="auto">Restore {product?.name}?</p>
-      <p className="text-sm text-slate-600">Restoring makes this product available for new service jobs / الاستعادة تجعل المنتج متاحاً لطلبات الصيانة الجديدة.</p>
+      <p className="text-sm text-slate-600">Restoring makes this product available for new service jobs</p>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border px-4 py-2">{businessLabels.common.cancel}</button><button disabled={mutation.isPending} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{businessLabels.product.restoreProduct}</button></div>
     </form>

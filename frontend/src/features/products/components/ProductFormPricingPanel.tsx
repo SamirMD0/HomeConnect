@@ -118,41 +118,41 @@ export const ProductFormPricingPanel: React.FC<ProductFormPricingPanelProps> = (
   const preview = usePricingCalculation(calculationInput);
 
   return (
-    <section className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-label="Product Pricing / تسعير المنتج">
+    <section className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4" aria-label="Product Pricing">
       <div>
-        <h3 className="font-semibold text-slate-900">Pricing / التسعير</h3>
-        <p className="mt-1 text-xs text-slate-600">Preview prices before saving. No debt or installment plan is created / عاين الأسعار قبل الحفظ دون إنشاء دين أو خطة تقسيط.</p>
+        <h3 className="font-semibold text-slate-900">Pricing</h3>
+        <p className="mt-1 text-xs text-slate-600">Preview prices before saving. No debt or installment plan is created</p>
       </div>
 
       <div>
-        <span className="text-sm font-semibold text-slate-800">Pricing mode / طريقة التسعير</span>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3" role="group" aria-label="Pricing mode / طريقة التسعير">
-          <ModeButton active={value.mode === 'PRESET'} onClick={() => selectMode('PRESET')}>Preset formula / صيغة جاهزة</ModeButton>
-          <ModeButton active={value.mode === 'CUSTOM'} onClick={() => selectMode('CUSTOM')}>Custom formula / صيغة مخصصة</ModeButton>
-          <ModeButton active={value.mode === 'MANUAL'} onClick={() => selectMode('MANUAL')}>Manual price / سعر يدوي</ModeButton>
+        <span className="text-sm font-semibold text-slate-800">Pricing mode</span>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3" role="group" aria-label="Pricing mode">
+          <ModeButton active={value.mode === 'PRESET'} onClick={() => selectMode('PRESET')}>Preset formula</ModeButton>
+          <ModeButton active={value.mode === 'CUSTOM'} onClick={() => selectMode('CUSTOM')}>Custom formula</ModeButton>
+          <ModeButton active={value.mode === 'MANUAL'} onClick={() => selectMode('MANUAL')}>Manual price</ModeButton>
         </div>
-        {value.mode === 'NONE' && <p className="mt-2 text-xs text-slate-500">No pricing configured / لم يتم إعداد تسعير</p>}
+        {value.mode === 'NONE' && <p className="mt-2 text-xs text-slate-500">No pricing configured</p>}
       </div>
 
       {value.mode === 'MANUAL' ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Manual Selling Price / سعر البيع اليدوي" value={manualPrice} set={onManualPriceChange} error={errors.price} />
-          <Field label="Manual Discount Amount / قيمة الخصم اليدوي" value={manualDiscount} set={onManualDiscountChange} error={errors.discount} />
+          <Field label="Manual Selling Price" value={manualPrice} set={onManualPriceChange} error={errors.price} />
+          <Field label="Manual Discount Amount" value={manualDiscount} set={onManualDiscountChange} error={errors.discount} />
         </div>
       ) : (
         <div className="grid gap-4 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
-          <Field label="Existing Manual Selling Price / سعر البيع اليدوي الحالي" value={manualPrice} set={() => undefined} readOnly />
-          <Field label="Existing Manual Discount / الخصم اليدوي الحالي" value={manualDiscount} set={() => undefined} readOnly />
+          <Field label="Existing Manual Selling Price" value={manualPrice} set={() => undefined} readOnly />
+          <Field label="Existing Manual Discount" value={manualDiscount} set={() => undefined} readOnly />
         </div>
       )}
 
       {(value.mode === 'PRESET' || value.mode === 'CUSTOM') && <>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Real Cost Price / السعر الحقيقي" value={value.costPrice} set={(next) => set('costPrice', next)} error={errors.costPrice} />
+          <Field label="Real Cost Price" value={value.costPrice} set={(next) => set('costPrice', next)} error={errors.costPrice} />
           <label className="block text-sm font-medium text-slate-700">
-            Pricing Preset / صيغة التسعير
+            Pricing Preset
             <select value={value.pricingPresetId} onChange={(event) => selectPreset(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
-              <option value="">Default Pricing Preset / صيغة التسعير الافتراضية</option>
+              <option value="">Default Pricing Preset</option>
               {activePresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
             </select>
             {errors.pricingPresetId && <span className="mt-1 block text-xs text-red-600">{errors.pricingPresetId}</span>}
@@ -162,36 +162,36 @@ export const ProductFormPricingPanel: React.FC<ProductFormPricingPanelProps> = (
         <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-white p-3">
           <input type="checkbox" checked={value.installmentEnabled} onChange={(event) => toggleInstallment(event.target.checked)} className="mt-0.5 h-4 w-4" />
           <span>
-            <span className="block text-sm font-semibold text-slate-800">Offer installment payment / إتاحة الدفع بالتقسيط</span>
-            <span className="mt-0.5 block text-xs text-slate-500">Enable only when this product should be sold with an installment option / فعّل هذا الخيار فقط للمنتجات المتاحة بالتقسيط.</span>
+            <span className="block text-sm font-semibold text-slate-800">Offer installment payment</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Enable only when this product should be sold with an installment option</span>
           </span>
         </label>
 
         {value.mode === 'CUSTOM' && <div className="grid gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2">
-          <Field label="Expenses % / نسبة المصاريف" value={value.customExpensePercent} set={(next) => set('customExpensePercent', next)} error={errors.customExpensePercent} />
-          <Field label="Profit % / نسبة الربح" value={value.customProfitPercent} set={(next) => set('customProfitPercent', next)} error={errors.customProfitPercent} />
-          <Field label="Discount Buffer % / هامش الخصم" value={value.customDiscountBufferPercent} set={(next) => set('customDiscountBufferPercent', next)} error={errors.customDiscountBufferPercent} />
+          <Field label="Expenses %" value={value.customExpensePercent} set={(next) => set('customExpensePercent', next)} error={errors.customExpensePercent} />
+          <Field label="Profit %" value={value.customProfitPercent} set={(next) => set('customProfitPercent', next)} error={errors.customProfitPercent} />
+          <Field label="Discount Buffer %" value={value.customDiscountBufferPercent} set={(next) => set('customDiscountBufferPercent', next)} error={errors.customDiscountBufferPercent} />
           <label className="block text-sm font-medium text-slate-700">
-            Calculation Mode / طريقة الحساب
+            Calculation Mode
             <select value={value.customCalculationMode} onChange={(event) => set('customCalculationMode', event.target.value as 'COMPOUND' | 'SIMPLE')} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2">
-              <option value="COMPOUND">Compound / تراكمي</option>
-              <option value="SIMPLE">Simple / بسيط</option>
+              <option value="COMPOUND">Compound</option>
+              <option value="SIMPLE">Simple</option>
             </select>
           </label>
         </div>}
 
         {value.installmentEnabled ? <div>
-          <h4 className="text-sm font-semibold text-slate-800">Pricing Preview Overrides / تعديلات معاينة السعر</h4>
-          <p className="mt-1 text-xs text-slate-500">Displayed values are the values that will be saved for custom pricing / القيم المعروضة هي القيم التي سيتم حفظها للتسعير المخصص.</p>
+          <h4 className="text-sm font-semibold text-slate-800">Pricing Preview Overrides</h4>
+          <p className="mt-1 text-xs text-slate-500">Displayed values are the values that will be saved for custom pricing</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <Field label="Preview Installment Months / عدد أشهر التقسيط للمعاينة" value={previewMonths} set={(next) => set('previewInstallmentMonths', next)} error={errors.previewInstallmentMonths || errors.customInstallmentMonths} />
-            <Field label="Preview Down Payment % / الدفعة الأولى للمعاينة" value={previewDownPayment} set={(next) => set('previewDownPaymentPercent', next)} error={errors.previewDownPaymentPercent || errors.customDownPaymentPercent} />
-            <Field label="Preview Installment Markup % / زيادة التقسيط للمعاينة" value={previewMarkup} set={(next) => set('previewInstallmentMarkupPercent', next)} error={errors.previewInstallmentMarkupPercent || errors.customInstallmentMarkupPercent} />
+            <Field label="Preview Installment Months" value={previewMonths} set={(next) => set('previewInstallmentMonths', next)} error={errors.previewInstallmentMonths || errors.customInstallmentMonths} />
+            <Field label="Preview Down Payment %" value={previewDownPayment} set={(next) => set('previewDownPaymentPercent', next)} error={errors.previewDownPaymentPercent || errors.customDownPaymentPercent} />
+            <Field label="Preview Installment Markup %" value={previewMarkup} set={(next) => set('previewInstallmentMarkupPercent', next)} error={errors.previewInstallmentMarkupPercent || errors.customInstallmentMarkupPercent} />
           </div>
-        </div> : <p className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-600">Installments not offered / التقسيط غير متاح</p>}
+        </div> : <p className="rounded-lg border border-slate-200 bg-white p-3 text-sm text-slate-600">Installments not offered</p>}
 
-        {presets.isError && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">Unable to load pricing presets / تعذر تحميل صيغ التسعير</p>}
-        {preview.isError && value.costPrice && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">Check the pricing values and active preset / تحقق من قيم التسعير والصيغة النشطة</p>}
+        {presets.isError && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">Unable to load pricing presets</p>}
+        {preview.isError && value.costPrice && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">Check the pricing values and active preset</p>}
         <PricingPreviewCard
           preview={preview.data}
           loading={preview.isLoading}

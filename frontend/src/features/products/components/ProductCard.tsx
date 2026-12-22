@@ -56,12 +56,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       <div className={grid ? 'flex-1 border-t border-slate-100 px-4 py-3' : 'border-t border-slate-100 px-4 py-3'}>
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
           <ProductStockBadge status={product.stockStatus} />
-          <ProductBalances product={product} />
           <ProductNotInInventoryChip product={product} />
         </div>
+        <div className="mb-3"><ProductBalances product={product} /></div>
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-xs text-slate-500">Cash Price</span>
-          <span dir="ltr" className="text-lg font-bold tabular-nums text-brand-700">{preview ? formatMoney(preview.cashPrice) : product.price ? formatMoney(product.price) : '—'}</span>
+          <span className="text-right"><span dir="ltr" className="text-lg font-bold tabular-nums text-brand-700">{preview ? formatMoney(preview.cashPrice) : product.price ? formatMoney(product.netPrice ?? product.price) : '—'}</span>{!preview && product.price && product.netPrice != null && product.netPrice !== product.price && <span dir="ltr" className="ms-2 text-xs tabular-nums text-slate-400 line-through" title="List price before discount">{formatMoney(product.price)}</span>}</span>
         </div>
 
         {manualDiffers && <p className="mt-1 text-right text-[11px] text-amber-600">manual<span dir="ltr" className="tabular-nums">{formatMoney(product.price as string)}</span></p>}

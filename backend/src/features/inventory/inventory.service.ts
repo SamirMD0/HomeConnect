@@ -129,13 +129,18 @@ export class InventoryService {
       ordersAwaitingStockDeduction: awaiting.length, recentMovements: recent.items };
   }
 
-  /** Products in stock and their units, for each branch the user is looking at. */
-  static async getBranchSummary(scope: BranchScope) {
+  /** Products in stock and their units, for each branch the user is looking at.
+   * With one branch selected, a signed-in viewer still sees every branch they may
+   * use (the same set the product list shows balances for), so the page can compare. */
+  static async getBranchSummary(scope: BranchScope, viewer?: InventoryUser) {
+    const branchIds = viewer && scope.mode === 'single'
+      ? (await StockReadService.policy(viewer, scope)).branches.filter((branch) => branch.isActive).map((branch) => branch.id)
+      : scope.branchIds;
     const [branches, stock] = await Promise.all([
-      prisma.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, code: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+      prisma.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, code: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
       prisma.productBranchStock.groupBy({
         by: ['branchId'],
-        where: { branchId: { in: scope.branchIds }, quantity: { gt: 0 }, product: { isActive: true } },
+        where: { branchId: { in: branchIds }, quantity: { gt: 0 }, product: { isActive: true } },
         _count: { _all: true }, _sum: { quantity: true },
       }),
     ]);

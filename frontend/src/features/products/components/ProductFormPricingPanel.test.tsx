@@ -43,27 +43,27 @@ function renderPanel(value: ProductFormPricingValues, preview = result) {
 describe('product form pricing integration', () => {
   it('shows the active preset selector and bilingual product pricing fields', () => {
     const html = renderPanel({ ...emptyProductFormPricing, mode: 'PRESET' });
-    expect(html).toContain('Pricing Preset / صيغة التسعير');
-    expect(html).toContain('Real Cost Price / السعر الحقيقي');
-    expect(html).toContain('Pricing mode / طريقة التسعير');
-    expect(html).toContain('Offer installment payment / إتاحة الدفع بالتقسيط');
-    expect(html).not.toContain('Preview Installment Months / عدد أشهر التقسيط للمعاينة');
-    expect(html).toContain('Installments not offered / التقسيط غير متاح');
+    expect(html).toContain('Pricing Preset');
+    expect(html).toContain('Real Cost Price');
+    expect(html).toContain('Pricing mode');
+    expect(html).toContain('Offer installment payment');
+    expect(html).not.toContain('Preview Installment Months');
+    expect(html).toContain('Installments not offered');
     expect(html).not.toContain('Save the product, then edit it to configure cost and pricing');
   });
 
   it('keeps cash pricing visible and hides installment overrides when installments are off', () => {
     const html = renderPanel({ ...emptyProductFormPricing, mode: 'PRESET', costPrice: '300.00', pricingPresetId: preset.id, installmentEnabled: false, previewInstallmentMonths: '0' });
-    expect(html).toContain('Cash Price / السعر النقدي');
-    expect(html).toContain('Installments not offered / التقسيط غير متاح');
-    expect(html).not.toContain('Preview Installment Months / عدد أشهر التقسيط للمعاينة');
+    expect(html).toContain('Cash Price');
+    expect(html).toContain('Installments not offered');
+    expect(html).not.toContain('Preview Installment Months');
   });
 
   it('shows a pricing preview when cost and preset are supplied', () => {
     const html = renderPanel({ ...emptyProductFormPricing, mode: 'PRESET', costPrice: '300.00', pricingPresetId: preset.id, installmentEnabled: true });
-    expect(html).toContain('Cash Price / السعر النقدي');
+    expect(html).toContain('Cash Price');
     expect(html).toContain('$377.82');
-    expect(html).toContain('Monthly Payment / القسط الشهري');
+    expect(html).toContain('Monthly Payment');
   });
 
   it('uses a free-form month override and renders the updated monthly payment', () => {

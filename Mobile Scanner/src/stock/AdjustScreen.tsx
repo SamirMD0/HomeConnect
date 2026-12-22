@@ -1,4 +1,5 @@
 import { BranchStockNote } from './BranchStockNote';
+import { productCode } from '../lib/product-code';
 import { hasBranchStockSnapshot } from '@shared/branch-stock-projection';
 import { useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -153,7 +154,7 @@ export function AdjustScreen() {
                   {name}
                 </Text>
                 <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
-                  {product.data.sku}
+                  {productCode(product.data)}
                 </Text>
               </View>
             </View>

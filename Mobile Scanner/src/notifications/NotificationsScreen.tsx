@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import {
-  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, Printer, Receipt, Undo2, Wallet, Wrench,
+  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, Printer, Receipt, Undo2, UserPlus, Wallet, Wrench,
   type LucideIcon,
   PackageX,
 } from 'lucide-react-native';
@@ -36,6 +36,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
   HANDOVER_WAITING: Wallet, HANDOVER_CONFIRMED: Wallet, HANDOVER_REJECTED: Wallet,
   PRINT_DONE: Printer, PRINT_DISMISSED: Printer,
   STOCK_MISSING_REPORTED: PackageX, STOCK_EXCEPTION_UPDATED: PackageX,
+  REPAIR_CREATED: Wrench, CUSTOMER_CREATED: UserPlus,
 };
 const ACTIVITY_ICON: Record<string, LucideIcon> = {
   service: Wrench, customer_payment: ArrowDownLeft, customer_debt: Receipt, supplier_payment: ArrowUpRight, supplier_debt: Receipt,
