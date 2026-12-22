@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../lib/errors';
 import { hasActiveSuperAdmin, lockSuperAdmins } from './super-admin';
+import { CODE_MAX_TRIES, NO_CODE, normalizeCode } from './activation-code';
 import { Role } from '@prisma/client';
 import { requireSecretEnv } from '../lib/env';
 import { requireActiveUserSession } from '../lib/user-session-status';
@@ -18,6 +19,10 @@ const ACCESS_EXPIRY = process.env.JWT_ACCESS_EXPIRY || '1h';
 const REFRESH_EXPIRY = process.env.JWT_REFRESH_EXPIRY || '7d';
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+const INVALID_CODE = 'This code is not valid. Ask the super admin for a new one.';
+
+let dummy: Promise<string> | undefined;
+const dummyHash = () => (dummy ??= bcrypt.hash('no code to match', 12));
 
 export class AuthService {
   /**
@@ -84,8 +89,17 @@ export class AuthService {
       data: { failedLoginAttempts: 0, lockedUntil: null }
     });
 
-    const tokens = this.generateTokens(user.id, user.role);
-    
+    return this.session(user);
+  }
+
+  /** What a successful sign-in returns, however the person proved who they are. */
+  private static async session(user: {
+    id: string;
+    username: string;
+    fullName: string;
+    role: Role;
+    isSuperAdmin: boolean;
+  }) {
     return {
       user: {
         id: user.id,
@@ -94,8 +108,54 @@ export class AuthService {
         role: user.role,
         ...(await this.superAdminFlags(user)),
       },
-      ...tokens
+      ...this.generateTokens(user.id, user.role)
     };
+  }
+
+  /**
+   * Choose a password with a one-time code and sign in. The try is counted
+   * before the code is compared, and stays counted when the request fails.
+   * Every failure reads the same.
+   */
+  static async activate(username: string, code: string, newPassword: string) {
+    const found = await prisma.user.findUnique({
+      where: { username },
+      select: { id: true, activationCodeHash: true },
+    });
+    const codeHash = found?.activationCodeHash;
+    const usable = { isActive: true, deletedAt: null };
+    const counted = found && codeHash
+      ? await prisma.user.updateMany({
+          where: {
+            ...usable,
+            id: found.id,
+            activationCodeHash: codeHash,
+            activationAttempts: { lt: CODE_MAX_TRIES },
+            activationExpiresAt: { gt: new Date() },
+          },
+          data: { activationAttempts: { increment: 1 } },
+        })
+      : { count: 0 };
+
+    // Compare even when there is nothing to match, so the timing says nothing.
+    const matches = await bcrypt.compare(normalizeCode(code), counted.count ? codeHash! : await dummyHash());
+    if (!found || !codeHash || !counted.count || !matches) throw new ValidationError(INVALID_CODE);
+
+    const password = await bcrypt.hash(newPassword, 12);
+    const user = await prisma.$transaction(async tx => {
+      // Matching the same hash means a second use, or a newer code, changes nothing.
+      const saved = await tx.user.updateMany({
+        where: { ...usable, id: found.id, activationCodeHash: codeHash },
+        data: { ...NO_CODE, password, passwordSet: true, failedLoginAttempts: 0, lockedUntil: null },
+      });
+      if (!saved.count) throw new ValidationError(INVALID_CODE);
+      await tx.activityLog.create({
+        data: { branchId: null, userId: found.id, action: 'USER_PASSWORD_SET_WITH_CODE', entityType: 'User', entityId: found.id, details: {} },
+      });
+      return tx.user.findUniqueOrThrow({ where: { id: found.id } });
+    });
+
+    return this.session(user);
   }
 
   /**

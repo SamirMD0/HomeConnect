@@ -12,6 +12,12 @@ export const setupSchema = z.object({
   fullName: z.string().min(2, 'Full name must be at least 2 characters').max(200),
 });
 
+export const activateSchema = z.object({
+  username: z.string().trim().min(1, 'Username is required').max(200),
+  code: z.string().min(1, 'Code is required').max(40),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+});
+
 export const chooseSuperAdminSchema = z.object({
   userId: databaseUuidSchema(),
 });

@@ -8,6 +8,7 @@ export const globalRouteGroups = [
   "GET /api/v1/auth/super-admin",
   "POST /api/v1/auth/super-admin",
   "POST /api/v1/auth/setup",
+  "POST /api/v1/auth/activate",
   "POST /api/v1/auth/login",
   "POST /api/v1/auth/logout",
   "POST /api/v1/auth/refresh",
