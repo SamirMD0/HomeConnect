@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -111,6 +112,15 @@ describeDatabase('one-time codes', () => {
     await use(username, reset.code, 'the-new-password');
     await expect(AuthService.login(username, PASSWORD)).rejects.toThrow('Invalid username or password');
     await expect(AuthService.login(username, 'the-new-password')).resolves.toHaveProperty('accessToken');
+  }, 30_000);
+
+  it('signs existing users in as before: an account made without the new columns keeps its password', async () => {
+    const id = randomUUID();
+    const username = `existing-${id}`;
+    await prisma.user.create({ data: { id, username, password: await bcrypt.hash(PASSWORD, 4), fullName: 'Existing User' } });
+    created.push(id);
+    await expect(AuthService.login(username, PASSWORD)).resolves.toHaveProperty('accessToken');
+    expect(await UsersService.getUser(id)).toMatchObject({ status: 'ACTIVE', codeState: 'NONE', isSuperAdmin: false });
   }, 30_000);
 
   it('limits how often one client may try', async () => {
