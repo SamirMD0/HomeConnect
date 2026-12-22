@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../../lib/prisma';
 import { ValidationError } from '../../../lib/errors';
 import { encryptWorkerSecret } from './worker-secret';
+import { NOT_MAIN_PC_MESSAGE } from './installation-id';
 
 export const relayUrlSchema = z.string().url().max(2000).refine(value => {
   const url = new URL(value);
@@ -36,6 +37,7 @@ export async function workerStatus() {
     syncMinutes: state.syncMinutes,
     lastPushedSeq: state.lastPushedSeq, snapshotDone: state.snapshotDone,
     lastCycleAt: state.lastCycleAt, lastSuccessAt: state.lastSuccessAt, lastError: state.lastError,
+    notMainPc: state.lastError === NOT_MAIN_PC_MESSAGE,
   };
 }
 
@@ -50,7 +52,7 @@ export async function saveWorkerSettings(input: z.infer<typeof workerSettingsSch
     openingEnd: new Date(`1970-01-01T${input.openingEnd}:00.000Z`),
     ...(input.syncMinutes ? { syncMinutes: input.syncMinutes } : {}),
     ...(input.workerSecret ? { workerSecretEncrypted: encryptWorkerSecret(input.workerSecret) } : {}),
-    ...(previous.relayUrl !== input.relayUrl ? { branchStockSupported: false, snapshotDone: false, snapshotProgress: Prisma.DbNull, lastPushedSeq: '0', usersPushedHash: null } : {}),
+    ...(previous.relayUrl !== input.relayUrl ? { branchStockSupported: false, snapshotDone: false, snapshotProgress: Prisma.DbNull, lastPushedSeq: '0', usersPushedHash: null, lastError: null } : {}),
   } });
   return workerStatus();
 }

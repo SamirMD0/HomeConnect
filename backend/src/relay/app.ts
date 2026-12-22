@@ -122,7 +122,34 @@ export function createRelayApp(options: RelayOptions = {}) {
       return next(new RelayError(401, 'UNAUTHORIZED', 'Worker authentication required.'));
     next();
   };
-  app.get('/relay/v1/worker/capabilities', workerAuth, validate(emptyInput, 'query'), (_req, res) => {
+  /*
+   * One main PC. The bound id is kept in memory, so checking it costs no Neon
+   * compute once loaded; only this process ever changes it.
+   */
+  let bound: string | null | undefined;
+  const installationFrom = (header: string | string[] | undefined) =>
+    z.guid().safeParse(header).data?.toLowerCase();
+  const mainPc: RequestHandler = async (req, res, next) => {
+    try {
+      const header = req.headers['x-hc-installation'];
+      const sent = installationFrom(header);
+      if (bound === undefined) {
+        const stored = (await store.installationId()) ?? null;
+        // A takeover may have landed while this was loading.
+        if (bound === undefined) bound = stored;
+      }
+      if (bound === null && sent) bound = await store.bindInstallation(sent);
+      // Nothing bound: older PCs, which send no id, keep working.
+      if (bound !== null && sent !== bound) {
+        res.locals.health = true; // A refused PC must not keep the database awake.
+        throw new RelayError(409, 'NOT_MAIN_PC', 'Another PC is the main PC for the phones.');
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  app.get('/relay/v1/worker/capabilities', workerAuth, mainPc, validate(emptyInput, 'query'), (_req, res) => {
     res.locals.health = true;
     res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true });
   });
@@ -143,6 +170,7 @@ export function createRelayApp(options: RelayOptions = {}) {
   app.get(
     '/relay/v1/worker-wait',
     workerAuth,
+    mainPc,
     rateLimit(30, now),
     validate(waitQuery, 'query'),
     (_req, res) => {
@@ -172,9 +200,22 @@ export function createRelayApp(options: RelayOptions = {}) {
     }
   );
 
+  // The one worker route open to another PC: an admin there takes over.
+  app.post('/relay/v1/worker/installation/claim', workerAuth, rateLimit(10, now), async (req, res) => {
+    const sent = installationFrom(req.headers['x-hc-installation']);
+    if (!sent) throw new RelayError(400, 'INSTALLATION_REQUIRED', 'Use the installed app.');
+    await store.claimInstallation(sent);
+    bound = sent;
+    // Release the old PC's open wait, then have the new one check for actions.
+    for (const waiter of [...waiters]) waiter();
+    pending.actions = true;
+    res.json({ ok: true });
+  });
+
   const worker = express.Router();
   worker.use(
     workerAuth,
+    mainPc,
     rateLimit(120, now),
     countBody,
     express.json({ limit: MAX_BLOB_BYTES })

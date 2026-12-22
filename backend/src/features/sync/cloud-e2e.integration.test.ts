@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import type { Server } from 'node:http';
 import express from 'express';
 import jwt from 'jsonwebtoken';
@@ -1317,7 +1318,9 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       // The posted return reaches every role of the branch, waiting for review, with no cost.
       for (const device of [accountantPhone, staffPhone, phone])
         expect(await data(device, 'sales_return', postedReturn.id)).toMatchObject({ status: 'POSTED', reviewStatus: 'PENDING_REVIEW', lines: [{ quantity: 1, soldQuantity: 2 }] });
-      const figures = await phone.db.query("SELECT data FROM records WHERE entity='approvals'");
+      // The admin's phone follows the account, so it now holds every branch the shop has added.
+      expect(await phone.db.query("SELECT id FROM records WHERE entity='approvals' AND branch_id<>?", [branchId])).not.toEqual([]);
+      const figures = await phone.db.query("SELECT data FROM records WHERE entity='approvals' AND branch_id=?", [branchId]);
       expect(figures).toHaveLength(1);
       expect(JSON.parse(figures[0].data).response.returns).toMatchObject({ pendingRequests: 1, awaitingReview: 1 });
       for (const device of [staffPhone, accountantPhone]) expect(await device.db.query("SELECT id FROM records WHERE entity='approvals'")).toEqual([]);
@@ -1456,10 +1459,8 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect(
         (await phone.db.query("SELECT id FROM records WHERE entity='report'")).length
       ).toBeGreaterThan(0);
-      await relayDb.relayDevice.update({
-        where: { id: pairing.deviceId },
-        data: { role: 'EMPLOYEE' },
-      });
+      // The live account decides, not the copy made at pairing.
+      await relayDb.relayUser.update({ where: { id: userId }, data: { role: 'EMPLOYEE' } });
       await phone.sync();
       expect(
         await phone.db.query(
@@ -1467,9 +1468,9 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
         )
       ).toEqual([]);
       expect(await pc.user.findUnique({ where: { id: userId } })).toMatchObject({ role: 'ADMIN' });
-      expect((await relayDb.relayDevice.findUnique({ where: { id: pairing.deviceId } })).role).toBe(
-        'EMPLOYEE'
-      );
+      expect((await relayDb.relayUser.findUnique({ where: { id: userId } })).role).toBe('EMPLOYEE');
+      // The PC sends only changed lists, so put the relay back for the later scenarios.
+      await relayDb.relayUser.update({ where: { id: userId }, data: { role: 'ADMIN' } });
     });
     scenario('6 PC revoke wipes data and retains unsent summaries', async () => {
       await phone.queue({
@@ -1607,6 +1608,60 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
         (await pc.product.findUniqueOrThrow({ where: { id: productId } })).price?.toFixed(2)
       ).toBe('44.00');
       await expectCopyMatchesPc(restorePhone);
+    });
+    scenario('9 a second installation is refused until it takes over, even with a lower counter', async () => {
+      const first = await mkdtemp(join(tmpdir(), 'hc-pc-a-')), second = await mkdtemp(join(tmpdir(), 'hc-pc-b-'));
+      // Installed PCs: each has its own config folder, and so its own id.
+      const onInstallation = (directory: string) => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('HOME_CONNECT_CONFIG_DIR', directory);
+      };
+      const originalEnv = { NODE_ENV: process.env.NODE_ENV, HOME_CONNECT_CONFIG_DIR: process.env.HOME_CONNECT_CONFIG_DIR };
+      const syncState = () => pc.syncWorkerState.findUniqueOrThrow({ where: { id: 1 } });
+      const relayState = () => relayDb.relayWorker.findUniqueOrThrow({ where: { id: 1 } });
+      // A request may already have queued a background cycle: wait for the wanted state.
+      const cycleUntil = (check: () => Promise<void>) =>
+        vi.waitFor(async () => { await worker.syncWorker.cycle(); await check(); }, { timeout: 60000, interval: 500 });
+      try {
+        // Accounts follow the PC to a phone that was paired earlier.
+        const staffPair = await pcRequest('/sync/worker/devices', { userId: staffId, name: 'Live phone', branchIds: [branchId] });
+        const me = async () => {
+          const response = await transport(origin + '/relay/v1/device/me', { headers: { Authorization: 'Bearer ' + staffPair.token } });
+          return { status: response.status, body: await response.json() };
+        };
+        onInstallation(first);
+        await pc.user.update({ where: { id: staffId }, data: { role: 'ACCOUNTANT' } });
+        await cycleUntil(async () => expect((await me()).body).toMatchObject({ role: 'EMPLOYEE', accountRole: 'ACCOUNTANT' }));
+        const bound = (await relayState()).installationId;
+        expect(bound).toMatch(/^[0-9a-f-]{36}$/);
+        await pcRequest('/users/' + staffId, undefined, 'DELETE');
+        await cycleUntil(async () => expect((await me()).status).toBe(401));
+
+        // The first PC's counter is far ahead of the second's.
+        await relayDb.relayWorker.update({ where: { id: 1 }, data: { lastPcSeq: '900000000' } });
+        const products = await relayDb.relayRecord.count({ where: { entity: 'product' } });
+        onInstallation(second);
+        await pc.product.create({ data: { id: randomUUID(), sku: 'SECOND', model: 'New', name: 'Second PC only', price: '5.00', createdById: userId } });
+        await cycleUntil(async () => expect((await syncState()).lastError).toBe('Another PC is the main PC for the phones.'));
+        expect((await relayState()).installationId).toBe(bound);
+        expect((await relayState()).lastPcSeq).toBe('900000000');
+        expect(await relayDb.relayRecord.count({ where: { entity: 'product' } })).toBe(products);
+        expect((await syncState()).snapshotDone).toBe(true);
+
+        await pcRequest('/sync/worker/make-main', {});
+        await cycleUntil(async () => expect(await syncState()).toMatchObject({ lastError: null, snapshotDone: true }));
+        expect((await relayState()).installationId).not.toBe(bound);
+        expect(BigInt((await relayState()).lastPcSeq)).toBeLessThan(900000000n);
+        expect(await relayDb.relayRecord.count({ where: { entity: 'product', op: 'upsert' } })).toBe(2);
+        await restorePhone.sync();
+        await expectCopyMatchesPc(restorePhone);
+      } finally {
+        vi.stubEnv('NODE_ENV', originalEnv.NODE_ENV ?? 'test');
+        if (originalEnv.HOME_CONNECT_CONFIG_DIR === undefined) delete process.env.HOME_CONNECT_CONFIG_DIR;
+        else process.env.HOME_CONNECT_CONFIG_DIR = originalEnv.HOME_CONNECT_CONFIG_DIR;
+        await rm(first, { recursive: true, force: true });
+        await rm(second, { recursive: true, force: true });
+      }
     });
   }
 );

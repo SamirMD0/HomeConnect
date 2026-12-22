@@ -16,7 +16,7 @@ const paired = { id, userId: otherBranch, userName: 'Owner', role: 'EMPLOYEE', b
   tokenSha256: hash(deviceSecret), lastSeenAt: new Date(), revokedAt: null, createdAt: new Date() };
 const action = { id, type: 'take_payment', branchId, payload: { amount: '19.99' }, createdAt: new Date().toISOString() };
 const store = {
-  findDevice: vi.fn(), touchDevice: vi.fn(), touchWorker: vi.fn(), upkeep: vi.fn(), countUsage: vi.fn(),
+  findDevice: vi.fn(), touchDevice: vi.fn(), touchWorker: vi.fn(), installationId: vi.fn(), bindInstallation: vi.fn(), claimInstallation: vi.fn(), upkeep: vi.fn(), countUsage: vi.fn(),
   writeRecords: vi.fn(), workerState: vi.fn(), claim: vi.fn(), getBlob: vi.fn(), saveResult: vi.fn(),
   registerDevice: vi.fn(), revokeDevice: vi.fn(), deleteDevice: vi.fn(), devices: vi.fn(), usage: vi.fn(), deviceStatus:vi.fn(),
   readRecords: vi.fn(), enqueue: vi.fn(), putBlob: vi.fn(), actionResults: vi.fn(),
@@ -151,6 +151,76 @@ describe('isolated relay routes', () => {
     const refused = await me();
     expect(refused.status).toBe(401);
     expect(refused.body.error.code).toBe('DEVICE_REVOKED');
+  });
+
+  describe('one main PC', () => {
+    const mainPc = '44444444-4444-4444-8444-444444444444', otherPc = '55555555-5555-4555-8555-555555555555';
+    const call = (app: ReturnType<typeof makeApp>, path: string, installation?: string, method: 'get' | 'post' = 'get') => {
+      const pending = request(app)[method]('/relay/v1' + path).set('Authorization', workerAuth);
+      return installation ? pending.set('X-HC-Installation', installation) : pending;
+    };
+    const bindable = () => {
+      let stored: string | null = null;
+      store.installationId.mockImplementation(async () => stored);
+      store.bindInstallation.mockImplementation(async (id: string) => (stored ??= id));
+      store.claimInstallation.mockImplementation(async (id: string) => { stored = id; });
+      store.workerState.mockResolvedValue({ lastPcSeq: '1' });
+    };
+
+    it('lets an older PC work until an installed one binds, then refuses every other on all worker routes', async () => {
+      bindable();
+      const app = makeApp();
+      expect((await call(app, '/worker/state')).status).toBe(200);
+      expect((await call(app, '/worker/state', mainPc)).status).toBe(200);
+      for (const installation of [undefined, otherPc, 'junk']) {
+        for (const path of ['/worker/state', '/worker/capabilities', '/worker-wait?timeoutMs=1000']) {
+          const response = await call(app, path, installation);
+          expect(response.status).toBe(409);
+          expect(response.body.error.code).toBe('NOT_MAIN_PC');
+        }
+        expect((await call(app, '/worker/outbox/claim', installation, 'post').send({})).status).toBe(409);
+      }
+      expect(store.claim).not.toHaveBeenCalled();
+      expect(store.bindInstallation).toHaveBeenCalledOnce();
+    });
+
+    it('binds only one of two PCs that arrive together', async () => {
+      bindable();
+      const app = makeApp();
+      const [first, second] = await Promise.all([call(app, '/worker/state', mainPc), call(app, '/worker/state', otherPc)]);
+      expect([first.status, second.status].sort()).toEqual([200, 409]);
+    });
+
+    it('hands over to the PC that takes over, which needs the secret and an id', async () => {
+      bindable();
+      const app = makeApp();
+      await call(app, '/worker/state', mainPc);
+      expect((await request(app).post('/relay/v1/worker/installation/claim').set('X-HC-Installation', otherPc)).status).toBe(401);
+      expect((await call(app, '/worker/installation/claim', undefined, 'post')).status).toBe(400);
+      expect(store.claimInstallation).not.toHaveBeenCalled();
+      expect((await call(app, '/worker/installation/claim', otherPc, 'post').send({})).status).toBe(200);
+      expect((await call(app, '/worker/state', otherPc)).status).toBe(200);
+      expect((await call(app, '/worker/state', mainPc)).status).toBe(409);
+    });
+
+    it('reads the bound id once, so waiting and capabilities never query the database again', async () => {
+      bindable();
+      const app = makeApp();
+      await call(app, '/worker/capabilities', mainPc);
+      await call(app, '/worker/capabilities', mainPc);
+      // A new relay starts with actions pending, so this answers at once.
+      await call(app, '/worker-wait?timeoutMs=1000', mainPc);
+      expect(store.installationId).toHaveBeenCalledOnce();
+      expect(store.bindInstallation).toHaveBeenCalledOnce();
+    });
+
+    it('rejects a refused PC before the limiter, keeping the main PC\'s allowance', async () => {
+      bindable();
+      const app = makeApp(() => 0);
+      await call(app, '/worker/state', mainPc);
+      for (let i = 0; i < 125; i++) expect((await call(app, '/worker/state', otherPc)).status).toBe(409);
+      expect((await call(app, '/worker/state', mainPc)).status).toBe(200);
+    });
   });
 
   it('validates roles on worker device registration', async () => {

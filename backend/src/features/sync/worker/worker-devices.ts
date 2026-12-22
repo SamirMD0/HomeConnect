@@ -1,6 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
+import { installationId } from './installation-id';
+import { requestWorkerCycle } from './worker-control';
 import { AppError, ValidationError } from '../../../lib/errors';
 import { BranchesService } from '../../branches/branches.service';
 import { workerState, relayUrlSchema } from './worker-settings';
@@ -35,6 +38,26 @@ export async function pairDevice(input: z.infer<typeof pairDeviceSchema>) {
     role: deviceRole(user.role), branchIds: input.branchIds, name: input.name, tokenSha256: createHash('sha256').update(token).digest('hex') });
   // Deliberately never save the token or payload in the PC database.
   return { v: 1 as const, relay: url, deviceId, token, userId: user.id, userName: user.fullName, role: deviceRole(user.role), branchIds: input.branchIds };
+}
+/**
+ * Binds the relay to this PC in place of the old one, then sends everything
+ * again: the relay holds the other PC's data, accounts and sync counter.
+ */
+export async function makeMainPc() {
+  if (!installationId()) throw new ValidationError('Only the installed app can be the main PC.');
+  const { client } = await configuredRelay();
+  try {
+    await client.request('/installation/claim', {});
+  } catch (error) {
+    if (error instanceof RelayFailure && error.status === 404)
+      throw new AppError('The cloud relay has not been updated yet. Try again after its deploy finishes.', 503, 'RELAY_OUTDATED');
+    throw error;
+  }
+  // lastCycleAt is cleared so a refused cycle still finishing cannot hold the next one back.
+  await prisma.syncWorkerState.update({ where: { id: 1 }, data: { usersPushedHash: null, snapshotDone: false,
+    snapshotProgress: Prisma.DbNull, lastError: null, lastCycleAt: null } });
+  requestWorkerCycle();
+  return { main: true };
 }
 export async function pairedDevices() { return (await configuredRelay()).client.request('/devices'); }
 /** The relay's Neon usage estimate. Called only when the Settings panel opens (each call wakes Neon). */

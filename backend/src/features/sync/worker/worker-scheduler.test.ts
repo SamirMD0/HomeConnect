@@ -83,6 +83,22 @@ describe('worker scheduling and isolation', () => {
     expect(saved.some(data => 'lastSuccessAt' in data)).toBe(false);
     expect(saved.at(-1)).toMatchObject({ lastError: expect.stringContaining('retry automatically') });
   });
+  it('retries a refused PC no more than hourly, even when something asks for a cycle', async () => {
+    const message = 'Another PC is the main PC for the phones.';
+    deps.push.mockRejectedValue(new RelayFailure(409, 'NOT_MAIN_PC'));
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.save).toHaveBeenLastCalledWith({ lastError: message }, expect.any(Object));
+    expect(deps.apply).not.toHaveBeenCalled();
+    deps.state.mockResolvedValue({ ...state, lastError: message, lastCycleAt: new Date() });
+    scheduler.request();
+    scheduler.quick();
+    await vi.advanceTimersByTimeAsync(3599000);
+    expect(deps.push).toHaveBeenCalledOnce();
+    expect(deps.apply).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.push).toHaveBeenCalledTimes(2);
+  });
   it('does not call the relay when another process owns the advisory lock', async () => {
     deps.withLock.mockResolvedValue(undefined);
     scheduler.start();

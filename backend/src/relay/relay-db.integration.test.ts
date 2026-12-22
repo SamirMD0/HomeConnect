@@ -143,6 +143,21 @@ const input = (id = randomUUID()): ActionInput => ({
     }
   });
 
+  it('binds one of two racing PCs, and a takeover replaces it', async () => {
+    const first = randomUUID(), second = randomUUID();
+    try {
+      const bound = await Promise.all([store.bindInstallation(first), store.bindInstallation(second)]);
+      expect(bound[0]).toBe(bound[1]);
+      expect([first, second]).toContain(bound[0]);
+      const other = bound[0] === first ? second : first;
+      expect(await store.bindInstallation(other)).toBe(bound[0]);
+      await store.claimInstallation(other);
+      expect(await store.installationId()).toBe(other);
+    } finally {
+      await db.relayWorker.update({ where: { id: 1 }, data: { installationId: null } });
+    }
+  });
+
   it('defaults legacy registrations to EMPLOYEE and persists role/branch changes on re-registration', async () => {
     expect((await store.devices()).find((row) => row.id === deviceId)).toMatchObject({
       role: 'EMPLOYEE',

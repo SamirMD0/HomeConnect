@@ -98,6 +98,21 @@ export class RelayStore {
     return this.db.relayWorker.update({ where: { id: 1 }, data: { lastSeenAt: now } });
   }
 
+  async installationId() {
+    const state = await this.db.relayWorker.findUniqueOrThrow({ where: { id: 1 }, select: { installationId: true } });
+    return state.installationId;
+  }
+
+  /** Binds only if no PC is bound yet; returns whichever id is bound afterwards. */
+  async bindInstallation(id: string) {
+    await this.db.relayWorker.updateMany({ where: { id: 1, installationId: null }, data: { installationId: id } });
+    return this.installationId();
+  }
+
+  async claimInstallation(id: string) {
+    await this.db.relayWorker.update({ where: { id: 1 }, data: { installationId: id } });
+  }
+
   async workerState() {
     const state = await this.db.relayWorker.findUniqueOrThrow({ where: { id: 1 } });
     return { lastPcSeq: state.lastPcSeq, lastSeenAt: state.lastSeenAt };
