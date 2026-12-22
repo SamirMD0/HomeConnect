@@ -1,0 +1,129 @@
+# 04 · Catalog, inventory and warehouses
+
+[Master plan](../README.md) · Previous [Users, permissions, settings and access](../03-system/README.md) · Next [Customers, sales documents and returns](../05-sales/README.md)
+**Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
+
+**Depends on** 01–03  
+**Existing touchpoints** [frontend/src/pages/products](../../../frontend/src/pages/products) · [frontend/src/pages/inventory](../../../frontend/src/pages/inventory) · [frontend/src/pages/suppliers/SuppliersPage.tsx](../../../frontend/src/pages/suppliers/SuppliersPage.tsx) · [backend/src/features/service/products](../../../backend/src/features/service/products) · [backend/src/features/inventory](../../../backend/src/features/inventory) · [backend/src/features/stock-transfers](../../../backend/src/features/stock-transfers) · [backend/src/features/suppliers](../../../backend/src/features/suppliers)
+**Regression anchor** [backend/src/app-branch-scope-meta.test.ts](../../../backend/src/app-branch-scope-meta.test.ts)
+
+Use Product, ProductExternalIdentifier, ProductImage and Category through ProductsService. ProductBranchStock is authoritative for physical stock in each branch. BranchStockService manages quantities, StockTransfersService handles existing StockTransfer and StockTransferLine records, and StockMovement retains history. Use applyInventoryCost for one weighted average per product across all branches. No sales-tax input, output VAT or VAT return. Both purchase entry modes in 06 feed VAT-inclusive cost.
+
+## Phone and sync
+
+| Records and all associated endpoints | Relay | Phone gateway | Phone screen |
+|---|---|---|---|
+| Product, cost-missing flag, category, brand, unit, supplier and stock read/write changes | Synced | Allowed | Now |
+| Existing interbranch transfer and history projection | Synced | Denied on transfer routes | Now via existing sync |
+| Warehouse, capacity, allocations, stock exceptions and authorized sale source reads | Synced | Allowed | Now |
+| Inventory dashboard, history PDF, smart import review and exports | PC-only | Denied | Desktop |
+
+**Staff phone impact.** Product visibility, pricing permissions and branch quantities affect synced records. Use CashBox, TreasuryVoucher, TreasuryEntry and TreasuryService for every money movement. Require an active box for the branch and currency on each leg. Correct by linked reversal only, never by editing or deleting a movement. Reuse AccountingService, JournalEntry and JournalLine for the same source, with no second posting.
+
+
+Work through the sessions below in order. Apply the [checkpoint rules](../README.md#delivery-rules) to each change.
+
+## B04A · Catalog and immediate creation
+
+**Checklist**
+
+- [ ] 024–027. Above the product table show Total Products, In Stock, Low Stock and No Stock for the same scope. Display code, image and product, SKU, category, brand, unit, quantity, status, selling price, purchase price and action. Detail modal shows last update, margin, both prices, classification, quantity and description. Respect cost access in every representation.
+- [ ] 203–204. Use breadcrumb and cancel/save header. Left column holds basic name, SKU, barcode, category, brand and description, then selling and cost price, quantity, unit and reorder level. Right column holds upload and live status. Reuse current import, images, identifiers, pricing and label flows. Treat opening quantity as a stock event. Route subsequent corrections to adjustment.
+- [ ] Provide searchable category with slug, brand and unit with short name masters. Show usage counts and active state. Use matching create and populated edit dialogs. Normalize existing values before enforcing uniqueness. Retain inactive references on old products.
+- [ ] Only ADMIN and ACCOUNTANT add products. They go live immediately, without draft or review. Employees see “ask an admin”. Only ADMIN can edit or set pricing. Hide restricted inputs and reject forged prices.
+
+**Pass when** A SKU added by an accountant is immediately searchable from POS and phone. The server refuses product creation by an employee. Only an admin can edit or reprice it. No sales tax field appears.
+
+**Targeted tests** products-create-role-db.integration.test.ts, categories-db.integration.test.ts and sync-db.integration.test.ts.
+
+Additional captures · [13 products](../../../dream%20erp%20references/13-products.png)
+
+| Full page | Related dialogs and drawers |
+|---|---|
+| [024 products](../../../dream%20erp%20references/full-crawl/pages/024-products.png) | [product details modal](../../../dream%20erp%20references/full-crawl/modals/024-products--product-details-modal.png) |
+| [025 categories](../../../dream%20erp%20references/full-crawl/pages/025-categories.png) | [add category modal](../../../dream%20erp%20references/full-crawl/modals/025-categories--add-category-modal.png) · [edit categories modal](../../../dream%20erp%20references/full-crawl/modals/025-categories--edit-categories-modal.png) |
+| [026 brands](../../../dream%20erp%20references/full-crawl/pages/026-brands.png) | [add brand modal](../../../dream%20erp%20references/full-crawl/modals/026-brands--add-brand-modal.png) · [edit brands modal](../../../dream%20erp%20references/full-crawl/modals/026-brands--edit-brands-modal.png) |
+| [027 units](../../../dream%20erp%20references/full-crawl/pages/027-units.png) | [add unit modal](../../../dream%20erp%20references/full-crawl/modals/027-units--add-unit-modal.png) · [edit units modal](../../../dream%20erp%20references/full-crawl/modals/027-units--edit-units-modal.png) |
+| [203 add product](../../../dream%20erp%20references/full-crawl/pages/203-add-product.png) | — |
+| [204 edit product](../../../dream%20erp%20references/full-crawl/pages/204-edit-product.png) | — |
+
+## B04B · Branch inventory and adjustments
+
+**Checklist**
+
+- [ ] List supplier, email, phone, country and status with create and edit. Keep branch quantity separate from item metadata.
+- [ ] 028 and 031. Show inventory by code, product, SKU, branch, quantity, brand and unit. Keep management focused on product, SKU, branch, quantity, last update and state. Reuse product, branch and quantity dialogs. History shows product and code above dated rows with unit, signed change, resulting balance and reason, plus PDF, print and pagination. The signed quantities pictured under Purchase Price need a quantity label.
+- [ ] Show current, difference, updated quantity, reason and adjustment date by product, SKU and branch. Reconcile reported shortages through B04D, preserve history and correct mistakes by reversal. Never allow negative sellable stock.
+
+**Pass when** An adjustment from 12 by −2 leaves 10 in only that branch. Check history, zero and low stock, hidden cost and duplicate submission.
+
+**Targeted tests** branch-stock-db.integration.test.ts, branch-stock-writers-db.integration.test.ts and branch-stock-sync-db.integration.test.ts.
+
+Additional captures · [10 inventory](../../../dream%20erp%20references/10-inventory.png)
+
+| Full page | Related dialogs and drawers |
+|---|---|
+| [028 inventory](../../../dream%20erp%20references/full-crawl/pages/028-inventory.png) | [add inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--add-inventory-modal.png) · [edit inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--edit-inventory-modal.png) · [history inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--history-inventory-modal.png) |
+| [029 suppliers](../../../dream%20erp%20references/full-crawl/pages/029-suppliers.png) | [add supplier modal](../../../dream%20erp%20references/full-crawl/modals/029-suppliers--add-supplier-modal.png) · [edit supplier modal](../../../dream%20erp%20references/full-crawl/modals/029-suppliers--edit-supplier-modal.png) |
+| [031 manage stock](../../../dream%20erp%20references/full-crawl/pages/031-manage-stock.png) | [add stock modal](../../../dream%20erp%20references/full-crawl/modals/031-manage-stock--add-stock-modal.png) · [edit stock modal](../../../dream%20erp%20references/full-crawl/modals/031-manage-stock--edit-stock-modal.png) |
+| [032 stock adjustment](../../../dream%20erp%20references/full-crawl/pages/032-stock-adjustment.png) | [add adj modal](../../../dream%20erp%20references/full-crawl/modals/032-stock-adjustment--add-adj-modal.png) · [edit adj modal](../../../dream%20erp%20references/full-crawl/modals/032-stock-adjustment--edit-adj-modal.png) |
+
+## B04C · Warehouses, transfers and overview
+
+**Checklist**
+
+- [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. For a branch using locations, assign all opening units to locations before activation. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.
+- [ ] In one transaction, reconcile location quantities to ProductBranchStock on placement, receipt, deduction, reversal and transfer. Location moves leave the branch total unchanged. Never create a warehouse average cost.
+- [ ] Reuse the existing interbranch transfer flow. Display product, SKU, source, destination, quantity, date and status. Require distinct authorized branches, positive quantity and sufficient stock.
+- [ ] Show warehouse capacity rings, stock and value sparklines, category bars, stock levels, suppliers, value trend and recent stocks. Reuse the inventory dialog.
+
+**Pass when** A branch of ten split six and four rejects a split of six and five. Moving one between locations leaves ten. Transferring four of ten leaves six and four with unchanged combined cost and average. Retrying has no additional effect.
+
+**Targeted tests** stock-transfers-db.integration.test.ts, inventory-cost-db.integration.test.ts and transfers-db.integration.test.ts.
+
+Additional captures · [11 inventory dashboard](../../../dream%20erp%20references/11-inventory-dashboard.png) · [12 warehouse](../../../dream%20erp%20references/12-warehouse.png)
+
+| Full page | Related dialogs and drawers |
+|---|---|
+| [002 inventory dashboard](../../../dream%20erp%20references/full-crawl/pages/002-inventory-dashboard.png) | [add inventory modal](../../../dream%20erp%20references/full-crawl/modals/002-inventory-dashboard--add-inventory-modal.png) |
+| [030 warehouse](../../../dream%20erp%20references/full-crawl/pages/030-warehouse.png) | [add warehouse modal](../../../dream%20erp%20references/full-crawl/modals/030-warehouse--add-warehouse-modal.png) · [edit warehouse modal](../../../dream%20erp%20references/full-crawl/modals/030-warehouse--edit-warehouse-modal.png) |
+| [033 stock transfer](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) | [add transfer modal](../../../dream%20erp%20references/full-crawl/modals/033-stock-transfer--add-transfer-modal.png) · [edit transfer modal](../../../dream%20erp%20references/full-crawl/modals/033-stock-transfer--edit-transfer-modal.png) |
+
+## B04D · M9 stock exceptions
+
+**Checklist**
+
+**Shipped in 2.10.0** on PC and phone. Check each point below and build only what is missing.
+
+- [ ] Provide per-product and branch lists for count correction, Waiting for stock, Not sellable and Missing – to check. Show reporter, time, reason, state and admin-only cost. Count corrections and transfers use existing services. Waiting lines feed purchasing without negative sellable stock.
+- [ ] Keep unsellable units owned until returned to sale or written off. A staff missing report removes counted units once. Only admins close with a reason and an outcome of found, late invoice or loss. Never delete history. Flag unresolved rows red after seven days on the admin dashboard.
+
+**Pass when** A missing unit cannot sell twice. Found restores it once. A late invoice consumes the existing deduction. Loss posts once. Out-of-stock demand reaches purchasing with zero negative balances.
+
+**Targeted tests** branch-stock-writers-db.integration.test.ts, inventory-cost-db.integration.test.ts, branch-stock-sync-db.integration.test.ts and stock-exceptions-db.integration.test.ts.
+
+| Full page | Related dialogs and drawers |
+|---|---|
+| [028 inventory](../../../dream%20erp%20references/full-crawl/pages/028-inventory.png) | [add inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--add-inventory-modal.png) · [edit inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--edit-inventory-modal.png) · [history inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--history-inventory-modal.png) |
+| [031 manage stock](../../../dream%20erp%20references/full-crawl/pages/031-manage-stock.png) | [add stock modal](../../../dream%20erp%20references/full-crawl/modals/031-manage-stock--add-stock-modal.png) · [edit stock modal](../../../dream%20erp%20references/full-crawl/modals/031-manage-stock--edit-stock-modal.png) |
+| [032 stock adjustment](../../../dream%20erp%20references/full-crawl/pages/032-stock-adjustment.png) | [add adj modal](../../../dream%20erp%20references/full-crawl/modals/032-stock-adjustment--add-adj-modal.png) · [edit adj modal](../../../dream%20erp%20references/full-crawl/modals/032-stock-adjustment--edit-adj-modal.png) |
+| [033 stock transfer](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) | [add transfer modal](../../../dream%20erp%20references/full-crawl/modals/033-stock-transfer--add-transfer-modal.png) · [edit transfer modal](../../../dream%20erp%20references/full-crawl/modals/033-stock-transfer--edit-transfer-modal.png) |
+
+## B04E · Smart import and cost visibility
+
+**Checklist**
+
+**Shipped in 2.9.0** and extended through 2.12.0. Check each point below and build only what is missing.
+
+- [ ] Give admins and accountants Same, Different, Possible and New review buckets. Preserve match IDs and surface red Cost missing without blocking an import. Send negative quantities to B04D as Missing – to check entries without creating negative stock.
+- [ ] Expose the admin-only cost-missing filter on PC and phone, warn on affected sales in management profit. The relay support is already live.
+
+**Pass when** Import retry creates no duplicate product or exception. An employee cannot see cost flags. The profit warning reconciles with affected sales.
+
+**Targeted tests** products-create-role-db.integration.test.ts, management-profit-db.integration.test.ts and sync-db.integration.test.ts. Verify management profit runs in the full phase gate.
+
+| Full page | Related dialogs and drawers |
+|---|---|
+| [024 products](../../../dream%20erp%20references/full-crawl/pages/024-products.png) | [product details modal](../../../dream%20erp%20references/full-crawl/modals/024-products--product-details-modal.png) |
+| [028 inventory](../../../dream%20erp%20references/full-crawl/pages/028-inventory.png) | [add inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--add-inventory-modal.png) · [edit inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--edit-inventory-modal.png) · [history inventory modal](../../../dream%20erp%20references/full-crawl/modals/028-inventory--history-inventory-modal.png) |
+| [203 add product](../../../dream%20erp%20references/full-crawl/pages/203-add-product.png) | — |

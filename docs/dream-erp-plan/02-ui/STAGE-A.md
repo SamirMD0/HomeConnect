@@ -1,0 +1,479 @@
+# Stage A · Existing screen map
+
+[Main roadmap](../README.md) · [A1 shell](../01-shell/README.md) · [A2 shared UI](README.md) · [Stage B](../03-system/README.md)
+
+A1–A28 change the desktop app only. Complete each area in order, then restyle the phone in A29 and A30. The [desktop router](../../../frontend/src/App.tsx) supplies the paths below. Keep the hash, query parameters, guards, current workflows and back links. Each linked Dream ID supplies a layout. A borrowed layout never changes the meaning of a Home Connect record. The associated dialogs are linked beside that page in the numbered phase.
+
+**For each desktop session** capture the current screen with fixed data, then apply A2 to every listed route and embedded view. Keep the same requests, identifiers, amounts, decisions, side effects and permissions. No new write model or business logic. If a value cannot be displayed from existing reads, document the missing field and add only that read projection. Run the changed screen tests, relevant named suites on an isolated DB, typecheck and changed-file lint. Finish with the acceptance check before opening the next session. **Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run the full gate before each of those merges, and start the next area from the merged code.
+
+**Phone and sync** · Keep existing phone behavior unchanged throughout Stage A. Preserve every phone endpoint, gateway rule, sync contract and role’s visibility. Whenever a shared backend path is touched, run the affected phone tests and `mobile-api-gateway.test.ts` alongside the targeted backend checks. Expo links identify the files for A29–A30 under [Mobile Scanner/app](../../../Mobile%20Scanner/app). Parenthesized directories are navigator groups and index is the parent path.
+
+## A1 routing safeguards
+
+Preserve these paths in [App.tsx](../../../frontend/src/App.tsx). The index at `/` is the A23 overview. Layout and lock behavior are covered by A1.
+
+| Existing path | Destination or state | Dream pattern |
+|---|---|---|
+| `/dashboards` | `/` | [001](../../../dream%20erp%20references/full-crawl/pages/001-index.png) |
+| `/settings/pricing-cards` | `/pricing-cards/templates` | [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) |
+| `/settings/pricing-cards/shop-profile` | `/pricing-cards/shop-profile` | [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) |
+| `/settings/pricing-cards/feature-icons` | `/pricing-cards/feature-icons` | [145](../../../dream%20erp%20references/full-crawl/pages/145-ui-images.png) |
+| `/settings/pricing-cards/brand-logos` | `/pricing-cards/brand-logos` | [026](../../../dream%20erp%20references/full-crawl/pages/026-brands.png) |
+| `/settings/pricing-cards/templates/:templateId` | `/pricing-cards/templates/:templateId` | [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) |
+| `/*` | `/` | [129](../../../dream%20erp%20references/full-crawl/pages/129-error-404.png) |
+
+## A3 · Inventory · Products and imports
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/products` | [pages/products/ProductsPage.tsx](../../../frontend/src/pages/products/ProductsPage.tsx) | [024](../../../dream%20erp%20references/full-crawl/pages/024-products.png) [203](../../../dream%20erp%20references/full-crawl/pages/203-add-product.png) [204](../../../dream%20erp%20references/full-crawl/pages/204-edit-product.png) | KPI strip, product grid of rows, detail modal, two-column editor and import preview. Preserve match, image, cost and pricing actions. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/stock/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/index.tsx) · [`(tabs)/stock/price-check.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/price-check.tsx) · [`(tabs)/stock/product-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/product-new.tsx) · [`(tabs)/stock/product/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/product/%5Bid%5D.tsx) · [`(tabs)/stock/product-edit/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/product-edit/%5Bid%5D.tsx)
+
+**Targeted tests** `products-create-role-db.integration.test.ts`, `categories-db.integration.test.ts` for affected paths.
+
+**Pass when** Imported codes, counts and pricing access agree with the old view.
+
+## A4 · Inventory · Categories, brands and pricing
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/products/categories` | [pages/products/CategoriesPage.tsx](../../../frontend/src/pages/products/CategoriesPage.tsx) | [025](../../../dream%20erp%20references/full-crawl/pages/025-categories.png) | Category list with usage counts and add/edit dialog. |
+| `/products/brands` | [pages/products/BrandsPage.tsx](../../../frontend/src/pages/products/BrandsPage.tsx) | [026](../../../dream%20erp%20references/full-crawl/pages/026-brands.png) | Brand list and compact edit dialog. |
+| `/pricing-presets` | [pages/pricing/PricingPresetsPage.tsx](../../../frontend/src/pages/pricing/PricingPresetsPage.tsx) | [024](../../../dream%20erp%20references/full-crawl/pages/024-products.png) [054](../../../dream%20erp%20references/full-crawl/pages/054-taxes.png) | Price Rules register and grouped rate editor. Borrow the fields layout only. |
+
+**Targeted tests** `categories-db.integration.test.ts`, `inventory-cost-db.integration.test.ts` for affected paths.
+
+**Pass when** Product counts, brand filters and price previews are unchanged.
+
+## A5 · Inventory · Branch stock
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/inventory` | [pages/inventory/InventoryPage.tsx](../../../frontend/src/pages/inventory/InventoryPage.tsx) | [028](../../../dream%20erp%20references/full-crawl/pages/028-inventory.png) [031](../../../dream%20erp%20references/full-crawl/pages/031-manage-stock.png) [032](../../../dream%20erp%20references/full-crawl/pages/032-stock-adjustment.png) | Separate stock levels, adjustment form and history modal. Preserve branch and movement filters. |
+| `/inventory/place-stock` | [pages/inventory/PlaceStockPage.tsx](../../../frontend/src/pages/inventory/PlaceStockPage.tsx) | [031](../../../dream%20erp%20references/full-crawl/pages/031-manage-stock.png) [033](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) | Unplaced-stock list beside a branch allocation form. |
+| `/inventory/onboarding` | [pages/inventory/InventoryOnboardingPage.tsx](../../../frontend/src/pages/inventory/InventoryOnboardingPage.tsx) | [028](../../../dream%20erp%20references/full-crawl/pages/028-inventory.png) [203](../../../dream%20erp%20references/full-crawl/pages/203-add-product.png) | Opening balance steps in grouped form panels with preview. |
+| `/inventory/stock-exceptions` | [pages/inventory/StockExceptionsPage.tsx](../../../frontend/src/pages/inventory/StockExceptionsPage.tsx) | [031](../../../dream%20erp%20references/full-crawl/pages/031-manage-stock.png) [032](../../../dream%20erp%20references/full-crawl/pages/032-stock-adjustment.png) | Missing and Not sellable tabs, age and status filters, report and close dialogs. Closing stays admin only. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/stock/count.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/count.tsx) · [`(tabs)/stock/adjust/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/adjust/%5Bid%5D.tsx) · [`(tabs)/stock/exceptions.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/exceptions.tsx) · [`(tabs)/stock/exception/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/exception/%5Bid%5D.tsx)
+
+**Targeted tests** `branch-stock-db.integration.test.ts`, `inventory-db.integration.test.ts`, `stock-exceptions-db.integration.test.ts` for affected paths.
+
+**Pass when** Displayed branch totals, adjustment history and opening balances match source records.
+
+## A6 · Inventory · Transfers
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/inventory/transfers` | [pages/inventory/StockTransfersPage.tsx](../../../frontend/src/pages/inventory/StockTransfersPage.tsx) | [033](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) | Transfer list, status filters and date range. |
+| `/inventory/transfers/new` | [pages/inventory/StockTransfersPage.tsx](../../../frontend/src/pages/inventory/StockTransfersPage.tsx) | [033](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) [205](../../../dream%20erp%20references/full-crawl/pages/205-add-sales.png) | NewStockTransferPage with branch selectors and line editor. |
+| `/inventory/transfers/:transferId` | [pages/inventory/StockTransfersPage.tsx](../../../frontend/src/pages/inventory/StockTransfersPage.tsx) | [033](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) | StockTransferDetailPage with status, line quantities and receipt history. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/stock/transfer-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/transfer-new.tsx) · [`(tabs)/stock/transfers.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/transfers.tsx) · [`(tabs)/stock/transfer/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/transfer/%5Bid%5D.tsx)
+
+**Targeted tests** `stock-transfers-db.integration.test.ts`, `branch-stock-sync-db.integration.test.ts` for affected paths.
+
+**Pass when** Existing transfer IDs open the correct source, destination and status after navigation.
+
+## A7 · Inventory · Suppliers and Purchase · Bills
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/suppliers` | [pages/suppliers/SuppliersPage.tsx](../../../frontend/src/pages/suppliers/SuppliersPage.tsx) | [029](../../../dream%20erp%20references/full-crawl/pages/029-suppliers.png) [047](../../../dream%20erp%20references/full-crawl/pages/047-vendors.png) | Supplier register and create/edit dialogs. |
+| `/suppliers/:id` | [pages/suppliers/SupplierProfilePage.tsx](../../../frontend/src/pages/suppliers/SupplierProfilePage.tsx) | [047](../../../dream%20erp%20references/full-crawl/pages/047-vendors.png) [174](../../../dream%20erp%20references/full-crawl/pages/174-contact-details.png) | Identity header above bills, purchases and payment history. |
+| `/suppliers/:id/statement` | [pages/suppliers/SupplierStatementPage.tsx](../../../frontend/src/pages/suppliers/SupplierStatementPage.tsx) | [056](../../../dream%20erp%20references/full-crawl/pages/056-income-summary.png) [224](../../../dream%20erp%20references/full-crawl/pages/224-purchase-details.png) | Printable balance statement with dated ledger rows. |
+| `/supplier-ledger` | [pages/suppliers/SupplierLedgerPage.tsx](../../../frontend/src/pages/suppliers/SupplierLedgerPage.tsx) | [044](../../../dream%20erp%20references/full-crawl/pages/044-purchases.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) | Separate bills and payments registers with linked payment dialog. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/suppliers/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/_layout.tsx) · [`(tabs)/suppliers/bill.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/bill.tsx) · [`(tabs)/suppliers/inbox.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/inbox.tsx) · [`(tabs)/suppliers/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/index.tsx) · [`(tabs)/suppliers/invoice.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/invoice.tsx) · [`(tabs)/suppliers/payment.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/payment.tsx) · [`(tabs)/suppliers/pending-bills.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/pending-bills.tsx) · [`(tabs)/suppliers/detail/[id]/bills.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/bills.tsx) · [`(tabs)/suppliers/detail/[id]/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/index.tsx) · [`(tabs)/suppliers/detail/[id]/purchases.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/purchases.tsx) · [`(tabs)/suppliers/detail/[id]/statement.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/statement.tsx)
+
+**Targeted tests** `supplier-payables-db.integration.test.ts`, `supplier-purchase-db.integration.test.ts` for affected paths.
+
+**Pass when** Supplier statement totals match the filtered bills and payments.
+
+## A8 · Purchase · Receiving
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/inventory/receiving` | [features/inventory/receiving/pages/SupplierReceivingListPage.tsx](../../../frontend/src/features/inventory/receiving/pages/SupplierReceivingListPage.tsx) | [044](../../../dream%20erp%20references/full-crawl/pages/044-purchases.png) | Receiving register with supplier and status filters. |
+| `/inventory/receiving/new` | [features/inventory/receiving/pages/NewSupplierReceivingPage.tsx](../../../frontend/src/features/inventory/receiving/pages/NewSupplierReceivingPage.tsx) | [223](../../../dream%20erp%20references/full-crawl/pages/223-add-purchase.png) | Supplier header, received lines, evidence and totals. |
+| `/inventory/receiving/:receivingId` | [features/inventory/receiving/pages/SupplierReceivingDetailPage.tsx](../../../frontend/src/features/inventory/receiving/pages/SupplierReceivingDetailPage.tsx) | [224](../../../dream%20erp%20references/full-crawl/pages/224-purchase-details.png) [225](../../../dream%20erp%20references/full-crawl/pages/225-edit-purchase.png) | Receipt preview, audit trail and permitted actions. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/stock/receive.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/receive.tsx)
+
+**Targeted tests** `supplier-receiving-db.integration.test.ts`, `inventory-cost-db.integration.test.ts` for affected paths.
+
+**Pass when** A saved receipt and its attachments reopen with identical quantities and value.
+
+## A9 · Sales · Customers
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/customers` | [pages/customers/CustomersListPage.tsx](../../../frontend/src/pages/customers/CustomersListPage.tsx) | [034](../../../dream%20erp%20references/full-crawl/pages/034-customers.png) | Searchable register with add/edit, import and merge dialogs. |
+| `/customers/:id` | [pages/customers/CustomerProfilePage.tsx](../../../frontend/src/pages/customers/CustomerProfilePage.tsx) | [034](../../../dream%20erp%20references/full-crawl/pages/034-customers.png) [174](../../../dream%20erp%20references/full-crawl/pages/174-contact-details.png) | Profile header and tabs. Retain communication, branch transfer, sales, service and activity sections. |
+| `/customers/:id/statement` | [pages/customers/CustomerStatementPage.tsx](../../../frontend/src/pages/customers/CustomerStatementPage.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) | Print-focused statement with opening, dated rows and closing balance. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/sell/customer/[id]/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/index.tsx) · [`(tabs)/sell/customer/[id]/statement.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/statement.tsx)
+
+**Targeted tests** `customer-merge-db.integration.test.ts`, `customer-import-db.integration.test.ts` for affected paths.
+
+**Pass when** Customer import, merge, branch transfer and statement links still work.
+
+## A10 · Sales · Deposits, installments and collections
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/receivables` | [pages/AccountsReceivablePage.tsx](../../../frontend/src/pages/AccountsReceivablePage.tsx) | [036](../../../dream%20erp%20references/full-crawl/pages/036-recurring-invoices.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) | Receivables summary, aging filters and collection actions. |
+| `/prepaid` | [pages/PrepaidPurchasesPage.tsx](../../../frontend/src/pages/PrepaidPurchasesPage.tsx) | [040](../../../dream%20erp%20references/full-crawl/pages/040-cash-sales.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) | Deposits register and allocation or conversion detail. |
+| `/customers/:id` | [features/customer-financial/components/CustomerFinancialProfile.tsx](../../../frontend/src/features/customer-financial/components/CustomerFinancialProfile.tsx) | [036](../../../dream%20erp%20references/full-crawl/pages/036-recurring-invoices.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [210](../../../dream%20erp%20references/full-crawl/pages/210-recurring-invoice-details.png) | Profile tabs for overview, invoices, plans, deposits, payments, overdue, statement and activity. Keep schedule preview and payment allocation dialogs. |
+| `/customers/:id` | [features/collections/FollowUp.tsx](../../../frontend/src/features/collections/FollowUp.tsx) | [174](../../../dream%20erp%20references/full-crawl/pages/174-contact-details.png) [195](../../../dream%20erp%20references/full-crawl/pages/195-ticket-details.png) | Collection follow-up timeline and promise dialog within the profile. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/sell/receivables.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/receivables.tsx) · [`(tabs)/sell/collect/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/collect/%5Bid%5D.tsx) · [`(tabs)/sell/customer/[id]/prepaid-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/prepaid-new.tsx) · [`(tabs)/sell/prepaid/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/prepaid/%5Bid%5D.tsx) · [`(tabs)/sell/prepaid/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/prepaid/index.tsx)
+
+**Targeted tests** `installment-plans-db.integration.test.ts`, `collections-db.integration.test.ts`, `prepaid-convert-db.integration.test.ts` for affected paths.
+
+**Pass when** Schedules, overdue amounts, payment promises and outstanding deposits match before and after.
+
+## A11 · Sales · Orders and invoices
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/sales-orders` | [pages/sales-orders/SalesOrdersPage.tsx](../../../frontend/src/pages/sales-orders/SalesOrdersPage.tsx) | [035](../../../dream%20erp%20references/full-crawl/pages/035-sales-orders.png) [205](../../../dream%20erp%20references/full-crawl/pages/205-add-sales.png) [208](../../../dream%20erp%20references/full-crawl/pages/208-edit-sales.png) | Order register and the existing edit flow. |
+| `/sales-orders/new` | [pages/sales-orders/NewSalePage.tsx](../../../frontend/src/pages/sales-orders/NewSalePage.tsx) | [205](../../../dream%20erp%20references/full-crawl/pages/205-add-sales.png) [217](../../../dream%20erp%20references/full-crawl/pages/217-add-cash-sales.png) | Quick sale and Invoice modes on one page. Preserve stock source per line, cash box per payment, split payments and the Cash button. |
+| `/sales-orders/:id` | [pages/sales-orders/SalesOrderDetailsPage.tsx](../../../frontend/src/pages/sales-orders/SalesOrderDetailsPage.tsx) | [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) [221](../../../dream%20erp%20references/full-crawl/pages/221-delivery-note-details.png) | Document detail with debt, fulfillment, deduction and delivery visibly separate. |
+| `/sales-orders/:id/invoice` | [pages/sales-orders/SalesInvoicePage.tsx](../../../frontend/src/pages/sales-orders/SalesInvoicePage.tsx) | [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) | Printable invoice with current lines and amount due. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/sell/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/_layout.tsx) · [`(tabs)/sell/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/index.tsx) · [`(tabs)/sell/new-order.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/new-order.tsx) · [`(tabs)/sell/orders.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/orders.tsx) · [`(tabs)/sell/order/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/order/%5Bid%5D.tsx)
+
+**Targeted tests** `sales-order-stock-fulfillment-db.integration.test.ts`, `sale-overrides-db.integration.test.ts`, `new-sale-db.integration.test.ts` for affected paths.
+
+**Pass when** The same order and fulfillment status appear in detail, invoice and customer history.
+
+## A12 · Sales · Returns and refunds
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/sales-returns` | [pages/sales-orders/ReturnApprovalsPage.tsx](../../../frontend/src/pages/sales-orders/ReturnApprovalsPage.tsx) | [038](../../../dream%20erp%20references/full-crawl/pages/038-credit-notes.png) [041](../../../dream%20erp%20references/full-crawl/pages/041-refunds.png) | Requests and posted returns in separate tabs with role-sensitive actions. |
+| `/sales-returns/:returnId` | [pages/sales-orders/SalesReturnPage.tsx](../../../frontend/src/pages/sales-orders/SalesReturnPage.tsx) | [041](../../../dream%20erp%20references/full-crawl/pages/041-refunds.png) [213](../../../dream%20erp%20references/full-crawl/pages/213-credit-notes-details.png) | Return preview and item disposition, credit and cash refund breakdown. Preserve existing refund dialogs. |
+| `/sales-orders/:id` | [pages/sales-orders/SalesOrderDetailsPage.tsx](../../../frontend/src/pages/sales-orders/SalesOrderDetailsPage.tsx) | [041](../../../dream%20erp%20references/full-crawl/pages/041-refunds.png) [212](../../../dream%20erp%20references/full-crawl/pages/212-add-credit-notes-invoice.png) | Start return from original lines and view linked refund. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/home/approvals.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/approvals.tsx) · [`(tabs)/home/return-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/return-new.tsx) · [`(tabs)/home/returns.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/returns.tsx) · [`(tabs)/home/return/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/return/%5Bid%5D.tsx)
+
+**Targeted tests** `sales-return-requests-db.integration.test.ts`, `sales-return-reversals-db.integration.test.ts` for affected paths.
+
+**Pass when** Approval status, original sale and refund amount survive reload without any extra posting.
+
+## A13 · Sales · Ledger, payments and receipts
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/ledger` | [pages/LedgerPage.tsx](../../../frontend/src/pages/LedgerPage.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Customer transaction list, receive-payment dialog and allocation details. Keep separate from general ledger. |
+| `/payments/:paymentId/receipt` | [pages/PaymentReceiptPage.tsx](../../../frontend/src/pages/PaymentReceiptPage.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) | Print receipt with customer, reference, box and allocated amounts. |
+| `/customers/:id` | [features/financial-ledger/components/GlobalReceivePaymentDialog.tsx](../../../frontend/src/features/financial-ledger/components/GlobalReceivePaymentDialog.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) | Payment form from profile with current allocation and tender controls. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/sell/payment.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/payment.tsx) · [`(tabs)/sell/receipt/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/receipt/%5Bid%5D.tsx)
+
+**Targeted tests** `debts-db.integration.test.ts`, `treasury-payments-db.integration.test.ts` for affected paths.
+
+**Pass when** Payment allocations and printable receipt totals agree in both currencies.
+
+## A14 · Finance · Funds box and daily close
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/treasury` | [pages/TreasuryPage.tsx](../../../frontend/src/pages/TreasuryPage.tsx) | [005](../../../dream%20erp%20references/full-crawl/pages/005-finance-dashboard.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Balance cards then My Cash, boxes, handovers, closes, shortages and reports. Use a statement detail and distinct receive, pay, handover and close dialogs. |
+| `/treasury/vouchers/:voucherId/print` | [pages/TreasuryVoucherPage.tsx](../../../frontend/src/pages/TreasuryVoucherPage.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) | Print voucher with box, amount, actor and linked source. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/home/handover.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/handover.tsx) · [`(tabs)/home/handovers-waiting.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/handovers-waiting.tsx) · [`(tabs)/home/my-cash.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/my-cash.tsx)
+
+**Targeted tests** `treasury-custody-db.integration.test.ts`, `treasury-handover-db.integration.test.ts`, `treasury-close-db.integration.test.ts` for affected paths.
+
+**Pass when** Custody, balance and close counts agree for each currency and branch.
+
+## A15 · Finance · Expenses, cheques and exchange
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/treasury/expenses` | [features/treasury/ExpensesPage.tsx](../../../frontend/src/features/treasury/ExpensesPage.tsx) | [049](../../../dream%20erp%20references/full-crawl/pages/049-expenses.png) [050](../../../dream%20erp%20references/full-crawl/pages/050-expense-category.png) | Expense list, category filter and evidence dialog. |
+| `/treasury/cheques` | [features/treasury/ChequesPage.tsx](../../../frontend/src/features/treasury/ChequesPage.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Incoming and outgoing tabs, due-date filters, image and status history. |
+| `/treasury/exchanges` | [features/treasury/CurrencyExchangesPage.tsx](../../../frontend/src/features/treasury/CurrencyExchangesPage.tsx) | [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Two-leg currency form above linked exchange history. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/home/cheques.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cheques.tsx) · [`(tabs)/home/expense.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/expense.tsx) · [`(tabs)/home/cheque/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cheque/%5Bid%5D.tsx) · [`(tabs)/sell/customer/[id]/cheque.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/cheque.tsx)
+
+**Targeted tests** `expenses-db.integration.test.ts`, `cheques-in-db.integration.test.ts`, `cheques-out-db.integration.test.ts`, `currency-exchanges-db.integration.test.ts` for affected paths.
+
+**Pass when** Evidence, due dates, status history and both currency legs remain intact.
+
+## A16 · Finance · Accounting
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/accounting` | [features/accounting/AccountingPage.tsx](../../../frontend/src/features/accounting/AccountingPage.tsx) | [005](../../../dream%20erp%20references/full-crawl/pages/005-finance-dashboard.png) [057](../../../dream%20erp%20references/full-crawl/pages/057-profit-loss.png) [058](../../../dream%20erp%20references/full-crawl/pages/058-income-expense.png) | Keep reconciliation, journal, ledger, trial balance, profit and loss, balance sheet and statements in separate drilldowns. Give manual journal, months and setup/completeness their own form panels. |
+
+**Targeted tests** `accounting-engine-db.integration.test.ts`, `period-manual-db.integration.test.ts` for affected paths.
+
+**Pass when** Every accounting tab retains authorization and trial balance totals agree.
+
+## A17 · Finance · Reports
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/reports` | [pages/ReportsPage.tsx](../../../frontend/src/pages/ReportsPage.tsx) | [055](../../../dream%20erp%20references/full-crawl/pages/055-expense-summary.png) [056](../../../dream%20erp%20references/full-crawl/pages/056-income-summary.png) [057](../../../dream%20erp%20references/full-crawl/pages/057-profit-loss.png) [058](../../../dream%20erp%20references/full-crawl/pages/058-income-expense.png) [059](../../../dream%20erp%20references/full-crawl/pages/059-tax-summary.png) | Grouped report catalog with category cards. |
+| `/reports/:reportId` | [pages/ReportDetailPage.tsx](../../../frontend/src/pages/ReportDetailPage.tsx) | [043](../../../dream%20erp%20references/full-crawl/pages/043-sales-analytics.png) [048](../../../dream%20erp%20references/full-crawl/pages/048-procurement-analytics.png) [055](../../../dream%20erp%20references/full-crawl/pages/055-expense-summary.png) [056](../../../dream%20erp%20references/full-crawl/pages/056-income-summary.png) [057](../../../dream%20erp%20references/full-crawl/pages/057-profit-loss.png) [058](../../../dream%20erp%20references/full-crawl/pages/058-income-expense.png) [059](../../../dream%20erp%20references/full-crawl/pages/059-tax-summary.png) | Per-report date and branch controls, KPI strip, table and print. Adapt 059 to VAT included in cost. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/more/reports.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/reports.tsx) · [`(tabs)/more/report/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/report/%5Bid%5D.tsx)
+
+**Targeted tests** `reports-db.integration.test.ts`, `branch-report-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Every report ID opens with its original scope, filters and export totals.
+
+## A18 · POS · Scanner, labels and phone printing
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/scanner` | [pages/scanner/ScannerHubPage.tsx](../../../frontend/src/pages/scanner/ScannerHubPage.tsx) | [085](../../../dream%20erp%20references/full-crawl/pages/085-pos.png) [087](../../../dream%20erp%20references/full-crawl/pages/087-barcode-print.png) | Scanner input, device state and product match panel. |
+| `/products/labels` | [pages/products/ProductLabelsPage.tsx](../../../frontend/src/pages/products/ProductLabelsPage.tsx) | [087](../../../dream%20erp%20references/full-crawl/pages/087-barcode-print.png) | Batch label settings and selected preview grid. |
+| `/products/:id/label` | [pages/products/ProductLabelPage.tsx](../../../frontend/src/pages/products/ProductLabelPage.tsx) | [087](../../../dream%20erp%20references/full-crawl/pages/087-barcode-print.png) | Single SKU label preview and print. |
+| `/print-requests` | [pages/print-jobs/PhonePrintRequestsPage.tsx](../../../frontend/src/pages/print-jobs/PhonePrintRequestsPage.tsx) | [086](../../../dream%20erp%20references/full-crawl/pages/086-pos-orders.png) [089](../../../dream%20erp%20references/full-crawl/pages/089-print-settings.png) | Print queue, status filters and job detail with retry. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`scan.tsx`](../../../Mobile%20Scanner/app/scan.tsx) · [`(tabs)/scan-tab.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/scan-tab.tsx) · [`(tabs)/home/cards-needed.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cards-needed.tsx) · [`(tabs)/home/print-bulk.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/print-bulk.tsx) · [`(tabs)/home/print-requests.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/print-requests.tsx)
+
+**Targeted tests** `print-jobs.db.integration.test.ts`, `branch-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Scan, preview and reprint target the same SKU. Existing rollout and device guards still apply.
+
+## A19 · POS · Price cards and configuration
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/products/pricing-cards` | [pages/products/ProductPricingCardsPage.tsx](../../../frontend/src/pages/products/ProductPricingCardsPage.tsx) | [087](../../../dream%20erp%20references/full-crawl/pages/087-barcode-print.png) [089](../../../dream%20erp%20references/full-crawl/pages/089-print-settings.png) | Batch price card selection and grid. |
+| `/products/:id/pricing-card` | [pages/products/ProductPricingCardPage.tsx](../../../frontend/src/pages/products/ProductPricingCardPage.tsx) | [087](../../../dream%20erp%20references/full-crawl/pages/087-barcode-print.png) | Single card preview and print. |
+| `/pricing-cards` | [pages/pricing-cards/PricingCardsPage.tsx](../../../frontend/src/pages/pricing-cards/PricingCardsPage.tsx) | [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) [089](../../../dream%20erp%20references/full-crawl/pages/089-print-settings.png) | Admin configuration index and template chooser. |
+| `/pricing-cards/shop-profile` | [pages/pricing-cards/ShopProfileSettingsPage.tsx](../../../frontend/src/pages/pricing-cards/ShopProfileSettingsPage.tsx) | [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) | Shop identity and branding form. |
+| `/pricing-cards/feature-icons` | [pages/pricing-cards/FeatureIconsPage.tsx](../../../frontend/src/pages/pricing-cards/FeatureIconsPage.tsx) | [145](../../../dream%20erp%20references/full-crawl/pages/145-ui-images.png) [165](../../../dream%20erp%20references/full-crawl/pages/165-icon-fontawesome.png) | Searchable icon library and upload dialog. |
+| `/pricing-cards/brand-logos` | [pages/pricing-cards/BrandLogosPage.tsx](../../../frontend/src/pages/pricing-cards/BrandLogosPage.tsx) | [026](../../../dream%20erp%20references/full-crawl/pages/026-brands.png) [145](../../../dream%20erp%20references/full-crawl/pages/145-ui-images.png) | Logo grid and brand editor. |
+| `/pricing-cards/templates` | [pages/pricing-cards/PricingCardTemplatesPage.tsx](../../../frontend/src/pages/pricing-cards/PricingCardTemplatesPage.tsx) | [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) | Template gallery and preview. |
+| `/pricing-cards/templates/assignments` | [pages/pricing-cards/PricingCardTemplateAssignmentsPage.tsx](../../../frontend/src/pages/pricing-cards/PricingCardTemplateAssignmentsPage.tsx) | [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) [108](../../../dream%20erp%20references/full-crawl/pages/108-roles-permissions.png) | Assignment matrix and filters. |
+| `/pricing-cards/templates/:templateId` | [pages/pricing-cards/PricingCardTemplateEditorPage.tsx](../../../frontend/src/pages/pricing-cards/PricingCardTemplateEditorPage.tsx) | [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) [089](../../../dream%20erp%20references/full-crawl/pages/089-print-settings.png) | Editor and live print preview. |
+
+**Targeted tests** `print-jobs.db.integration.test.ts`, `products-create-role-db.integration.test.ts` for affected paths.
+
+**Pass when** Single, bulk and template previews preserve assignments, logos and print dimensions.
+
+## A20 · Support · Repairs and Warranty
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/service` | [pages/service/ServiceJobsPage.tsx](../../../frontend/src/pages/service/ServiceJobsPage.tsx) | [093](../../../dream%20erp%20references/full-crawl/pages/093-maintenance.png) [101](../../../dream%20erp%20references/full-crawl/pages/101-tickets.png) | Repair register with warranty filters and intake form. |
+| `/service/:id` | [pages/service/ServiceJobDetailsPage.tsx](../../../frontend/src/pages/service/ServiceJobDetailsPage.tsx) | [195](../../../dream%20erp%20references/full-crawl/pages/195-ticket-details.png) [093](../../../dream%20erp%20references/full-crawl/pages/093-maintenance.png) | Job summary, parts, photos, warranty and repair history. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/home/repair-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/repair-new.tsx) · [`(tabs)/home/repairs.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/repairs.tsx) · [`(tabs)/home/warranty.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/warranty.tsx) · [`(tabs)/home/repair/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/repair/%5Bid%5D.tsx)
+
+**Targeted tests** `service-job-photos-db.integration.test.ts`, `branch-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Repair numbers, warranties, photos and customer links remain distinct from tickets.
+
+## A21 · System · Access and identity
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/login` | [pages/Login.tsx](../../../frontend/src/pages/Login.tsx) | [114](../../../dream%20erp%20references/full-crawl/pages/114-login-cover.png) [115](../../../dream%20erp%20references/full-crawl/pages/115-login-illustration.png) [116](../../../dream%20erp%20references/full-crawl/pages/116-login.png) | One centered login form using 116. Keep “Use a code” for first sign-in and forgotten passwords. |
+| `/setup` | [pages/Setup.tsx](../../../frontend/src/pages/Setup.tsx) | [117](../../../dream%20erp%20references/full-crawl/pages/117-register-cover.png) [119](../../../dream%20erp%20references/full-crawl/pages/119-register.png) [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) | First-run shop and administrator setup in a grouped form. |
+| `/settings/:sectionId` | [pages/settings/SettingsSectionPage.tsx](../../../frontend/src/pages/settings/SettingsSectionPage.tsx) | [107](../../../dream%20erp%20references/full-crawl/pages/107-user-management.png) [108](../../../dream%20erp%20references/full-crawl/pages/108-roles-permissions.png) [111](../../../dream%20erp%20references/full-crawl/pages/111-security-settings.png) | Restyle `/settings/accounts` ([AccountsPanel.tsx](../../../frontend/src/features/accounts/AccountsPanel.tsx)) as the user register. Keep it super admin only, with one-time codes. A permission register is new in B03A. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`branches.tsx`](../../../Mobile%20Scanner/app/branches.tsx) · [`index.tsx`](../../../Mobile%20Scanner/app/index.tsx) · [`(auth)/_layout.tsx`](../../../Mobile%20Scanner/app/%28auth%29/_layout.tsx) · [`(auth)/connection.tsx`](../../../Mobile%20Scanner/app/%28auth%29/connection.tsx) · [`(auth)/login.tsx`](../../../Mobile%20Scanner/app/%28auth%29/login.tsx)
+
+**Targeted tests** `accountant-role-db.integration.test.ts`, `admin-without-password-db.integration.test.ts` for affected paths.
+
+**Pass when** Sign-in, setup and role visibility match the baseline. No extra password prompts.
+
+## A22 · System · Settings and operations
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/settings` | [pages/settings/SettingsSectionPage.tsx](../../../frontend/src/pages/settings/SettingsSectionPage.tsx) | [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) | Preserve redirect to the appropriate section. |
+| `/settings/:sectionId` | [pages/settings/SettingsSectionPage.tsx](../../../frontend/src/pages/settings/SettingsSectionPage.tsx) | [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) [111](../../../dream%20erp%20references/full-crawl/pages/111-security-settings.png) [112](../../../dream%20erp%20references/full-crawl/pages/112-notifications-settings.png) [113](../../../dream%20erp%20references/full-crawl/pages/113-integrations-settings.png) | Settings navigation with separate section panels below. |
+
+[Section registry](../../../frontend/src/pages/settings/settings-sections.ts) · Render `/settings/general` as business, tax and exchange-rate cards. Keep `/settings/accounts` as restyled in A21, `/settings/branches` as branch list and editor, `/settings/sync` as connection and pairing panels, `/settings/backup` as backup, restore and maintenance panels, `/settings/updates` as version and channel cards, and `/settings/diagnostics` as health checks with expandable detail.
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`update-required.tsx`](../../../Mobile%20Scanner/app/update-required.tsx) · [`(tabs)/more/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/_layout.tsx) · [`(tabs)/more/connection-log.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/connection-log.tsx) · [`(tabs)/more/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/index.tsx)
+
+**Targeted tests** `branch-scope-db.integration.test.ts`, `sync-db.integration.test.ts` for affected paths.
+
+**Pass when** All seven sections and deep links retain role checks and operational controls.
+
+## A23 · Main · Overview
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/` | [features/dashboard/pages/DashboardPage.tsx](../../../frontend/src/features/dashboard/pages/DashboardPage.tsx) | [001](../../../dream%20erp%20references/full-crawl/pages/001-index.png) [005](../../../dream%20erp%20references/full-crawl/pages/005-finance-dashboard.png) | Keep retail Overview. Borrow the greeting, KPI cards, chart grid and recent activity hierarchy. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`_layout.tsx`](../../../Mobile%20Scanner/app/_layout.tsx) · [`(tabs)/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/_layout.tsx) · [`(tabs)/home/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/_layout.tsx) · [`(tabs)/home/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/index.tsx) · [`(tabs)/home/owner.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/owner.tsx) · [`(tabs)/home/notifications.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/notifications.tsx)
+
+**Targeted tests** `branch-report-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Overview totals and links match their source lists.
+
+## A24 · Main · Sales dashboard
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/dashboards/sales` | [features/dashboard/pages/ModuleDashboardPages.tsx](../../../frontend/src/features/dashboard/pages/ModuleDashboardPages.tsx) | [006](../../../dream%20erp%20references/full-crawl/pages/006-sales-dashboard.png) [043](../../../dream%20erp%20references/full-crawl/pages/043-sales-analytics.png) | Revenue trend, top products and recent sales. |
+
+**Targeted tests** `branch-report-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Filtered sales totals and View All links agree with source lists.
+
+## A25 · Main · Customers dashboard
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/dashboards/customers` | [features/dashboard/pages/ModuleDashboardPages.tsx](../../../frontend/src/features/dashboard/pages/ModuleDashboardPages.tsx) | [003](../../../dream%20erp%20references/full-crawl/pages/003-crm-dashboard.png) [078](../../../dream%20erp%20references/full-crawl/pages/078-customer-analytics.png) | Customer KPIs, segment panels and activity. |
+
+**Targeted tests** `branch-report-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Filtered customers totals and View All links agree with source lists.
+
+## A26 · Main · Suppliers dashboard
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/dashboards/suppliers` | [features/dashboard/pages/ModuleDashboardPages.tsx](../../../frontend/src/features/dashboard/pages/ModuleDashboardPages.tsx) | [007](../../../dream%20erp%20references/full-crawl/pages/007-procurement-dashboard.png) [048](../../../dream%20erp%20references/full-crawl/pages/048-procurement-analytics.png) | Supplier ranking, spending trend and recent purchases. |
+
+**Targeted tests** `branch-report-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Filtered suppliers totals and View All links agree with source lists.
+
+## A27 · Main · Inventory dashboard
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/dashboards/inventory` | [features/dashboard/pages/ModuleDashboardPages.tsx](../../../frontend/src/features/dashboard/pages/ModuleDashboardPages.tsx) | [002](../../../dream%20erp%20references/full-crawl/pages/002-inventory-dashboard.png) | Stock and value cards, category chart and movements. |
+
+**Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/stock/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/_layout.tsx)
+
+**Targeted tests** `branch-report-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Filtered inventory totals and View All links agree with source lists.
+
+## A28 · Main · After-sales dashboard
+
+- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+| Current route | Source under frontend/src | Dream IDs | Presentation |
+|---|---|---|---|
+| `/dashboards/service` | [features/dashboard/pages/ModuleDashboardPages.tsx](../../../frontend/src/features/dashboard/pages/ModuleDashboardPages.tsx) | [009](../../../dream%20erp%20references/full-crawl/pages/009-support-dashboard.png) | Repair volume, status and recent service jobs. Preserve distinct support reporting. |
+
+**Targeted tests** `branch-report-scope-db.integration.test.ts` for affected paths.
+
+**Pass when** Filtered after-sales totals and View All links agree with source lists.
+
+## A29 · Phone restyle, part 1
+
+Start after desktop sign-off through A28. Use the existing [phone design system](../../../Mobile%20Scanner/DESIGN.md), Plus Jakarta Sans, [PC colors](../../../shared/design-tokens.json), logo blue and green only for money in or done. Use NativeWind and import Pressable from [src/ui/Pressable](../../../Mobile%20Scanner/src/ui/Pressable.tsx).
+
+- [ ] Apply A2 to the existing phone surfaces for A3–A17. Convert wide lists to stacked cards with identity, branch, status and amount visible. Put filters in sheets and group detail fields under readable headings. Keep primary actions reachable above the keyboard.
+- [ ] Verify stock, transfers, supplier bills, receiving, customers, sales, returns, collections, payments, funds, expenses and reports. For accounting, style only the figures already available to the user. Shared views below indicate visual overlap, with no new phone route or access grant.
+- [ ] Preserve navigation, amounts, scanned identifiers, role visibility and offline retries. Compare the same records on desktop and phone.
+
+| Area | Expo files | Dream page IDs |
+|---|---|---|
+| A3 · Inventory · Products and imports | [`(tabs)/stock/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/index.tsx) · [`(tabs)/stock/price-check.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/price-check.tsx) · [`(tabs)/stock/product-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/product-new.tsx) · [`(tabs)/stock/product/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/product/%5Bid%5D.tsx) · [`(tabs)/stock/product-edit/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/product-edit/%5Bid%5D.tsx) | [024](../../../dream%20erp%20references/full-crawl/pages/024-products.png) [203](../../../dream%20erp%20references/full-crawl/pages/203-add-product.png) [204](../../../dream%20erp%20references/full-crawl/pages/204-edit-product.png) |
+| A4 · Inventory · Categories, brands and pricing | Shared views · [`(tabs)/stock/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/index.tsx) · [`(tabs)/stock/product-edit/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/product-edit/%5Bid%5D.tsx) | [025](../../../dream%20erp%20references/full-crawl/pages/025-categories.png) [026](../../../dream%20erp%20references/full-crawl/pages/026-brands.png) [024](../../../dream%20erp%20references/full-crawl/pages/024-products.png) [054](../../../dream%20erp%20references/full-crawl/pages/054-taxes.png) |
+| A5 · Inventory · Branch stock | [`(tabs)/stock/count.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/count.tsx) · [`(tabs)/stock/adjust/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/adjust/%5Bid%5D.tsx) · [`(tabs)/stock/exceptions.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/exceptions.tsx) · [`(tabs)/stock/exception/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/exception/%5Bid%5D.tsx) | [028](../../../dream%20erp%20references/full-crawl/pages/028-inventory.png) [031](../../../dream%20erp%20references/full-crawl/pages/031-manage-stock.png) [032](../../../dream%20erp%20references/full-crawl/pages/032-stock-adjustment.png) [033](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) [203](../../../dream%20erp%20references/full-crawl/pages/203-add-product.png) |
+| A6 · Inventory · Transfers | [`(tabs)/stock/transfer-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/transfer-new.tsx) · [`(tabs)/stock/transfers.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/transfers.tsx) · [`(tabs)/stock/transfer/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/transfer/%5Bid%5D.tsx) | [033](../../../dream%20erp%20references/full-crawl/pages/033-stock-transfer.png) [205](../../../dream%20erp%20references/full-crawl/pages/205-add-sales.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) |
+| A7 · Inventory · Suppliers and Purchase · Bills | [`(tabs)/suppliers/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/_layout.tsx) · [`(tabs)/suppliers/bill.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/bill.tsx) · [`(tabs)/suppliers/inbox.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/inbox.tsx) · [`(tabs)/suppliers/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/index.tsx) · [`(tabs)/suppliers/invoice.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/invoice.tsx) · [`(tabs)/suppliers/payment.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/payment.tsx) · [`(tabs)/suppliers/pending-bills.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/pending-bills.tsx) · [`(tabs)/suppliers/detail/[id]/bills.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/bills.tsx) · [`(tabs)/suppliers/detail/[id]/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/index.tsx) · [`(tabs)/suppliers/detail/[id]/purchases.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/purchases.tsx) · [`(tabs)/suppliers/detail/[id]/statement.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/suppliers/detail/%5Bid%5D/statement.tsx) | [029](../../../dream%20erp%20references/full-crawl/pages/029-suppliers.png) [047](../../../dream%20erp%20references/full-crawl/pages/047-vendors.png) [174](../../../dream%20erp%20references/full-crawl/pages/174-contact-details.png) [056](../../../dream%20erp%20references/full-crawl/pages/056-income-summary.png) [224](../../../dream%20erp%20references/full-crawl/pages/224-purchase-details.png) [044](../../../dream%20erp%20references/full-crawl/pages/044-purchases.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) |
+| A8 · Purchase · Receiving | [`(tabs)/stock/receive.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/receive.tsx) | [044](../../../dream%20erp%20references/full-crawl/pages/044-purchases.png) [223](../../../dream%20erp%20references/full-crawl/pages/223-add-purchase.png) [224](../../../dream%20erp%20references/full-crawl/pages/224-purchase-details.png) [225](../../../dream%20erp%20references/full-crawl/pages/225-edit-purchase.png) |
+| A9 · Sales · Customers | [`(tabs)/sell/customer/[id]/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/index.tsx) · [`(tabs)/sell/customer/[id]/statement.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/statement.tsx) | [034](../../../dream%20erp%20references/full-crawl/pages/034-customers.png) [174](../../../dream%20erp%20references/full-crawl/pages/174-contact-details.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) |
+| A10 · Sales · Deposits, installments and collections | [`(tabs)/sell/receivables.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/receivables.tsx) · [`(tabs)/sell/collect/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/collect/%5Bid%5D.tsx) · [`(tabs)/sell/customer/[id]/prepaid-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/prepaid-new.tsx) · [`(tabs)/sell/prepaid/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/prepaid/%5Bid%5D.tsx) · [`(tabs)/sell/prepaid/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/prepaid/index.tsx) | [036](../../../dream%20erp%20references/full-crawl/pages/036-recurring-invoices.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [040](../../../dream%20erp%20references/full-crawl/pages/040-cash-sales.png) [210](../../../dream%20erp%20references/full-crawl/pages/210-recurring-invoice-details.png) [174](../../../dream%20erp%20references/full-crawl/pages/174-contact-details.png) [195](../../../dream%20erp%20references/full-crawl/pages/195-ticket-details.png) |
+| A11 · Sales · Orders and invoices | [`(tabs)/sell/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/_layout.tsx) · [`(tabs)/sell/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/index.tsx) · [`(tabs)/sell/new-order.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/new-order.tsx) · [`(tabs)/sell/orders.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/orders.tsx) · [`(tabs)/sell/order/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/order/%5Bid%5D.tsx) | [035](../../../dream%20erp%20references/full-crawl/pages/035-sales-orders.png) [205](../../../dream%20erp%20references/full-crawl/pages/205-add-sales.png) [208](../../../dream%20erp%20references/full-crawl/pages/208-edit-sales.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) [221](../../../dream%20erp%20references/full-crawl/pages/221-delivery-note-details.png) [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) |
+| A12 · Sales · Returns and refunds | [`(tabs)/home/approvals.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/approvals.tsx) · [`(tabs)/home/return-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/return-new.tsx) · [`(tabs)/home/returns.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/returns.tsx) · [`(tabs)/home/return/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/return/%5Bid%5D.tsx) | [038](../../../dream%20erp%20references/full-crawl/pages/038-credit-notes.png) [041](../../../dream%20erp%20references/full-crawl/pages/041-refunds.png) [213](../../../dream%20erp%20references/full-crawl/pages/213-credit-notes-details.png) [212](../../../dream%20erp%20references/full-crawl/pages/212-add-credit-notes-invoice.png) |
+| A13 · Sales · Ledger, payments and receipts | [`(tabs)/sell/payment.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/payment.tsx) · [`(tabs)/sell/receipt/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/receipt/%5Bid%5D.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) |
+| A14 · Finance · Funds box and daily close | [`(tabs)/home/handover.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/handover.tsx) · [`(tabs)/home/handovers-waiting.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/handovers-waiting.tsx) · [`(tabs)/home/my-cash.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/my-cash.tsx) | [005](../../../dream%20erp%20references/full-crawl/pages/005-finance-dashboard.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) [207](../../../dream%20erp%20references/full-crawl/pages/207-sales-details.png) |
+| A15 · Finance · Expenses, cheques and exchange | [`(tabs)/home/cheques.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cheques.tsx) · [`(tabs)/home/expense.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/expense.tsx) · [`(tabs)/home/cheque/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cheque/%5Bid%5D.tsx) · [`(tabs)/sell/customer/[id]/cheque.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/cheque.tsx) | [049](../../../dream%20erp%20references/full-crawl/pages/049-expenses.png) [050](../../../dream%20erp%20references/full-crawl/pages/050-expense-category.png) [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) |
+| A16 · Finance · Accounting | Shared views · [`(tabs)/more/reports.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/reports.tsx) · [`(tabs)/more/report/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/report/%5Bid%5D.tsx) | [005](../../../dream%20erp%20references/full-crawl/pages/005-finance-dashboard.png) [057](../../../dream%20erp%20references/full-crawl/pages/057-profit-loss.png) [058](../../../dream%20erp%20references/full-crawl/pages/058-income-expense.png) |
+| A17 · Finance · Reports | [`(tabs)/more/reports.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/reports.tsx) · [`(tabs)/more/report/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/report/%5Bid%5D.tsx) | [055](../../../dream%20erp%20references/full-crawl/pages/055-expense-summary.png) [056](../../../dream%20erp%20references/full-crawl/pages/056-income-summary.png) [057](../../../dream%20erp%20references/full-crawl/pages/057-profit-loss.png) [058](../../../dream%20erp%20references/full-crawl/pages/058-income-expense.png) [059](../../../dream%20erp%20references/full-crawl/pages/059-tax-summary.png) [043](../../../dream%20erp%20references/full-crawl/pages/043-sales-analytics.png) [048](../../../dream%20erp%20references/full-crawl/pages/048-procurement-analytics.png) |
+
+**Targeted tests** · Run changed phone screen tests, affected supplier, sales, receivables, cheque and funds tests, phone typecheck and changed-file lint. Apply the shared-backend rule above.
+
+**Pass when** On a real phone, list, filter, detail and back navigation preserve context. A receipt and a return reconcile to the same desktop records, with no duplicate actions or newly visible data. Keep the build unpublished for A30.
+
+**One phone release for A29 and A30.** An over-the-air update reaches every staff phone on the targeted app version and channel. Never publish these sessions separately. Test both parts together on a real phone using an APK or development build. When requesting the owner’s explicit go-ahead, name the exact app version, channel and affected staff phones. Publish both parts together as one update only after approval. If a native module changes, ship a new APK instead of an over-the-air update. The same testing and approval requirements apply.
+
+## A30 · Phone restyle, part 2
+
+Continue on the same unpublished phone build. Use the existing [phone design system](../../../Mobile%20Scanner/DESIGN.md), Plus Jakarta Sans, [PC colors](../../../shared/design-tokens.json), logo blue and green only for money in or done. Use NativeWind and import Pressable from [src/ui/Pressable](../../../Mobile%20Scanner/src/ui/Pressable.tsx).
+
+- [ ] Apply A2 stacked cards, filter sheets, readable details and reachable actions to A18–A28. Check scan results, label and price card previews, print requests, repairs, access, settings and existing dashboard panels. Preserve each dashboard’s authorized metrics and drilldowns.
+- [ ] Restyle the tabs, header, branch picker and sign out. Preserve safe areas, navigation history, branch scope and session behavior. Check sign out removes the prior user’s visible data.
+- [ ] Test both A29 and A30 together on a real phone. Verify narrow screens, Arabic RTL, camera permissions, offline recovery, branch switching and sign out. Record the tested version, channel, device and results.
+
+| Area | Expo files | Dream page IDs |
+|---|---|---|
+| A18 · POS · Scanner, labels and phone printing | [`scan.tsx`](../../../Mobile%20Scanner/app/scan.tsx) · [`(tabs)/scan-tab.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/scan-tab.tsx) · [`(tabs)/home/cards-needed.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cards-needed.tsx) · [`(tabs)/home/print-bulk.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/print-bulk.tsx) · [`(tabs)/home/print-requests.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/print-requests.tsx) | [085](../../../dream%20erp%20references/full-crawl/pages/085-pos.png) [087](../../../dream%20erp%20references/full-crawl/pages/087-barcode-print.png) [086](../../../dream%20erp%20references/full-crawl/pages/086-pos-orders.png) [089](../../../dream%20erp%20references/full-crawl/pages/089-print-settings.png) |
+| A19 · POS · Price cards and configuration | Shared views · [`(tabs)/home/cards-needed.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cards-needed.tsx) · [`(tabs)/home/print-bulk.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/print-bulk.tsx) | [087](../../../dream%20erp%20references/full-crawl/pages/087-barcode-print.png) [089](../../../dream%20erp%20references/full-crawl/pages/089-print-settings.png) [037](../../../dream%20erp%20references/full-crawl/pages/037-invoice-templates.png) [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) [145](../../../dream%20erp%20references/full-crawl/pages/145-ui-images.png) [165](../../../dream%20erp%20references/full-crawl/pages/165-icon-fontawesome.png) [026](../../../dream%20erp%20references/full-crawl/pages/026-brands.png) [108](../../../dream%20erp%20references/full-crawl/pages/108-roles-permissions.png) |
+| A20 · Support · Repairs and Warranty | [`(tabs)/home/repair-new.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/repair-new.tsx) · [`(tabs)/home/repairs.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/repairs.tsx) · [`(tabs)/home/warranty.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/warranty.tsx) · [`(tabs)/home/repair/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/repair/%5Bid%5D.tsx) | [093](../../../dream%20erp%20references/full-crawl/pages/093-maintenance.png) [101](../../../dream%20erp%20references/full-crawl/pages/101-tickets.png) [195](../../../dream%20erp%20references/full-crawl/pages/195-ticket-details.png) |
+| A21 · System · Access and identity | [`branches.tsx`](../../../Mobile%20Scanner/app/branches.tsx) · [`index.tsx`](../../../Mobile%20Scanner/app/index.tsx) · [`(auth)/_layout.tsx`](../../../Mobile%20Scanner/app/%28auth%29/_layout.tsx) · [`(auth)/connection.tsx`](../../../Mobile%20Scanner/app/%28auth%29/connection.tsx) · [`(auth)/login.tsx`](../../../Mobile%20Scanner/app/%28auth%29/login.tsx) | [114](../../../dream%20erp%20references/full-crawl/pages/114-login-cover.png) [115](../../../dream%20erp%20references/full-crawl/pages/115-login-illustration.png) [116](../../../dream%20erp%20references/full-crawl/pages/116-login.png) [117](../../../dream%20erp%20references/full-crawl/pages/117-register-cover.png) [119](../../../dream%20erp%20references/full-crawl/pages/119-register.png) [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) [107](../../../dream%20erp%20references/full-crawl/pages/107-user-management.png) [108](../../../dream%20erp%20references/full-crawl/pages/108-roles-permissions.png) [111](../../../dream%20erp%20references/full-crawl/pages/111-security-settings.png) |
+| A22 · System · Settings and operations | [`update-required.tsx`](../../../Mobile%20Scanner/app/update-required.tsx) · [`(tabs)/more/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/_layout.tsx) · [`(tabs)/more/connection-log.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/connection-log.tsx) · [`(tabs)/more/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/index.tsx) | [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) [111](../../../dream%20erp%20references/full-crawl/pages/111-security-settings.png) [112](../../../dream%20erp%20references/full-crawl/pages/112-notifications-settings.png) [113](../../../dream%20erp%20references/full-crawl/pages/113-integrations-settings.png) |
+| A23 · Main · Overview | [`_layout.tsx`](../../../Mobile%20Scanner/app/_layout.tsx) · [`(tabs)/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/_layout.tsx) · [`(tabs)/home/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/_layout.tsx) · [`(tabs)/home/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/index.tsx) · [`(tabs)/home/owner.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/owner.tsx) · [`(tabs)/home/notifications.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/notifications.tsx) | [001](../../../dream%20erp%20references/full-crawl/pages/001-index.png) [005](../../../dream%20erp%20references/full-crawl/pages/005-finance-dashboard.png) |
+| A24 · Main · Sales dashboard | Shared views · [`(tabs)/sell/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/index.tsx) · [`(tabs)/home/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/index.tsx) · [`(tabs)/home/owner.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/owner.tsx) | [006](../../../dream%20erp%20references/full-crawl/pages/006-sales-dashboard.png) [043](../../../dream%20erp%20references/full-crawl/pages/043-sales-analytics.png) |
+| A25 · Main · Customers dashboard | Shared views · [`(tabs)/home/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/index.tsx) · [`(tabs)/home/owner.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/owner.tsx) | [003](../../../dream%20erp%20references/full-crawl/pages/003-crm-dashboard.png) [078](../../../dream%20erp%20references/full-crawl/pages/078-customer-analytics.png) |
+| A26 · Main · Suppliers dashboard | Shared views · [`(tabs)/home/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/index.tsx) · [`(tabs)/home/owner.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/owner.tsx) | [007](../../../dream%20erp%20references/full-crawl/pages/007-procurement-dashboard.png) [048](../../../dream%20erp%20references/full-crawl/pages/048-procurement-analytics.png) |
+| A27 · Main · Inventory dashboard | [`(tabs)/stock/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/stock/_layout.tsx) | [002](../../../dream%20erp%20references/full-crawl/pages/002-inventory-dashboard.png) |
+| A28 · Main · After-sales dashboard | Shared views · [`(tabs)/home/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/index.tsx) · [`(tabs)/home/owner.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/owner.tsx) | [009](../../../dream%20erp%20references/full-crawl/pages/009-support-dashboard.png) |
+| Phone shell · tabs, header, branch picker and sign out | [`branches.tsx`](../../../Mobile%20Scanner/app/branches.tsx) · [`(tabs)/more/index.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/more/index.tsx) · [`_layout.tsx`](../../../Mobile%20Scanner/app/_layout.tsx) · [`(tabs)/_layout.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/_layout.tsx) | [001](../../../dream%20erp%20references/full-crawl/pages/001-index.png) [005](../../../dream%20erp%20references/full-crawl/pages/005-finance-dashboard.png) [110](../../../dream%20erp%20references/full-crawl/pages/110-general-settings.png) [111](../../../dream%20erp%20references/full-crawl/pages/111-security-settings.png) [112](../../../dream%20erp%20references/full-crawl/pages/112-notifications-settings.png) [113](../../../dream%20erp%20references/full-crawl/pages/113-integrations-settings.png) |
+
+**Targeted tests** · Run changed phone screen tests, branch-selection.test.ts, token-session.test.ts, card-model.test.ts and relevant scanner and print tests. Run phone typecheck and changed-file lint. Apply the shared-backend rule above.
+
+**Pass when** Both parts pass the combined real-phone check. Existing tabs, branch access, print queue, repairs and dashboard links still work. Run the full gate once before the merge. Passing it does not authorize publication.
+
+**One phone release for A29 and A30.** An over-the-air update reaches every staff phone on the targeted app version and channel. Never publish these sessions separately. Test both parts together on a real phone using an APK or development build. When requesting the owner’s explicit go-ahead, name the exact app version, channel and affected staff phones. Publish both parts together as one update only after approval. If a native module changes, ship a new APK instead of an over-the-air update. The same testing and approval requirements apply.
