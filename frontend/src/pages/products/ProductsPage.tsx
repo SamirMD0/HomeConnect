@@ -23,9 +23,9 @@ import { ProductsTable } from '../../features/products/components/ProductsTable'
 import { useProductBrands, useProducts } from '../../features/products/hooks/useProducts';
 import { useCategories } from '../../features/categories/categories';
 import { Product, ProductBulkMatching, ProductFilterPatch, ProductFilters as ProductFilterValues, ProductSortBy, ProductSortOrder, ProductStockFilter } from '../../features/products/types/product.types';
-import { productLabels } from '../../features/products/utils/product-labels';
+import { productLabelsEn as productLabels } from '../../shared/labels/english-labels';
 import { productSearchParams, productViewSearchParams, resolveProductView } from '../../features/products/utils/product-view';
-import { businessLabels } from '../../shared/labels/business-labels';
+import { businessLabelsEn as businessLabels } from '../../shared/labels/english-labels';
 import { useAuth } from '../../hooks/useAuth';
 import { canCreateProducts } from '../../../../shared/product-permissions';
 import { RecentScansList } from '../../features/scanner/components/RecentScansList';
@@ -81,7 +81,8 @@ export const ProductsPage: React.FC = () => {
   const products = useProducts(filters);
   const brands = useProductBrands();
   const categories = useCategories();
-  const focusedId = params.get('focus');
+  // `?product=<id>` is the link a notification or activity row carries; the drawer loads the product by id.
+  const focusedId = params.get('focus') ?? params.get('product');
   const focusedSection = params.get('section') === 'stock' ? 'stock' : undefined;
 
   const recentScans = useRecentScans();
@@ -237,9 +238,9 @@ export const ProductsPage: React.FC = () => {
     <PageHeader
       icon={<Package />}
       title={businessLabels.product.products}
-      description="Manage the product catalogue and printable labels / إدارة دليل المنتجات والملصقات."
+      description="Manage the product catalogue and printable labels"
       actions={<>
-        <Link to="/products/brands" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Brands / الماركات</Link>
+        <Link to="/products/brands" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Brands</Link>
         <Link to="/products/categories" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Categories</Link>
         {canAdmin && <Button variant="secondary" icon={<FileUp />} onClick={() => setImportOpen(true)}>Import CSV</Button>}
         {canAdmin && <Button variant="secondary" icon={<CircleDollarSign />} onClick={() => setCostFillOpen(true)}>Fill missing costs</Button>}
@@ -265,9 +266,9 @@ export const ProductsPage: React.FC = () => {
         >
           {businessLabels.scanner.scannerMode}
         </Button>
-        <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1" role="group" aria-label="Product view / طريقة عرض المنتجات">
-          <ViewTab active={view === 'table'} onClick={() => setView('table')} icon={<List className="h-4 w-4" />}>Table / جدول</ViewTab>
-          <ViewTab active={view === 'grid'} onClick={() => setView('grid')} icon={<LayoutGrid className="h-4 w-4" />}>Grid / شبكة</ViewTab>
+        <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1" role="group" aria-label="Product view">
+          <ViewTab active={view === 'table'} onClick={() => setView('table')} icon={<List className="h-4 w-4" />}>Table</ViewTab>
+          <ViewTab active={view === 'grid'} onClick={() => setView('grid')} icon={<LayoutGrid className="h-4 w-4" />}>Grid</ViewTab>
         </div>
       </div>
     </div>
@@ -394,7 +395,7 @@ export const ProductsEmptyState: React.FC<{
 export const ProductsLoadingState: React.FC<{ view: 'table' | 'grid' }> = ({ view }) => (
   view === 'grid'
     ? <ProductGridSkeleton />
-    : <Card variant="flush" aria-label="Loading products / جارٍ تحميل المنتجات"><SkeletonTable rows={8} columns={6} /></Card>
+    : <Card variant="flush" aria-label="Loading products"><SkeletonTable rows={8} columns={6} /></Card>
 );
 
 export const ProductsErrorState: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
@@ -420,6 +421,7 @@ export const resolveProductPageSize = (raw: string | null): number => {
 
 export const productFocusSearchParams = (current: URLSearchParams, id: string | null, section?: 'stock') => {
   const next = new URLSearchParams(current);
+  next.delete('product');
   if (id) next.set('focus', id); else next.delete('focus');
   if (id && section) next.set('section', section); else next.delete('section');
   return next;

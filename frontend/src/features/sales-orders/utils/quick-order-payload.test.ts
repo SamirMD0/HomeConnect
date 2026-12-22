@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Product } from '../../products/types/product.types';
 import {
+  branchStockProblem,
+  buildQuickCheckoutPayload,
   buildQuickOrderPayload,
   initialQuickOrderState,
   productSellingPrice,
@@ -8,6 +10,7 @@ import {
   quickOrderErrorMessage,
   quickOrderStockAdvice,
   quickOrderTotals,
+  quickOrderUsesCheckout,
   validateQuickOrder,
 } from './quick-order-payload';
 import {
@@ -222,5 +225,35 @@ describe('scanner quick-order payload', () => {
     expect(quickOrderErrorMessage({ isAxiosError: true, response: { data: { message: 'Older server failure' } } }))
       .toBe('Older server failure');
     expect(quickOrderErrorMessage(new Error('offline'))).toBe('Unable to create sales order / تعذر إنشاء طلب البيع');
+  });
+});
+
+describe('Scanner quick order: Cash and checkout', () => {
+  const product = { id: 'p1', name: 'Grinder', sku: 'S1', trackStock: true, priceCurrency: 'USD', price: '40.00', netPrice: '38.00' } as unknown as Product;
+  const paid = { ...initialQuickOrderState(product), quantity: 2 };
+
+  it('lets staff sell Cash with no name, and sends it to checkout as one full cash payment', () => {
+    expect(validateQuickOrder(paid, { isAdmin: false, today: '2027-01-04', customerOptional: true })).toEqual({});
+    expect(validateQuickOrder(paid, { isAdmin: false, today: '2027-01-04' }).customerId).toBeDefined();
+    const payload = buildQuickCheckoutPayload({ product, state: paid, today: '2027-01-04', boxId: 'box-1', idempotencyKey: 'receipt-key-1' });
+    expect(payload).toMatchObject({ mode: 'QUICK', customerId: null, idempotencyKey: 'receipt-key-1', currency: 'USD' });
+    expect(payload.items).toEqual([expect.objectContaining({ productId: 'p1', quantity: 2, stockSource: 'HERE' })]);
+    expect(payload.payments).toEqual([{ method: 'CASH', currency: 'USD', amount: '76.00', boxId: 'box-1' }]);
+  });
+
+  it('sends a named paid-in-full sale to checkout with its customer, while Partial and Debt keep the old route', () => {
+    expect(quickOrderUsesCheckout(paid)).toBe(true);
+    expect(buildQuickCheckoutPayload({ product, state: { ...paid, customerId: 'c1' }, today: '2027-01-04', boxId: 'b', idempotencyKey: 'k' }).customerId).toBe('c1');
+    expect(quickOrderUsesCheckout({ paymentMode: 'PARTIAL' })).toBe(false);
+    expect(quickOrderUsesCheckout({ paymentMode: 'DEBT' })).toBe(false);
+    const partial = { ...paid, paymentMode: 'PARTIAL' as const, partialAmount: '10.00', debtDueDate: '2027-02-01' };
+    expect(validateQuickOrder(partial, { isAdmin: false, today: '2027-01-04', customerOptional: false }).customerId).toBeDefined();
+  });
+
+  it('blocks Cash when the selling branch holds fewer units than asked', () => {
+    expect(branchStockProblem(product, 3, 2)).toBe('Only 2 here');
+    expect(branchStockProblem(product, 2, 2)).toBeNull();
+    expect(branchStockProblem(product, 9, undefined)).toBeNull();
+    expect(branchStockProblem({ trackStock: false }, 9, 0)).toBeNull();
   });
 });

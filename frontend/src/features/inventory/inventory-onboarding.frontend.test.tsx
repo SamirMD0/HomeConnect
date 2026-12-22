@@ -70,7 +70,7 @@ describe('inventory onboarding frontend', () => {
 
   it('renders the server-paginated searchable worklist with blank opening counts and no submit credentials', () => {
     const html = renderToStaticMarkup(<MemoryRouter><InventoryOnboardingPage /></MemoryRouter>);
-    expect(html).toContain('Inventory Onboarding / إدراج المنتجات في المخزون');
+    expect(html).toContain('Inventory Onboarding');
     expect(html).toContain('Kozano Fan');
     expect(html).toContain('Search onboarding products');
     expect(html).toContain('Page <span class="font-semibold">1</span> of <span class="font-semibold">7</span>');
@@ -175,9 +175,9 @@ describe('inventory onboarding frontend', () => {
       search: 'fan', page: 3, pageSize: 25, trackStock: false,
     });
     const html = renderToStaticMarkup(<MemoryRouter><InventoryPage /></MemoryRouter>);
-    expect(html).toContain('308 total / الإجمالي');
+    expect(html).toContain('308 total');
     expect(html).toContain('/inventory/onboarding');
-    expect(html).toContain('Onboard products / إدراج المنتجات في المخزون');
+    expect(html).toContain('Onboard products');
     expect(html).toContain('309</span>');
   });
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Stack, useRouter } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import { ChevronRight, ScanLine } from 'lucide-react-native';
@@ -92,7 +93,7 @@ export function PriceCheckScreen() {
                   {latest.name}
                 </Text>
                 <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
-                  {[latest.sku, latest.brand].filter(Boolean).join(' · ')}
+                  {[productCode(latest), latest.brand].filter(Boolean).join(' · ')}
                 </Text>
               </View>
               <ChevronRight size={20} color={colors['slate-400']} />

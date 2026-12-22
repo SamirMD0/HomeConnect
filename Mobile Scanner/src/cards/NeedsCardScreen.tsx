@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Stack } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import { Check, Printer } from 'lucide-react-native';
@@ -76,7 +77,7 @@ function Needs() {
                       <View className="min-w-0 flex-1">
                         <Text className="font-sans-semibold text-[15px]" style={{ writingDirection: 'auto', textAlign: 'left' }}>{product.name}</Text>
                         <Text className="text-[13px] text-muted-foreground">
-                          {[product.sku, product.cardStatus?.lastPrintedPrice && product.cardStatus.currentPrice ? `${product.cardStatus.lastPrintedPrice} → ${product.cardStatus.currentPrice}` : null].filter(Boolean).join(' · ')}
+                          {[productCode(product), product.cardStatus?.lastPrintedPrice && product.cardStatus.currentPrice ? `${product.cardStatus.lastPrintedPrice} → ${product.cardStatus.currentPrice}` : null].filter(Boolean).join(' · ')}
                         </Text>
                       </View>
                     </Pressable>

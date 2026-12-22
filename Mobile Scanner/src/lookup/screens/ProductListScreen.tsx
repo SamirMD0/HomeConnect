@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { FlatList, Image, RefreshControl, View, useWindowDimensions } from 'react-native';
+import { FlatList, RefreshControl, View, useWindowDimensions } from 'react-native';
 import { BarChart3, ClipboardList, LayoutGrid, List, MoreHorizontal, PackageOpen, PackagePlus, ScanLine, Tag } from 'lucide-react-native';
 import type { ProductRead } from '@shared/lookup-contracts';
-import { countProducts, getBrands, getCategories, listProducts, type ProductSort } from '../../api/catalog-api';
+import { countProducts, getBrands, getCategories, getCategoryCounts, listProducts, type ProductSort } from '../../api/catalog-api';
 import { reportName } from '../../reports/reports-hub';
 import { scanLookup } from '../../api/products-api';
 import { useLookup, useLookupPages } from '../useLookup';
 import { useDebouncedSearch } from '../FilterControls';
 import { SearchBar } from '../../components/SearchBar';
-import { NoPhoto, ProductImage, useProductPhoto } from '../../components/ui/product-image';
+import { ProductCard, ProductRow } from './ProductRow';
+import { buildCategoryTree, categoryLabel } from '@shared/category-tree';
+import { CategoryPicker } from '../CategoryPicker';
+import { OptionList } from '../OptionList';
 import { Text } from '../../components/ui/text';
 import { Pressable } from '../../ui/Pressable';
 import { useColors } from '../../theme/ThemeProvider';
@@ -24,14 +27,13 @@ import {
   KpiStrip,
   QuickActionSheet,
   StatusChips,
-  StatusPill,
   activeFilterCount,
   type QuickAction,
 } from '../../kit';
 import { TransfersTile } from '../../transfers/TransferParts';
 import { ExceptionsTile } from '../../exceptions/ExceptionParts';
 import { useCanAddProducts } from '../../products/useCanAddProducts';
-import { chipFromParam, shelfPrice, sortOptions, stockChips, stockPill, type StockChip } from '../../stock/stock-model';
+import { chipFromParam, sortOptions, stockChips, type StockChip } from '../../stock/stock-model';
 import { useFeature } from '../../navigation/useFeature';
 
 const sheetDefaults = { brand: '', category: '', sort: 'name' };
@@ -39,7 +41,7 @@ const sheetDefaults = { brand: '', category: '', sort: 'name' };
 /**
  * Stock hub: Low / Out tiles, a search with a scan button,
  * status chips (filtered by the PC), a Brand / Category / Sort sheet, and a
- * list or photo grid. Scan is the main action; Count, Receive and the
+ * list or photo grid. Scan opens from the search field and the tab bar; Count, Receive and the
  * low-stock report sit in the ⋯ menu.
  */
 export function ProductListScreen() {
@@ -60,7 +62,10 @@ export function ProductListScreen() {
     [menu, setMenu] = useState(false),
     [grid, setGrid] = useState(false),
     [scanError, setScanError] = useState(''),
-    [costOnly, setCostOnly] = useState(false);
+    [costOnly, setCostOnly] = useState(false),
+    [openBranches, setOpenBranches] = useState<string | null>(null),
+    // Brands and categories load when the filter sheet is first opened, not with the list.
+    [filtersSeen, setFiltersSeen] = useState(false);
   // Cost is admin only: staff never see the filter or the flag.
   const admin = session.user?.role === 'ADMIN';
   const filters = {
@@ -74,8 +79,18 @@ export function ProductListScreen() {
   const sortBy = (cloud ? 'name' : values.sort) as ProductSort;
   const products = useLookupPages(key('products', { ...filters, sortBy }), (page) => listProducts(client, filters, page, sortBy), session.can('stock'));
   const items = products.data?.pages.flatMap((page) => page.items) ?? [];
-  const brands = useQuery({ queryKey: key('brands'), queryFn: () => getBrands(client) });
-  const categories = useQuery({ queryKey: key('categories'), queryFn: () => getCategories(client) });
+  const brands = useQuery({ queryKey: key('brands'), queryFn: () => getBrands(client), enabled: filtersSeen, staleTime: 5 * 60_000 });
+  const categories = useQuery({ queryKey: key('categories'), queryFn: () => getCategories(client), enabled: filtersSeen, staleTime: 5 * 60_000 });
+  // The phone counts its own active products per category; on Wi-Fi the PC's /categories carries counts.
+  const categoryCounts = useQuery({ queryKey: key('category-counts'), queryFn: () => getCategoryCounts(client), enabled: filtersSeen && cloud, staleTime: 5 * 60_000 });
+  const categoryTree = useMemo(
+    () => buildCategoryTree(categories.data ?? [], { counts: categoryCounts.data?.counts, uncategorized: categoryCounts.data?.uncategorized, hideEmpty: true }),
+    [categories.data, categoryCounts.data]
+  );
+  const brandOptions = useMemo(
+    () => (brands.data ?? []).map((brand) => ({ value: brand.canonical, label: brand.canonical, count: brand.productCount })),
+    [brands.data]
+  );
   // Tiles show the PC's stock counts; costs stay on the admin desktop.
   const low = useQuery({ queryKey: key('product-count', { status: 'LOW_STOCK' }), queryFn: () => countProducts(client, 'LOW_STOCK'), enabled: !cloud, staleTime: 60_000 });
   const out = useQuery({ queryKey: key('product-count', { status: 'OUT_OF_STOCK' }), queryFn: () => countProducts(client, 'OUT_OF_STOCK'), enabled: !cloud, staleTime: 60_000 });
@@ -84,6 +99,12 @@ export function ProductListScreen() {
   const columns = width >= 600 ? 3 : 2;
   const listWidth = Math.min(width, 760) - 32;
   const cardWidth = (listWidth - 10 * (columns - 1)) / columns;
+  const selectedBranchId = session.branch.selected?.id ?? null;
+  const branchNames = useMemo(() => Object.fromEntries(session.branch.branches.map((branch) => [branch.id, branch.name])), [session.branch.branches]);
+  // Stable callbacks: a memoised row only redraws when its own props change.
+  const openProduct = useCallback((id: string) => router.push({ pathname: '/(tabs)/stock/product/[id]', params: { id } }), [router]);
+  // One row's branch list is open at a time.
+  const toggleBranches = useCallback((id: string) => setOpenBranches((current) => (current === id ? null : id)), []);
 
   /** A typed or pasted barcode / SKU that the PC knows opens the product directly. */
   const submitSearch = async () => {
@@ -107,7 +128,7 @@ export function ProductListScreen() {
         ]
       : []),
     { label: 'Price check', icon: Tag, onPress: () => router.push('/(tabs)/stock/price-check') },
-    ...(available('receive') ? [{ label: 'Receive goods', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') }] : []),
+    ...(available('receive') ? [{ label: 'Receive from supplier', icon: PackageOpen, onPress: () => router.push('/(tabs)/stock/receive') }] : []),
     // Counting corrects totals, which the PC allows administrators only (and needs the shop Wi-Fi).
     ...(available('count') ? [{ label: 'Stock count', icon: ClipboardList, onPress: () => router.push('/(tabs)/stock/count') }] : []),
     ...(session.can('reports.read')
@@ -165,7 +186,7 @@ export function ProductListScreen() {
         <View className="min-w-0 flex-1">
           <SearchBar
             label="Search products"
-            placeholder="Name, SKU or barcode"
+            placeholder="Name, model or barcode"
             value={search}
             onChangeText={setSearch}
             onSubmitEditing={() => void submitSearch()}
@@ -186,7 +207,10 @@ export function ProductListScreen() {
         chips={stockChips(cloud)}
         value={chip}
         onChange={setChip}
-        onFilter={() => setSheet(true)}
+        onFilter={() => {
+          setFiltersSeen(true);
+          setSheet(true);
+        }}
         activeFilters={activeFilterCount(values, sheetDefaults)}
       />
       {admin ? (
@@ -212,68 +236,30 @@ export function ProductListScreen() {
         columnWrapperStyle={grid ? { gap: 10 } : undefined}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="px-4 pt-4 pb-28"
+        contentContainerClassName="px-4 pt-4 pb-6"
         contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center', gap: grid ? 10 : 0 }}
         ListHeaderComponent={header}
-        renderItem={({ item, index }) => {
-          const pill = stockPill(item);
-          const price = shelfPrice(item);
-          const open = () => router.push({ pathname: '/(tabs)/stock/product/[id]', params: { id: item.id } });
-          if (grid)
-            return (
-              <Pressable
-                testID={`product-card-${item.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={[item.name, price, pill.label].filter(Boolean).join(', ')}
-                onPress={open}
-                style={{ width: cardWidth }}
-                className="overflow-hidden rounded-2xl border border-border bg-card active:opacity-90"
-              >
-                <CardMedia product={item} width={cardWidth} />
-                <View className="gap-1.5 p-3">
-                  <Text numberOfLines={2} className="min-h-10 font-sans-semibold text-sm leading-5" style={{ writingDirection: 'auto', textAlign: 'left' }}>
-                    {item.name}
-                  </Text>
-                  <View className="flex-row items-center justify-between gap-2">
-                    <Text numberOfLines={1} className="shrink font-sans-bold text-[15px]" style={{ fontVariant: ['tabular-nums'] }}>
-                      {price ?? '—'}
-                    </Text>
-                    <StatusPill label={pill.label} tone={pill.tone} />
-                  </View>
-                </View>
-              </Pressable>
-            );
-          return (
-            <Pressable
-              testID={`product-${item.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={[item.name, item.sku, price, pill.label].filter(Boolean).join(', ')}
-              onPress={open}
-              className={cn(
-                'min-h-[72px] flex-row items-center gap-3 border-x border-border bg-card px-3 py-2.5 active:bg-muted',
-                index === 0 ? 'rounded-t-2xl border-t' : 'border-t',
-                index === items.length - 1 && 'rounded-b-2xl border-b'
-              )}
-            >
-              <ProductImage product={item} size={48} />
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text numberOfLines={2} className="font-sans-semibold text-[15px] leading-5" style={{ writingDirection: 'auto', textAlign: 'left' }}>
-                  {item.name}
-                </Text>
-                <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
-                  {[item.sku, item.brand].filter(Boolean).join(' · ')}
-                </Text>
-              </View>
-              <View className="shrink-0 items-end gap-1">
-                <Text className="font-sans-bold text-[15px]" style={{ fontVariant: ['tabular-nums'] }}>
-                  {price ?? '—'}
-                </Text>
-                <StatusPill label={pill.label} tone={pill.tone} />
-                {admin && item.costMissing ? <StatusPill label="Cost missing" tone="danger" /> : null}
-              </View>
-            </Pressable>
-          );
-        }}
+        initialNumToRender={10}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        extraData={openBranches}
+        renderItem={({ item, index }) =>
+          grid ? (
+            <ProductCard item={item} width={cardWidth} admin={admin} selectedBranchId={selectedBranchId} branchNames={branchNames} onOpen={openProduct} />
+          ) : (
+            <ProductRow
+              item={item}
+              first={index === 0}
+              last={index === items.length - 1}
+              admin={admin}
+              selectedBranchId={selectedBranchId}
+              branchNames={branchNames}
+              expanded={openBranches === item.id}
+              onOpen={openProduct}
+              onToggle={toggleBranches}
+            />
+          )
+        }
         ListEmptyComponent={
           products.isPending ? (
             <View className="overflow-hidden rounded-2xl border border-border">
@@ -313,17 +299,6 @@ export function ProductListScreen() {
           />
         }
       />
-      <Pressable
-        testID="stock-scan"
-        accessibilityRole="button"
-        accessibilityLabel="Scan"
-        onPress={() => router.push('/scan')}
-        style={{ position: 'absolute', right: 16, bottom: 20 }}
-        className="h-14 flex-row items-center gap-2 rounded-full bg-primary px-5 shadow-lg active:bg-brand-700"
-      >
-        <ScanLine size={20} color={colors['primary-foreground']} />
-        <Text className="font-sans-bold text-base text-primary-foreground">Scan</Text>
-      </Pressable>
       <FilterSheet
         visible={sheet}
         onClose={() => setSheet(false)}
@@ -332,12 +307,25 @@ export function ProductListScreen() {
         onApply={(next) => setValues(next as typeof sheetDefaults)}
         sections={[
           ...(cloud ? [] : [{ key: 'sort', title: 'Sort by', options: sortOptions }]),
-          { key: 'brand', title: 'Brand', searchable: true, options: [{ value: '', label: 'Any' }, ...(brands.data ?? []).map((brand) => ({ value: brand.canonical, label: brand.canonical }))] },
+          {
+            key: 'brand',
+            title: 'Brand',
+            options: [],
+            picker: {
+              valueLabel: (value) => value || 'Any',
+              render: ({ value, onSelect }) =>
+                brands.isPending ? <EntityRowSkeleton count={4} /> : <OptionList label="Brand" options={brandOptions} value={value} onSelect={onSelect} noneLabel="Any brand" />,
+            },
+          },
           {
             key: 'category',
-            searchable: true,
             title: 'Category',
-            options: [{ value: '', label: 'Any' }, ...(categories.data ?? []).filter((category) => category.isActive).map((category) => ({ value: category.id, label: category.path }))],
+            options: [],
+            picker: {
+              valueLabel: (value) => categoryLabel(categoryTree, value),
+              render: ({ value, onSelect }) =>
+                categories.isPending ? <EntityRowSkeleton count={4} /> : <CategoryPicker tree={categoryTree} value={value} onSelect={onSelect} mode="filter" />,
+            },
           },
         ]}
       >
@@ -352,21 +340,6 @@ export function ProductListScreen() {
         ) : null}
       </FilterSheet>
       <QuickActionSheet visible={menu} onClose={() => setMenu(false)} title="Stock" actions={menuActions} />
-    </View>
-  );
-}
-
-/**
- * Grid card media: a square photo when one loads; otherwise (no photo, file
- * missing, cloud copy) a short strip with a small icon, so 4+ cards fit on a
- * 360 dp screen.
- */
-function CardMedia({ product, width }: { product: ProductRead; width: number }) {
-  const photo = useProductPhoto(product);
-  if (!photo.ready) return <NoPhoto width={width} height={Math.round(width / 2)} className="rounded-none border-0" label={product.name} />;
-  return (
-    <View style={{ width, height: width }} className="items-center justify-center bg-white">
-      <Image source={{ uri: photo.uri }} resizeMode="contain" onError={photo.markFailed} style={{ width, height: width }} accessibilityLabel={`Photo of ${product.name}`} />
     </View>
   );
 }

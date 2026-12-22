@@ -1,3 +1,4 @@
+import { lowStockLimit } from '../../../../../shared/low-stock';
 import { supplierLedger } from '../../suppliers/domain/supplier-ledger';
 /**
  * Standard ERP / accounting reports: sales summary, sales by product and by
@@ -435,17 +436,18 @@ async function lowStock(period: ResolvedReportsPeriod, scope: BranchScope) {
   const { from, toExclusive } = boundaries(period);
   const [products, sold] = await Promise.all([
     prisma.product.findMany({
-      where: { isActive: true, trackStock: true, lowStockThreshold: { not: null } },
-      select: { id: true, sku: true, name: true, model: true, stockQuantity: true, unassignedQuantity: true, branchStock: { select: { branchId: true, quantity: true } }, lowStockThreshold: true, costPrice: true, priceCurrency: true },
+      where: { isActive: true, trackStock: true },
+      select: { id: true, sku: true, name: true, model: true, stockQuantity: true, unassignedQuantity: true, branchStock: { select: { branchId: true, quantity: true, openedAt: true } }, lowStockThreshold: true, costPrice: true, priceCurrency: true },
     }),
     prisma.stockMovement.groupBy({
       by: ['productId'], where: { branchId: { in: scope.branchIds }, movementType: 'SALE_FULFILLMENT', createdAt: { gte: from, lt: toExclusive } }, _sum: { quantityChange: true },
     }),
   ]);
   const soldBy = new Map(sold.map((row) => [row.productId, Math.abs(row._sum.quantityChange ?? 0)]));
-  const scopedProducts = products.map(product => ({ ...product, stockQuantity: product.branchStock.filter(row => scope.branchIds.includes(row.branchId)).reduce((sum,row) => sum + row.quantity, 0) + (scope.mode === 'all' && scope.includeUnassigned ? product.unassignedQuantity : 0) }));
-  const rows = scopedProducts.filter((product) => product.stockQuantity <= (product.lowStockThreshold ?? 0)).map((product) => {
-    const threshold = product.lowStockThreshold ?? 0;
+  const scopedProducts = products.map(product => ({ ...product, counted: product.branchStock.some(row => scope.branchIds.includes(row.branchId) && !!row.openedAt), stockQuantity: product.branchStock.filter(row => scope.branchIds.includes(row.branchId)).reduce((sum,row) => sum + row.quantity, 0) + (scope.mode === 'all' && scope.includeUnassigned ? product.unassignedQuantity : 0) }));
+  // An uncounted product is neither low nor out; no limit set means the shared default.
+  const rows = scopedProducts.filter((product) => product.counted && product.stockQuantity <= lowStockLimit(product.lowStockThreshold)).map((product) => {
+    const threshold = lowStockLimit(product.lowStockThreshold);
     // Bring stock back to twice the alert level, a common simple reorder rule.
     const suggestedOrder = Math.max(0, threshold * 2 - product.stockQuantity);
     const cost = product.priceCurrency === Currency.USD ? product.costPrice : null;

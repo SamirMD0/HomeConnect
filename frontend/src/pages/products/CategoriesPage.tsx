@@ -1,7 +1,8 @@
 import { ParentWarning } from '../../features/categories/AddCategory';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Button, FormField, Input, Modal, Select } from '../../components/ui';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, Package, Pencil, Plus, RefreshCw, Save, Search, Trash2, X } from 'lucide-react';
+import { Button, FormField, IconButton, Input, Modal, Select, buttonClasses } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
 import {
   useCategories,
@@ -21,7 +22,9 @@ export function CategoriesPage() {
   const rows = [...(query.data ?? [])].sort(
     (a, b) => a.path.localeCompare(b.path, 'en') || a.id.localeCompare(b.id)
   );
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Only families show until a row is opened; a search opens its matches.
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [term, setTerm] = useState('');
   const [creation, setCreation] = useState({ parentId: '', title: 'Add family' });
   const start = (title: string, parentId = '') => {
     setCreation({ title, parentId });
@@ -35,16 +38,25 @@ export function CategoriesPage() {
     children.set(parent, [...(children.get(parent) ?? []), row]);
   }
   const total = (row: Category): number => row.productCount + (children.get(row.id) ?? []).reduce((n, child) => n + total(child), 0);
-  const visible = (id: string | null): Category[] => (children.get(id) ?? []).flatMap(row => [row, ...(collapsed.has(row.id) ? [] : visible(row.id))]);
+  // A search shows each match with the families above it, whatever is collapsed.
+  const wanted = term.trim().toLocaleLowerCase();
+  const shown = new Set<string>();
+  if (wanted) {
+    for (const row of rows) {
+      if (!row.name.toLocaleLowerCase().includes(wanted)) continue;
+      for (let cursor: Category | undefined = row; cursor && !shown.has(cursor.id); cursor = byId.get(cursor.parentId ?? '')) shown.add(cursor.id);
+    }
+  }
+  const visible = (id: string | null): Category[] =>
+    (children.get(id) ?? [])
+      .filter(row => !wanted || shown.has(row.id))
+      .flatMap(row => [row, ...(expanded.has(row.id) || wanted ? visible(row.id) : [])]);
+  const parents = rows.filter(row => row.childCount > 0);
   const save = async (input: CategoryInput) => {
     setError('');
     try {
       await mutation.mutateAsync({ id: editing?.id, input });
-      if (input.parentId) setCollapsed(current => {
-        const next = new Set(current);
-        next.delete(input.parentId!);
-        return next;
-      });
+      if (input.parentId) setExpanded(current => new Set(current).add(input.parentId!));
       setEditing(undefined);
     } catch (failure) {
       setError(message(failure));
@@ -63,29 +75,36 @@ export function CategoriesPage() {
   return (
     <div className="space-y-5" lang="en" dir="ltr">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Product categories</h1>
-          <p className="text-sm text-slate-500">
-            Expand a family to view its sub-families and categories. Totals include all descendants.
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <Link to="/products" className="self-center text-brand-700">
+        <h1 className="text-2xl font-bold text-slate-900">Product categories</h1>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/products" className={buttonClasses('secondary')}>
+            <Package className="h-4 w-4" aria-hidden="true" />
             Products
           </Link>
           {admin && (
-            <Button onClick={() => start('Add family')}>Add family</Button>
+            <Button icon={<Plus />} onClick={() => start('Add family')}>Add family</Button>
           )}
         </div>
       </header>
       {query.isLoading && <p>Loading categories…</p>}
       {query.isError && (
-        <p role="alert">
-          Unable to load categories.{' '}
-          <button className="underline" onClick={() => query.refetch()}>
+        <div role="alert" className="flex items-center gap-3">
+          <span>Unable to load categories.</span>
+          <Button variant="secondary" size="sm" icon={<RefreshCw />} onClick={() => query.refetch()}>
             Retry
-          </button>
-        </p>
+          </Button>
+        </div>
+      )}
+      {query.data && rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-72 max-w-full">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <Input aria-label="Search categories" placeholder="Search categories" dir="auto" className="pl-8" value={term} onChange={(event) => setTerm(event.target.value)} />
+          </div>
+          {term && <Button variant="secondary" icon={<X />} onClick={() => setTerm('')}>Clear</Button>}
+          <Button variant="secondary" icon={<ChevronsUpDown />} onClick={() => setExpanded(new Set(parents.map(row => row.id)))}>Expand all</Button>
+          <Button variant="secondary" icon={<ChevronsDownUp />} onClick={() => setExpanded(new Set())}>Collapse all</Button>
+        </div>
       )}
       {query.data && (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
@@ -94,7 +113,7 @@ export function CategoriesPage() {
               <tr>
                 <th className="p-3">Family / category</th>
                 <th className="p-3">Level</th>
-                <th className="p-3">Direct</th><th className="p-3">Total</th>
+                <th className="p-3">Direct</th><th className="p-3" title="Includes everything below">Total</th>
                 <th className="p-3">Status</th>
                 <th className="p-3">Actions</th>
               </tr>
@@ -103,52 +122,33 @@ export function CategoriesPage() {
               {visible(null).map(row => {
                 const parent = byId.get(row.parentId ?? '');
                 const inactive = parent?.isActive === false || byId.get(parent?.parentId ?? '')?.isActive === false;
-                const level = row.level === 1 ? 'Family' : row.childCount ? 'Sub-family' : 'Category';
+                const level = row.level === 1 ? 'Family' : row.level === 2 ? 'Sub-family' : 'Category';
                 return <tr key={row.id} className="border-t border-slate-100">
                   <td className="p-3" style={{ paddingLeft: 12 + 24 * (row.level - 1) }}>
-                    {row.childCount > 0 ? <button type="button" aria-label={'Toggle ' + row.name} className="mr-2 w-5" aria-expanded={!collapsed.has(row.id)} onClick={() => {
-                      const next = new Set(collapsed);
+                    {row.childCount > 0 ? <button type="button" aria-label={'Toggle ' + row.name} className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded text-slate-600 hover:bg-slate-100" aria-expanded={expanded.has(row.id) || Boolean(wanted)} onClick={() => {
+                      const next = new Set(expanded);
                       if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
-                      setCollapsed(next);
-                    }}>{collapsed.has(row.id) ? '▸' : '▾'}</button> : <span className="inline-block w-7" />}
-                    <Link title={row.path} className="font-medium text-brand-700 hover:underline" to={`/products?categoryId=${encodeURIComponent(row.id)}`}>{row.name}</Link>
+                      setExpanded(next);
+                    }}>{expanded.has(row.id) || wanted ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}</button> : <span className="mr-2 inline-block w-6" />}
+                    <Link title={row.path} dir="auto" className="font-medium text-brand-700 hover:underline" to={`/products?categoryId=${encodeURIComponent(row.id)}`}>{row.name}</Link>
                   </td>
                   <td className="p-3 text-slate-500">{row.level} · {level}</td>
                   <td className="p-3">{row.productCount}</td><td className="p-3 font-semibold">{total(row)}</td>
                   <td className="p-3">{!row.isActive ? 'Inactive' : inactive ? 'Inactive parent' : 'Active'}</td>
-                  <td className="flex flex-wrap gap-2 p-3">
-                    {admin && row.level === 1 && <Button size="sm" variant="secondary" onClick={() => start('Add sub-family', row.id)}>Add sub-family</Button>}
-                    {admin && row.level < 3 && <Button size="sm" variant="secondary" onClick={() => start('Add category', row.id)}>Add category</Button>}
-                    {admin && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setError('');
-                            setEditing(row);
-                          }}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={row.productCount > 0 || row.childCount > 0}
-                          title={
-                            row.productCount || row.childCount
-                              ? 'In-use categories cannot be deleted. Deactivate instead.'
-                              : 'Delete empty category'
-                          }
-                          onClick={() => {
-                            setError('');
-                            setDeleting(row);
-                          }}
-                        >
-                          Delete
-                        </Button>
-                      </>
-                    )}
+                  <td className="p-3">
+                    {admin && <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
+                      {row.level === 1 && <IconButton size="sm" label={'Add sub-family to ' + row.name} icon={<FolderPlus />} onClick={() => start('Add sub-family', row.id)} />}
+                      {row.level < 3 && <IconButton size="sm" label={'Add category to ' + row.name} icon={<Plus />} onClick={() => start('Add category', row.id)} />}
+                      <IconButton size="sm" label={'Edit ' + row.name} icon={<Pencil />} onClick={() => { setError(''); setEditing(row); }} />
+                      <IconButton
+                        size="sm"
+                        label={'Delete ' + row.name}
+                        title={row.productCount || row.childCount ? 'In-use categories cannot be deleted. Deactivate instead.' : 'Delete empty category'}
+                        icon={<Trash2 />}
+                        disabled={row.productCount > 0 || row.childCount > 0}
+                        onClick={() => { setError(''); setDeleting(row); }}
+                      />
+                    </div>}
                   </td>
                 </tr>;
               })}
@@ -192,10 +192,10 @@ export function CategoriesPage() {
           </p>
         )}
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" disabled={mutation.isPending} onClick={() => setDeleting(null)}>
+          <Button variant="secondary" icon={<X />} disabled={mutation.isPending} onClick={() => setDeleting(null)}>
             Cancel
           </Button>
-          <Button disabled={mutation.isPending} onClick={remove}>
+          <Button variant="danger" icon={<Trash2 />} disabled={mutation.isPending} onClick={remove}>
             Delete category
           </Button>
         </div>
@@ -289,10 +289,10 @@ function CategoryEditor({
           Inactive categories retain existing products but cannot receive new assignments.
         </p>
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
+          <Button type="button" variant="secondary" icon={<X />} disabled={pending} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending || !name.trim()}>
+          <Button type="submit" icon={<Save />} isLoading={pending} disabled={!name.trim()}>
             Save category
           </Button>
         </div>

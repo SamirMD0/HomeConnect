@@ -16,6 +16,28 @@ const rows: Category[] = [
     level: 3,
   },
   {
+    id: 'a',
+    name: 'Home Appliances',
+    parentId: null,
+    isActive: true,
+    assignable: false,
+    path: 'Home Appliances',
+    productCount: 0,
+    childCount: 1,
+    level: 1,
+  },
+  {
+    id: 'b',
+    name: 'Kitchen',
+    parentId: 'a',
+    isActive: true,
+    assignable: false,
+    path: 'Home Appliances → Kitchen',
+    productCount: 0,
+    childCount: 1,
+    level: 2,
+  },
+  {
     id: 'd',
     name: 'TV',
     parentId: null,
@@ -27,36 +49,31 @@ const rows: Category[] = [
     level: 2,
   },
 ];
-describe('English category selection', () => {
-  it('renders English labels and full nested paths without an Arabic field', () => {
-    const html = renderToStaticMarkup(
-      <CategorySelect categories={rows} value="" onChange={() => {}} />
-    );
+describe('category picker button', () => {
+  const render = (props: Partial<React.ComponentProps<typeof CategorySelect>>) =>
+    renderToStaticMarkup(<CategorySelect categories={rows} value="" onChange={() => {}} {...props} />);
+  it('shows the chosen path with an English label and keeps the panel closed', () => {
+    const html = render({ value: 'c' });
     expect(html).toContain('Category');
-    expect(html).toContain('Uncategorized');
     expect(html).toContain('Home Appliances → Kitchen → Cookers');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('role="dialog"');
     expect(html).not.toMatch(/[\u0600-\u06ff]/);
-    expect(html).toMatch(/disabled=""[^>]*>Electronics → TV/);
   });
-  it('keeps inactive existing assignments readable and selectable without a forced change', () => {
-    const html = renderToStaticMarkup(
-      <CategorySelect categories={rows} value="d" onChange={() => {}} />
-    );
-    expect(html).toMatch(/value="d" selected=""/);
-    expect(html).toContain('inactive');
+  it('names the empty states for assigning and filtering', () => {
+    expect(render({})).toContain('No category');
+    expect(render({ filter: true })).toContain('All categories');
+    expect(render({ filter: true })).toContain('Filter by category');
+    expect(render({ filter: true, value: 'uncategorized' })).toContain('No category');
+    expect(render({ emptyLabel: 'Choose a category' })).toContain('Choose a category');
   });
-  it('has an all-categories filter and does not hide inactive or uncategorized products', () => {
-    const html = renderToStaticMarkup(
-      <CategorySelect categories={rows} value="uncategorized" onChange={() => {}} filter />
-    );
-    expect(html).toContain('All categories');
-    expect(html).toContain('Filter by category');
-    expect(html).toMatch(/value="uncategorized" selected=""/);
-    expect(html).not.toContain('disabled=""');
+  it('keeps an assignment that is no longer in the list readable', () => {
+    expect(render({ categories: [], value: 'existing' })).toContain('Current category (unavailable)');
+    expect(render({ value: 'd' })).toContain('Electronics → TV (inactive)');
   });
-  it('retains an existing selection when the category list is unavailable', () => {
-    expect(
-      renderToStaticMarkup(<CategorySelect categories={[]} value="existing" onChange={() => {}} />)
-    ).toContain('value="existing" selected=""');
+  it('shows a loading state and can be disabled', () => {
+    const html = render({ loading: true, disabled: true });
+    expect(html).toContain('Loading categories…');
+    expect(html).toContain('disabled=""');
   });
 });

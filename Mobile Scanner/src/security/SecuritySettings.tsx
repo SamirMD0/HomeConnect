@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { Text, View } from 'react-native';
 import { AppInput } from '../components/AppInput';
 import { AppButton } from '../components/AppButton';
@@ -27,7 +28,7 @@ export function SecuritySettings() {
   };
   return (
     <View style={{ gap: 12 }}>
-      <Text accessibilityRole="header">Phone lock</Text>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header">Phone lock</Text>
       <Text>Lock after being away</Text>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {([1, 5, 15] as const).map((minutes) => (

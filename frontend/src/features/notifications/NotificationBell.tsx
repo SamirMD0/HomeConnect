@@ -1,9 +1,11 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, HandCoins, PackageX, Printer, Receipt, Truck, Undo2, Wallet, Wrench,
+  ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, HandCoins, PackageX, Printer, Receipt, Truck, Undo2, UserPlus, Wallet, Wrench,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { BranchScopeContext } from '../branches/scope/BranchScopeProvider';
+import { followRecordToBranch } from '../branches/scope/useLeaveOnBranchChange';
 import { formatDateTime, formatMoney } from '../customer-financial/utils/financial-format';
 import { ACTIVITY_FILTERS, type ActivityFilter, type ActivityItem, type AppNotification, type NotificationKind } from './notifications.api';
 import { useActivity, useNotificationActions, useNotifications, useShopChangeWatcher } from './useNotifications';
@@ -33,6 +35,8 @@ const KIND_LOOK: Record<NotificationKind, { icon: React.ComponentType<{ classNam
   PRINT_DISMISSED: { icon: Printer, tone: 'neutral' },
   STOCK_MISSING_REPORTED: { icon: PackageX, tone: 'danger' },
   STOCK_EXCEPTION_UPDATED: { icon: PackageX, tone: 'brand' },
+  REPAIR_CREATED: { icon: Wrench, tone: 'brand' },
+  CUSTOMER_CREATED: { icon: UserPlus, tone: 'brand' },
 };
 
 const ACTIVITY_LOOK: Record<ActivityItem['kind'], { icon: React.ComponentType<{ className?: string }>; tone: Tone }> = {
@@ -69,6 +73,7 @@ export function NotificationBell() {
   const [filter, setFilter] = React.useState<ActivityFilter>('all');
   const navigate = useNavigate();
   const box = React.useRef<HTMLDivElement>(null);
+  const scope = React.useContext(BranchScopeContext);
   const notifications = useNotifications(open);
   const activity = useActivity(filter, open && tab === 'activity');
   const { markRead, markAllRead } = useNotificationActions();
@@ -84,9 +89,24 @@ export function NotificationBell() {
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', escape); };
   }, [open]);
 
+  /**
+   * Opens the page of a row. A row from another branch than the one selected switches to it first
+   * (when this user can see it), or the record page would say "not found". The page that shows one
+   * record leaves for its list when the branch changes, so it is told to follow this switch.
+   */
+  const goTo = (route: string, branchId?: string | null) => {
+    setOpen(false);
+    const current = scope?.selection;
+    if (branchId && current?.kind === 'branch' && current.branchId !== branchId && scope?.branches.some((branch) => branch.id === branchId)) {
+      // Only the customer and supplier profiles use useLeaveOnBranchChange, which clears this; any other page would leave it set.
+      if (/^\/(customers|suppliers)\/[^/?]+$/.test(route.split('?')[0]!)) followRecordToBranch(branchId);
+      scope.select({ kind: 'branch', branchId });
+    }
+    navigate(route);
+  };
   const openNotification = (item: AppNotification) => {
     if (!item.readAt) markRead.mutate(item.id);
-    if (item.route) { setOpen(false); navigate(item.route); }
+    if (item.route) goTo(item.route, item.branchId);
   };
 
   return (
@@ -124,7 +144,7 @@ export function NotificationBell() {
 
           {tab === 'mine' ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {notifications.isError ? <Empty text="Could not load notifications." /> :
+              {notifications.isError ? <Empty text="Could not load notifications." onRetry={() => void notifications.refetch()} /> :
                 !notifications.data ? <Empty text="Loading…" /> :
                 notifications.data.items.length === 0 ? <Empty text="Nothing new. Your phone actions, approvals and payments show here." /> :
                 <ul className="divide-y divide-slate-100">
@@ -143,11 +163,11 @@ export function NotificationBell() {
                 ))}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {activity.isError ? <Empty text="Could not load recent activity." /> :
+                {activity.isError ? <Empty text="Could not load recent activity." onRetry={() => void activity.refetch()} /> :
                   !activity.data ? <Empty text="Loading…" /> :
                   activity.data.length === 0 ? <Empty text="No recent activity of this type." /> :
                   <ul className="divide-y divide-slate-100">
-                    {activity.data.map((item) => <ActivityRow key={item.id} item={item} onOpen={() => { setOpen(false); navigate(item.route); }} />)}
+                    {activity.data.map((item) => <ActivityRow key={item.id} item={item} onOpen={() => goTo(item.route, item.branchId)} />)}
                   </ul>}
               </div>
             </div>
@@ -169,8 +189,13 @@ function TabButton({ active, onClick, label, count }: { active: boolean; onClick
   );
 }
 
-function Empty({ text }: { text: string }) {
-  return <p className="px-4 py-10 text-center text-sm text-slate-500">{text}</p>;
+function Empty({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div className="px-4 py-10 text-center">
+      <p className="text-sm text-slate-500">{text}</p>
+      {onRetry && <button type="button" onClick={onRetry} className="mt-3 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-50">Retry</button>}
+    </div>
+  );
 }
 
 function NotificationRow({ item, onOpen, onRead }: { item: AppNotification; onOpen: () => void; onRead: () => void }) {
@@ -178,9 +203,9 @@ function NotificationRow({ item, onOpen, onRead }: { item: AppNotification; onOp
   const Icon = look.icon;
   const amount = money(item.amount, item.currency);
   return (
-    <li className={cn('group relative flex gap-3 px-4 py-3', !item.readAt && 'bg-brand-50/40')}>
+    <li className={cn('group relative flex gap-3 px-4 py-3', !item.readAt && 'bg-brand-50/40', item.route && 'hover:bg-slate-50')}>
       <span className={cn('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full', TONES[look.tone])}><Icon className="h-4 w-4" /></span>
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={onOpen} className={cn('min-w-0 flex-1 text-left', item.route ? 'cursor-pointer' : 'cursor-default')}>
         <p className={cn('user-text text-sm text-slate-900', !item.readAt && 'font-semibold')} dir="auto">{item.title}</p>
         {item.body && <p className="user-text mt-0.5 line-clamp-2 text-xs text-slate-500" dir="auto">{item.body}</p>}
         <p className="mt-1 text-[11px] text-slate-400">{timeAgo(item.createdAt)}</p>

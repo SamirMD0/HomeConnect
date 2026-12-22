@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { useColors } from '../theme/ThemeProvider';
 import { StyleSheet, Text, View } from 'react-native';
 import { theme } from '../theme';
@@ -32,7 +33,7 @@ export function Badge({
   return (
     <View style={[styles.badge, { backgroundColor: colors.bg }]}>
       {icon ? <Ionicons name={icon} size={12} color={colors.fg} accessible={false} /> : null}
-      <Text style={[styles.text, { color: colors.fg }]}>{label}</Text>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={[styles.text, { color: colors.fg }]}>{label}</Text>
     </View>
   );
 }

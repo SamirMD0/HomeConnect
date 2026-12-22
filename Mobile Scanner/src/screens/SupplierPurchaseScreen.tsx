@@ -17,7 +17,7 @@ import { cloudMode } from '../offline/cloud-mode';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
 import { ConnectionSettings } from '../types/scanner.types';
@@ -435,6 +435,7 @@ export function SupplierPurchaseScreen({
               <View className="flex-row items-center gap-3 rounded-2xl bg-muted px-4">
                 <Text className="font-sans-bold text-3xl text-muted-foreground">{currency === 'USD' ? '$' : 'LBP'}</Text>
                 <TextInput
+                  maxFontSizeMultiplier={FONT_SCALE_CAP}
                   testID="invoice-total"
                   accessibilityLabel={`Invoice total in ${currency}`}
                   value={billedTotal}
@@ -475,6 +476,7 @@ export function SupplierPurchaseScreen({
           <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
             <Search size={18} color={colors['slate-500']} />
             <TextInput
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               accessibilityLabel="Search suppliers"
               value={supplierFilter}
               onChangeText={setSupplierFilter}

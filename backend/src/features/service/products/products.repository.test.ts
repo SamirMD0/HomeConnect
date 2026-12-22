@@ -179,15 +179,18 @@ describe('product stock status where clauses', () => {
     expect(productStockStatusWhere('OUT_OF_STOCK')).toEqual({ trackStock: true, stockQuantity: 0, branchStock: { some: { openedAt: { not: null } } } });
     expect(productStockStatusWhere('LOW_STOCK')).toEqual({
       trackStock: true,
-      lowStockThreshold: { not: null },
-      stockQuantity: { gt: 0, lte: lowStockThresholdField },
+      stockQuantity: { gt: 0 },
+      OR: [
+        { lowStockThreshold: { not: null }, stockQuantity: { lte: lowStockThresholdField } },
+        { lowStockThreshold: null, stockQuantity: { lte: 2 } },
+      ],
     });
     expect(productStockStatusWhere('IN_STOCK')).toEqual({
       trackStock: true,
       stockQuantity: { gt: 0 },
       OR: [
-        { lowStockThreshold: null },
-        { stockQuantity: { gt: lowStockThresholdField } },
+        { lowStockThreshold: null, stockQuantity: { gt: 2 } },
+        { lowStockThreshold: { not: null }, stockQuantity: { gt: lowStockThresholdField } },
       ],
     });
     expect(productStockStatusWhere('NOT_IN_INVENTORY')).toEqual({
@@ -203,6 +206,8 @@ describe('product stock status where clauses', () => {
     [{ trackStock: true, stockQuantity: 2, lowStockThreshold: 2, movementCount: 1 }, 'LOW_STOCK'],
     [{ trackStock: true, stockQuantity: 3, lowStockThreshold: 2, movementCount: 1 }, 'IN_STOCK'],
     [{ trackStock: true, stockQuantity: 4, lowStockThreshold: null, movementCount: 1 }, 'IN_STOCK'],
+    [{ trackStock: true, stockQuantity: 2, lowStockThreshold: null, movementCount: 1 }, 'LOW_STOCK'],
+    [{ trackStock: true, stockQuantity: 1, lowStockThreshold: 0, movementCount: 1 }, 'IN_STOCK'],
   ] as const)('keeps badge derivation and filter predicates aligned for %o', (row, expected) => {
     expect(deriveProductStockStatus(row)).toBe(expected);
     const matchingBadgeFilters = PRODUCT_STOCK_FILTERS
@@ -227,6 +232,7 @@ function matchesProductWhere(row: StockRow, where: Record<string, unknown>): boo
   if (isRecord(where.lowStockThreshold) && where.lowStockThreshold.not === null && row.lowStockThreshold === null) return false;
   if (isRecord(where.stockQuantity)) {
     if (typeof where.stockQuantity.gt === 'number' && row.stockQuantity <= where.stockQuantity.gt) return false;
+    if (typeof where.stockQuantity.lte === 'number' && row.stockQuantity > where.stockQuantity.lte) return false;
     if (where.stockQuantity.gt === lowStockThresholdField
         && (row.lowStockThreshold === null || row.stockQuantity <= row.lowStockThreshold)) return false;
     if (where.stockQuantity.lte === lowStockThresholdField

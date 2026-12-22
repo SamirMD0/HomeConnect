@@ -2,7 +2,7 @@ import { displayModel } from '../../../../../shared/product-model';
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
 import { Modal } from '../../../components/ui/Modal';
-import { businessLabels } from '../../../shared/labels/business-labels';
+import { businessLabelsEn as businessLabels } from '../../../shared/labels/english-labels';
 import { useBulkProductAction } from '../hooks/useProducts';
 import type { ProductBulkAction, ProductBulkResult, ProductBulkTarget } from '../types/product.types';
 import { normalizeProductError } from '../utils/product-form-errors';
@@ -52,7 +52,7 @@ export const ProductBulkActionDialog: React.FC<{
       ? <div className="space-y-4">
           <p role="status" className="text-sm font-semibold text-slate-900">{bulkResultSummary(result)}</p>
           {result.kept.length > 0 && <div>
-            <p className="text-sm text-slate-600">Kept / لم يتم تغييرها:</p>
+            <p className="text-sm text-slate-600">Kept</p>
             <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 text-sm">
               {result.kept.slice(0, KEPT_LIST_LIMIT).map((item) => <li key={item.id} className="flex justify-between gap-3">
                 <span className="min-w-0 truncate" dir="auto">{item.name ?? 'Unavailable product'}{item.model || item.sku ? <span className="ml-2 text-slate-500">{displayModel(item)}</span> : null}</span>
@@ -61,7 +61,7 @@ export const ProductBulkActionDialog: React.FC<{
               {result.kept.length > KEPT_LIST_LIMIT && <li className="text-slate-500">and {result.kept.length - KEPT_LIST_LIMIT} more</li>}
             </ul>
           </div>}
-          <div className="flex justify-end"><button type="button" onClick={onClose} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white">Done / تم</button></div>
+          <div className="flex justify-end"><button type="button" onClick={onClose} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white">Done</button></div>
         </div>
       : <div className="space-y-4">
           <p className="text-base font-semibold text-slate-900">{copy.question}</p>
@@ -75,7 +75,7 @@ export const ProductBulkActionDialog: React.FC<{
               disabled={mutation.isPending}
               className={`rounded-lg px-4 py-2 font-semibold text-white disabled:opacity-50 ${destructive ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-600 hover:bg-brand-700'}`}
             >
-              {mutation.isPending ? 'Working… / جارٍ التنفيذ' : copy.confirm}
+              {mutation.isPending ? 'Working…' : copy.confirm}
             </button>
           </div>
         </div>}

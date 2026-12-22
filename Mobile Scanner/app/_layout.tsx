@@ -1,4 +1,5 @@
 import '../global.css';
+import { FONT_SCALE_CAP } from '../src/components/ui/text';
 import { Stack } from 'expo-router';
 import { PortalHost } from '@rn-primitives/portal';
 import { useFonts } from 'expo-font';
@@ -45,7 +46,7 @@ function Navigation() {
         }}
       >
         <ActivityIndicator color={theme.colors.brand} />
-        <Text style={{ textAlign: 'center', color: theme.colors.muted }}>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={{ textAlign: 'center', color: theme.colors.muted }}>
           Connecting to your shop…
         </Text>
       </SafeAreaView>

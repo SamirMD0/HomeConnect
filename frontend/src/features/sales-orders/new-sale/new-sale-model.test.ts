@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNewSalePayload, dueIn, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate, type SaleDraft, type SaleLine } from './new-sale-model';
+import { buildNewSalePayload, dropAutoPayments, dueIn, followCash, startCash, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate, type SaleDraft, type SaleLine } from './new-sale-model';
 
 const rate = 89500;
 const line = (overrides: Partial<SaleLine> = {}): SaleLine => ({ key: 'l1', productId: 'p1', name: 'Fridge', sku: 'F1', trackStock: true, quantity: 1, unitPrice: '100.00', stockSource: 'HERE', stockBranchId: null, ...overrides });
@@ -64,5 +64,32 @@ describe('New sale page model', () => {
     const split = draft({ payments: [{ key: 'p', method: 'CASH', currency: 'USD', amount: '50.00', boxId: 'box' }, { key: 'q', method: 'CASH', currency: 'LBP', amount: '4475000', boxId: 'lbp' }] });
     expect(buildNewSalePayload(split, 'key-12345678', 89500).paymentRate).toBe('89500');
     expect(buildNewSalePayload(split, 'key-12345678', 0)).not.toHaveProperty('paymentRate');
+  });
+
+  it('keeps an automatic cash payment on the total, and stops once the cashier types', () => {
+    const empty = draft({ lines: [], payments: [] });
+    const started = startCash(empty, 'a');
+    expect(started.payments).toEqual([{ key: 'a', method: 'CASH', currency: 'USD', amount: '0.00', boxId: '', auto: true }]);
+    const sold = followCash({ ...started, lines: [line({ quantity: 2 })] });
+    expect(sold.payments[0]!.amount).toBe('200.00');
+    expect(followCash(sold)).toBe(sold); // nothing changed: same object, no effect loop
+    const typed = { ...sold, payments: [{ ...sold.payments[0]!, amount: '150', auto: false }] };
+    expect(followCash({ ...typed, lines: [line({ quantity: 3 })] }).payments[0]!.amount).toBe('150');
+    expect(startCash(typed, 'b')).toBe(typed); // existing payments are left alone
+  });
+
+  it('retargets the automatic payment when the currency changes and drops it for invoices', () => {
+    const sold = followCash(startCash(draft({ payments: [] }), 'a'));
+    const lbp = followCash({ ...sold, currency: 'LBP', lines: [line({ unitPrice: '8950000' })] });
+    expect(lbp.payments[0]).toMatchObject({ currency: 'LBP', amount: '8950000', boxId: '' });
+    expect(dropAutoPayments(sold).payments).toEqual([]);
+    const manual = draft();
+    expect(dropAutoPayments(manual)).toBe(manual);
+  });
+
+  it('never sends auto, and an empty automatic payment raises no warning before the first product', () => {
+    const started = startCash(draft({ lines: [], payments: [] }), 'a');
+    expect(buildNewSalePayload(followCash({ ...started, lines: [line()] }), 'key-12345678', 0).payments[0]).not.toHaveProperty('auto');
+    expect(saleProblems(started, rate, false)).toEqual(['Add at least one product.']);
   });
 });

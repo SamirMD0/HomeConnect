@@ -1,3 +1,5 @@
+import { lowStockLimit } from '../../../../../shared/low-stock';
+
 export type ProductStockStatus = 'NOT_TRACKED' | 'NOT_COUNTED' | 'OUT_OF_STOCK' | 'LOW_STOCK' | 'IN_STOCK';
 
 export function deriveProductStockStatus(input: {
@@ -8,7 +10,7 @@ export function deriveProductStockStatus(input: {
 }): ProductStockStatus {
   if (!input.trackStock) return 'NOT_TRACKED';
   if (input.stockQuantity === 0) return input.counted === false ? 'NOT_COUNTED' : 'OUT_OF_STOCK';
-  if (input.lowStockThreshold != null && input.stockQuantity <= input.lowStockThreshold) return 'LOW_STOCK';
+  if (input.stockQuantity <= lowStockLimit(input.lowStockThreshold)) return 'LOW_STOCK';
   return 'IN_STOCK';
 }
 

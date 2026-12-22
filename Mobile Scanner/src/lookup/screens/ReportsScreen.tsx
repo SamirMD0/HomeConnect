@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { useLookup } from '../useLookup';
-import { Text } from '../../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../../components/ui/text';
 import { useColors } from '../../theme/ThemeProvider';
 import { EntityRow, HeaderIcon, SectionHeader, type ReportTile } from '../../kit';
 import { Pressable } from '../../ui/Pressable';
@@ -76,6 +76,7 @@ export function ReportsScreen() {
           <View className="mx-4 h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
             <Search size={18} color={colors['slate-500']} />
             <TextInput
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               testID="reports-search"
               accessibilityLabel="Search reports"
               autoFocus

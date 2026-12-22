@@ -141,6 +141,7 @@ export interface CountLine {
   productId: string;
   name: string;
   sku: string;
+  model?: string | null;
   /** Shared stock when the product was first counted; sent as expectedBefore. */
   expected: number;
   counted: number;
@@ -163,7 +164,7 @@ export function initialCount(): CountForm {
 /** A scan of a new product adds it with count 1; a repeat scan adds 1. */
 export function addCountScan(
   form: CountForm,
-  product: { id: string; name: string; sku: string; stockQuantity: number; trackStock: boolean; branchQuantities?: unknown[]; stock?: unknown }
+  product: { id: string; name: string; sku: string; model?: string | null; stockQuantity: number; trackStock: boolean; branchQuantities?: unknown[]; stock?: unknown }
 ): CountForm {
   if (!product.trackStock) throw new Error(`${product.name} does not track stock.`);
   if (!hasBranchStockSnapshot(product)) throw new Error(STOCK_SYNC_MESSAGE);
@@ -183,6 +184,7 @@ export function addCountScan(
         stockScope: 'BRANCH',
         name: product.name,
         sku: product.sku,
+        model: product.model ?? null,
         expected: product.stockQuantity,
         counted: 1,
         status: 'pending',
@@ -289,6 +291,7 @@ export interface ReceiveLine {
   productId: string;
   name: string;
   sku: string;
+  model?: string | null;
   quantity: number;
 }
 
@@ -316,7 +319,7 @@ export function initialReceive(today: string): ReceiveForm {
 
 export function addReceiveScan(
   form: ReceiveForm,
-  product: { id: string; name: string; sku: string; trackStock: boolean }
+  product: { id: string; name: string; sku: string; model?: string | null; trackStock: boolean }
 ): ReceiveForm {
   if (!product.trackStock) throw new Error(`${product.name} does not track stock.`);
   const existing = form.lines.find((line) => line.productId === product.id);
@@ -325,7 +328,7 @@ export function addReceiveScan(
     throw new Error(`A receiving document can hold at most ${MAX_RECEIVE_LINES} products.`);
   return {
     ...form,
-    lines: [{ productId: product.id, name: product.name, sku: product.sku, quantity: 1 }, ...form.lines],
+    lines: [{ productId: product.id, name: product.name, sku: product.sku, model: product.model ?? null, quantity: 1 }, ...form.lines],
   };
 }
 

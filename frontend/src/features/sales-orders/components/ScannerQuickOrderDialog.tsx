@@ -1,11 +1,13 @@
 import { CreditLimitWarning, useCreditLimitWarning } from '../../customer-financial/components/CreditLimitWarning';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Minus, Plus, ShoppingCart } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Button, Card, FormField, Input, Modal, Textarea } from '../../../components/ui';
 import { useAuth } from '../../../hooks/useAuth';
 import { businessLabels } from '../../../shared/labels/business-labels';
+import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
 import { CustomerPicker } from '../../customers/components/CustomerPicker';
+import { CustomerModeButtons } from './CustomerModeButtons';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { ProductImageView } from '../../products/components/ProductImageView';
 import { ProductStockBadge } from '../../products/components/ProductStockBadge';
@@ -13,17 +15,20 @@ import { useProduct } from '../../products/hooks/useProducts';
 import type { Product } from '../../products/types/product.types';
 import type { SalesOrder } from '../types/sales-orders.types';
 import { useCreateSalesOrder } from '../hooks/useSalesOrders';
+import { useCheckout, useSaleBoxes, useSaleStock } from '../new-sale/new-sale.api';
 import { todayString } from '../utils/sales-order-dates';
 import {
+  branchStockProblem,
+  buildQuickCheckoutPayload,
   buildQuickOrderPayload,
   initialQuickOrderState,
-  quickOrderCustomerOptional,
   quickOrderErrorMessage,
   type QuickOrderErrors,
   type QuickOrderFormState,
   type QuickOrderPaymentMode,
   quickOrderStockAdvice,
   quickOrderTotals,
+  quickOrderUsesCheckout,
   validateQuickOrder,
 } from '../utils/quick-order-payload';
 
@@ -56,6 +61,10 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
   const { user } = useAuth();
   const product = useProduct(isOpen ? productId ?? '' : '');
   const create = useCreateSalesOrder();
+  const checkout = useCheckout();
+  const scope = useContext(BranchScopeContext);
+  const sellingBranchId = scope?.selection?.kind === 'branch' ? scope.selection.branchId : null;
+  const [choosing, setChoosing] = useState(false);
   const receiptKey = useRef(crypto.randomUUID());
   const item = product.data;
   const initializedProductId = useRef<string | null>(item?.id ?? null);
@@ -67,7 +76,18 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
   const [createdOrder, setCreatedOrder] = useState<Pick<SalesOrder, 'id' | 'orderNumber'> | null>(null);
   const today = todayString();
   const totals = quickOrderTotals(state);
-  const customerOptional = quickOrderCustomerOptional(state, user?.role === 'ADMIN');
+  // Paid in full is saved by checkout and takes the stock out now; Partial and Debt keep the old route and need a name.
+  const viaCheckout = quickOrderUsesCheckout(state);
+  const cash = viaCheckout && !choosing;
+  const currency = (item?.priceCurrency ?? 'USD') as 'USD' | 'LBP';
+  const boxes = useSaleBoxes(viaCheckout ? sellingBranchId : null, currency, 'CASH');
+  const boxId = (boxes.data?.find((box) => box.isDefault) ?? boxes.data?.[0])?.id ?? '';
+  const stock = useSaleStock(viaCheckout && item?.trackStock ? [item.id] : []);
+  const hereQuantity = stock.data?.find((row) => row.productId === item?.id)?.branches.find((branch) => branch.id === sellingBranchId)?.quantity;
+  const stockProblem = viaCheckout && item ? branchStockProblem(item, state.quantity, hereQuantity) : null;
+  const branchProblem = viaCheckout && !sellingBranchId ? 'Choose the selling branch at the top of the screen' : null;
+  const boxProblem = viaCheckout && sellingBranchId && boxes.isError ? quickOrderErrorMessage(boxes.error) : null;
+  const blocked = Boolean(stockProblem || branchProblem || boxProblem || (viaCheckout && sellingBranchId && !boxId));
 
   useEffect(() => {
     if (!isOpen || !item || initializedProductId.current === item.id) return;
@@ -85,6 +105,7 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
     receiptKey.current = crypto.randomUUID();
     initializedProductId.current = null;
     setState(emptyState);
+    setChoosing(false);
     setErrors({});
     setServerError('');
     setCreatedOrder(null);
@@ -100,6 +121,7 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
     receiptKey.current = crypto.randomUUID();
     initializedProductId.current = null;
     setState(emptyState);
+    setChoosing(false);
     setErrors({});
     setServerError('');
     setCreatedOrder(null);
@@ -108,7 +130,9 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
 
   const submit = async () => {
     if (!item || !item.isActive) return;
-    const nextErrors = validateQuickOrder(state, { isAdmin: user?.role === 'ADMIN', today });
+    if (blocked) return;
+    const nextErrors = validateQuickOrder(state, { isAdmin: user?.role === 'ADMIN', today, customerOptional: viaCheckout });
+    if (viaCheckout && choosing && !state.customerId) nextErrors.customerId = 'Choose a customer, or press Cash';
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -116,6 +140,11 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
     setErrors({});
     setServerError('');
     try {
+      if (viaCheckout) {
+        const order = await checkout.mutateAsync(buildQuickCheckoutPayload({ product: item, state: { ...state, customerId: cash ? '' : state.customerId }, today, boxId, idempotencyKey: receiptKey.current }));
+        setCreatedOrder({ id: order.id, orderNumber: order.orderNumber });
+        return;
+      }
       const order = await create.mutateAsync({ ...buildQuickOrderPayload({ productId: item.id, state, today }), ...credit.payload, idempotencyKey: receiptKey.current, currency: item.priceCurrency ?? 'USD' });
       setCreatedOrder({ id: order.id, orderNumber: order.orderNumber });
     } catch (error) {
@@ -140,7 +169,7 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
         </div>
         <div className="flex gap-2">
           <Button variant="secondary" onClick={close}>{businessLabels.common.cancel}</Button>
-          {item?.isActive && <Button icon={<ShoppingCart />} isLoading={create.isPending} onClick={submit}>{labels.createSalesOrder}</Button>}
+          {item?.isActive && <Button icon={<ShoppingCart />} isLoading={create.isPending || checkout.isPending} disabled={blocked} onClick={submit}>{labels.createSalesOrder}</Button>}
         </div>
       </div>;
 
@@ -181,7 +210,9 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                   <MoneySummary label="Line total / إجمالي السطر" value={totals.lineTotal} currency={item?.priceCurrency} />
-                  <StockAdvice product={item} quantity={state.quantity} />
+                  {viaCheckout
+                    ? <BranchStockBadge product={item} here={hereQuantity} problem={stockProblem} />
+                    : <StockAdvice product={item} quantity={state.quantity} />}
                 </div>
               </Card>
 
@@ -195,6 +226,7 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
                     onClick={() => change('paymentMode', mode)}
                   >{QUICK_ORDER_PAYMENT_LABELS[mode]}</Button>)}
                 </div>
+                {!viaCheckout && <p className="text-xs text-slate-500">Stock is not taken out by this order. Take it out from the order page.</p>}
                 {state.paymentMode === 'PARTIAL' && <FormField label="Paid amount / المبلغ المدفوع" required error={errors.partialAmount}>
                   {(field) => <Input {...field} numeric inputMode="decimal" value={state.partialAmount} onChange={(event) => change('partialAmount', event.target.value)} />}
                 </FormField>}
@@ -205,14 +237,18 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
 
               <Card className="space-y-3">
                 <SectionTitle number="3" title="Customer / الزبون" />
-                <p className="text-sm text-slate-500">
-                  {customerOptional
-                    ? 'Optional for an admin-recorded fully paid sale / اختياري للبيع المدفوع بالكامل والمسجل بواسطة المدير'
+                {viaCheckout && <CustomerModeButtons cash={cash} onCash={() => { setChoosing(false); change('customerId', ''); }} onChoose={() => setChoosing(true)} />}
+                {!viaCheckout && <CustomerModeButtons cash={false} onCash={() => undefined} onChoose={() => setChoosing(true)} cashDisabledReason="Cash needs Paid in full. A partial payment or a debt needs a named customer." />}
+                {branchProblem && <p role="alert" className="text-sm font-medium text-amber-800">{branchProblem}</p>}
+                {boxProblem && <p role="alert" className="text-sm font-medium text-red-700">{boxProblem}</p>}
+                {!cash && <p className="text-sm text-slate-500">
+                  {viaCheckout
+                    ? 'Choose the customer for this sale'
                     : totals.remaining !== '0.00'
                       ? 'Required because a balance remains / مطلوب لوجود رصيد متبقٍ'
-                      : 'Required for employee-recorded sales / مطلوب للمبيعات المسجلة بواسطة الموظف'}
-                </p>
-                <CustomerPicker value={state.customerId} onChange={(id) => change('customerId', id)} />
+                      : 'Choose the customer for this sale'}
+                </p>}
+                {!cash && <CustomerPicker value={state.customerId} onChange={(id) => change('customerId', id)} />}
                 {errors.customerId && <p role="alert" className="text-xs font-medium text-red-600">{errors.customerId}</p>}
               </Card>
 
@@ -270,6 +306,12 @@ const QuickOrderProductHeader = ({ product, unitPrice }: { product: Product; uni
 const StockAdvice = ({ product, quantity }: { product: Product; quantity: number }) => {
   const advice = quickOrderStockAdvice(product, quantity);
   return <Badge tone={advice.tone} icon={advice.overSelling ? <AlertTriangle /> : undefined}>{advice.label}</Badge>;
+};
+
+const BranchStockBadge = ({ product, here, problem }: { product: Product; here: number | undefined; problem: string | null }) => {
+  if (!product.trackStock) return <Badge tone="info">Stock not tracked</Badge>;
+  if (problem) return <Badge tone="warning" icon={<AlertTriangle />}>{problem}</Badge>;
+  return <Badge tone="info">{here === undefined ? 'Checking stock here…' : `${here} here`}</Badge>;
 };
 
 const SectionTitle = ({ number, title }: { number: string; title: string }) => (

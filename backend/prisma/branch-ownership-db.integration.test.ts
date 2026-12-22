@@ -17,6 +17,7 @@ import { SalesOrdersService } from '../src/features/sales/sales-orders/sales-ord
 import { CustomersService } from '../src/services/customers.service';
 import { CustomersRepository } from '../src/repositories/customers.repository';
 import * as transactions from '../src/features/financial/infrastructure/transaction';
+import * as createdNotices from '../src/features/notifications/created-notices';
 
 const enabled =
   process.env.RUN_FINANCIAL_DB_TESTS === '1' && isIsolatedTestDatabase(process.env.DATABASE_URL);
@@ -214,6 +215,8 @@ describe.runIf(enabled)('ownership migration on an isolated pre-Phase-2 database
           .mockImplementation((phone, branchId) =>
             tx.customer.findFirst({ where: { phone, branchId, deletedAt: null } })
           );
+        // This schema is the migration under test, before user_notifications exists: the notice to admins is not what is checked here.
+        const notice = vi.spyOn(createdNotices, 'notifyCustomerCreated').mockResolvedValue(undefined as never);
         try {
           const branches = await BranchesService.accessibleBranches(
             { userId: employeeId, role: 'EMPLOYEE' },
@@ -235,6 +238,7 @@ describe.runIf(enabled)('ownership migration on an isolated pre-Phase-2 database
         } finally {
           transaction.mockRestore();
           phoneLookup.mockRestore();
+          notice.mockRestore();
         }
       }),
     120000

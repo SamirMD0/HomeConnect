@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { scannerApi, ScannerApiError } from '../api/scanner-api';
 import { AppButton } from '../components/AppButton';
@@ -60,12 +61,12 @@ export function PairingScreen({ connection, onPaired, onChangeConnection }: Pair
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.hero}>
-          <Text style={styles.title}>Pair this phone</Text>
-          <Text style={styles.subtitle}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.title}>Pair this phone</Text>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.subtitle}>
             On the PC, open Scanner Hub and press Generate Code. The code works once and expires
             after five minutes.
           </Text>
-          <Text style={styles.address}>{scannerBaseUrl(connection)}</Text>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.address}>{scannerBaseUrl(connection)}</Text>
         </View>
 
         {message && <StatusBanner tone="danger" message={message} />}

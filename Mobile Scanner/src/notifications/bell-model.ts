@@ -8,7 +8,8 @@ export type NotificationKind =
   | 'PAYMENT_RECORDED'
   | 'HANDOVER_WAITING' | 'HANDOVER_CONFIRMED' | 'HANDOVER_REJECTED'
   | 'PRINT_DONE' | 'PRINT_DISMISSED'
-  | 'STOCK_MISSING_REPORTED' | 'STOCK_EXCEPTION_UPDATED';
+  | 'STOCK_MISSING_REPORTED' | 'STOCK_EXCEPTION_UPDATED'
+  | 'REPAIR_CREATED' | 'CUSTOMER_CREATED';
 
 export interface BellNotification {
   id: string;
@@ -56,6 +57,7 @@ const KIND_TONE: Record<string, KitTone> = {
   HANDOVER_WAITING: 'warning', HANDOVER_CONFIRMED: 'success', HANDOVER_REJECTED: 'danger',
   PRINT_DONE: 'success', PRINT_DISMISSED: 'neutral',
   STOCK_MISSING_REPORTED: 'danger', STOCK_EXCEPTION_UPDATED: 'brand',
+  REPAIR_CREATED: 'brand', CUSTOMER_CREATED: 'brand',
 };
 export const notificationTone = (kind: string): KitTone => KIND_TONE[kind] ?? 'brand';
 
@@ -128,7 +130,9 @@ export function mergeActivity(feeds: { items?: ActivityRow[] }[], filter: Activi
 export function phoneHref(route: string | null, kind?: string, entityType?: string | null, entityId?: string | null): string | null {
   // A phone action opens the phone's own sent list, unless the PC named a record
   // (a customer payment names its customer, so it opens that customer).
-  if (entityType === 'phone_action') return routeHref(route) ?? '/(tabs)/suppliers/pending-bills';
+  // A refused or failed action opens the record it names, else the sent list, where it can be retried:
+  // a module's list page is not where its retry lives.
+  if (entityType === 'phone_action') return routeHref(route, kind === 'ACTION_REFUSED' || kind === 'ACTION_FAILED') ?? '/(tabs)/suppliers/pending-bills';
   if (kind === 'HANDOVER_WAITING') return '/(tabs)/home/handovers-waiting';
   if (kind === 'HANDOVER_CONFIRMED' || kind === 'HANDOVER_REJECTED') return '/(tabs)/home/my-cash';
   if ((kind === 'RETURN_APPROVED' || kind === 'RETURN_REJECTED') && entityId) return `/(tabs)/home/return/${entityId}?kind=request`;
@@ -136,10 +140,12 @@ export function phoneHref(route: string | null, kind?: string, entityType?: stri
   return routeHref(route);
 }
 
-/** The phone screen for a desktop route; null for routes the phone has no screen for. */
-function routeHref(route: string | null): string | null {
+/** The phone screen for a desktop route; null for routes the phone has no screen for. `recordsOnly` leaves out list pages. */
+function routeHref(route: string | null, recordsOnly = false): string | null {
   if (!route) return null;
   const path = route.split('?')[0]!;
+  const product = /^\/products$/.test(path) ? /[?&]product=([^&]+)/.exec(route)?.[1] : null;
+  if (product) return `/(tabs)/stock/product/${product}`;
   if (path === '/inventory/stock-exceptions') {
     const entry = /[?&]entry=([^&]+)/.exec(route)?.[1];
     return entry ? `/(tabs)/stock/exception/${entry}` : '/(tabs)/stock/exceptions';
@@ -155,8 +161,14 @@ function routeHref(route: string | null): string | null {
   if (transfer) return `/(tabs)/stock/transfer/${transfer}`;
   const order = match(/^\/sales-orders\/([^/]+)$/);
   if (order) return `/(tabs)/sell/order/${order}`;
+  const salesReturn = match(/^\/sales-returns\/([^/]+)$/);
+  if (salesReturn) return `/(tabs)/home/return/${salesReturn}`;
+  if (recordsOnly) return null;
   if (path === '/print-requests') return '/(tabs)/home/print-requests';
-  if (path === '/treasury') return '/(tabs)/home/my-cash';
+  if (path === '/treasury/cheques') return '/(tabs)/home/cheques';
+  if (path === '/sales-returns') return '/(tabs)/home/returns';
+  if (path === '/treasury/expenses') return '/(tabs)/home/my-cash';
+  if (path === '/treasury') return /[?&]tab=handovers/.test(route) ? '/(tabs)/home/handovers-waiting' : '/(tabs)/home/my-cash';
   return null;
 }
 

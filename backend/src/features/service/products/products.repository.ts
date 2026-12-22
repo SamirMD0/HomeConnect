@@ -1,3 +1,4 @@
+import { DEFAULT_LOW_STOCK_LIMIT } from '../../../../../shared/low-stock';
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
@@ -51,16 +52,19 @@ export function productStockStatusWhere(status: ProductStockFilter): Prisma.Prod
     case 'LOW_STOCK':
       return {
         trackStock: true,
-        lowStockThreshold: { not: null },
-        stockQuantity: { gt: 0, lte: prisma.product.fields.lowStockThreshold },
+        stockQuantity: { gt: 0 },
+        OR: [
+          { lowStockThreshold: { not: null }, stockQuantity: { lte: prisma.product.fields.lowStockThreshold } },
+          { lowStockThreshold: null, stockQuantity: { lte: DEFAULT_LOW_STOCK_LIMIT } },
+        ],
       };
     case 'IN_STOCK':
       return {
         trackStock: true,
         stockQuantity: { gt: 0 },
         OR: [
-          { lowStockThreshold: null },
-          { stockQuantity: { gt: prisma.product.fields.lowStockThreshold } },
+          { lowStockThreshold: null, stockQuantity: { gt: DEFAULT_LOW_STOCK_LIMIT } },
+          { lowStockThreshold: { not: null }, stockQuantity: { gt: prisma.product.fields.lowStockThreshold } },
         ],
       };
     case 'NOT_IN_INVENTORY':

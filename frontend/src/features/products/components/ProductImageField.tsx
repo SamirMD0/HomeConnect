@@ -45,9 +45,9 @@ export const ProductImageField: React.FC<ProductImageFieldProps> = ({
 
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4">
-      <h3 className="font-semibold text-slate-900">Product Image / صورة المنتج</h3>
+      <h3 className="font-semibold text-slate-900">Product Image</h3>
       <p className="mt-1 text-xs text-slate-500">
-        Paste a link or upload a file from this computer / الصق رابطاً أو ارفع ملفاً من الجهاز
+        Paste a link or upload a file from this computer
       </p>
 
       <div className="mt-3 flex flex-wrap items-start gap-4">
@@ -63,7 +63,7 @@ export const ProductImageField: React.FC<ProductImageFieldProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               <Upload className="h-4 w-4" />
-              Choose File / اختيار ملف
+              Choose File
               <input
                 type="file"
                 accept={PRODUCT_IMAGE_ACCEPT}
@@ -78,19 +78,19 @@ export const ProductImageField: React.FC<ProductImageFieldProps> = ({
                 className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
               >
                 <Trash2 className="h-4 w-4" />
-                Remove / إزالة
+                Remove
               </button>
             )}
           </div>
 
           {file && (
             <p className="truncate text-xs text-slate-500">
-              {file.name} — uploads when you save / يتم الرفع عند الحفظ
+              {file.name} — uploads when you save
             </p>
           )}
 
           <label className="block text-sm font-medium text-slate-700">
-            Image URL / رابط الصورة
+            Image URL
             <input
               value={url}
               onChange={(event) => { onUrlChange(event.target.value); if (event.target.value.trim()) { onFileChange(null); onSavedImageRemovedChange(false); } }}

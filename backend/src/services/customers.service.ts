@@ -1,3 +1,4 @@
+import { notifyCustomerCreated } from '../features/notifications/created-notices';
 import { assertInScope, writeBranch, type BranchScope } from '../features/branches/branch-scope';
 import { runFinancialTransaction } from '../features/financial/infrastructure/transaction';
 import { CustomersRepository } from '../repositories/customers.repository';
@@ -18,7 +19,7 @@ export class CustomersService {
       if (await CustomersRepository.findByPhone(data.phone, branchId, tx)) {
         throw new ValidationError('A customer with this phone number already exists.');
       }
-      return CustomersRepository.create({
+      const created = await CustomersRepository.create({
         branchId,
         name: data.name,
         phone: data.phone,
@@ -27,6 +28,8 @@ export class CustomersService {
         createdBy: data.createdBy,
         ...(data.creditLimit !== undefined ? { creditLimit: data.creditLimit } : {}),
       }, tx);
+      await notifyCustomerCreated(tx, created, data.createdBy);
+      return created;
     });
   }
 
@@ -53,6 +56,7 @@ export class CustomersService {
         notes: data.notes || null,
         createdBy: data.createdBy,
       }, tx);
+      await notifyCustomerCreated(tx, created, data.createdBy);
       return { ...created, matched: false as const };
     });
   }

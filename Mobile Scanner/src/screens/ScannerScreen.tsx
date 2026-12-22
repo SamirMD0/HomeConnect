@@ -1,4 +1,5 @@
 import { theme } from '../theme';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { BarcodeType, CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import { useMemo, useRef, useState } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -173,8 +174,8 @@ export function ScannerScreen({
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text style={styles.eyebrow}>Signed in as {userDisplayName}</Text>
-          <Text style={styles.backendUrl}>{backendBaseUrl(connection)}</Text>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.eyebrow}>Signed in as {userDisplayName}</Text>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.backendUrl}>{backendBaseUrl(connection)}</Text>
         </View>
         <View style={styles.connectedDot} />
       </View>
@@ -193,7 +194,7 @@ export function ScannerScreen({
         visible={cameraVisible && Boolean(permission?.granted)}
       >
         <View style={styles.cameraModal}>
-          <Text style={styles.cameraModalTitle}>Scan a product barcode</Text>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.cameraModalTitle}>Scan a product barcode</Text>
           <View collapsable={false} style={styles.cameraModalPreview}>
             <CameraView
               key={`${cameraSession}-${facing}`}
@@ -218,7 +219,7 @@ export function ScannerScreen({
               }}
             />
           </View>
-          <Text style={styles.cameraModalStatus}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.cameraModalStatus}>
             {cameraReady ? 'Camera ready — point it at a barcode' : 'Starting camera…'}
           </Text>
           {Platform.OS === 'android' && CameraView.isModernBarcodeScannerAvailable && (
@@ -243,7 +244,7 @@ export function ScannerScreen({
 
       <View style={styles.dividerRow}>
         <View style={styles.divider} />
-        <Text style={styles.or}>OR ENTER MANUALLY</Text>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.or}>OR ENTER MANUALLY</Text>
         <View style={styles.divider} />
       </View>
 
@@ -272,7 +273,7 @@ export function ScannerScreen({
           {result.status === 'NOT_FOUND' && onAddProduct && !onUseProduct && (
             <AppButton label="Add product" onPress={() => onAddProduct(result.normalizedCode ?? '')} />
           )}
-          {result.status === 'NOT_FOUND' && notFoundNote && !onUseProduct && <Text accessibilityRole="alert">{notFoundNote}</Text>}
+          {result.status === 'NOT_FOUND' && notFoundNote && !onUseProduct && <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="alert">{notFoundNote}</Text>}
           {result.product && onUseProduct && (
             <AppButton label={onUseProduct.label} onPress={() => onUseProduct.use(result.product!)} />
           )}

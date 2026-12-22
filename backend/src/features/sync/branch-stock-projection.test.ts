@@ -30,6 +30,13 @@ describe('device stock projection', () => {
   });
 });
 
+it('calls an uncounted zero NOT_COUNTED (like the PC), a counted zero OUT_OF_STOCK, and no limit low at 2', () => {
+  const base: any = { trackStock: true, stockQuantity: 0, lowStockThreshold: null, branchQuantities: [{ branchId: 'A', quantity: 0, openedAt: null }] };
+  expect(selectedBranchProduct(base, 'A').stockStatus).toBe('NOT_COUNTED');
+  expect(selectedBranchProduct({ ...base, branchQuantities: [{ branchId: 'A', quantity: 0, openedAt: '2026-01-01' }] }, 'A').stockStatus).toBe('OUT_OF_STOCK');
+  expect(selectedBranchProduct({ ...base, branchQuantities: [{ branchId: 'A', quantity: 2, openedAt: '2026-01-01' }] }, 'A').stockStatus).toBe('LOW_STOCK');
+});
+
 it.each(['EMPLOYEE', 'ACCOUNTANT', 'ADMIN'])('preserves legacy catalog totals for %s during rollout', role => {
   const legacy = { id: 'legacy', stockQuantity: 14 };
   expect(deviceStockProjection(legacy, ['A'], role)).toEqual(legacy);
