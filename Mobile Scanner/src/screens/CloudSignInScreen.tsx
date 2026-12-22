@@ -11,7 +11,8 @@ import { useColors } from '../theme/ThemeProvider';
 import { AuthLayout } from '../ui/AuthLayout';
 import { Pressable } from '../ui/Pressable';
 
-const phoneModel = () => (Platform.constants as { Model?: string }).Model?.trim().slice(0, 200) || 'Android phone';
+// The browser preview has no constants at all.
+const phoneModel = () => (Platform.constants as { Model?: string } | undefined)?.Model?.trim().slice(0, 200) || 'Android phone';
 
 interface Props {
   notice?: string | null;
