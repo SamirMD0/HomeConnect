@@ -4,6 +4,9 @@ export const globalRouteGroups = [
   "GET /api/v1/health"
 ] },
   { group: "auth", reason: "Identity and JWT session lifecycle are global.", routes: [
+  "GET /api/v1/auth/setup/status",
+  "GET /api/v1/auth/super-admin",
+  "POST /api/v1/auth/super-admin",
   "POST /api/v1/auth/setup",
   "POST /api/v1/auth/login",
   "POST /api/v1/auth/logout",
@@ -15,6 +18,7 @@ export const globalRouteGroups = [
   "GET /api/v1/users",
   "POST /api/v1/users",
   "GET /api/v1/users/:id",
+  "POST /api/v1/users/:id/code",
   "PUT /api/v1/users/:id",
   "DELETE /api/v1/users/:id"
 ] },
@@ -163,6 +167,7 @@ export const globalRouteGroups = [
 ] },
   { group: "sync/worker", reason: "Admin-only shop-PC cloud worker settings, phone pairing and relay usage; the worker reads every branch.", routes: [
   "POST /api/v1/sync/worker/secret",
+  "POST /api/v1/sync/worker/make-main",
   "GET /api/v1/sync/worker/devices/options",
   "GET /api/v1/sync/worker/devices",
   "POST /api/v1/sync/worker/devices",

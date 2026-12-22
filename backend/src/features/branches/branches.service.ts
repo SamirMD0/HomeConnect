@@ -7,6 +7,7 @@ import { multiBranchScopingEnabled } from './branch-config';
 import { BranchesRepository } from './branches.repository';
 import { TreasuryService } from '../treasury/treasury.service';
 import { requestWorkerCycle } from '../sync/worker/worker-control';
+import { assertSuperAdmin } from '../../services/super-admin';
 import {
   createBranchSchema,
   setUserBranchAccessSchema,
@@ -93,6 +94,7 @@ export class BranchesService {
 
   static async listStaffAccess(actor: BranchActor) {
     assertAdmin(actor);
+    await assertSuperAdmin(actor.userId);
     return (await BranchesRepository.listStaffAccess()).map(({ branchAccess, ...user }) => ({
       ...user,
       allBranches: user.role === Role.ADMIN,
@@ -102,6 +104,7 @@ export class BranchesService {
 
   static async getUserAccess(userId: string, actor: BranchActor) {
     assertAdmin(actor);
+    await assertSuperAdmin(actor.userId);
     const user = await findLiveUser(userId);
     const rows = await BranchesRepository.listUserAccess(userId);
     return {
@@ -116,6 +119,7 @@ export class BranchesService {
     assertAdmin(actor);
     const branchIds = [...new Set(setUserBranchAccessSchema.parse(input).branchIds)];
     return runFinancialTransaction(async (tx) => {
+      await assertSuperAdmin(actor.userId, tx);
       const user = await findLiveUser(userId, tx);
       if (user.role === Role.ADMIN) {
         throw new ValidationError('Administrators already access every branch; branch access applies to employees only');

@@ -1,9 +1,9 @@
-import { grantSoleBranchToEmployee } from '../features/branches/employee-branch-access';
 import { runFinancialTransaction } from '../features/financial/infrastructure/transaction';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
-import { AuthenticationError, AuthorizationError, AppError } from '../lib/errors';
+import { AuthenticationError, AuthorizationError, ValidationError } from '../lib/errors';
+import { hasActiveSuperAdmin, lockSuperAdmins } from './super-admin';
 import { Role } from '@prisma/client';
 import { requireSecretEnv } from '../lib/env';
 import { requireActiveUserSession } from '../lib/user-session-status';
@@ -92,6 +92,7 @@ export class AuthService {
         username: user.username,
         fullName: user.fullName,
         role: user.role,
+        ...(await this.superAdminFlags(user)),
       },
       ...tokens
     };
@@ -113,92 +114,39 @@ export class AuthService {
     }
   }
 
-  /**
-   * Public setup endpoint.
-   * Creates the first admin when no admin exists. After that, requires an
-   * existing active admin password before creating another account.
-   */
-  static async setupAccount(data: {
-    username: string;
-    passwordString: string;
-    fullName: string;
-    role?: Role;
-    adminUsername?: string;
-    adminPassword?: string;
-  }) {
-    const existingAdmin = await prisma.user.findFirst({
-      where: { role: Role.ADMIN, deletedAt: null, isActive: true },
-    });
+  /** What a signed-in person needs to know about super admin rights. */
+  static async superAdminFlags(user: { role: Role; isSuperAdmin: boolean }) {
+    if (user.role !== Role.ADMIN) return { isSuperAdmin: false };
+    if (user.isSuperAdmin) return { isSuperAdmin: true };
+    return (await hasActiveSuperAdmin())
+      ? { isSuperAdmin: false }
+      : { isSuperAdmin: false, needsSuperAdmin: true };
+  }
 
-    if (!existingAdmin) {
-      return this.setupFirstAdmin(data.username, data.passwordString, data.fullName);
-    }
+  static async needsSetup() {
+    return !(await prisma.user.findFirst({ where: { role: Role.ADMIN }, select: { id: true } }));
+  }
 
-    if (!data.adminUsername || !data.adminPassword) {
-      throw new AuthorizationError('Admin username and password are required to create an account');
-    }
-
-    const approvingAdmin = await prisma.user.findUnique({ where: { username: data.adminUsername } });
-    if (!approvingAdmin || approvingAdmin.deletedAt || !approvingAdmin.isActive || approvingAdmin.role !== Role.ADMIN) {
-      throw new AuthorizationError('Invalid admin credentials');
-    }
-
-    const adminPasswordMatches = await bcrypt.compare(data.adminPassword, approvingAdmin.password);
-    if (!adminPasswordMatches) {
-      throw new AuthorizationError('Invalid admin credentials');
-    }
-
-    const existingUser = await prisma.user.findUnique({ where: { username: data.username } });
-    if (existingUser) {
-      throw new AppError('Username already exists', 400);
+  /** Initial setup: creates the first account, a super admin, and nothing after it. */
+  static async setupAccount(data: { username: string; passwordString: string; fullName: string }) {
+    if (!(await this.needsSetup())) {
+      throw new AuthorizationError('An admin account already exists. Setup is disabled.');
     }
 
     const hashedPassword = await bcrypt.hash(data.passwordString, 12);
-    const newUser = await runFinancialTransaction(async tx => {
-      const user = await tx.user.create({
-        data: {
-          username: data.username,
-          password: hashedPassword,
-          fullName: data.fullName,
-          role: data.role ?? Role.EMPLOYEE,
-        },
-      });
-      await grantSoleBranchToEmployee(user, tx);
-      return user;
-    });
-    requestWorkerCycle();
-
-    return {
-      user: {
-        id: newUser.id,
-        username: newUser.username,
-        fullName: newUser.fullName,
-        role: newUser.role,
-      },
-    };
-  }
-
-  /**
-   * Initial Setup: Create the first admin account
-   */
-  static async setupFirstAdmin(username: string, passwordString: string, fullName: string) {
-    const existingAdmin = await prisma.user.findFirst({
-      where: { role: Role.ADMIN }
-    });
-
-    if (existingAdmin) {
-      throw new AppError('An admin account already exists. Setup is disabled.', 400);
-    }
-
-    const hashedPassword = await bcrypt.hash(passwordString, 12);
 
     const newAdmin = await prisma.$transaction(async tx => {
+      await lockSuperAdmins(tx);
+      if (await tx.user.findFirst({ where: { role: Role.ADMIN }, select: { id: true } })) {
+        throw new AuthorizationError('An admin account already exists. Setup is disabled.');
+      }
       const admin = await tx.user.create({
         data: {
-          username,
+          username: data.username.trim(),
           password: hashedPassword,
-          fullName,
+          fullName: data.fullName,
           role: Role.ADMIN,
+          isSuperAdmin: true,
         },
       });
 
@@ -217,8 +165,36 @@ export class AuthService {
         username: newAdmin.username,
         fullName: newAdmin.fullName,
         role: newAdmin.role,
+        isSuperAdmin: true,
       },
       ...tokens
     };
+  }
+
+  /** The admins who can be chosen while nobody is super admin. */
+  static async superAdminCandidates() {
+    if (await hasActiveSuperAdmin()) throw new AuthorizationError('A super admin already exists');
+    return prisma.user.findMany({
+      where: { role: Role.ADMIN, isActive: true, deletedAt: null },
+      select: { id: true, username: true, fullName: true },
+      orderBy: { fullName: 'asc' },
+    });
+  }
+
+  /** One-time choice of the first super admin. */
+  static async chooseSuperAdmin(userId: string, actorId: string) {
+    await runFinancialTransaction(async tx => {
+      await lockSuperAdmins(tx);
+      if (await hasActiveSuperAdmin(tx)) throw new AuthorizationError('A super admin already exists');
+      const chosen = await tx.user.updateMany({
+        where: { id: userId, role: Role.ADMIN, isActive: true, deletedAt: null },
+        data: { isSuperAdmin: true },
+      });
+      if (!chosen.count) throw new ValidationError('Choose an active admin');
+      await tx.activityLog.create({
+        data: { branchId: null, userId: actorId, action: 'SUPER_ADMIN_CHOSEN', entityType: 'User', entityId: userId, details: {} },
+      });
+    });
+    return { userId };
   }
 }

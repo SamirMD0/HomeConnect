@@ -1,16 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const { repo, tx, transaction, invalidate } = vi.hoisted(() => ({
+const { repo, branchRepo, tx, transaction, invalidate } = vi.hoisted(() => ({
   transaction: vi.fn(),
   invalidate: vi.fn(),
   repo: { findByUsername: vi.fn(), create: vi.fn(), findById: vi.fn(), update: vi.fn() },
-  tx: { branch: { findMany: vi.fn() }, userBranchAccess: { createMany: vi.fn() } },
+  branchRepo: { findByIds: vi.fn(), replaceUserAccess: vi.fn() },
+  tx: { activityLog: { create: vi.fn() } },
 }));
 vi.mock('../repositories/users.repository', () => ({ UsersRepository: repo }));
+vi.mock('../features/branches/branches.repository', () => ({ BranchesRepository: branchRepo }));
 vi.mock('bcrypt', () => ({ default: { hash: vi.fn().mockResolvedValue('hash') } }));
 vi.mock('../features/financial/infrastructure/transaction', () => ({
   runFinancialTransaction: transaction,
 }));
 vi.mock('../lib/user-session-status', () => ({ invalidateUserSessionStatus: invalidate }));
+vi.mock('./super-admin', () => ({
+  assertSuperAdmin: vi.fn(),
+  assertAnotherSuperAdmin: vi.fn(),
+  lockSuperAdmins: vi.fn(),
+}));
 import { UsersService } from './users.service';
 const employee = {
   id: 'new-employee',
@@ -18,59 +25,49 @@ const employee = {
   username: 'new',
   fullName: 'New employee',
   isActive: true,
+  isSuperAdmin: false,
+  branches: [],
+  deletedAt: null,
 };
-const input = { username: 'new', passwordString: 'password', fullName: 'New employee' };
-describe('new employee default branch access', () => {
+const input = { username: 'new', fullName: 'New employee', role: 'EMPLOYEE' as const, branchIds: ['main'] };
+const active = (id: string) => ({ id, isActive: true });
+describe('new account branch access', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     transaction.mockImplementation((operation: (client: unknown) => Promise<unknown>) =>
       operation(tx)
     );
     invalidate.mockReset();
-    vi.stubEnv('MULTI_BRANCH_SCOPING_ENABLED', 'false');
     repo.findByUsername.mockResolvedValue(null);
     repo.create.mockResolvedValue(employee);
-    tx.branch.findMany.mockResolvedValue([{ id: 'main', createdById: 'owner' }]);
+    repo.findById.mockResolvedValue(employee);
+    branchRepo.findByIds.mockImplementation(async (ids: string[]) => ids.map(active));
   });
-  it('createUser grants the single active branch to a fresh employee in the creation transaction when scoping is off', async () => {
-    await UsersService.createUser(input);
-    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ role: 'EMPLOYEE' }), tx);
-    expect(tx.userBranchAccess.createMany).toHaveBeenCalledWith({
-      data: [{ userId: employee.id, branchId: 'main', grantedById: 'owner' }],
-      skipDuplicates: true,
-    });
+  it('grants the chosen branches inside the creation transaction', async () => {
+    await UsersService.createUser(input, 'owner');
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ role: 'EMPLOYEE', passwordSet: false }), tx);
+    expect(branchRepo.replaceUserAccess).toHaveBeenCalledWith(employee.id, ['main'], 'owner', tx);
   });
-  it('createUser still grants the single active branch with multi-branch on, so a one-branch shop never has an employee who sees nothing', async () => {
-    vi.stubEnv('MULTI_BRANCH_SCOPING_ENABLED', 'true');
-    await UsersService.createUser(input);
-    expect(tx.userBranchAccess.createMany).toHaveBeenCalledWith({
-      data: [{ userId: employee.id, branchId: 'main', grantedById: 'owner' }],
-      skipDuplicates: true,
-    });
+  it.each(['EMPLOYEE', 'ACCOUNTANT'] as const)('never creates a %s who sees nothing', async (role) => {
+    await expect(UsersService.createUser({ ...input, role, branchIds: [] }, 'owner')).rejects.toThrow('at least one branch');
   });
-  it('createUser leaves branch choice to the admin when two branches are active and multi-branch is on', async () => {
-    vi.stubEnv('MULTI_BRANCH_SCOPING_ENABLED', 'true');
-    tx.branch.findMany.mockResolvedValue([{ id: 'main', createdById: 'owner' }, { id: 'tyre', createdById: 'owner' }]);
-    await expect(UsersService.createUser(input)).resolves.toBeDefined();
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
+  it('does not grant administrators', async () => {
+    repo.findById.mockResolvedValue({ ...employee, role: 'ADMIN' });
+    await UsersService.createUser({ ...input, role: 'ADMIN' }, 'owner');
+    expect(branchRepo.replaceUserAccess).not.toHaveBeenCalled();
   });
-  it('createUser does not grant administrators', async () => {
-    repo.create.mockResolvedValue({ ...employee, role: 'ADMIN' });
-    await UsersService.createUser({ ...input, role: 'ADMIN' });
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
-    expect(tx.branch.findMany).not.toHaveBeenCalled();
+  it('rejects a missing or closed branch', async () => {
+    branchRepo.findByIds.mockResolvedValue([]);
+    await expect(UsersService.createUser(input, 'owner')).rejects.toThrow(/do not exist/);
+    branchRepo.findByIds.mockResolvedValue([{ id: 'main', isActive: false }]);
+    await expect(UsersService.createUser(input, 'owner')).rejects.toThrow(/Inactive/);
+    expect(branchRepo.replaceUserAccess).not.toHaveBeenCalled();
   });
-  it('createUser is a no-op for grants when no active branch exists', async () => {
-    tx.branch.findMany.mockResolvedValue([]);
-    await UsersService.createUser(input);
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
-  });
-  it('reactivating a soft-deleted employee leaves existing grants untouched', async () => {
-    repo.findById.mockResolvedValue({ ...employee, deletedAt: new Date(), isActive: false });
+  it('reactivating an employee leaves existing grants untouched', async () => {
+    repo.findById.mockResolvedValue({ ...employee, isActive: false });
     repo.update.mockResolvedValue(employee);
     await UsersService.updateUser(employee.id, { isActive: true }, 'owner');
-    expect(tx.branch.findMany).not.toHaveBeenCalled();
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
+    expect(branchRepo.replaceUserAccess).not.toHaveBeenCalled();
   });
 });
 
@@ -96,14 +93,13 @@ describe('employee access on role changes', () => {
   let committed: boolean;
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('MULTI_BRANCH_SCOPING_ENABLED', 'false');
     persisted = { ...employee, role: 'ADMIN' };
     pending = null;
     grants = [];
     pendingGrants = [];
     committed = false;
     repo.findById.mockImplementation((_id: string, client?: unknown) =>
-      Promise.resolve({ ...(client === tx ? pending! : persisted) })
+      Promise.resolve({ ...(client === tx ? pending! : persisted), isSuperAdmin: false, deletedAt: null, branches: [] })
     );
     repo.update.mockImplementation((_id: string, data: Partial<StoredUser>, client?: unknown) => {
       const updated = { ...(client === tx ? pending! : persisted), ...data };
@@ -111,20 +107,10 @@ describe('employee access on role changes', () => {
       else persisted = updated; // An accidental non-transactional update must fail the rollback test.
       return Promise.resolve(updated);
     });
-    tx.branch.findMany.mockResolvedValue([{ id: 'main', createdById: 'owner' }]);
-    tx.userBranchAccess.createMany.mockImplementation(
-      async ({ data }: { data: Omit<StoredGrant, 'grantedAt'>[] }) => {
-        for (const row of data) {
-          if (
-            !pendingGrants.some(
-              (grant) => grant.userId === row.userId && grant.branchId === row.branchId
-            )
-          ) {
-            pendingGrants.push({ ...row, grantedAt: 'new grant' });
-          }
-        }
-      }
-    );
+    branchRepo.findByIds.mockImplementation(async (ids: string[]) => ids.map(active));
+    branchRepo.replaceUserAccess.mockImplementation(async (userId: string, ids: string[], grantedById: string) => {
+      pendingGrants = ids.map((branchId) => ({ userId, branchId, grantedById, grantedAt: 'new grant' }));
+    });
     transaction.mockImplementation(async (operation: (client: unknown) => Promise<unknown>) => {
       pending = { ...persisted };
       pendingGrants = [...grants];
@@ -142,33 +128,23 @@ describe('employee access on role changes', () => {
       expect(committed).toBe(true);
     });
   });
-  it('ADMIN to EMPLOYEE grants the sole branch in the role-update transaction and invalidates only after commit', async () => {
-    const user = await UsersService.updateUser(persisted.id, { role: 'EMPLOYEE' }, 'owner');
-    expect(repo.findById).toHaveBeenCalledWith(user.id, tx);
-    expect(repo.update).toHaveBeenCalledWith(user.id, { role: 'EMPLOYEE' }, tx);
-    expect(tx.userBranchAccess.createMany).toHaveBeenCalledWith({
-      data: [{ userId: user.id, branchId: 'main', grantedById: 'owner' }],
-      skipDuplicates: true,
-    });
+  it('ADMIN to EMPLOYEE grants the chosen branch in the role-update transaction and invalidates only after commit', async () => {
+    await UsersService.updateUser(persisted.id, { role: 'EMPLOYEE', branchIds: ['main'] }, 'owner');
+    expect(repo.update).toHaveBeenCalledWith(persisted.id, expect.objectContaining({ role: 'EMPLOYEE', isSuperAdmin: false }), tx);
     expect(persisted.role).toBe('EMPLOYEE');
     expect(grants).toEqual([
-      { userId: user.id, branchId: 'main', grantedById: 'owner', grantedAt: 'new grant' },
+      { userId: persisted.id, branchId: 'main', grantedById: 'owner', grantedAt: 'new grant' },
     ]);
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith(user.id);
+    expect(invalidate).toHaveBeenCalledExactlyOnceWith(persisted.id);
   });
-  it('ADMIN to EMPLOYEE with multi-branch on and two active branches changes the role without a grant', async () => {
-    vi.stubEnv('MULTI_BRANCH_SCOPING_ENABLED', 'true');
-    tx.branch.findMany.mockResolvedValue([{ id: 'main', createdById: 'owner' }, { id: 'tyre', createdById: 'owner' }]);
-    await UsersService.updateUser(persisted.id, { role: 'EMPLOYEE' }, 'owner');
-    expect(persisted.role).toBe('EMPLOYEE');
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
-  });
-  it('ADMIN to EMPLOYEE with no active branch commits the role without a grant or error', async () => {
-    tx.branch.findMany.mockResolvedValue([]);
-    await UsersService.updateUser(persisted.id, { role: 'EMPLOYEE' }, 'owner');
-    expect(persisted.role).toBe('EMPLOYEE');
-    expect(committed).toBe(true);
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
+  it('ADMIN to EMPLOYEE without a branch changes nothing and does not invalidate the session', async () => {
+    await expect(
+      UsersService.updateUser(persisted.id, { role: 'EMPLOYEE' }, 'owner')
+    ).rejects.toThrow('at least one branch');
+    expect(persisted.role).toBe('ADMIN');
+    expect(committed).toBe(false);
+    expect(grants).toEqual([]);
+    expect(invalidate).not.toHaveBeenCalled();
   });
   it('EMPLOYEE to ADMIN preserves existing grants without grant calls', async () => {
     persisted.role = 'EMPLOYEE';
@@ -182,26 +158,13 @@ describe('employee access on role changes', () => {
     await UsersService.updateUser(persisted.id, { role: 'ADMIN' }, 'owner');
     expect(persisted.role).toBe('ADMIN');
     expect(grants).toEqual([existing]);
-    expect(tx.branch.findMany).not.toHaveBeenCalled();
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
+    expect(branchRepo.replaceUserAccess).not.toHaveBeenCalled();
   });
   it('a fullName update without a role change makes no grant calls', async () => {
     persisted.role = 'EMPLOYEE';
     await UsersService.updateUser(persisted.id, { fullName: 'Renamed employee' }, 'owner');
     expect(persisted.fullName).toBe('Renamed employee');
     expect(persisted.role).toBe('EMPLOYEE');
-    expect(tx.branch.findMany).not.toHaveBeenCalled();
-    expect(tx.userBranchAccess.createMany).not.toHaveBeenCalled();
-  });
-  it('BRANCH_SELECTION_REQUIRED rolls back the role update and does not invalidate the session', async () => {
-    tx.branch.findMany.mockResolvedValue([{ id: 'one' }, { id: 'two' }]);
-    await expect(
-      UsersService.updateUser(persisted.id, { role: 'EMPLOYEE' }, 'owner')
-    ).rejects.toMatchObject({ statusCode: 409, code: 'BRANCH_SELECTION_REQUIRED' });
-    expect(repo.update).toHaveBeenCalledWith(persisted.id, { role: 'EMPLOYEE' }, tx);
-    expect(persisted.role).toBe('ADMIN');
-    expect(committed).toBe(false);
-    expect(grants).toEqual([]);
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(branchRepo.replaceUserAccess).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,7 @@ const { repo, tx, prismaMock } = vi.hoisted(() => {
     },
   };
 });
+vi.mock('../../services/super-admin', () => ({ assertSuperAdmin: vi.fn() }));
 vi.mock('./branches.repository', () => ({ BranchesRepository: repo }));
 vi.mock('../../lib/prisma', () => ({ prisma: prismaMock }));
 vi.mock('../financial/infrastructure/transaction', () => ({
