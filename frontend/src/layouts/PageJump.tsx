@@ -48,7 +48,7 @@ export const PageJump: React.FC = () => {
           <CommandList>
             <CommandEmpty>No page with that name.</CommandEmpty>
             {NAVIGATION.map((section) => {
-              const items = section.items.filter((item) => isItemVisible(item, user?.role));
+              const items = section.items.filter((item) => isItemVisible(item, user?.role, user?.isSuperAdmin));
               if (items.length === 0) return null;
               return (
                 <CommandGroup key={section.id} heading={section.heading.en}>

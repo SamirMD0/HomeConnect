@@ -15,7 +15,9 @@ export const SettingsSectionPage: React.FC = () => {
 
   if (!isSettingsSectionId(sectionId)) return <Navigate to="/settings" replace />;
   const section = SETTINGS_SECTIONS[sectionId];
-  if (section.adminOnly && user?.role !== 'ADMIN') return <Navigate to="/settings/updates" replace />;
+  if ((section.adminOnly && user?.role !== 'ADMIN') || (section.superAdminOnly && !user?.isSuperAdmin)) {
+    return <Navigate to="/settings/updates" replace />;
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">

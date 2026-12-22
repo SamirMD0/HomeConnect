@@ -36,6 +36,7 @@ import {
   Download,
   Stethoscope,
   SlidersHorizontal,
+  UserCog,
   type LucideIcon,
 } from 'lucide-react';
 import type { BilingualText } from '../components/ui/BilingualLabel';
@@ -55,6 +56,8 @@ export interface NavigationItem {
   shortLabel?: BilingualText;
   /** When set, item only shows for these roles. Omitted = visible to all. */
   requiresRole?: NavigationRole[];
+  /** Also needs the super admin flag. */
+  requiresSuperAdmin?: boolean;
 }
 
 export interface NavigationSection {
@@ -175,6 +178,7 @@ export const NAVIGATION: readonly NavigationSection[] = [
     icon: Settings,
     items: [
       { key: 'settings-general', label: { en: 'General', ar: 'عام' }, path: '/settings/general', icon: SlidersHorizontal, requiresRole: ADMIN_ONLY },
+      { key: 'settings-accounts', label: { en: 'Accounts', ar: 'الحسابات' }, path: '/settings/accounts', icon: UserCog, requiresRole: ADMIN_ONLY, requiresSuperAdmin: true },
       { key: 'settings-branches', label: { en: 'Branches', ar: 'الفروع' }, path: '/settings/branches', icon: Building2, requiresRole: ADMIN_ONLY },
       { key: 'pricing-cards', label: { en: 'Price Cards', ar: 'بطاقات الأسعار' }, path: '/pricing-cards', icon: LayoutTemplate, requiresRole: ADMIN_ONLY },
       { key: 'settings-sync', label: { en: 'Phone Sync', ar: 'مزامنة الهاتف' }, path: '/settings/sync', icon: Smartphone, requiresRole: ADMIN_ONLY },
@@ -185,7 +189,8 @@ export const NAVIGATION: readonly NavigationSection[] = [
   },
 ] as const;
 
-export function isItemVisible(item: NavigationItem, role: NavigationRole | undefined): boolean {
+export function isItemVisible(item: NavigationItem, role: NavigationRole | undefined, isSuperAdmin = false): boolean {
+  if (item.requiresSuperAdmin && !isSuperAdmin) return false;
   if (!item.requiresRole) return true;
   if (!role) return false;
   return item.requiresRole.includes(role);
@@ -196,16 +201,16 @@ export function isPathActive(itemPath: string, currentPath: string): boolean {
   return currentPath === itemPath || currentPath.startsWith(`${itemPath}/`);
 }
 
-export function findActiveItem(currentPath: string, role: NavigationRole | undefined): NavigationItem | undefined {
-  const visible = NAVIGATION.flatMap((section) => section.items.filter((item) => isItemVisible(item, role)));
+export function findActiveItem(currentPath: string, role: NavigationRole | undefined, isSuperAdmin = false): NavigationItem | undefined {
+  const visible = NAVIGATION.flatMap((section) => section.items.filter((item) => isItemVisible(item, role, isSuperAdmin)));
   // Prefer the deepest-matching path so /products/123 wins over /
   return visible
     .filter((item) => isPathActive(item.path, currentPath))
     .sort((a, b) => b.path.length - a.path.length)[0];
 }
 
-export function findActiveSection(currentPath: string, role: NavigationRole | undefined): NavigationSection | undefined {
-  const active = findActiveItem(currentPath, role);
+export function findActiveSection(currentPath: string, role: NavigationRole | undefined, isSuperAdmin = false): NavigationSection | undefined {
+  const active = findActiveItem(currentPath, role, isSuperAdmin);
   if (!active) return undefined;
   return NAVIGATION.find((section) => section.items.includes(active));
 }

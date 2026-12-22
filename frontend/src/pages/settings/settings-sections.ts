@@ -1,5 +1,6 @@
 import type React from 'react';
 import type { BilingualText } from '../../components/ui/BilingualLabel';
+import { AccountsPanel } from '../../features/accounts/AccountsPanel';
 import { BackupRestorePanel } from '../../features/backup/components/BackupRestorePanel';
 import { BranchesPanel } from '../../features/branches/BranchesPanel';
 import { DiagnosticsPanel } from '../../features/diagnostics/components/DiagnosticsPanel';
@@ -10,12 +11,13 @@ import { PhoneCloudSyncPanel } from '../../features/sync/PhoneCloudSyncPanel';
 import { TaxSettingsPanel } from '../../features/tax/TaxSettingsPanel';
 import { UpdateSettingsPanel } from '../../features/updates/UpdateSettingsPanel';
 
-export type SettingsSectionId = 'general' | 'branches' | 'sync' | 'backup' | 'updates' | 'diagnostics';
+export type SettingsSectionId = 'general' | 'accounts' | 'branches' | 'sync' | 'backup' | 'updates' | 'diagnostics';
 
 export interface SettingsSection {
   title: BilingualText;
   description: string;
   adminOnly: boolean;
+  superAdminOnly?: boolean;
   panels: React.ComponentType[];
 }
 
@@ -26,6 +28,13 @@ export const SETTINGS_SECTIONS: Record<SettingsSectionId, SettingsSection> = {
     description: 'Business details, tax and the exchange rate.',
     adminOnly: true,
     panels: [BusinessSettingsPanel, TaxSettingsPanel, ExchangeRatePanel],
+  },
+  accounts: {
+    title: { en: 'Accounts', ar: 'الحسابات' },
+    description: 'Who can sign in, their role and their branches.',
+    adminOnly: true,
+    superAdminOnly: true,
+    panels: [AccountsPanel],
   },
   branches: {
     title: { en: 'Branches', ar: 'الفروع' },

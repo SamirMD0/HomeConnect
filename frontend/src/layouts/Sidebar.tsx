@@ -36,6 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
   const { user } = useAuth();
   const location = useLocation();
   const role = user?.role;
+  const isSuperAdmin = !!user?.isSuperAdmin;
   const unlinkedBills = useUnlinkedBillsCount();
   const returnsWaiting = useReturnsWaitingCount();
   const treasuryBadge = useTreasuryBadge();
@@ -46,8 +47,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
     'print-requests': { count: printRequests, label: `phone print request${printRequests === 1 ? '' : 's'} waiting` },
     treasury: { count: treasuryBadge, label: 'pending handovers and unclosed days / تسليمات معلقة وأيام غير مقفلة' },
   };
-  const activeKey = findActiveItem(location.pathname, role)?.key;
-  const groups = useOpenGroups(findActiveSection(location.pathname, role)?.id);
+  const activeKey = findActiveItem(location.pathname, role, isSuperAdmin)?.key;
+  const groups = useOpenGroups(findActiveSection(location.pathname, role, isSuperAdmin)?.id);
   const toggleLabel = collapsed ? 'Expand navigation' : 'Collapse navigation';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
@@ -99,7 +100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggle, onLogout 
         className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-2 [scrollbar-width:thin]"
       >
         {NAVIGATION.map((section) => {
-          const items = section.items.filter((item) => isItemVisible(item, role));
+          const items = section.items.filter((item) => isItemVisible(item, role, isSuperAdmin));
           if (items.length === 0) return null;
           const renderItem = (item: NavigationItem) => (
             <SidebarNavItem
