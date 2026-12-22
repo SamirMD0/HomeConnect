@@ -6,6 +6,7 @@ import { runFinancialTransaction } from '../financial/infrastructure/transaction
 import { multiBranchScopingEnabled } from './branch-config';
 import { BranchesRepository } from './branches.repository';
 import { TreasuryService } from '../treasury/treasury.service';
+import { requestWorkerCycle } from '../sync/worker/worker-control';
 import {
   createBranchSchema,
   setUserBranchAccessSchema,
@@ -68,7 +69,7 @@ export class BranchesService {
       await TreasuryService.seedBranchBoxes(tx, branch.id);
       await audit(tx, actor, 'BRANCH_CREATE', 'Branch', branch.id, { after: branch });
       return branch;
-    }).catch(mapBranchError);
+    }).then(sendAccounts, mapBranchError);
   }
 
   static async update(id: string, input: UpdateBranchInput, actor: BranchActor) {
@@ -87,7 +88,7 @@ export class BranchesService {
       const branch = await BranchesRepository.update(id, { ...values, updatedById: actor.userId }, tx);
       await audit(tx, actor, 'BRANCH_UPDATE', 'Branch', id, { before, after: branch });
       return branch;
-    }).catch(mapBranchError);
+    }).then(sendAccounts, mapBranchError);
   }
 
   static async listStaffAccess(actor: BranchActor) {
@@ -135,8 +136,14 @@ export class BranchesService {
         allBranches: false,
         branches: rows.map((row) => ({ ...row.branch, grantedAt: row.grantedAt })),
       };
-    });
+    }).then(sendAccounts);
   }
+}
+
+/** Phone access follows the account: send a committed change at once. */
+function sendAccounts<T>(result: T) {
+  requestWorkerCycle();
+  return result;
 }
 
 async function findLiveUser(userId: string, client: Prisma.TransactionClient | typeof prisma = prisma) {

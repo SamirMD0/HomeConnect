@@ -9,6 +9,7 @@ import { applyClaimedActions } from './worker-actions';
 import { snapshotCursor, sourcePage, systemScope } from './worker-source';
 import { readChanges } from '../sync-feed.service';
 import { pushFigures, pushMoneyFigures } from './worker-figures';
+import { pushUsers } from './worker-users';
 import { expireVouchers } from './voucher-expiry';
 import { expireServiceJobs } from './service-job-expiry';
 import { expireStockTransfers } from './stock-transfer-expiry';
@@ -45,7 +46,7 @@ const defaults = {
   save: (data: Prisma.SyncWorkerStateUpdateInput, state?: SyncWorkerState) => prisma.syncWorkerState.updateMany({
     where: { id: 1, ...(state ? { enabled: true, relayUrl: state.relayUrl, workerSecretEncrypted: state.workerSecretEncrypted } : {}) }, data,
   }),
-  push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, moneyFigures: pushMoneyFigures, expire: expireRecords, apply: applyClaimedActions,
+  users: pushUsers, push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, moneyFigures: pushMoneyFigures, expire: expireRecords, apply: applyClaimedActions,
   relay: (state: SyncWorkerState, deadline: number) => new WorkerRelay(state.relayUrl!, decryptWorkerSecret(state.workerSecretEncrypted!), deadline),
 };
 export type SchedulerDependencies = typeof defaults;
@@ -150,6 +151,10 @@ export class SyncWorkerScheduler {
         await save({ lastCycleAt: new Date() });
         const relay = this.deps.relay(state, deadline);
         const sources = { cursor: snapshotCursor, page: sourcePage, scope: systemScope, save, feed: readChanges };
+        // Accounts first, so the phones' access is current before records and actions.
+        // A failure here still lets the rest run, but the cycle is not a success.
+        let usersFailure: { error: unknown } | undefined;
+        try { await this.deps.users(state, relay, save); } catch (error) { usersFailure = { error }; }
         const caughtUp = await this.deps.push(state, relay, deadline - 25000, sources);
         state = await this.deps.state();
         if (!state.enabled || state.relayUrl !== config.relayUrl || state.workerSecretEncrypted !== config.workerSecretEncrypted) return;
@@ -159,6 +164,7 @@ export class SyncWorkerScheduler {
         const moved = Date.now() < deadline ? await this.deps.apply(relay, deadline) : [];
         // The funds box figures a phone payment changed go out now, not at the next 15-minute pass.
         if (caughtUp && state.snapshotDone && moved?.length && Date.now() < deadline - 5000) await this.deps.moneyFigures(state, relay, moved, deadline - 5000);
+        if (usersFailure) throw usersFailure.error;
         await save({ ...(caughtUp ? { lastSuccessAt: new Date() } : {}), lastError: null });
         this.failures = 0;
       });

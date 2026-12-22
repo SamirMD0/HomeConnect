@@ -5,6 +5,7 @@ import { NotFoundError, ValidationError } from '../lib/errors';
 import bcrypt from 'bcrypt';
 import { Prisma } from '@prisma/client';
 import { invalidateUserSessionStatus } from '../lib/user-session-status';
+import { requestWorkerCycle } from '../features/sync/worker/worker-control';
 
 export class UsersService {
   static async createUser(data: { username: string; passwordString: string; fullName: string; role?: 'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT' }) {
@@ -15,7 +16,7 @@ export class UsersService {
 
     const hashedPassword = await bcrypt.hash(data.passwordString, 12);
     
-    return runFinancialTransaction(async tx => {
+    const created = await runFinancialTransaction(async tx => {
       const user = await UsersRepository.create({
         username: data.username,
         password: hashedPassword,
@@ -25,6 +26,8 @@ export class UsersService {
       await grantSoleBranchToEmployee(user, tx);
       return user;
     });
+    requestWorkerCycle();
+    return created;
   }
 
   static async listUsers(skip?: number, take?: number) {
@@ -72,6 +75,7 @@ export class UsersService {
       return updated;
     });
     invalidateUserSessionStatus(id);
+    requestWorkerCycle();
     return updatedUser;
   }
 
@@ -96,6 +100,7 @@ export class UsersService {
 
     const deletedUser = await UsersRepository.softDelete(id);
     invalidateUserSessionStatus(id);
+    requestWorkerCycle();
     return deletedUser;
   }
 }

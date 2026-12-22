@@ -64,7 +64,7 @@ describe('PC wait loop', () => {
 });
 
 describe('quick cycle', () => {
-  const schedulerDeps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), moneyFigures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn() };
+  const schedulerDeps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), moneyFigures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn(), users: vi.fn() };
   let scheduler: SyncWorkerScheduler;
   beforeEach(() => {
     vi.resetAllMocks();

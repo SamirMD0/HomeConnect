@@ -7,6 +7,7 @@ import { AuthenticationError, AuthorizationError, AppError } from '../lib/errors
 import { Role } from '@prisma/client';
 import { requireSecretEnv } from '../lib/env';
 import { requireActiveUserSession } from '../lib/user-session-status';
+import { requestWorkerCycle } from '../features/sync/worker/worker-control';
 
 const JWT_SECRET = requireSecretEnv('JWT_SECRET');
 const JWT_REFRESH_SECRET = requireSecretEnv('JWT_REFRESH_SECRET');
@@ -165,6 +166,7 @@ export class AuthService {
       await grantSoleBranchToEmployee(user, tx);
       return user;
     });
+    requestWorkerCycle();
 
     return {
       user: {
@@ -205,6 +207,7 @@ export class AuthService {
       }
       return admin;
     });
+    requestWorkerCycle();
 
     const tokens = this.generateTokens(newAdmin.id, newAdmin.role);
 

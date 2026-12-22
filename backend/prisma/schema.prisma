@@ -2707,6 +2707,8 @@ model SyncWorkerState {
   /// Minutes between syncs during opening hours: 10, 15 (default) or 30.
   syncMinutes           Int       @default(15) @map("sync_minutes")
   lastPushedSeq         String    @default("0") @map("last_pushed_seq")
+  /// Hash of the last account list the relay accepted.
+  usersPushedHash       String?   @map("users_pushed_hash")
   snapshotDone          Boolean   @default(false) @map("snapshot_done")
   snapshotProgress      Json?     @map("snapshot_progress")
   lastCycleAt           DateTime? @map("last_cycle_at") @db.Timestamptz(6)
