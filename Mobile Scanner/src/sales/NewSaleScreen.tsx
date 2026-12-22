@@ -164,7 +164,7 @@ export function NewSaleScreen() {
   const total = sale ? saleTotal(sale.lines, sale.mode === 'INVOICE' && sale.salesChannel !== 'SHOP_DIRECT' ? sale.deliveryFee : '0') : 0;
   const paid = sale ? paidTotal(sale.payments, sale.currency, data.lbpRate) : 0;
   const remaining = total - paid;
-  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(sale, data.lbpRate, data.isAdmin, sale.stock ?? {}, sellingBranchId)] : [];
+  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(sale, data.lbpRate, data.canInvoice, sale.stock ?? {}, sellingBranchId)] : [];
   const editLine = (index: number, patch: Partial<SaleLine>) =>
     sale && change({ lines: sale.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
   const editPayment = (index: number, patch: Partial<SalePayment>) =>
@@ -188,7 +188,7 @@ export function NewSaleScreen() {
   const submit = () =>
     draft.mutation.mutate({
       build: (value, key) => {
-        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.isAdmin, value.stock ?? {}, sellingBranchId)];
+        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.canInvoice, value.stock ?? {}, sellingBranchId)];
         if (found.length) throw new Error(found[0]);
         // The sale happens when it is confirmed: today's date, with the rate the screen showed (kept on retry).
         return buildPhoneSalePayload({ ...value, orderDate: localDate() }, key, data.lbpRate);
@@ -272,10 +272,10 @@ export function NewSaleScreen() {
               {draft.error ? <InlineError message={draft.error} /> : null}
               {locked ? <InlineError message="This may already be saved. Retry sends the same sale." /> : null}
               <View pointerEvents={locked || busy ? 'none' : 'auto'} className={cn('gap-4', locked && 'opacity-60')}>
-                <FormBlock title="Sale" hint={data.isAdmin ? 'Quick sale is paid in full now. An invoice can be paid later.' : 'Quick sale, paid in full now. Invoices are made by an admin.'}>
+                <FormBlock title="Sale" hint={data.canInvoice ? 'Quick sale is paid in full now. An invoice can be paid later.' : 'Quick sale, paid in full now. Invoices are made by an accountant or an admin.'}>
                   <View className="flex-row flex-wrap gap-2">
                     <ChoiceChip label="Quick sale" selected={sale.mode === 'QUICK'} onPress={() => setMode('QUICK')} />
-                    {data.isAdmin ? <ChoiceChip label="Invoice" selected={sale.mode === 'INVOICE'} onPress={() => setMode('INVOICE')} /> : null}
+                    {data.canInvoice ? <ChoiceChip label="Invoice" selected={sale.mode === 'INVOICE'} onPress={() => setMode('INVOICE')} /> : null}
                   </View>
                   <View className="flex-row flex-wrap items-center gap-2">
                     {(['USD', 'LBP'] as const).map((currency) => (

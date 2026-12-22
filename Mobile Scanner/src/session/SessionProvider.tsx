@@ -7,7 +7,7 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { fetchMe, type AuthenticatedUser } from '../api/auth-api';
 import {
   backendBaseUrl,
@@ -33,6 +33,9 @@ import { registerForegroundSession } from './foreground-session';
 import { loadCloudPairing, saveCloudPairing, clearCloudPairing } from '../offline/cloud-storage';
 import { pairedUser, type CloudPairing } from '../offline/cloud-pairing';
 import { setCloudMode, wipeCloudData } from '../offline/cloud-mode';
+import { openLocalDb } from '../offline/expo-db';
+import { listOutbox, ownerKey } from '../offline/outbox';
+import { unsentCount, unsentWarning } from '../offline/unsent';
 import { scopeBranchThen, setSelectedBranch, type MobileBranch } from '../branches/branch-selection';
 
 function useSessionState() {
@@ -126,6 +129,18 @@ function useSessionState() {
       setError(failure instanceof Error ? failure.message : 'Could not clear the saved session.');
     }
   }, [credentials]);
+  /** Sign out from a button: asks first only when work on this phone has not been sent. */
+  const confirmSignOut = useCallback(async () => {
+    const pairing = cloudRef.current;
+    const count = pairing
+      ? await openLocalDb().then((db) => listOutbox(db, ownerKey(pairing))).then(unsentCount).catch(() => 0)
+      : 0;
+    if (!count) return signOut();
+    Alert.alert('Sign out?', unsentWarning(count), [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+    ]);
+  }, [signOut]);
   useEffect(() => registerForegroundSession(AppState), []);
   useEffect(() => {
     let active = true;
@@ -306,6 +321,7 @@ function useSessionState() {
     offline,
     warning: compat?.warning ?? null,
     signOut,
+    confirmSignOut,
     login,
     changeConnection,
     connect,

@@ -83,6 +83,7 @@
       "expo-background-task"
     ],
     "extra": {
+      "relayUrl": "https://home-connect-relay.onrender.com",
       "eas": {
         "projectId": "b1b5215c-65a4-49b0-8a86-9cf656dba998"
       }

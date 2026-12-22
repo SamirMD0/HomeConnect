@@ -87,7 +87,7 @@ export default function More() {
         label="Sign out"
         icon="log-out-outline"
         variant="danger"
-        onPress={() => void session.signOut()}
+        onPress={() => void session.confirmSignOut()}
       />
       <Text style={styles.version}>Home Connect · Version {appConfig.expo.version}</Text>
     </ScrollView>

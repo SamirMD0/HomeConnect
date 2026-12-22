@@ -86,8 +86,8 @@ export function sourceOptions(mode: SaleDraft['mode'], sellingBranchId: string, 
 }
 
 /** Problems the phone can see, plus the ones only the phone has (no rate, a box problem). */
-export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string | null }, lbpRate: number, isAdmin: boolean, stock: Record<string, BranchStock[]>, sellingBranchId: string): string[] {
-  const problems = saleProblems(withQueuedCustomer(draft), lbpRate, isAdmin);
+export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string | null }, lbpRate: number, canInvoice: boolean, stock: Record<string, BranchStock[]>, sellingBranchId: string): string[] {
+  const problems = saleProblems(withQueuedCustomer(draft), lbpRate, canInvoice);
   for (const line of draft.lines) {
     if (!line.productId || !line.trackStock || line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER') continue;
     const from = line.stockSource === 'FROM_BRANCH' ? line.stockBranchId : sellingBranchId;

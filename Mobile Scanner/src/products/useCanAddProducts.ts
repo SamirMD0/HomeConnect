@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '../session/SessionProvider';
+import { accountRole } from '../permissions/account-role';
 import { openLocalDb } from '../offline/expo-db';
 import { mayAddProducts, readPcRole } from './product-access';
 
@@ -14,6 +15,6 @@ export function useCanAddProducts() {
     // Local SQLite only: re-read as the sync stores new records.
     refetchInterval: 3000,
   });
-  const canAdd = session.mode === 'cloud' && mayAddProducts(pairing?.role, query.data);
+  const canAdd = session.mode === 'cloud' && mayAddProducts(accountRole(pairing), query.data);
   return { canAdd, loading: query.isLoading && !canAdd };
 }

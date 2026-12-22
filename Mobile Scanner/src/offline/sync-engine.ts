@@ -176,9 +176,10 @@ export class SyncEngine {
       userChanged ||
       old.role !== profile.role ||
       old.userName !== profile.userName ||
+      old.accountRole !== profile.accountRole ||
       old.branchIds.some((id, index) => id !== profile.branchIds[index])
     ) {
-      const next = { ...old, ...profile };
+      const next = { ...old, ...profile, accountRole: profile.accountRole };
       await this.options.onPairingChanged?.(next);
       this.active();
       this.pairing = next;

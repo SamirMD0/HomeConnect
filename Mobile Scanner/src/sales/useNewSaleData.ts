@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { todaysRate, type PaymentMethod, type SaleCurrency } from '@shared/new-sale-model';
 import { lookupGet } from '../api/lookup-http';
 import { openLocalDb } from '../offline/expo-db';
+import { accountRole, mayInvoice } from '../permissions/account-role';
 import { useLookup } from '../lookup/useLookup';
 import type { TreasuryBox } from '../funds/funds-model';
 import { saleBoxChoices, type BoxChoice } from './new-sale-phone';
@@ -50,6 +51,7 @@ export function useNewSaleData() {
   return {
     lbpRate: rate.data ?? 0,
     isAdmin: role === 'ADMIN',
+    canInvoice: mayInvoice(cloud ? accountRole(pairing) : role),
     userId,
     branchId,
     cloud,

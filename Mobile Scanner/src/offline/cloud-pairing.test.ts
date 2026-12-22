@@ -19,7 +19,10 @@ describe('cloud QR connection mode', () => {
   });
   it('reads a /me reply that also carries accountRole', () => {
     const me = { deviceId: value.deviceId, userId: value.userId, userName: value.userName, role: 'EMPLOYEE', branchIds: value.branchIds };
-    expect(parseDeviceProfile({ ...me, accountRole: 'ACCOUNTANT' })).toEqual(me);
+    expect(parseDeviceProfile({ ...me, accountRole: 'ACCOUNTANT' })).toEqual({ ...me, accountRole: 'ACCOUNTANT' });
+    // An older relay, or a role this app does not know, leaves it out.
+    expect(parseDeviceProfile(me)).toEqual(me);
+    expect(parseDeviceProfile({ ...me, accountRole: 'MANAGER' })).toEqual(me);
   });
   it('accepts shop ids that are UUID-shaped but not RFC 4122', () => {
     const parsed = parseCloudPairing(JSON.stringify({ ...value, branchIds: ['de9fa656-1fa7-579a-0c16-63cd6cbbed95'] }));
