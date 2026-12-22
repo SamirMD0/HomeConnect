@@ -53,14 +53,14 @@ Phones can sign in with a username and password once the relay has its own key.
 **Create the key (clicks only)**
 
 1. In [Render](https://dashboard.render.com), open **home-connect-relay → Environment → Edit**.
-2. Add the variable **RELAY_USER_KEY**, click **Generate** next to the value, then save. Render generates 32 random bytes in base64, which is the form the relay needs. If the relay then fails to start and its log says `RELAY_USER_KEY must be 32 bytes`, delete the value and click **Generate** again.
+2. Add the variable **RELAY_USER_KEY**, click **Generate** next to the value, then choose **Save only**. The deploy comes later. Render generates 32 random bytes in base64, which is the form the relay needs. If the relay then fails to start and its log says `RELAY_USER_KEY must be 32 bytes`, delete the value and click **Generate** again.
 3. Save a copy in the shop password manager. Never put it in the database, the repository or a message.
 
 **Release order**
 
 1. Back up the shop PC.
-2. Set **RELAY_USER_KEY** on Render, then deploy the relay.
-3. Update the main PC **before any other PC**.
+2. Set **RELAY_USER_KEY** on Render. Then click **Manual Deploy → Deploy latest commit** and wait for **Live**.
+3. Update the main PC **before any other PC**. That includes a laptop connected to the same relay: the first PC to sync with the new version becomes the main PC.
 4. In Settings, check that accounts are synced and this is the main PC.
 5. Publish the phone update last.
 

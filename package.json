@@ -1,6 +1,6 @@
 {
   "name": "home-connect",
-  "version": "2.13.0",
+  "version": "2.14.0",
   "main": "dist/electron/desktop/src/index.js",
   "build": {
     "appId": "com.homeconnect.desktop",
