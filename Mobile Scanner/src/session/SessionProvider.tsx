@@ -129,13 +129,13 @@ function useSessionState() {
       setError(failure instanceof Error ? failure.message : 'Could not clear the saved session.');
     }
   }, [credentials]);
-  /** Sign out from a button: asks first only when work on this phone has not been sent. */
+  /** Sign out from a button: asks first when work on this phone has not been sent, or that cannot be checked. */
   const confirmSignOut = useCallback(async () => {
     const pairing = cloudRef.current;
     const count = pairing
-      ? await openLocalDb().then((db) => listOutbox(db, ownerKey(pairing))).then(unsentCount).catch(() => 0)
+      ? await openLocalDb().then((db) => listOutbox(db, ownerKey(pairing))).then(unsentCount).catch(() => null)
       : 0;
-    if (!count) return signOut();
+    if (count === 0) return signOut();
     Alert.alert('Sign out?', unsentWarning(count), [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },

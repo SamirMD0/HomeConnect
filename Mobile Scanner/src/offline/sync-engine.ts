@@ -327,7 +327,7 @@ export class SyncEngine {
             error:
               error.code === 'DEVICE_REVOKED'
                 ? 'This phone was removed by the shop.'
-                : 'Pair this phone again from the shop PC.',
+                : 'This phone was signed out. Sign in again.',
           });
           // Do not await a callback that may join this flight while clearing the session.
           this.options.onRevoked?.(this.status.error!);

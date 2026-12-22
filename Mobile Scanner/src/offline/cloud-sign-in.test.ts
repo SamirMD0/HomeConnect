@@ -73,6 +73,7 @@ describe('sign out with unsent work', () => {
     expect(unsentCount([row('queued'), row('awaiting_photo'), row('sent'), row('applied'), row('failed'), row('queued', 1)])).toBe(2);
     expect(unsentWarning(1)).toContain('1 item has not been sent');
     expect(unsentWarning(3)).toContain('3 items have not been sent');
+    expect(unsentWarning(null)).toContain('Could not check');
   });
 });
 
