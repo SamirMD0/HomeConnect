@@ -549,6 +549,10 @@ export class RelayStore {
       });
       if (!claimed.count) return false;
       const monthAgo = new Date(now.getTime() - 30 * 86400000);
+      // A removed phone goes once the PC has everything it sent.
+      const gone = { revokedAt: { not: null }, actions: { none: { status: { in: ['awaiting_photo', 'pending', 'claimed'] } } } };
+      await tx.relayOutbox.deleteMany({ where: { device: gone } });
+      await tx.relayDevice.deleteMany({ where: gone });
       await tx.$executeRaw`
         WITH removed AS (
           DELETE FROM relay_records WHERE op = 'delete' AND updated_at < ${monthAgo} RETURNING rev

@@ -161,7 +161,7 @@ describeDatabase('super admin (migration 20261226100000_super_admin_and_codes)',
       expect(JSON.stringify(response.body)).not.toMatch(HASH);
     }
     expect(responses[5].body.data).toMatchObject({ status: 'DEACTIVATED', codeState: 'NONE' });
-    expect(requestWorkerCycle).toHaveBeenCalledTimes(4);
+    expect(requestWorkerCycle).toHaveBeenCalledTimes(5);
     const logs = await prisma.activityLog.findMany({ where: { entityId: id }, select: { details: true } });
     expect(logs).toHaveLength(5);
     expect(JSON.stringify(logs)).not.toMatch(HASH);

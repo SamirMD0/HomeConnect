@@ -146,6 +146,7 @@ export class UsersService {
           isActive,
           isSuperAdmin,
           ...(isActive ? {} : NO_CODE),
+          ...(!isActive && before.isActive ? { credentialVersion: { increment: 1 } } : {}),
         },
         tx,
       );
@@ -164,10 +165,12 @@ export class UsersService {
     const user = await changeAccounts(actorId, async (tx) => {
       const account = await liveAccount(id, tx);
       if (!account.isActive) throw new ValidationError('Activate the account before making a code');
-      const updated = await UsersRepository.update(id, fields, tx);
+      const updated = await UsersRepository.update(id, { ...fields, credentialVersion: { increment: 1 } }, tx);
       await record(tx, actorId, 'USER_CODE_ISSUED', id, { username: account.username });
       return updated;
     });
+    // Sent at once, so the code also works on a phone.
+    requestWorkerCycle();
     return { user, code, expiresAt: fields.activationExpiresAt };
   }
 
@@ -179,7 +182,8 @@ export class UsersService {
     const deleted = await changeAccounts(actorId, async (tx) => {
       const before = await liveAccount(id, tx);
       if (before.isSuperAdmin && before.isActive) await assertAnotherSuperAdmin(id, tx);
-      const after = await UsersRepository.update(id, { deletedAt: new Date(), isActive: false, ...NO_CODE }, tx);
+      const after = await UsersRepository.update(id, { deletedAt: new Date(), isActive: false, ...NO_CODE,
+        credentialVersion: { increment: 1 } }, tx);
       await record(tx, actorId, 'USER_DELETED', id, summary(before));
       return after;
     });

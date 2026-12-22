@@ -4,7 +4,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { installationId } from './installation-id';
 import { requestWorkerCycle } from './worker-control';
-import { pushUsers, relayName } from './worker-users';
+import { relayName } from './worker-users';
+import { syncAccounts } from './worker-phones';
 import { AppError, ValidationError } from '../../../lib/errors';
 import { BranchesService } from '../../branches/branches.service';
 import { workerState, relayUrlSchema } from './worker-settings';
@@ -35,7 +36,7 @@ export async function pairDevice(input: z.infer<typeof pairDeviceSchema>) {
   if (!input.branchIds.every(id => branches.some(branch => branch.id === id))) throw new AppError('Choose branches this user can access.', 403, 'BRANCH_ACCESS_DENIED');
   const { state, url, client } = await configuredRelay();
   // The relay must know the account first: a phone it cannot find is told it was revoked.
-  await pushUsers(state, client, data => prisma.syncWorkerState.updateMany({
+  await syncAccounts(state, client, data => prisma.syncWorkerState.updateMany({
     where: { id: 1, relayUrl: state.relayUrl, workerSecretEncrypted: state.workerSecretEncrypted }, data }));
   const deviceId = randomUUID(), token = randomBytes(32).toString('base64url');
   await client.request('/devices', { id: deviceId, userId: user.id, userName: relayName(user.fullName),

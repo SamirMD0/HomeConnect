@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '../services/auth.service';
 import { loginSchema, setupSchema, changePasswordSchema, chooseSuperAdminSchema, activateSchema } from '../validators/auth.validator';
+import { requestWorkerCycle } from '../features/sync/worker/worker-control';
 import { ValidationError } from '../lib/errors';
 import bcrypt from 'bcrypt';
 import { prisma } from '../lib/prisma';
@@ -186,8 +187,9 @@ export class AuthController {
       const hashedPassword = await bcrypt.hash(validatedData.newPassword, 12);
       await prisma.user.update({
         where: { id: userId },
-        data: { password: hashedPassword }
+        data: { password: hashedPassword, credentialVersion: { increment: 1 } }
       });
+      requestWorkerCycle();
 
       res.status(200).json({ success: true, message: 'Password updated successfully' });
     } catch (error: any) {

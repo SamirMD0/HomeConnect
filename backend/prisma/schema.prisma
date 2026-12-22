@@ -477,6 +477,8 @@ model User {
   activationAttempts  Int       @default(0)
   /// False only until a new account chooses its first password.
   passwordSet         Boolean   @default(true)
+  /// Rises with every change of the password or code; phones and the relay compare it.
+  credentialVersion   Int       @default(1)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   deletedAt           DateTime?

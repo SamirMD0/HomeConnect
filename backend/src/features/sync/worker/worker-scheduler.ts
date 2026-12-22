@@ -9,7 +9,7 @@ import { applyClaimedActions } from './worker-actions';
 import { snapshotCursor, sourcePage, systemScope } from './worker-source';
 import { readChanges } from '../sync-feed.service';
 import { pushFigures, pushMoneyFigures } from './worker-figures';
-import { pushUsers } from './worker-users';
+import { syncAccounts } from './worker-phones';
 import { InstallationIdError, NOT_MAIN_PC_MESSAGE } from './installation-id';
 import { expireVouchers } from './voucher-expiry';
 import { expireServiceJobs } from './service-job-expiry';
@@ -47,7 +47,7 @@ const defaults = {
   save: (data: Prisma.SyncWorkerStateUpdateInput, state?: SyncWorkerState) => prisma.syncWorkerState.updateMany({
     where: { id: 1, ...(state ? { enabled: true, relayUrl: state.relayUrl, workerSecretEncrypted: state.workerSecretEncrypted } : {}) }, data,
   }),
-  users: pushUsers, push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, moneyFigures: pushMoneyFigures, expire: expireRecords, apply: applyClaimedActions,
+  users: syncAccounts, push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, moneyFigures: pushMoneyFigures, expire: expireRecords, apply: applyClaimedActions,
   relay: (state: SyncWorkerState, deadline: number) => new WorkerRelay(state.relayUrl!, decryptWorkerSecret(state.workerSecretEncrypted!), deadline),
 };
 export type SchedulerDependencies = typeof defaults;

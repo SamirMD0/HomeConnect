@@ -120,7 +120,7 @@ export class AuthService {
   static async activate(username: string, code: string, newPassword: string) {
     const found = await prisma.user.findUnique({
       where: { username },
-      select: { id: true, activationCodeHash: true },
+      select: { id: true, activationCodeHash: true, activationAttempts: true },
     });
     const codeHash = found?.activationCodeHash;
     const usable = { isActive: true, deletedAt: null };
@@ -139,14 +139,19 @@ export class AuthService {
 
     // Compare even when there is nothing to match, so the timing says nothing.
     const matches = await bcrypt.compare(normalizeCode(code), counted.count ? codeHash! : await dummyHash());
-    if (!found || !codeHash || !counted.count || !matches) throw new ValidationError(INVALID_CODE);
+    if (!found || !codeHash || !counted.count || !matches) {
+      // The try that cancels a code goes to the phones at once.
+      if (found && counted.count && found.activationAttempts + 1 >= CODE_MAX_TRIES) requestWorkerCycle();
+      throw new ValidationError(INVALID_CODE);
+    }
 
     const password = await bcrypt.hash(newPassword, 12);
     const user = await prisma.$transaction(async tx => {
       // Matching the same hash means a second use, or a newer code, changes nothing.
       const saved = await tx.user.updateMany({
         where: { ...usable, id: found.id, activationCodeHash: codeHash },
-        data: { ...NO_CODE, password, passwordSet: true, failedLoginAttempts: 0, lockedUntil: null },
+        data: { ...NO_CODE, password, passwordSet: true, failedLoginAttempts: 0, lockedUntil: null,
+          credentialVersion: { increment: 1 } },
       });
       if (!saved.count) throw new ValidationError(INVALID_CODE);
       await tx.activityLog.create({
@@ -154,6 +159,7 @@ export class AuthService {
       });
       return tx.user.findUniqueOrThrow({ where: { id: found.id } });
     });
+    requestWorkerCycle();
 
     return this.session(user);
   }
