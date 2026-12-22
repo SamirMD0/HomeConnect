@@ -14,7 +14,7 @@ Use Dream for placement, density and data hierarchy. Keep the Home Connect light
 | A2–A28 · Desktop presentation only | Unchanged | Unchanged | Unchanged |
 | A29–A30 · Existing phone screens and shell | Unchanged | Unchanged | Restyled together |
 
-A1–A28 change the desktop app only. Complete both sections below in A2. Follow the [A3–A30 screen map](STAGE-A.md) in order. A29 and A30 restyle the phone and share one release. **Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run the full gate before each of those merges, and start the next area from the merged code. Apply the [checkpoint rules](../README.md#delivery-rules) throughout.
+A1–A28 change the desktop app only. Complete both sections below in A2. Follow the [A3–A30 screen map](STAGE-A.md) in order. A29 and A30 restyle the phone and share one release. **Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run only targeted tests before each merge, and start the next area from the merged code. Apply the [checkpoint rules](../README.md#delivery-rules) throughout.
 
 Keep existing phone behavior unchanged throughout Stage A. Preserve every phone endpoint, gateway rule, sync contract and role’s visibility. Whenever a shared backend path is touched, run the affected phone tests and `mobile-api-gateway.test.ts` alongside the targeted backend checks.
 

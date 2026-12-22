@@ -10,13 +10,13 @@ This lock covers Chat, Calls → Voice and Video, Calendar, Email, File Manager,
 
 **Refreshed 2026-12-22 against 2.14.0** (`f7d93a21`). The first version was written against 2.8.0. Smart import, M8, M9, M10 and accounts have shipped since then. Sessions B03A, B03C, B04D, B04E and B05B1 now start by checking the shipped work and build only what is missing.
 
-**73 sequential build sessions · 30 in Stage A and 43 in Stage B.** Finish Stage A first. Work one session at a time in the order below. Each Stage A area and each Stage B phase has one full test gate, run before its merge. Lettered and numbered subdivisions are individual build sessions with targeted checks. No parallel builds.
+**73 sequential build sessions · 30 in Stage A and 43 in Stage B.** Finish Stage A first. Work one session at a time in the order below. The full test suites run once, at the end of the plan (B16B). Lettered and numbered subdivisions are individual build sessions with targeted checks. No parallel builds.
 
 ## Stage A · Reorganize what exists
 
 A1–A28 change the desktop app only. A29–A30 restyle existing phone screens and the phone shell. Change presentation and navigation only. Keep every screen and action reachable for the same roles. Keep URLs, data, pricing, branch scope, stock effects, accounting, sync and business rules intact. No schema changes unless a display genuinely requires a missing read field. Document that exception and verify existing writes are unchanged. Complete the full existing screen inventory here.
 
-**Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run the full gate before each of those merges, and start the next area from the merged code. Before each session, compare the screen map with the current router and add any new screen.
+**Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run only targeted tests before each merge, and start the next area from the merged code. Before each session, compare the screen map with the current router and add any new screen.
 
 | Session | Area | Phase |
 |---|---|---|
@@ -122,6 +122,6 @@ The matrices specify proposed scope for changes. They do not certify current end
 
 1. At each checkpoint run only tests for changed files and the relevant database integration suites named in the session. Use `npm test -- <specific test paths>` with the matching DB flags from [package scripts](../../package.json) on a disposable test database. Confirm selected database tests ran. Also run `npm run typecheck` and `npx eslint <changed source files>`. Include the phone project’s targeted tests and typecheck for phone changes.
 2. Preserve old identifiers, permissions, branch scope and historical balances. Rehearse any additive backfill on a copy. Compare the affected list, detail, print, export and dashboard. Check Arabic only where the screen still has it. Products and Inventory have been English only since 2026-12-21. Do not add Arabic back to them. Record the page IDs, evidence and exceptions.
-3. **Once before each merge into `develop`** (after each Stage A area listed above, and at the end of each Stage B phase), run `npm run test:ci`, `npm run test:e2e` and `npm run test:e2e:electron`. Do not repeat these full suites at checkpoints. The linked end-to-end files are phase-end regression anchors. Record outcomes before merge.
+3. **Full suites run once, at the end of the plan.** In B16B run `npm run test:ci`, `npm run test:e2e` and `npm run test:e2e:electron`, and record the results before the final merge. Until then run only the targeted tests in rule 1, including before merges into `develop`. The linked end-to-end files are regression anchors for that final run.
 
 Documentation only. No implementation, migrations or release actions are included.

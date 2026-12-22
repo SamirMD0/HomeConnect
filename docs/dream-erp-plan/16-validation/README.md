@@ -56,7 +56,7 @@ Additional captures · [00 dashboard](../../../dream%20erp%20references/00-dashb
 
 **Pass when** Each linked screen is marked matched, adapted to shop rules, a component design example or locked under Applications with evidence. No unexplained differences in balances, unauthorized disclosures, broken prior routes, duplicate postings or accessible Applications children remain. Record the release decision and recovery owner.
 
-**Targeted tests** counter-payments-db.integration.test.ts, inventory-cost-db.integration.test.ts, treasury-close-db.integration.test.ts, reports-db.integration.test.ts and sync-db.integration.test.ts. Follow the single phase-end gate before merge.
+**Targeted tests** counter-payments-db.integration.test.ts, inventory-cost-db.integration.test.ts, treasury-close-db.integration.test.ts, reports-db.integration.test.ts and sync-db.integration.test.ts. Then run the full suites once, as the master plan sets out.
 
 Additional captures · [01 pos](../../../dream%20erp%20references/01-pos.png)
 

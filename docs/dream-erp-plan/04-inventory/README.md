@@ -120,7 +120,7 @@ Additional captures · [11 inventory dashboard](../../../dream%20erp%20reference
 
 **Pass when** Import retry creates no duplicate product or exception. An employee cannot see cost flags. The profit warning reconciles with affected sales.
 
-**Targeted tests** products-create-role-db.integration.test.ts, management-profit-db.integration.test.ts and sync-db.integration.test.ts. Verify management profit runs in the full phase gate.
+**Targeted tests** products-create-role-db.integration.test.ts, management-profit-db.integration.test.ts and sync-db.integration.test.ts. Run management profit in this session.
 
 | Full page | Related dialogs and drawers |
 |---|---|
