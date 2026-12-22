@@ -31,6 +31,9 @@ vi.mock('../financial/infrastructure/transaction', () => ({
   runFinancialTransaction: (operation: (client: unknown) => Promise<unknown>) => operation(tx),
 }));
 import { BranchesService } from './branches.service';
+import { requestWorkerCycle } from '../sync/worker/worker-control';
+
+vi.mock('../sync/worker/worker-control', () => ({ requestWorkerCycle: vi.fn() }));
 
 const MAIN_ID = '11111111-1111-4111-8111-111111111111';
 const CLOSED_ID = '22222222-2222-4222-8222-222222222222';
@@ -115,6 +118,18 @@ describe('BranchesService', () => {
       data: expect.objectContaining({ action: 'USER_BRANCH_ACCESS_SET', entityId: 'emp-1', details: { before: [OLD_ID], after: [MAIN_ID] } }),
     });
     expect(result.branches.map((branch) => branch.id)).toEqual([MAIN_ID]);
+  });
+
+  it('requests a sync cycle only after a branch access edit has committed', async () => {
+    vi.mocked(requestWorkerCycle).mockClear();
+    repo.findByIds.mockResolvedValue([main]);
+    repo.replaceUserAccess.mockImplementationOnce(async () => { expect(requestWorkerCycle).not.toHaveBeenCalled(); });
+    await BranchesService.setUserAccess('emp-1', { branchIds: [MAIN_ID] }, admin);
+    expect(requestWorkerCycle).toHaveBeenCalledOnce();
+    vi.mocked(requestWorkerCycle).mockClear();
+    repo.replaceUserAccess.mockRejectedValueOnce(new Error('rolled back'));
+    await expect(BranchesService.setUserAccess('emp-1', { branchIds: [MAIN_ID] }, admin)).rejects.toThrow('rolled back');
+    expect(requestWorkerCycle).not.toHaveBeenCalled();
   });
 
   it('rejects unknown or inactive branches and admin targets without writing', async () => {

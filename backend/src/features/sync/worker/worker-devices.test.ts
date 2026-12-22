@@ -3,8 +3,8 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ state: vi.fn(), user: vi.fn(), users: vi.fn(), branches: vi.fn(), relay: vi.fn() }));
-vi.mock('../../../lib/prisma', () => ({ prisma: { syncWorkerState: { upsert: mocks.state }, user: { findFirst: mocks.user, findMany: mocks.users } } }));
+const mocks = vi.hoisted(() => ({ state: vi.fn(), user: vi.fn(), users: vi.fn(), branches: vi.fn(), relay: vi.fn(), grants: vi.fn(), saveState: vi.fn() }));
+vi.mock('../../../lib/prisma', () => ({ prisma: { userBranchAccess: { findMany: mocks.grants }, syncWorkerState: { upsert: mocks.state, updateMany: mocks.saveState }, user: { findFirst: mocks.user, findMany: mocks.users } } }));
 vi.mock('../../branches/branches.service', () => ({ BranchesService: { accessibleBranches: mocks.branches } }));
 vi.mock('./relay-client', async (original) => ({
   ...(await original<typeof import('./relay-client')>()),
@@ -25,6 +25,36 @@ describe('admin cloud phone pairing', () => {
     mocks.user.mockResolvedValue({ id: userId, fullName: 'Shop user', role: 'EMPLOYEE' });
     mocks.branches.mockResolvedValue([{ id: branchId, name: 'Main' }]);
     mocks.relay.mockResolvedValue([]);
+    mocks.users.mockResolvedValue([]);
+    mocks.grants.mockResolvedValue([]);
+  });
+  const pair = () => request(app).post('/worker/devices').set('Authorization', auth()).send({ userId, branchIds: [branchId], name: 'Phone' });
+  const longName = 'N'.repeat(250);
+  const relayWith = (relayUsers: boolean, users: () => Promise<unknown> = async () => ({ stored: 1 })) => {
+    mocks.users.mockResolvedValue([{ id: userId, username: 'shop', fullName: longName, role: 'EMPLOYEE', isActive: true }]);
+    mocks.relay.mockImplementation(async (path: string) => path === '/capabilities' ? { relayUsers } : path === '/users' ? users() : {});
+  };
+  const paths = () => mocks.relay.mock.calls.map(call => call[0]);
+
+  it('sends the account list, long names cut, before registering the phone', async () => {
+    mocks.user.mockResolvedValue({ id: userId, fullName: longName, role: 'EMPLOYEE' });
+    relayWith(true);
+    expect((await pair()).status).toBe(201);
+    expect(paths()).toEqual(['/capabilities', '/users', '/devices']);
+    expect(mocks.relay.mock.calls[1][1].users[0]).toMatchObject({ username: 'shop', fullName: longName.slice(0, 200) });
+    expect(mocks.relay.mock.calls[2][1].userName).toBe(longName.slice(0, 200));
+    expect(mocks.saveState).toHaveBeenCalledOnce();
+  });
+  it('registers no phone when the account list cannot be sent', async () => {
+    relayWith(true, async () => { throw new RelayFailure(500); });
+    expect((await pair()).status).toBe(503);
+    expect(paths()).not.toContain('/devices');
+    expect(mocks.saveState).not.toHaveBeenCalled();
+  });
+  it('still pairs through an older relay that takes no accounts', async () => {
+    relayWith(false);
+    expect((await pair()).status).toBe(201);
+    expect(paths()).toEqual(['/capabilities', '/devices']);
   });
   it.each(['ADMIN', 'EMPLOYEE'])('registers the current %s role and only the SHA-256 token hash', async role => {
     mocks.user.mockResolvedValue({ id: userId, fullName: 'Shop user', role });

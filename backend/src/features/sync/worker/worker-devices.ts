@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { installationId } from './installation-id';
 import { requestWorkerCycle } from './worker-control';
+import { pushUsers, relayName } from './worker-users';
 import { AppError, ValidationError } from '../../../lib/errors';
 import { BranchesService } from '../../branches/branches.service';
 import { workerState, relayUrlSchema } from './worker-settings';
@@ -21,7 +22,7 @@ async function configuredRelay() {
   if (!state.relayUrl || !state.workerSecretEncrypted) throw new ValidationError('Save the relay address and worker secret first.');
   const url = relayUrlSchema.parse(state.relayUrl);
   if (!url.startsWith('https://')) throw new ValidationError('Phone pairing requires an HTTPS relay address.');
-  return { url, client: new WorkerRelay(url, decryptWorkerSecret(state.workerSecretEncrypted), Date.now() + 75000) };
+  return { state, url, client: new WorkerRelay(url, decryptWorkerSecret(state.workerSecretEncrypted), Date.now() + 75000) };
 }
 export async function pairingOptions() {
   const users = await prisma.user.findMany({ where: { isActive: true, deletedAt: null }, select: { id: true, fullName: true, username: true, role: true } });
@@ -32,9 +33,12 @@ export async function pairDevice(input: z.infer<typeof pairDeviceSchema>) {
   if (!user) throw new ValidationError('Choose an active user.');
   const branches = await BranchesService.accessibleBranches({ userId: user.id, role: user.role });
   if (!input.branchIds.every(id => branches.some(branch => branch.id === id))) throw new AppError('Choose branches this user can access.', 403, 'BRANCH_ACCESS_DENIED');
-  const { url, client } = await configuredRelay();
+  const { state, url, client } = await configuredRelay();
+  // The relay must know the account first: a phone it cannot find is told it was revoked.
+  await pushUsers(state, client, data => prisma.syncWorkerState.updateMany({
+    where: { id: 1, relayUrl: state.relayUrl, workerSecretEncrypted: state.workerSecretEncrypted }, data }));
   const deviceId = randomUUID(), token = randomBytes(32).toString('base64url');
-  await client.request('/devices', { id: deviceId, userId: user.id, userName: user.fullName,
+  await client.request('/devices', { id: deviceId, userId: user.id, userName: relayName(user.fullName),
     role: deviceRole(user.role), branchIds: input.branchIds, name: input.name, tokenSha256: createHash('sha256').update(token).digest('hex') });
   // Deliberately never save the token or payload in the PC database.
   return { v: 1 as const, relay: url, deviceId, token, userId: user.id, userName: user.fullName, role: deviceRole(user.role), branchIds: input.branchIds };

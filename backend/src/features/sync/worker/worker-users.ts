@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import type { Prisma, SyncWorkerState } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { BranchesService } from '../../branches/branches.service';
-import type { WorkerRelay } from './relay-client';
+import { RelayFailure, type WorkerRelay } from './relay-client';
+
+/** The relay refuses a whole list over one longer name; old rows have no limit. */
+export const relayName = (name: string) => name.slice(0, 200).replace(/[\uD800-\uDBFF]$/, '');
 
 /** Every live user with the branches they may use now, in a stable order. */
 export async function listAccounts() {
@@ -16,7 +19,7 @@ export async function listAccounts() {
   return users.map(user => ({
     id: user.id, username: user.username,
     // Installed apps reject a blank name.
-    fullName: user.fullName.trim() ? user.fullName : user.username,
+    fullName: relayName(user.fullName.trim() ? user.fullName : user.username),
     role: user.role,
     branchIds: (user.role === 'ADMIN' ? all.map(branch => branch.id)
       : grants.filter(grant => grant.userId === user.id).map(grant => grant.branchId)).sort(),
@@ -38,7 +41,11 @@ export async function pushUsers(
   const hash = createHash('sha256').update(JSON.stringify(users)).digest('hex');
   if (hash === state.usersPushedHash) return;
   // An older relay has no account route; the next cycle asks again.
-  if ((await relay.request('/capabilities'))?.relayUsers !== true) return;
+  const capabilities = await relay.request('/capabilities').catch(error => {
+    if (error instanceof RelayFailure && error.status === 404) return null;
+    throw error;
+  });
+  if (capabilities?.relayUsers !== true) return;
   await relay.request('/users', { users });
   await save({ usersPushedHash: hash });
 }

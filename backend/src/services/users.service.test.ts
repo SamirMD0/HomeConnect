@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidateUserSessionStatus } from '../lib/user-session-status';
 import { UsersRepository } from '../repositories/users.repository';
 import { UsersService } from './users.service';
+import { requestWorkerCycle } from '../features/sync/worker/worker-control';
+
+vi.mock('../features/sync/worker/worker-control', () => ({ requestWorkerCycle: vi.fn() }));
 
 vi.mock('../repositories/users.repository', () => ({
   UsersRepository: {
@@ -50,6 +53,20 @@ describe('UsersService session invalidation', () => {
     await UsersService.updateUser(admin.id, { isActive: false }, 'admin-2');
 
     expect(invalidateUserSessionStatus).toHaveBeenCalledWith(admin.id);
+  });
+
+  it('requests a sync cycle only after a user edit has committed', async () => {
+    vi.mocked(UsersRepository.findById).mockResolvedValue(admin);
+    vi.mocked(UsersRepository.update).mockImplementationOnce(async () => {
+      expect(requestWorkerCycle).not.toHaveBeenCalled();
+      return admin;
+    });
+    await UsersService.updateUser(admin.id, { fullName: 'New name' }, 'admin-2');
+    expect(requestWorkerCycle).toHaveBeenCalledOnce();
+    vi.mocked(requestWorkerCycle).mockClear();
+    vi.mocked(UsersRepository.update).mockRejectedValueOnce(new Error('rolled back'));
+    await expect(UsersService.updateUser(admin.id, { fullName: 'Other' }, 'admin-2')).rejects.toThrow('rolled back');
+    expect(requestWorkerCycle).not.toHaveBeenCalled();
   });
 
   it('invalidates the session cache after soft-deleting a user', async () => {
