@@ -24,7 +24,10 @@ const scope = (id: string) => ({ mode: 'single' as const, branchIds: [id] });
 const boxes = { branchUsd: randomUUID(), branchLbp: randomUUID(), unkeptUsd: randomUUID(), bankUsd: randomUUID(), bankUsd2: randomUUID() };
 let customerId: string;
 
-afterAll(async () => { try { await retirePhase2aBranches(db, [admin.userId]); } finally { await db.$disconnect(); } });
+afterAll(async () => { try {
+  // Only one default may exist: leaving ours breaks suites that run later.
+  await db.taxProfile.updateMany({ where: { code: `M10_ZERO_${a.slice(0, 8)}` }, data: { isDefault: false } });
+  await retirePhase2aBranches(db, [admin.userId]); } finally { await db.$disconnect(); } });
 
 async function product(stock: Record<string, number>) {
   const id = randomUUID();
