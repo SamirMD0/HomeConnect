@@ -176,6 +176,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
             fullName: 'Cloud admin',
             password: 'unused',
             role: 'ADMIN',
+            isSuperAdmin: true,
           },
           {
             id: staffId,
