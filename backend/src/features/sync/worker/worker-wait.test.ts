@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncWorkerState } from '@prisma/client';
 import { RelayWaitLoop, type WaitDependencies } from './worker-wait';
 import { SyncWorkerScheduler, type SchedulerDependencies } from './worker-scheduler';
+import { RelayFailure } from './relay-client';
 
 const state = {
   enabled: true, relayUrl: 'https://relay.example', workerSecretEncrypted: 'ciphertext', snapshotDone: true,
@@ -50,6 +51,16 @@ describe('PC wait loop', () => {
     expect(deps.ask).not.toHaveBeenCalled();
   });
 
+  it('stops asking while this PC is refused, without spinning', async () => {
+    deps.ask.mockRejectedValue(new RelayFailure(409, 'NOT_MAIN_PC'));
+    expect(await loop.step(abort)).toBe(300000);
+    expect(deps.full).toHaveBeenCalledOnce();
+    deps.ask.mockClear();
+    deps.state.mockResolvedValue({ ...state, lastError: 'Another PC is the main PC for the phones.' });
+    expect(await loop.step(abort)).toBe(300000);
+    expect(deps.ask).not.toHaveBeenCalled();
+  });
+
   it('backs off when the relay is unreachable, up to 5 minutes, and recovers', async () => {
     deps.ask.mockRejectedValue(new Error('offline'));
     const pauses = [];
@@ -64,7 +75,7 @@ describe('PC wait loop', () => {
 });
 
 describe('quick cycle', () => {
-  const schedulerDeps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), moneyFigures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn() };
+  const schedulerDeps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), moneyFigures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn(), users: vi.fn() };
   let scheduler: SyncWorkerScheduler;
   beforeEach(() => {
     vi.resetAllMocks();

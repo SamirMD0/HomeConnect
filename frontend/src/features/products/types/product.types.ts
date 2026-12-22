@@ -23,6 +23,7 @@ export interface UpdateProductFeaturesInput {
 }
 
 export interface Product {
+  stock?: import('../../inventory/types/inventory.types').StockView;
   /** Admin-only USD inventory snapshots; omitted for staff and older servers. */
   averageCostUsd?: string | null;
   inventoryValueUsd?: string;
@@ -141,7 +142,7 @@ export interface ProductLabelResult {
 
 export type LabelBarcodeSource = 'AUTO' | 'SKU' | 'MANUFACTURER';
 export type ProductPricingMode = 'PRESET' | 'CUSTOM' | 'MANUAL' | 'NONE';
-export type ProductStockStatus = 'NOT_TRACKED' | 'OUT_OF_STOCK' | 'LOW_STOCK' | 'IN_STOCK';
+export type ProductStockStatus = 'NOT_TRACKED' | 'NOT_COUNTED' | 'OUT_OF_STOCK' | 'LOW_STOCK' | 'IN_STOCK';
 export interface ProductSpecification { label: string; value: string }
 export interface ProductStockInput {
   trackStock: boolean; stockQuantity: number; lowStockThreshold: number | null;
@@ -186,6 +187,7 @@ export interface ProductBrandNormalizeInput {
 }
 
 export interface ProductBrandNormalizeProduct {
+  model?: string;
   id: string;
   sku: string;
   name: string;
@@ -302,7 +304,18 @@ export interface ProductImportLookAlike {
   reasons: string[];
 }
 
+export interface ImportRowEdit {
+  rowNumber: number;
+  name?: string;
+  model?: string;
+  brand?: string | null;
+}
+
 export interface ProductImportPreviewRow {
+  sharedCode?: boolean;
+  model?: string;
+  original?: { name: string; brand: string | null; model: string };
+  editedFields?: Array<'name' | 'model' | 'brand'>;
   rowNumber: number;
   family: string;
   externalCode: string;
@@ -334,6 +347,7 @@ export interface ProductImportPreviewRow {
 }
 
 export interface ProductImportPreview {
+  updatedAt?: string;
   id: string;
   fileName: string;
   fileHash: string;
@@ -363,8 +377,8 @@ export interface ProductImportDecision {
   action: ProductImportDecisionAction;
   targetProductId?: string;
   targetRowNumber?: number;
-  externalCode?: string;
-  name?: string;
+  placeUnassignedIn?: string;
+  expectedStock?: { branchId: string; quantity: number; counted: boolean; unassignedQuantity: number };
   mergeFields?: Array<'name' | 'model' | 'brand' | 'category' | 'specifications'>;
   inventoryAction?: ProductImportInventoryAction;
   /** Replaces an invalid file quantity. */
@@ -388,6 +402,7 @@ export interface ProductCostFillPreview {
 }
 
 export interface ProductImportCommitResult {
+  unlinked?: Array<{ rowNumber: number; externalCode: string; productId: string }>;
   importId: string;
   summary: { created: number; merged: number; combined: number; excluded: number; openingCounts: number; reconciled: number; costMissing?: number; missingEntries?: number; missingUnits?: number; placed?: number };
   items: Array<{ rowNumber: number; action: string; productId?: string }>;
@@ -429,7 +444,7 @@ export interface ProductBulkResult {
   requested: number;
   done: number;
   doneIds: string[];
-  kept: Array<{ id: string; name: string | null; sku: string | null; reason: ProductBulkKeepReason }>;
+  kept: Array<{ id: string; name: string | null; sku: string | null; model?: string | null; reason: ProductBulkKeepReason }>;
   keptByReason: Partial<Record<ProductBulkKeepReason, number>>;
 }
 

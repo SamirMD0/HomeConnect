@@ -38,6 +38,20 @@ afterAll(async () => {
 });
 
 describe('mobile JWT gateway', () => {
+  it.each([
+    ['post', '/api/v1/auth/activate'],
+    ['post', '/api/v1/auth/setup'],
+    ['get', '/api/v1/auth/setup/status'],
+    ['get', '/api/v1/auth/super-admin'],
+    ['post', '/api/v1/auth/super-admin'],
+    ['get', '/api/v1/users'],
+    ['post', '/api/v1/users/abc/code'],
+  ] as const)('keeps account management on the shop PC: %s %s', async (method, path) => {
+    const before = calls;
+    const response = await request(app)[method](path).set('Authorization', 'Bearer jwt');
+    expect(response.status).toBe(403);
+    expect(calls).toBe(before);
+  });
   it.each(['/api/v1/auth/login', '/api/v1/auth/refresh'])(
     'translates only the named refresh cookie on POST %s and prevents caching',
     async (path) => {

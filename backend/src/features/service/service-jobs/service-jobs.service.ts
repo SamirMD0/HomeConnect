@@ -1,3 +1,4 @@
+import { notifyRepairCreated } from '../../notifications/created-notices';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import {
@@ -68,6 +69,7 @@ export class ServiceJobsService {
             requestId: context.requestId,
             ipAddress: context.ipAddress,
           }, tx);
+          await notifyRepairCreated(tx, job, user.userId);
           return serializeServiceJob(job);
         });
       } catch (error) {

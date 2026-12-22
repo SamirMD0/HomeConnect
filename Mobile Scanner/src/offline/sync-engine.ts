@@ -176,9 +176,10 @@ export class SyncEngine {
       userChanged ||
       old.role !== profile.role ||
       old.userName !== profile.userName ||
+      old.accountRole !== profile.accountRole ||
       old.branchIds.some((id, index) => id !== profile.branchIds[index])
     ) {
-      const next = { ...old, ...profile };
+      const next = { ...old, ...profile, accountRole: profile.accountRole };
       await this.options.onPairingChanged?.(next);
       this.active();
       this.pairing = next;
@@ -326,7 +327,7 @@ export class SyncEngine {
             error:
               error.code === 'DEVICE_REVOKED'
                 ? 'This phone was removed by the shop.'
-                : 'Pair this phone again from the shop PC.',
+                : 'This phone was signed out. Sign in again.',
           });
           // Do not await a callback that may join this flight while clearing the session.
           this.options.onRevoked?.(this.status.error!);

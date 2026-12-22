@@ -2,7 +2,7 @@ import { forwardRef, useState } from 'react';
 import { Pressable, TextInput, type TextInputProps, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { cn } from '../lib/utils';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { useColors } from '../theme/ThemeProvider';
 
 export interface TextFieldProps extends TextInputProps {
@@ -47,6 +47,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
       >
         {icon ? <Ionicons name={icon} size={19} color={colors['muted-foreground']} accessible={false} /> : null}
         <TextInput
+          maxFontSizeMultiplier={FONT_SCALE_CAP}
           ref={ref}
           {...props}
           editable={editable}
@@ -65,7 +66,7 @@ export const TextField = forwardRef<TextInput, TextFieldProps>(function TextFiel
             onBlur?.(event);
           }}
           style={[
-            { flex: 1, minHeight: 46, paddingVertical: 10, fontSize: 16, fontFamily: 'PlusJakartaSans_400Regular', color: colors.foreground },
+            { flex: 1, minHeight: 46, paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center', fontSize: 16, fontFamily: 'PlusJakartaSans_400Regular', color: colors.foreground },
             style,
           ]}
         />

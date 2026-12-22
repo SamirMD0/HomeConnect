@@ -1,6 +1,6 @@
 import { PIN_KEY, type SecretStorage } from './storage';
 import { derivePin, PIN_ITERATIONS, sameHash, validPin } from './pin-crypto';
-export const TOO_MANY_PINS = 'Too many wrong PINs. Pair this phone again from the shop PC.';
+export const TOO_MANY_PINS = 'Too many wrong PINs. Sign in again.';
 export interface PinRecord {
   owner: string;
   salt: string;
@@ -45,7 +45,7 @@ export function parsePin(raw: string | null, owner: string): PinRecord | null {
     typeof value.biometric !== 'boolean' ||
     (value.lastUnlockAt !== null && !Number.isFinite(Date.parse(value.lastUnlockAt)))
   )
-    throw new Error('Security settings could not be read. Pair this phone again.');
+    throw new Error('Security settings could not be read. Sign in again.');
   return value;
 }
 export const pinWait = (failedCount: number) =>
@@ -247,6 +247,6 @@ export class PinController {
   }
   forget = () =>
     this.serial(() =>
-      this.erase('Pair this phone again from the shop PC. Saved action summaries have been kept.')
+      this.erase('Sign in again. Saved action summaries have been kept.')
     );
 }

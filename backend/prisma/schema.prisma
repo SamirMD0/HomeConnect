@@ -470,6 +470,15 @@ model User {
   isActive            Boolean   @default(true)
   failedLoginAttempts Int       @default(0)
   lockedUntil         DateTime?
+  /// An ADMIN flag, not a role (database CHECK users_super_admin_is_admin).
+  isSuperAdmin        Boolean   @default(false)
+  activationCodeHash  String?
+  activationExpiresAt DateTime? @db.Timestamptz(3)
+  activationAttempts  Int       @default(0)
+  /// False only until a new account chooses its first password.
+  passwordSet         Boolean   @default(true)
+  /// Rises with every change of the password or code; phones and the relay compare it.
+  credentialVersion   Int       @default(1)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   deletedAt           DateTime?
@@ -2707,6 +2716,8 @@ model SyncWorkerState {
   /// Minutes between syncs during opening hours: 10, 15 (default) or 30.
   syncMinutes           Int       @default(15) @map("sync_minutes")
   lastPushedSeq         String    @default("0") @map("last_pushed_seq")
+  /// Hash of the last account list the relay accepted.
+  usersPushedHash       String?   @map("users_pushed_hash")
   snapshotDone          Boolean   @default(false) @map("snapshot_done")
   snapshotProgress      Json?     @map("snapshot_progress")
   lastCycleAt           DateTime? @map("last_cycle_at") @db.Timestamptz(6)

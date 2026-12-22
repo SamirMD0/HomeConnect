@@ -7,12 +7,7 @@ export class UsersController {
   static async create(req: Request, res: Response, next: NextFunction) {
     try {
       const validatedData = createUserSchema.parse(req.body);
-      const result = await UsersService.createUser({
-        username: validatedData.username,
-        passwordString: validatedData.password,
-        fullName: validatedData.fullName,
-        role: validatedData.role,
-      });
+      const result = await UsersService.createUser(validatedData, req.user!.userId);
 
       res.status(201).json({ success: true, data: result });
     } catch (error: any) {
@@ -48,12 +43,7 @@ export class UsersController {
   static async update(req: Request, res: Response, next: NextFunction) {
     try {
       const validatedData = updateUserSchema.parse(req.body);
-      const result = await UsersService.updateUser(req.params.id as string, {
-        fullName: validatedData.fullName,
-        passwordString: validatedData.password,
-        role: validatedData.role,
-        isActive: validatedData.isActive,
-      }, req.user!.userId);
+      const result = await UsersService.updateUser(req.params.id as string, validatedData, req.user!.userId);
 
       res.status(200).json({ success: true, data: result });
     } catch (error: any) {
@@ -62,6 +52,15 @@ export class UsersController {
       } else {
         next(error);
       }
+    }
+  }
+
+  static async code(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await UsersService.issueAccessCode(req.params.id as string, req.user!.userId);
+      res.status(201).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
     }
   }
 

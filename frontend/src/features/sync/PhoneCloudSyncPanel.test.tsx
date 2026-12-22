@@ -120,6 +120,20 @@ describe('click-only worker secret setup', () => {
       expect(host.textContent).toContain('Paired phones list');
     });
   });
+  it('offers to make a refused PC the main one, and asks once before doing it', async () => {
+    mock.get.mockResolvedValue({ data: { data: { enabled: false, relayUrl: null, secretConfigured: true, openingStart: '07:00', openingEnd: '22:00',
+      lastSuccessAt: null, lastError: 'Another PC is the main PC for the phones.', notMainPc: true } } });
+    await withPanel(async (host) => {
+      await act(async () => undefined);
+      expect(host.textContent).toContain('Another PC is the main PC for the phones.');
+      await click(host, 'Make this the main PC');
+      expect(document.body.textContent).toContain("Phones will use this PC's data from now on. The other PC will stop syncing with phones.");
+      expect(mock.post).not.toHaveBeenCalled();
+      await click(document.body, 'Confirm');
+      expect(mock.post).toHaveBeenCalledExactlyOnceWith('/sync/worker/make-main', {});
+      expect(host.textContent).not.toContain('Make this the main PC');
+    });
+  });
   it('does not wake the cloud for usage before sync is set up', async () =>
     withPanel(async (host) => {
       await act(async () => undefined);

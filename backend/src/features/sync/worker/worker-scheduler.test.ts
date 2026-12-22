@@ -3,7 +3,7 @@ import type { SyncWorkerState } from '@prisma/client';
 import { SyncWorkerScheduler, syncInterval, type SchedulerDependencies } from './worker-scheduler';
 import { RelayFailure } from './relay-client';
 
-const deps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), moneyFigures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn() };
+const deps = { state: vi.fn(), withLock: vi.fn(), save: vi.fn(), push: vi.fn(), refresh: vi.fn(), figures: vi.fn(), moneyFigures: vi.fn(), expire: vi.fn(), apply: vi.fn(), relay: vi.fn(), users: vi.fn() };
 let scheduler: SyncWorkerScheduler;
 const state = { enabled: true, relayUrl: 'https://relay.example', workerSecretEncrypted: 'private-ciphertext',
   openingStart: new Date('1970-01-01T07:00:00Z'), openingEnd: new Date('1970-01-01T22:00:00Z'), snapshotDone: true } as SyncWorkerState;
@@ -71,6 +71,33 @@ describe('worker scheduling and isolation', () => {
     deps.apply.mockResolvedValue([]);
     await scheduler.quickCycle();
     expect(deps.moneyFigures).toHaveBeenCalledTimes(2);
+  });
+  it('sends accounts before records and actions, snapshot or not, and a failure is not a success', async () => {
+    deps.state.mockResolvedValue({ ...state, snapshotDone: false });
+    deps.users.mockRejectedValue(new Error('relay down'));
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.users.mock.invocationCallOrder[0]).toBeLessThan(deps.push.mock.invocationCallOrder[0]);
+    expect(deps.users.mock.invocationCallOrder[0]).toBeLessThan(deps.apply.mock.invocationCallOrder[0]);
+    const saved = deps.save.mock.calls.map(call => call[0]);
+    expect(saved.some(data => 'lastSuccessAt' in data)).toBe(false);
+    expect(saved.at(-1)).toMatchObject({ lastError: expect.stringContaining('retry automatically') });
+  });
+  it('retries a refused PC no more than hourly, even when something asks for a cycle', async () => {
+    const message = 'Another PC is the main PC for the phones.';
+    deps.push.mockRejectedValue(new RelayFailure(409, 'NOT_MAIN_PC'));
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.save).toHaveBeenLastCalledWith({ lastError: message }, expect.any(Object));
+    expect(deps.apply).not.toHaveBeenCalled();
+    deps.state.mockResolvedValue({ ...state, lastError: message, lastCycleAt: new Date() });
+    scheduler.request();
+    scheduler.quick();
+    await vi.advanceTimersByTimeAsync(3599000);
+    expect(deps.push).toHaveBeenCalledOnce();
+    expect(deps.apply).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.push).toHaveBeenCalledTimes(2);
   });
   it('does not call the relay when another process owns the advisory lock', async () => {
     deps.withLock.mockResolvedValue(undefined);

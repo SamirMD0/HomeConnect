@@ -17,7 +17,7 @@ vi.mock('bcrypt', () => ({
 vi.mock('../lib/prisma', () => {
   const prisma={user:{findFirst:vi.fn(),findUnique:vi.fn(),create:vi.fn(),update:vi.fn()},userBranchAccess:{createMany:vi.fn()},branch:{findMany:vi.fn().mockResolvedValue([]),findFirst:vi.fn().mockResolvedValue(null),create:vi.fn()},$transaction:vi.fn(),
     // Every financial transaction ends with the accounting capture; this mocked one has no source changes.
-    $queryRaw:vi.fn().mockResolvedValue([{id:'1'}]),accountingSourceChange:{findMany:vi.fn().mockResolvedValue([])}};
+    $executeRaw:vi.fn(),$queryRaw:vi.fn().mockResolvedValue([{id:'1'}]),accountingSourceChange:{findMany:vi.fn().mockResolvedValue([])}};
   prisma.$transaction.mockImplementation((operation:(tx:unknown)=>Promise<unknown>)=>operation(prisma));
   return {prisma};
 });
@@ -56,7 +56,6 @@ describe('AuthService setup account', () => {
       username: 'admin',
       passwordString: 'admin1234',
       fullName: 'System Administrator',
-      role: Role.EMPLOYEE,
     });
 
     expect(prisma.user.create).toHaveBeenCalledWith({
@@ -65,6 +64,7 @@ describe('AuthService setup account', () => {
         password: 'hashed-new-password',
         fullName: 'System Administrator',
         role: Role.ADMIN,
+        isSuperAdmin: true,
       },
     });
     expect(prisma.branch.create).toHaveBeenCalledWith({data:{code:'MAIN',name:'Main branch',createdById:'admin-1'}});
@@ -75,81 +75,21 @@ describe('AuthService setup account', () => {
     expect(result).toHaveProperty('refreshToken');
   });
 
-  it('requires admin credentials when an active admin already exists', async () => {
+  it('refuses with 403 once any admin exists, even with an admin password', async () => {
     vi.mocked(prisma.user.findFirst).mockResolvedValue(activeAdmin as never);
-
-    await expect(
-      AuthService.setupAccount({
-        username: 'employee',
-        passwordString: 'employee1234',
-        fullName: 'Employee User',
-        role: Role.EMPLOYEE,
-      })
-    ).rejects.toThrow('Admin username and password are required to create an account');
-
-    expect(prisma.user.create).not.toHaveBeenCalled();
-  });
-
-  it('rejects invalid admin credentials', async () => {
-    vi.mocked(prisma.user.findFirst).mockResolvedValue(activeAdmin as never);
-    vi.mocked(prisma.user.findUnique).mockResolvedValue(activeAdmin as never);
-    vi.mocked(bcrypt.compare).mockResolvedValue(false as never);
-
-    await expect(
-      AuthService.setupAccount({
-        username: 'employee',
-        passwordString: 'employee1234',
-        fullName: 'Employee User',
-        role: Role.EMPLOYEE,
-        adminUsername: 'admin',
-        adminPassword: 'wrong-password',
-      })
-    ).rejects.toThrow('Invalid admin credentials');
-
-    expect(prisma.user.create).not.toHaveBeenCalled();
-  });
-
-  it('creates a user after active admin password approval without auto-login tokens', async () => {
-    vi.mocked(prisma.branch.findMany).mockResolvedValue([{id:'main',createdById:'admin-1'}] as never);
-    vi.mocked(prisma.user.findFirst).mockResolvedValue(activeAdmin as never);
-    vi.mocked(prisma.user.findUnique)
-      .mockResolvedValueOnce(activeAdmin as never)
-      .mockResolvedValueOnce(null);
     vi.mocked(bcrypt.compare).mockResolvedValue(true as never);
-    vi.mocked(prisma.user.create).mockResolvedValue({
-      id: 'employee-1',
-      username: 'employee',
-      fullName: 'Employee User',
-      role: Role.EMPLOYEE,
-      isActive: true,
-    } as never);
 
-    const result = await AuthService.setupAccount({
-      username: 'employee',
-      passwordString: 'employee1234',
-      fullName: 'Employee User',
-      role: Role.EMPLOYEE,
-      adminUsername: 'admin',
-      adminPassword: 'admin-password',
-    });
+    await expect(
+      AuthService.setupAccount({
+        username: 'employee',
+        passwordString: 'employee1234',
+        fullName: 'Employee User',
+        adminUsername: 'admin',
+        adminPassword: 'admin-password',
+      } as never)
+    ).rejects.toMatchObject({ statusCode: 403 });
 
-    expect(prisma.user.create).toHaveBeenCalledWith({
-      data: {
-        username: 'employee',
-        password: 'hashed-new-password',
-        fullName: 'Employee User',
-        role: Role.EMPLOYEE,
-      },
-    });
-    expect(prisma.userBranchAccess.createMany).toHaveBeenCalledWith({data:[{userId:'employee-1',branchId:'main',grantedById:'admin-1'}],skipDuplicates:true});
-    expect(result).toEqual({
-      user: {
-        id: 'employee-1',
-        username: 'employee',
-        fullName: 'Employee User',
-        role: Role.EMPLOYEE,
-      },
-    });
+    expect(prisma.user.create).not.toHaveBeenCalled();
   });
 });
 

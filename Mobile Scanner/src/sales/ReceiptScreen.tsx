@@ -134,7 +134,7 @@ export function ReceiptScreen() {
               </Text>
             </View>
             <PaperRule />
-            <PaperLine label="Customer" value={data.customer?.name ?? 'Walk-in customer'} />
+            <PaperLine label="Customer" value={data.customer?.name ?? 'Cash customer'} />
             <PaperLine label="Date" value={displayDate(data.paymentDate)} />
             <PaperLine label="Method" value={methodName(data.paymentMethod)} />
             <PaperLine label="Received by" value={data.receivedBy.name} />

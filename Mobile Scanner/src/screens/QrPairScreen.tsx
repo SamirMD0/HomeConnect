@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -101,7 +102,7 @@ export function QrPairScreen({ visible, onCancel, onPaired, onCloudPaired }: QrP
     <View style={styles.overlay}>
       <View style={styles.header}>
         <Ionicons name="qr-code-outline" size={26} color={theme.colors.brand} accessible={false} />
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header" style={styles.title}>
           Scan PC code
         </Text>
       </View>
@@ -155,7 +156,7 @@ export function QrPairScreen({ visible, onCancel, onPaired, onCloudPaired }: QrP
       ) : (
         <View style={styles.permission}>
           <Ionicons name="camera-outline" size={56} color={theme.colors.muted} accessible={false} />
-          <Text style={styles.permissionText}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.permissionText}>
             {blocked ? 'Camera is blocked' : 'Camera permission needed'}
           </Text>
           {blocked ? (

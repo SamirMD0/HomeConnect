@@ -107,7 +107,7 @@ describe.runIf(treasuryDbEnabled)('a phone customer payment lands in a funds box
     expect(owner.body).toContain('by Treasury employee');
     // A refusal keeps the PC's reason and opens the phone's own action.
     const no = await f.db.userNotification.findFirstOrThrow({ where: { userId: f.employee.id, entityId: refused.id } });
-    expect(no).toMatchObject({ kind: 'ACTION_REFUSED', title: 'Customer payment: refused by the PC', route: null });
+    expect(no).toMatchObject({ kind: 'ACTION_REFUSED', title: 'Customer payment: refused by the PC', route: '/ledger?view=payments' });
   }, 60000);
 
   it('an LBP payment names the amount in LBP', async () => {

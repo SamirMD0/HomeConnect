@@ -1,7 +1,9 @@
 import type { AccountUser } from '@shared/mobile-contracts';
 export type CloudRole = 'ADMIN' | 'EMPLOYEE';
-export interface CloudPairing { v: 1; relay: string; deviceId: string; token: string; userId: string; userName: string; role: CloudRole; branchIds: string[] }
-export type DeviceProfile = Pick<CloudPairing, 'deviceId' | 'userId' | 'userName' | 'role' | 'branchIds'>;
+/** The account's own role; absent on pairings and relays from before phone sign-in. */
+export type AccountRole = CloudRole | 'ACCOUNTANT';
+export interface CloudPairing { v: 1; relay: string; deviceId: string; token: string; userId: string; userName: string; role: CloudRole; branchIds: string[]; accountRole?: AccountRole }
+export type DeviceProfile = Pick<CloudPairing, 'deviceId' | 'userId' | 'userName' | 'role' | 'branchIds' | 'accountRole'>;
 // UUID-shaped, not strictly RFC 4122: shop branch ids can have any version/variant digit.
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseDeviceProfile(value: unknown): DeviceProfile | null {
@@ -11,7 +13,8 @@ export function parseDeviceProfile(value: unknown): DeviceProfile | null {
     typeof data.userName !== 'string' || !data.userName.trim() || data.userName.length > 200 ||
     !['ADMIN', 'EMPLOYEE'].includes(data.role) || !Array.isArray(data.branchIds) || data.branchIds.length > 100 ||
     !data.branchIds.every(id => typeof id === 'string' && uuid.test(id)) || new Set(data.branchIds).size !== data.branchIds.length) return null;
-  return { deviceId: data.deviceId, userId: data.userId, userName: data.userName, role: data.role, branchIds: data.branchIds };
+  return { deviceId: data.deviceId, userId: data.userId, userName: data.userName, role: data.role, branchIds: data.branchIds,
+    ...(['ADMIN', 'ACCOUNTANT', 'EMPLOYEE'].includes(data.accountRole as string) ? { accountRole: data.accountRole } : {}) };
 }
 export function parseCloudPairing(value: string, allowEmptyBranches = false): CloudPairing | null {
   try {

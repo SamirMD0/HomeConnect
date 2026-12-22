@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { FONT_SCALE_CAP } from '../../../src/components/ui/text';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import appConfig from '../../../app.json';
@@ -15,7 +16,7 @@ import {SecuritySettings} from '../../../src/security/SecuritySettings';
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <View style={styles.group}>
-      <Text accessibilityRole="header" style={styles.groupTitle}>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header" style={styles.groupTitle}>
         {title}
       </Text>
       {children}
@@ -33,7 +34,7 @@ export default function More() {
       <View style={styles.account}>
         <IconTile icon="person" size={52} />
         <View style={styles.accountCopy}>
-          <Text style={styles.name}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.name}>
             {session.user?.fullName || session.user?.username || 'Account'}
           </Text>
           <Badge tone={admin ? 'brand' : 'neutral'} label={admin ? 'Admin' : 'Staff'} />
@@ -87,9 +88,9 @@ export default function More() {
         label="Sign out"
         icon="log-out-outline"
         variant="danger"
-        onPress={() => void session.signOut()}
+        onPress={() => void session.confirmSignOut()}
       />
-      <Text style={styles.version}>Home Connect · Version {appConfig.expo.version}</Text>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.version}>Home Connect · Version {appConfig.expo.version}</Text>
     </ScrollView>
   );
 }

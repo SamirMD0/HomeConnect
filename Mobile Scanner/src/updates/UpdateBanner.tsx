@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../ui/Pressable';
@@ -63,7 +64,7 @@ export function UpdateBanner() {
         ) : (
           <Ionicons name="checkmark-circle" size={22} color={theme.colors.success} accessible={false} />
         )}
-        <Text style={styles.text}>{state.message}</Text>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.text}>{state.message}</Text>
         {state.kind === 'ready' ? (
           <>
             <Pressable
@@ -73,7 +74,7 @@ export function UpdateBanner() {
               style={({ pressed }) => [styles.restart, pressed && { opacity: 0.8 }]}
             >
               <Ionicons name="refresh" size={16} color={theme.colors.surface} accessible={false} />
-              <Text style={styles.restartText}>Restart</Text>
+              <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.restartText}>Restart</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"

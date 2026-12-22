@@ -1,3 +1,4 @@
+import { displayModel } from '../../../../../shared/product-model';
 import React from 'react';
 import { PackageSearch } from 'lucide-react';
 import { Product } from '../types/product.types';
@@ -11,9 +12,6 @@ import { productLabels } from '../utils/product-labels';
  * model with a separator. In this catalogue brand is how staff narrow a shelf
  * ("the Kozano one"), and burying it mid-sentence in 11px grey made it the
  * least legible field on a page that filters by it.
- *
- * SKU and barcode share a line: both are codes, both are read digit by digit,
- * and pairing them costs one row instead of two.
  */
 export const ProductIdentity: React.FC<{ product: Product; onView: () => void }> = ({ product, onView }) => (
   <span className="min-w-0 flex-1">
@@ -25,17 +23,14 @@ export const ProductIdentity: React.FC<{ product: Product; onView: () => void }>
     <button
       type="button"
       onClick={onView}
-      className="user-text block max-w-full truncate text-left font-semibold text-slate-900 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"
+      className="user-text block max-w-full break-words text-left font-semibold leading-snug text-slate-900 line-clamp-2 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"
       dir="auto"
     >
       {product.name}
     </button>
-    <span className="user-text mt-0.5 block truncate text-xs text-slate-600" dir="auto">{product.model}</span>
+    <span className="user-text mt-0.5 block truncate text-xs text-slate-600" dir="auto">{displayModel(product)}</span>
     {product.categoryPath && <span className="mt-0.5 block truncate text-xs text-slate-500" title={product.categoryPath}>{product.categoryPath}</span>}
-    <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-500">
-      <span className="font-semibold text-slate-600">{product.sku}</span>
-      {product.barcode && <span className="text-slate-400"> · {product.barcode}</span>}
-    </span>
+    {product.barcode && <span className="block truncate font-mono text-xs text-slate-500">{product.barcode}</span>}
   </span>
 );
 
@@ -45,12 +40,12 @@ export const ProductIdentity: React.FC<{ product: Product; onView: () => void }>
  * tracked" and "never entered inventory" look identical on the shelf but need
  * different work: one is a deliberate setting, the other is an omission.
  */
-export const ProductNotInInventoryChip: React.FC<{ product: Product }> = ({ product }) => {
+export const ProductNotInInventoryChip: React.FC<{ product: Product; short?: boolean }> = ({ product, short }) => {
   if (!product.notInInventory) return null;
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-600/15">
+    <span title={productLabels.notInInventory} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-600/15">
       <PackageSearch className="h-3.5 w-3.5" aria-hidden="true" />
-      {productLabels.notInInventory}
+      {short ? 'Not entered' : productLabels.notInInventory}
     </span>
   );
 };

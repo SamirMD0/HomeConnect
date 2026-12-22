@@ -8,6 +8,7 @@ import type { ProductRead } from '@shared/lookup-contracts';
 import {
   buildNewSalePayload,
   saleProblems,
+  startCash,
   type BranchStock,
   type PaymentMethod,
   type SaleCurrency,
@@ -86,8 +87,8 @@ export function sourceOptions(mode: SaleDraft['mode'], sellingBranchId: string, 
 }
 
 /** Problems the phone can see, plus the ones only the phone has (no rate, a box problem). */
-export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string | null }, lbpRate: number, isAdmin: boolean, stock: Record<string, BranchStock[]>, sellingBranchId: string): string[] {
-  const problems = saleProblems(withQueuedCustomer(draft), lbpRate, isAdmin);
+export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string | null }, lbpRate: number, canInvoice: boolean, stock: Record<string, BranchStock[]>, sellingBranchId: string): string[] {
+  const problems = saleProblems(withQueuedCustomer(draft), lbpRate, canInvoice);
   for (const line of draft.lines) {
     if (!line.productId || !line.trackStock || line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER') continue;
     const from = line.stockSource === 'FROM_BRANCH' ? line.stockBranchId : sellingBranchId;
@@ -98,8 +99,9 @@ export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string
   return problems;
 }
 
+/** A new sale is a Quick sale with an automatic full cash payment: add products and confirm. */
 export function emptySale(orderDate: string): SaleDraft {
-  return { mode: 'QUICK', currency: 'USD', orderDate, customerId: null, salesChannel: 'SHOP_DIRECT', deliveryDate: '', deliveryFee: '0', deliveryAddress: '', debtDueDate: '', notes: '', lines: [], payments: [] };
+  return startCash({ mode: 'QUICK', currency: 'USD', orderDate, customerId: null, salesChannel: 'SHOP_DIRECT', deliveryDate: '', deliveryFee: '0', deliveryAddress: '', debtDueDate: '', notes: '', lines: [], payments: [] }, 'auto-cash');
 }
 
 /** The phone's draft: the shared sale plus the customer's name for the screen. */

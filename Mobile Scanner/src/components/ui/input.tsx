@@ -3,7 +3,7 @@ import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import { Eye, EyeOff, type LucideIcon } from 'lucide-react-native';
 import { cn } from '../../lib/utils';
 import { useColors } from '../../theme/ThemeProvider';
-import { Text } from './text';
+import { Text, FONT_SCALE_CAP } from './text';
 
 export type InputProps = TextInputProps & {
   className?: string;
@@ -44,6 +44,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
       >
         {Icon ? <Icon size={18} color={colors['muted-foreground']} /> : null}
         <TextInput
+          maxFontSizeMultiplier={FONT_SCALE_CAP}
           ref={ref}
           editable={editable}
           secureTextEntry={Boolean(secureTextEntry) && !revealed}
@@ -52,6 +53,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
           selectionColor={colors.primary}
           cursorColor={colors.primary}
           className="h-full flex-1 font-sans text-base text-foreground"
+          style={{ paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' }}
           onFocus={(event) => {
             setFocused(true);
             onFocus?.(event);

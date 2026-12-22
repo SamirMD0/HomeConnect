@@ -43,7 +43,7 @@ export class InventoryController {
   }
 
   static async branchSummary(req: Request, res: Response, next: NextFunction) {
-    try { res.json({ success: true, data: await InventoryService.getBranchSummary(req.branchScope!) }); }
+    try { res.json({ success: true, data: await InventoryService.getBranchSummary(req.branchScope!, req.user!) }); }
     catch (error) { next(error); }
   }
 

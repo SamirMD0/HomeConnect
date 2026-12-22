@@ -33,7 +33,7 @@ export const BULK_KEEP_REASONS = [
 ] as const;
 export type BulkKeepReason = typeof BULK_KEEP_REASONS[number];
 
-export interface BulkKeptProduct { id: string; name: string | null; sku: string | null; reason: BulkKeepReason }
+export interface BulkKeptProduct { id: string; name: string | null; sku: string | null; model?: string | null; reason: BulkKeepReason }
 export interface BulkProductResult {
   action: BulkProductAction;
   requested: number;
@@ -141,14 +141,14 @@ export class ProductBulkService {
     const result = emptyResult('ARCHIVE', ids.length);
     for (const chunk of chunks(ids, ARCHIVE_CHUNK)) {
       const outcome = await runFinancialTransaction(async (tx) => {
-        const rows = await tx.product.findMany({ where: { id: { in: chunk } }, select: { id: true, name: true, sku: true, isActive: true } });
+        const rows = await tx.product.findMany({ where: { id: { in: chunk } }, select: { id: true, name: true, sku: true, model: true, isActive: true } });
         const byId = new Map(rows.map((row) => [row.id, row]));
         const kept: BulkKeptProduct[] = [];
         const archived: string[] = [];
         for (const id of chunk) {
           const row = byId.get(id);
           if (!row) { kept.push({ id, name: null, sku: null, reason: 'NOT_FOUND' }); continue; }
-          if (!row.isActive) { kept.push({ id, name: row.name, sku: row.sku, reason: 'ALREADY_ARCHIVED' }); continue; }
+          if (!row.isActive) { kept.push({ id, name: row.name, sku: row.sku, model: row.model, reason: 'ALREADY_ARCHIVED' }); continue; }
           // One row at a time, as the single archive does, so each change gets
           // its own sync record and audit entry.
           await tx.product.update({ where: { id }, data: { isActive: false, updatedById: user.userId } });
@@ -189,10 +189,10 @@ export class ProductBulkService {
         const row = byId.get(id);
         if (!row) { result.kept.push({ id, name: null, sku: null, reason: 'NOT_FOUND' }); continue; }
         const early = row.isActive ? 'NOT_ARCHIVED' : deleteBlocker(row);
-        if (early) { result.kept.push({ id, name: row.name, sku: row.sku, reason: early }); continue; }
+        if (early) { result.kept.push({ id, name: row.name, sku: row.sku, model: row.model, reason: early }); continue; }
         const outcome = await deleteOne(id, user, actor, context);
         if (outcome === 'DELETED') result.doneIds.push(id);
-        else result.kept.push({ id, name: row.name, sku: row.sku, reason: outcome });
+        else result.kept.push({ id, name: row.name, sku: row.sku, model: row.model, reason: outcome });
       }
     }
     return finish(result);

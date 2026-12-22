@@ -1,4 +1,5 @@
 import { BranchStockNote } from './BranchStockNote';
+import { productCode } from '../lib/product-code';
 import { useEffect, useRef, useState } from 'react';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, View } from 'react-native';
@@ -124,7 +125,7 @@ export function CountScreen() {
       <BranchStockNote />
         <EmptyState
           title="Administrators only"
-          message="A stock count corrects this branch’s stock, which only an administrator can do on the PC. Use Receive goods or Adjust stock to add stock."
+          message="A stock count corrects this branch’s stock, which only an administrator can do on the PC. Use Receive from supplier or Adjust stock to add stock."
         />
       </>
     );
@@ -264,10 +265,10 @@ export function CountScreen() {
             </View>
           ) : (
             <>
-              <ScanPanel onCode={onCode} disabled={submitting} hint="Each scan adds one" />
               <View className="flex-row">
                 <BigChip label="Search products" icon={Search} onPress={() => setSearching(true)} />
               </View>
+              <ScanPanel compact onCode={onCode} disabled={submitting} hint="Each scan adds one" />
               {current ? (
                 <CountCard
                   line={current}
@@ -277,7 +278,7 @@ export function CountScreen() {
                   }
                 />
               ) : (
-                <Text className="py-6 text-center text-sm text-muted-foreground">Scan the first product</Text>
+                <Text className="py-6 text-center text-sm text-muted-foreground">Search or type a code to add the first product</Text>
               )}
             </>
           )}
@@ -366,7 +367,7 @@ function CountCard({ line, locked, onCount }: { line: CountLine; locked: boolean
         <Text numberOfLines={2} className="font-sans-bold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>
           {line.name}
         </Text>
-        <Text className="text-[13px] text-muted-foreground">{line.sku}</Text>
+        <Text className="text-[13px] text-muted-foreground">{productCode(line)}</Text>
       </View>
       <View className="flex-row items-center justify-between">
         <Text className="text-sm text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>{`PC stock ${line.expected}`}</Text>

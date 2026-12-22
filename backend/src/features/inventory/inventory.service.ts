@@ -87,7 +87,7 @@ export class InventoryService {
       const movements = await StockReadService.movements({ productId, page: 1, pageSize: 10 }, user, scope);
       const scoped = { ...product, stockQuantity: stock.quantity };
       const opened = scope.mode === 'single' ? stock.branches.some(row => row.branchId === scope.branchIds[0] && row.openedAt) : stock.branches.some(row => row.openedAt);
-      return { product: { ...scoped, stockStatus: deriveProductStockStatus(scoped) }, stock, onboardingStatus: opened ? 'ONBOARDED' as const : !product.trackStock && stock.quantity === 0 ? 'NOT_IN_INVENTORY' as const : 'PENDING_ONBOARDING' as const, recentMovements: movements.items };
+      return { product: { ...scoped, stockStatus: deriveProductStockStatus({ ...scoped, counted: stock.counted }) }, stock, onboardingStatus: opened ? 'ONBOARDED' as const : !product.trackStock && stock.quantity === 0 ? 'NOT_IN_INVENTORY' as const : 'PENDING_ONBOARDING' as const, recentMovements: movements.items };
     }
     const [openingBalance, movements] = await Promise.all([
       InventoryRepository.hasOpeningBalance(productId),
@@ -129,13 +129,18 @@ export class InventoryService {
       ordersAwaitingStockDeduction: awaiting.length, recentMovements: recent.items };
   }
 
-  /** Products in stock and their units, for each branch the user is looking at. */
-  static async getBranchSummary(scope: BranchScope) {
+  /** Products in stock and their units, for each branch the user is looking at.
+   * With one branch selected, a signed-in viewer still sees every branch they may
+   * use (the same set the product list shows balances for), so the page can compare. */
+  static async getBranchSummary(scope: BranchScope, viewer?: InventoryUser) {
+    const branchIds = viewer && scope.mode === 'single'
+      ? (await StockReadService.policy(viewer, scope)).branches.filter((branch) => branch.isActive).map((branch) => branch.id)
+      : scope.branchIds;
     const [branches, stock] = await Promise.all([
-      prisma.branch.findMany({ where: { id: { in: scope.branchIds } }, select: { id: true, code: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+      prisma.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, code: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
       prisma.productBranchStock.groupBy({
         by: ['branchId'],
-        where: { branchId: { in: scope.branchIds }, quantity: { gt: 0 }, product: { isActive: true } },
+        where: { branchId: { in: branchIds }, quantity: { gt: 0 }, product: { isActive: true } },
         _count: { _all: true }, _sum: { quantity: true },
       }),
     ]);

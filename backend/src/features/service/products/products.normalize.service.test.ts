@@ -140,11 +140,12 @@ describe('product brand normalization service', () => {
   });
 
   it('projects catalogue fields only in both response paths', async () => {
-    repository.findForBrandNormalization.mockResolvedValue([{ ...row('safe', 'GENERAL'), price: '10.00', costPrice: '5.00', discount: '1.00', stockQuantity: 9 }]);
+    repository.findForBrandNormalization.mockResolvedValue([{ ...row('safe', 'GENERAL'), model: 'Fan-40', price: '10.00', costPrice: '5.00', discount: '1.00', stockQuantity: 9 }]);
     const dryRun = await ProductsService.normalizeBrands({ ...input, dryRun: true }, admin, context);
-    expect(Object.keys(dryRun.products[0]).sort()).toEqual(['brand', 'id', 'name', 'sku']);
+    expect(Object.keys(dryRun.products[0]).sort()).toEqual(['brand', 'id', 'model', 'name', 'sku']);
+    expect(dryRun.products[0].model).toBe('Fan-40');
     repository.updateBrand.mockResolvedValue(row('safe', 'General'));
     const write = await ProductsService.normalizeBrands(input, admin, context);
-    expect(Object.keys(write.products[0]).sort()).toEqual(['brand', 'id', 'name', 'sku']);
+    expect(Object.keys(write.products[0]).sort()).toEqual(['brand', 'id', 'model', 'name', 'sku']);
   });
 });

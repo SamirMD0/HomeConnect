@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import { Ban, Check, PackageCheck, Send } from 'lucide-react-native';
@@ -113,7 +114,7 @@ function Transfer({ transfer, branchId, role }: { transfer: TransferRecord; bran
                 <View className="flex-row items-start gap-3">
                   <View className="min-w-0 flex-1 gap-0.5">
                     <Text className="font-sans-semibold text-[15px]" style={{ writingDirection: 'auto', textAlign: 'left' }}>{line.name}</Text>
-                    <Text className="text-[13px] text-muted-foreground">{[line.sku, line.model].filter(Boolean).join(' · ')}</Text>
+                    <Text className="text-[13px] text-muted-foreground">{productCode(line)}</Text>
                   </View>
                   <Text className="font-sans-bold text-base" style={{ fontVariant: ['tabular-nums'] }}>
                     {receiving ? `${counted[line.id] ?? 0} / ${line.quantity}`

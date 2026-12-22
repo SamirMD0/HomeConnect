@@ -1,9 +1,31 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from '../services/auth.service';
-import { loginSchema, setupSchema, changePasswordSchema } from '../validators/auth.validator';
+import { loginSchema, setupSchema, changePasswordSchema, chooseSuperAdminSchema, activateSchema } from '../validators/auth.validator';
+import { requestWorkerCycle } from '../features/sync/worker/worker-control';
 import { ValidationError } from '../lib/errors';
 import bcrypt from 'bcrypt';
 import { prisma } from '../lib/prisma';
+
+function sendSignedIn(res: Response, result: Awaited<ReturnType<typeof AuthService.login>>) {
+  // The native phone uses only the short-lived access token. Do not send a
+  // long-lived refresh cookie over the shop LAN's plain HTTP listener.
+  if (res.locals?.mobileLan !== true) {
+    res.cookie('refreshToken', result.refreshToken, {
+      httpOnly: true,
+      secure: process.env.COOKIE_SECURE === 'true',
+      sameSite: process.env.COOKIE_SECURE === 'true' ? 'none' : 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    });
+  }
+
+  res.status(200).json({
+    success: true,
+    data: {
+      user: result.user,
+      accessToken: result.accessToken
+    }
+  });
+}
 
 export class AuthController {
   static async setup(req: Request, res: Response, next: NextFunction) {
@@ -13,38 +35,51 @@ export class AuthController {
         username: validatedData.username,
         passwordString: validatedData.password,
         fullName: validatedData.fullName,
-        role: validatedData.role,
-        adminUsername: validatedData.adminUsername,
-        adminPassword: validatedData.adminPassword,
       });
 
-      if ('refreshToken' in result && result.refreshToken) {
-        res.cookie('refreshToken', result.refreshToken, {
-          httpOnly: true,
-          secure: process.env.COOKIE_SECURE === 'true',
-          sameSite: process.env.COOKIE_SECURE === 'true' ? 'none' : 'lax',
-          maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-        });
-      }
-
-      const responseData: {
-        user: typeof result.user;
-        accessToken?: string;
-      } = {
-        user: result.user,
-      };
-
-      if ('accessToken' in result && result.accessToken) {
-        responseData.accessToken = result.accessToken;
-      }
+      res.cookie('refreshToken', result.refreshToken, {
+        httpOnly: true,
+        secure: process.env.COOKIE_SECURE === 'true',
+        sameSite: process.env.COOKIE_SECURE === 'true' ? 'none' : 'lax',
+        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+      });
 
       res.status(201).json({
         success: true,
-        data: responseData
+        data: { user: result.user, accessToken: result.accessToken }
       });
     } catch (error: any) {
       if (error.name === 'ZodError') {
         next(new ValidationError('Invalid setup data', error.errors));
+      } else {
+        next(error);
+      }
+    }
+  }
+
+  static async setupStatus(req: Request, res: Response, next: NextFunction) {
+    try {
+      res.status(200).json({ success: true, data: { needsSetup: await AuthService.needsSetup() } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async superAdminCandidates(req: Request, res: Response, next: NextFunction) {
+    try {
+      res.status(200).json({ success: true, data: await AuthService.superAdminCandidates() });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async chooseSuperAdmin(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { userId } = chooseSuperAdminSchema.parse(req.body);
+      res.status(200).json({ success: true, data: await AuthService.chooseSuperAdmin(userId, req.user!.userId) });
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        next(new ValidationError('Choose an active admin', error.errors));
       } else {
         next(error);
       }
@@ -56,27 +91,23 @@ export class AuthController {
       const validatedData = loginSchema.parse(req.body);
       const result = await AuthService.login(validatedData.username, validatedData.password);
 
-      // The native phone uses only the short-lived access token. Do not send a
-      // long-lived refresh cookie over the shop LAN's plain HTTP listener.
-      if (res.locals?.mobileLan !== true) {
-        res.cookie('refreshToken', result.refreshToken, {
-          httpOnly: true,
-          secure: process.env.COOKIE_SECURE === 'true',
-          sameSite: process.env.COOKIE_SECURE === 'true' ? 'none' : 'lax',
-          maxAge: 7 * 24 * 60 * 60 * 1000
-        });
-      }
-
-      res.status(200).json({
-        success: true,
-        data: {
-          user: result.user,
-          accessToken: result.accessToken
-        }
-      });
+      sendSignedIn(res, result);
     } catch (error: any) {
       if (error.name === 'ZodError') {
         next(new ValidationError('Invalid login data', error.errors));
+      } else {
+        next(error);
+      }
+    }
+  }
+
+  static async activate(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { username, code, newPassword } = activateSchema.parse(req.body);
+      sendSignedIn(res, await AuthService.activate(username, code, newPassword));
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        next(new ValidationError(error.issues[0]?.message ?? 'Invalid data', error.issues));
       } else {
         next(error);
       }
@@ -127,14 +158,14 @@ export class AuthController {
       const userId = req.user?.userId;
       const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, username: true, fullName: true, role: true, isActive: true }
+        select: { id: true, username: true, fullName: true, role: true, isActive: true, isSuperAdmin: true }
       });
 
       if (!user) {
         throw new ValidationError('User not found');
       }
 
-      res.status(200).json({ success: true, data: user });
+      res.status(200).json({ success: true, data: { ...user, ...(await AuthService.superAdminFlags(user)) } });
     } catch (error) {
       next(error);
     }
@@ -156,8 +187,9 @@ export class AuthController {
       const hashedPassword = await bcrypt.hash(validatedData.newPassword, 12);
       await prisma.user.update({
         where: { id: userId },
-        data: { password: hashedPassword }
+        data: { password: hashedPassword, credentialVersion: { increment: 1 } }
       });
+      requestWorkerCycle();
 
       res.status(200).json({ success: true, message: 'Password updated successfully' });
     } catch (error: any) {

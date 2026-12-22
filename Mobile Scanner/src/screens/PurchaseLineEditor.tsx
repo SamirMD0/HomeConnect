@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { TextInput, View } from 'react-native';
 import { ChevronDown, Package, Search, Trash2 } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
@@ -9,7 +10,7 @@ import {
   searchPurchaseProducts,
 } from '../api/supplier-purchases-api';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
 import { BottomSheet, ChoiceChip, EntityRow, EntityRowSkeleton, InlineError, RowGroup } from '../kit';
@@ -116,7 +117,7 @@ export function PurchaseLineEditor({
                 {line.product ? line.product.name : 'Choose product'}
               </Text>
               {line.product ? (
-                <Text className="text-xs text-muted-foreground">{`${line.product.sku} · stock ${line.product.stockQuantity}`}</Text>
+                <Text className="text-xs text-muted-foreground">{`${productCode(line.product)} · stock ${line.product.stockQuantity}`}</Text>
               ) : null}
             </View>
             <ChevronDown size={18} color={colors['slate-500']} />
@@ -156,11 +157,12 @@ export function PurchaseLineEditor({
           <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
             <Search size={18} color={colors['slate-500']} />
             <TextInput
-              accessibilityLabel="Search name, SKU or barcode"
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
+              accessibilityLabel="Search name, model or barcode"
               value={search}
               onChangeText={setSearch}
               autoCorrect={false}
-              placeholder="Name, SKU or barcode"
+              placeholder="Name, model or barcode"
               placeholderTextColor={colors['slate-400']}
               className="h-full flex-1 text-base text-foreground"
             />
@@ -183,8 +185,8 @@ export function PurchaseLineEditor({
                   <View key={product.id} className={row ? 'border-t border-border' : undefined} style={{ opacity: unavailable ? 0.45 : 1 }}>
                     <EntityRow
                       icon={Package}
-                      name={product.model ? `${product.name} · ${product.model}` : product.name}
-                      meta={unavailable ? `${product.sku} · Unavailable` : product.sku}
+                      name={product.name}
+                      meta={unavailable ? `${productCode(product)} · Unavailable` : productCode(product)}
                       onPress={unavailable ? undefined : () => select(product)}
                     />
                   </View>

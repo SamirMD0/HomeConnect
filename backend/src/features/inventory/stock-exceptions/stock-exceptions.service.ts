@@ -351,12 +351,13 @@ export class StockExceptionsService {
     const where = { branchId: { in: policy.branchIds }, closedAt: null };
     const cutoff = new Date(Date.now() - MISSING_OVERDUE_DAYS * DAY_MS);
     const [missing, overdue, oldest, notSellable] = await Promise.all([
-      prisma.stockException.aggregate({ where: { ...where, kind: 'MISSING' }, _count: { _all: true }, _sum: { quantity: true } }),
+      prisma.stockException.aggregate({ where: { ...where, kind: 'MISSING' }, _count: { _all: true }, _sum: { quantity: true, heldQuantity: true } }),
       prisma.stockException.count({ where: { ...where, kind: 'MISSING', reportedAt: { lt: cutoff } } }),
       prisma.stockException.findFirst({ where: { ...where, kind: 'MISSING' }, orderBy: { reportedAt: 'asc' }, select: { reportedAt: true } }),
-      prisma.stockException.aggregate({ where: { ...where, kind: 'NOT_SELLABLE' }, _count: { _all: true }, _sum: { quantity: true } }),
+      prisma.stockException.aggregate({ where: { ...where, kind: 'NOT_SELLABLE' }, _count: { _all: true }, _sum: { quantity: true, heldQuantity: true } }),
     ]);
     return {
+      heldUnits: (missing._sum.heldQuantity ?? 0) + (notSellable._sum.heldQuantity ?? 0),
       openMissing: missing._count._all, openMissingUnits: missing._sum.quantity ?? 0, overdueMissing: overdue,
       oldestMissingAt: oldest?.reportedAt.toISOString() ?? null, overdueDays: MISSING_OVERDUE_DAYS,
       openNotSellable: notSellable._count._all, openNotSellableUnits: notSellable._sum.quantity ?? 0,
@@ -366,8 +367,8 @@ export class StockExceptionsService {
   /** Units each branch holds aside for one product (the product stock panel). */
   static async heldForProduct(productId: string, user: ExceptionUser, scope: BranchScope) {
     const policy = await StockReadService.policy(user, scope);
-    const rows = await prisma.stockException.groupBy({ by: ['branchId', 'kind'], where: { productId, branchId: { in: policy.branchIds }, closedAt: null }, _sum: { quantity: true }, _count: { _all: true } });
-    return rows.map((row) => ({ branchId: row.branchId, kind: row.kind, quantity: row._sum.quantity ?? 0, entries: row._count._all }));
+    const rows = await prisma.stockException.groupBy({ by: ['branchId', 'kind'], where: { productId, branchId: { in: policy.branchIds }, closedAt: null }, _sum: { quantity: true, heldQuantity: true }, _count: { _all: true } });
+    return rows.map((row) => ({ branchId: row.branchId, kind: row.kind, quantity: row._sum.quantity ?? 0, heldQuantity: row._sum.heldQuantity ?? 0, entries: row._count._all }));
   }
 
   private static async scoped(tx: Tx, id: string, user: ExceptionUser, scope: BranchScope | undefined) {

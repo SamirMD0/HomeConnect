@@ -54,3 +54,10 @@ it('keeps mail visible and disabled', () => {
   expect(html).toContain('disabled=""');
   expect(html).not.toContain('href=');
 });
+
+it('offers the Accounts page only to a super admin', () => {
+  const paths = (isSuperAdmin?: boolean) =>
+    jumpSections('ADMIN', isSuperAdmin).flatMap(section => section.items.map(item => item.path));
+  expect(paths(true)).toContain('/settings/accounts');
+  expect(paths()).not.toContain('/settings/accounts');
+});

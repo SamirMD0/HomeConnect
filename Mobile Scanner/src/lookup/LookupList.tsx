@@ -1,4 +1,5 @@
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import type { ReactNode } from 'react';
 import { AppButton } from '../components/AppButton';
 import { EmptyState } from '../components/EmptyState';
@@ -50,10 +51,10 @@ export function LookupList<T>({
       renderItem={({ item }) => <View>{renderItem(item)}</View>}
       ListHeaderComponent={
         <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.title}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header" style={styles.title}>
             {title}
           </Text>
-          {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+          {subtitle && <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.subtitle}>{subtitle}</Text>}
           {header}
           {query.isError && items.length > 0 && (
             <ErrorState
@@ -69,7 +70,7 @@ export function LookupList<T>({
         query.isPending ? (
           <View style={styles.loading}>
             <ActivityIndicator color={theme.colors.brand} />
-            <Text style={styles.subtitle}>Loading…</Text>
+            <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.subtitle}>Loading…</Text>
           </View>
         ) : query.isError ? (
           <ErrorState

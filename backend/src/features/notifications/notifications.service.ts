@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { NotFoundError } from '../../lib/errors';
+import { actionLookups, resolveActionLink } from './action-links';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -13,6 +14,8 @@ export const NOTIFICATION_KINDS = [
   'HANDOVER_WAITING', 'HANDOVER_CONFIRMED', 'HANDOVER_REJECTED',
   'PRINT_DONE', 'PRINT_DISMISSED',
   'STOCK_MISSING_REPORTED', 'STOCK_EXCEPTION_UPDATED',
+  'NEW_PHONE',
+  'REPAIR_CREATED', 'CUSTOMER_CREATED',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -46,6 +49,30 @@ export function serializeNotification(row: Row) {
   return { ...row, createdAt: row.createdAt.toISOString(), readAt: row.readAt?.toISOString() ?? null };
 }
 export type NotificationView = ReturnType<typeof serializeNotification>;
+
+/**
+ * Rows stored before phone actions carried a link have no route and a generic title. Their action
+ * (type and result) is still recorded, so the same resolver names and links them on the way out.
+ * Read only: nothing is rewritten, so no phone receives the rows again. One lookup for the whole list.
+ */
+async function withActionLinks(rows: Row[]): Promise<Row[]> {
+  const old = rows.filter((row) => row.entityType === 'phone_action' && !row.route && row.entityId);
+  if (!old.length) return rows;
+  const actions = await prisma.syncAppliedAction.findMany({ where: { actionId: { in: old.map((row) => row.entityId!) } }, select: { actionId: true, type: true, result: true } });
+  const byId = new Map(actions.map((action) => [action.actionId, action]));
+  const lookups = actionLookups(prisma);
+  const linked = new Map<string, Row>();
+  for (const row of old) {
+    const action = byId.get(row.entityId!);
+    if (!action) continue;
+    const status = row.kind === 'ACTION_APPLIED' ? 'applied' : row.kind === 'ACTION_REFUSED' ? 'refused' : 'failed';
+    const link = await resolveActionLink(prisma, lookups, { id: action.actionId, type: action.type }, status, action.result);
+    // A refusal keeps its stored title (it may carry what the PC said); an applied row takes the named one.
+    linked.set(row.id, { ...row, route: link.route, ...(status === 'applied' && link.named ? { title: link.title } : {}),
+      ...(status === 'applied' && link.amount ? { amount: link.amount, currency: link.currency ?? row.currency } : {}) });
+  }
+  return rows.map((row) => linked.get(row.id) ?? row);
+}
 
 export class NotificationsService {
   /**
@@ -84,7 +111,7 @@ export class NotificationsService {
       where: { userId, createdAt: { gte: notificationCutoff() }, ...(options.unreadOnly ? { readAt: null } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: Math.min(Math.max(options.limit ?? 50, 1), 100), select: notificationSelect,
     });
-    return { items: rows.map(serializeNotification), unread: await this.unreadCount(userId) };
+    return { items: (await withActionLinks(rows)).map(serializeNotification), unread: await this.unreadCount(userId) };
   }
 
   static unreadCount(userId: string) {
@@ -112,6 +139,6 @@ export class NotificationsService {
   static async loadForSync(id: string, now = new Date()) {
     const row = await prisma.userNotification.findUnique({ where: { id }, select: notificationSelect });
     if (!row || row.createdAt < notificationCutoff(now)) return null;
-    return serializeNotification(row);
+    return serializeNotification((await withActionLinks([row]))[0]!);
   }
 }

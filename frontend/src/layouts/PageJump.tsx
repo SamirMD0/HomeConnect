@@ -6,10 +6,10 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { useAuth } from '../hooks/useAuth';
 import { NAVIGATION, isItemVisible, type NavigationRole } from './navigation';
 
-export function jumpSections(role: NavigationRole | undefined) {
+export function jumpSections(role: NavigationRole | undefined, isSuperAdmin = false) {
   return NAVIGATION.map(section => ({
     ...section,
-    items: section.items.filter(item => isItemVisible(item, role)),
+    items: section.items.filter(item => isItemVisible(item, role, isSuperAdmin)),
   })).filter(section => section.items.length);
 }
 
@@ -54,7 +54,7 @@ export const PageJump: React.FC = () => {
           <CommandInput placeholder="Type a page name…" />
           <CommandList>
             <CommandEmpty>No page with that name.</CommandEmpty>
-            {jumpSections(user?.role).map(({ id, heading, items }) => {
+            {jumpSections(user?.role, user?.isSuperAdmin).map(({ id, heading, items }) => {
               return (
                 <CommandGroup key={id} heading={heading.en}>
                   {items.map((item) => {

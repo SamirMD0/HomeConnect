@@ -35,6 +35,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { user } = useAuth();
   const location = useLocation();
   const role = user?.role;
+  const isSuperAdmin = !!user?.isSuperAdmin;
   const unlinkedBills = useUnlinkedBillsCount();
   const returnsWaiting = useReturnsWaitingCount();
   const treasuryBadge = useTreasuryBadge();
@@ -45,8 +46,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     'print-requests': { count: printRequests, label: `phone print request${printRequests === 1 ? '' : 's'} waiting` },
     treasury: { count: treasuryBadge, label: 'pending handovers and unclosed days / تسليمات معلقة وأيام غير مقفلة' },
   };
-  const activeKey = findActiveItem(location.pathname, role)?.key;
-  const groups = useOpenGroups(findActiveSection(location.pathname, role)?.id, user?.id, location.pathname);
+  const activeKey = findActiveItem(location.pathname, role, isSuperAdmin)?.key;
+  const groups = useOpenGroups(findActiveSection(location.pathname, role, isSuperAdmin)?.id, user?.id, location.pathname);
   const nav = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
     nav.current?.querySelector('[aria-current="page"], [data-active="true"]')?.scrollIntoView?.({ block: 'nearest' });
@@ -99,7 +100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {!collapsed && <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">{preferences.rtl ? 'الرئيسية' : 'Main'}</p>}
         {NAVIGATION.map((section) => {
-          const items = section.items.filter((item) => isItemVisible(item, role));
+          const items = section.items.filter((item) => isItemVisible(item, role, isSuperAdmin));
           if (!items.length) return null;
           const waiting = items.reduce((total, item) => total + (badges[item.key]?.count ?? 0), 0);
           const containsActive = items.some((item) => item.key === activeKey);

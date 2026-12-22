@@ -6,6 +6,9 @@ interface User {
   username: string;
   fullName: string;
   role: 'ADMIN' | 'EMPLOYEE' | 'ACCOUNTANT';
+  isSuperAdmin?: boolean;
+  /** Sent to admins while the shop has no super admin. */
+  needsSuperAdmin?: boolean;
 }
 
 interface AuthContextType {

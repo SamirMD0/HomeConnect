@@ -70,7 +70,7 @@ describe('inventory onboarding frontend', () => {
 
   it('renders the server-paginated searchable worklist with blank opening counts and no submit credentials', () => {
     const html = renderToStaticMarkup(<MemoryRouter><InventoryOnboardingPage /></MemoryRouter>);
-    expect(html).toContain('Inventory Onboarding / إدراج المنتجات في المخزون');
+    expect(html).toContain('Inventory Onboarding');
     expect(html).toContain('Kozano Fan');
     expect(html).toContain('Search onboarding products');
     expect(html).toContain('Page <span class="font-semibold">1</span> of <span class="font-semibold">7</span>');
@@ -166,14 +166,18 @@ describe('inventory onboarding frontend', () => {
     expect(messageFrom(error, 'fallback')).toBe('The product was already onboarded');
   });
 
+  it.each(['LOW_STOCK','OUT_OF_STOCK','NOT_COUNTED'] as const)('requests %s before pagination', status => {
+    expect(inventoryProductFiltersFor(status, 'fan', 3, 25)).toMatchObject({ stockStatus: status, search: 'fan', page: 3, pageSize: 25 });
+  });
+
   it('uses server-side untracked filtering, pagination, the true total, and an admin entry point', () => {
     expect(inventoryProductFiltersFor('UNTRACKED', 'fan', 3, 25)).toMatchObject({
       search: 'fan', page: 3, pageSize: 25, trackStock: false,
     });
     const html = renderToStaticMarkup(<MemoryRouter><InventoryPage /></MemoryRouter>);
-    expect(html).toContain('308 total / الإجمالي');
+    expect(html).toContain('308 total');
     expect(html).toContain('/inventory/onboarding');
-    expect(html).toContain('Onboard products / إدراج المنتجات في المخزون');
+    expect(html).toContain('Onboard products');
     expect(html).toContain('309</span>');
   });
 });

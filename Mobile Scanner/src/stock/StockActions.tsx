@@ -16,7 +16,7 @@ export function StockActions() {
       />
       {available('receive') && (
         <ListRow
-          title="Receive goods"
+          title="Receive from supplier"
           icon="cube-outline"
           onPress={() => router.push('/(tabs)/stock/receive')}
         />

@@ -80,7 +80,7 @@ export async function transfer(tx: TreasuryTx, input: TransferCommand) {
     await NotificationsService.notify(tx, await NotificationsService.boxDeciders(tx, to.id), {
       kind: 'HANDOVER_WAITING', title: `Handover waiting from ${actor.fullName}`, body: `Into ${to.name}`,
       amount: voucher.amount.toFixed(2), currency: voucher.currency, branchId: voucher.branchId,
-      entityType: 'treasury_voucher', entityId: voucher.id, route: '/treasury', dedupeKey: handoverWaitingKey(voucher.id),
+      entityType: 'treasury_voucher', entityId: voucher.id, route: '/treasury?tab=handovers', dedupeKey: handoverWaitingKey(voucher.id),
     }, { except: actor.id });
   return voucher;
 }
@@ -139,7 +139,7 @@ export async function finalizePendingTransfer(tx: TreasuryTx, voucher: TreasuryV
       kind: reject ? 'HANDOVER_REJECTED' : 'HANDOVER_CONFIRMED',
       title: reject ? `Handover to ${to.name} rejected` : `Handover to ${to.name} confirmed`,
       body: reject ? reason!.trim() : null, amount: voucher.amount.toFixed(2), currency: voucher.currency, branchId: voucher.branchId,
-      entityType: 'treasury_voucher', entityId: voucher.id, route: '/treasury', dedupeKey: `handover:${voucher.id}:decided`,
+      entityType: 'treasury_voucher', entityId: voucher.id, route: '/treasury?tab=handovers', dedupeKey: `handover:${voucher.id}:decided`,
     }, { except: userId });
   }
   return tx.treasuryVoucher.findUniqueOrThrow({ where: { id: voucher.id } });

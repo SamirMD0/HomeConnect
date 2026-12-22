@@ -1,3 +1,4 @@
+import { lowStockLimit } from './low-stock';
 /** One read policy for PC responses and relay projections. Derived costs never
  * become authority for selling prices or the existing label-secret workflow. */
 const hiddenCostFields = new Set([
@@ -51,7 +52,8 @@ export function projectCostVisibility<T>(value: T, role?: string): T {
 
 export interface BranchQuantity { branchId: string; quantity: number; openedAt?: string | null; name?: string }
 type Data = Record<string, any>;
-const status = (product: Data, quantity: number) => !product.trackStock ? 'NOT_TRACKED' : quantity === 0 ? 'OUT_OF_STOCK' : product.lowStockThreshold != null && quantity <= product.lowStockThreshold ? 'LOW_STOCK' : 'IN_STOCK';
+/** `counted` is whether any branch row in view was ever counted (openedAt); like the PC, an uncounted zero is NOT_COUNTED, not out of stock. Unknown (legacy copies): out. */
+const status = (product: Data, quantity: number, counted?: boolean) => !product.trackStock ? 'NOT_TRACKED' : quantity === 0 ? (counted === false ? 'NOT_COUNTED' : 'OUT_OF_STOCK') : quantity <= lowStockLimit(product.lowStockThreshold) ? 'LOW_STOCK' : 'IN_STOCK';
 
 export const STOCK_SYNC_MESSAGE = 'Sync stock data before counting or changing stock. / زامن بيانات المخزون أولًا.';
 export function hasBranchStockSnapshot(value: unknown): boolean {
@@ -79,10 +81,10 @@ export function deviceStockProjection<T>(value: T, branchIds: readonly string[],
   const branches = (source.branchQuantities as BranchQuantity[]).filter((row) => branchIds.includes(row.branchId));
   const permitted = branches.reduce((sum, row) => sum + row.quantity, 0);
   const quantity = role === 'ADMIN' ? source.stockQuantity : permitted;
-  const result: Data = { ...source, branchQuantities: branches, stockQuantity: quantity, stockStatus: status(source, quantity) };
+  const result: Data = { ...source, branchQuantities: branches, stockQuantity: quantity, stockStatus: status(source, quantity, branches.length ? branches.some((row) => !!row.openedAt) : undefined) };
   if (role !== 'ADMIN') { delete result.unassignedQuantity; delete result.inTransitQuantity; }
   if (source.inventory) {
-    result.inventory = { ...source.inventory, product: { ...source.inventory.product, stockQuantity: quantity, stockStatus: status(source, quantity) },
+    result.inventory = { ...source.inventory, product: { ...source.inventory.product, stockQuantity: quantity, stockStatus: status(source, quantity, branches.length ? branches.some((row) => !!row.openedAt) : undefined) },
       recentMovements: (source.inventory.recentMovements ?? []).filter((movement: Data) => movement.branchId ? branchIds.includes(movement.branchId) : role === 'ADMIN') };
   }
   return result as T;
@@ -95,8 +97,9 @@ export function selectedBranchProduct<T>(value: T, branchId: string | null): T {
   const source = value as Data;
   const row = (source.branchQuantities as BranchQuantity[]).find((entry) => entry.branchId === branchId);
   const quantity = row?.quantity ?? 0;
-  return { ...source, stockQuantity: quantity, stockStatus: status(source, quantity), ...(source.inventory ? { inventory: {
-    ...source.inventory, product: { ...source.inventory.product, stockQuantity: quantity, stockStatus: status(source, quantity) },
+  const counted = !!row?.openedAt;
+  return { ...source, stockQuantity: quantity, stockStatus: status(source, quantity, counted), ...(source.inventory ? { inventory: {
+    ...source.inventory, product: { ...source.inventory.product, stockQuantity: quantity, stockStatus: status(source, quantity, counted) },
     onboardingStatus: row?.openedAt ? 'ONBOARDED' : !source.trackStock && quantity === 0 ? 'NOT_IN_INVENTORY' : 'PENDING_ONBOARDING',
     recentMovements: (source.inventory.recentMovements ?? []).filter((movement: Data) => movement.branchId === branchId),
   } } : {}) } as T;

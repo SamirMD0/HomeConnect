@@ -34,6 +34,22 @@ database('SQL stock selection, paging and summary', () => {
     expect(filtered.total).toBe(1); expect(filtered.items.map(row => row.id)).toEqual([ids[1]]);
     expect((await ProductsService.list({ ...query, brand: 'No matching brand' }, viewer, low)).total).toBe(0);
   });
+  it('separates unopened branch balances from counted zero before pagination', async () => {
+    const missing = randomUUID();
+    await db.product.create({ data: { id: missing, sku: missing, name: brand + ' unopened', brand, model: missing, trackStock: true, createdById: admin } });
+    try {
+      for (const [status, expected] of [['NOT_COUNTED', missing], ['OUT_OF_STOCK', ids[0]], ['LOW_STOCK', ids[1]]] as const) {
+        const selection = await StockReadService.catalogSelection(viewer, scope, status);
+        const result = await ProductsService.list({ brand, isActive: true, hasBarcode: undefined, trackStock: undefined, page: 1, pageSize: 1, sortBy: 'name', sortOrder: 'asc', stockStatus: status }, viewer, selection);
+        expect(result.total).toBe(1);
+        expect(result.items[0].id).toBe(expected);
+      }
+      await expect(StockReadService.products({}, viewer, { mode: 'all', branchIds: [a] }, false, true))
+        .rejects.toMatchObject({ code: 'BRANCH_REQUIRED' });
+    } finally {
+      await db.product.delete({ where: { id: missing } });
+    }
+  });
   it('loads stock breakdowns for only the requested inventory page', async () => {
     const spy = vi.spyOn(StockReadService, 'getMany');
     try {

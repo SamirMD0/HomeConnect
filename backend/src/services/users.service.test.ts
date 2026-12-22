@@ -3,18 +3,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidateUserSessionStatus } from '../lib/user-session-status';
 import { UsersRepository } from '../repositories/users.repository';
 import { UsersService } from './users.service';
+import { requestWorkerCycle } from '../features/sync/worker/worker-control';
+
+vi.mock('../features/sync/worker/worker-control', () => ({ requestWorkerCycle: vi.fn() }));
 
 vi.mock('../repositories/users.repository', () => ({
   UsersRepository: {
     findById: vi.fn(),
     findAll: vi.fn(),
     update: vi.fn(),
-    softDelete: vi.fn(),
   },
 }));
 
 vi.mock('../features/financial/infrastructure/transaction', () => ({
-  runFinancialTransaction: (operation: (client: unknown) => Promise<unknown>) => operation({}),
+  runFinancialTransaction: (operation: (client: unknown) => Promise<unknown>) =>
+    operation({ activityLog: { create: vi.fn() } }),
+}));
+
+vi.mock('./super-admin', () => ({
+  assertSuperAdmin: vi.fn(),
+  assertAnotherSuperAdmin: vi.fn(),
+  lockSuperAdmins: vi.fn(),
 }));
 
 vi.mock('../lib/user-session-status', () => ({
@@ -27,6 +36,11 @@ const admin = {
   fullName: 'Administrator',
   role: Role.ADMIN,
   isActive: true,
+  isSuperAdmin: false,
+  status: 'ACTIVE' as const,
+  codeState: 'NONE' as const,
+  codeExpiresAt: null,
+  branches: [],
   createdAt: new Date(),
   updatedAt: new Date(),
   deletedAt: null,
@@ -39,30 +53,31 @@ describe('UsersService session invalidation', () => {
 
   it('invalidates the session cache after updating a user', async () => {
     vi.mocked(UsersRepository.findById).mockResolvedValue(admin);
-    vi.mocked(UsersRepository.update).mockResolvedValue({
-      id: admin.id,
-      username: admin.username,
-      fullName: admin.fullName,
-      role: admin.role,
-      isActive: false,
-    });
+    vi.mocked(UsersRepository.update).mockResolvedValue({ ...admin, isActive: false });
 
     await UsersService.updateUser(admin.id, { isActive: false }, 'admin-2');
 
     expect(invalidateUserSessionStatus).toHaveBeenCalledWith(admin.id);
   });
 
+  it('requests a sync cycle only after a user edit has committed', async () => {
+    vi.mocked(UsersRepository.findById).mockResolvedValue(admin);
+    vi.mocked(UsersRepository.update).mockImplementationOnce(async () => {
+      expect(requestWorkerCycle).not.toHaveBeenCalled();
+      return admin;
+    });
+    await UsersService.updateUser(admin.id, { fullName: 'New name' }, 'admin-2');
+    expect(requestWorkerCycle).toHaveBeenCalledOnce();
+    vi.mocked(requestWorkerCycle).mockClear();
+    vi.mocked(UsersRepository.update).mockRejectedValueOnce(new Error('rolled back'));
+    await expect(UsersService.updateUser(admin.id, { fullName: 'Other' }, 'admin-2')).rejects.toThrow('rolled back');
+    expect(requestWorkerCycle).not.toHaveBeenCalled();
+  });
+
   it('invalidates the session cache after soft-deleting a user', async () => {
     const employee = { ...admin, id: 'employee-1', role: Role.EMPLOYEE };
     vi.mocked(UsersRepository.findById).mockResolvedValue(employee);
-    vi.mocked(UsersRepository.softDelete).mockResolvedValue({
-      ...employee,
-      isActive: false,
-      deletedAt: new Date(),
-      password: 'not-selected-by-the-service',
-      failedLoginAttempts: 0,
-      lockedUntil: null,
-    });
+    vi.mocked(UsersRepository.update).mockResolvedValue({ ...employee, isActive: false, deletedAt: new Date() });
 
     await UsersService.deactivateUser(employee.id, admin.id);
 
@@ -89,6 +104,6 @@ describe('UsersService self-deactivation protection', () => {
       UsersService.deactivateUser(admin.id, admin.id),
     ).rejects.toThrow('You cannot deactivate your own account');
 
-    expect(UsersRepository.softDelete).not.toHaveBeenCalled();
+    expect(UsersRepository.update).not.toHaveBeenCalled();
   });
 });

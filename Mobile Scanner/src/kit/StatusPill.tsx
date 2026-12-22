@@ -7,7 +7,7 @@ import { toneClasses, type KitTone } from './tone';
 export function StatusPill({ label, tone = 'neutral', className }: { label: string; tone?: KitTone; className?: string }) {
   const classes = toneClasses[tone];
   return (
-    <View className={cn('self-start rounded-full px-2 py-0.5', classes.soft, className)}>
+    <View className={cn('min-h-[22px] max-w-full items-center justify-center self-start rounded-full px-2 py-0.5', classes.soft, className)}>
       <Text numberOfLines={1} className={cn('font-sans-semibold text-[11px]', classes.text)}>
         {label}
       </Text>

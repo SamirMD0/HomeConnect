@@ -18,11 +18,15 @@ import {
   recordsQuery,
   resultInput,
   actionInput,
+  announcedInput,
   snapshotBeginInput,
   snapshotPageInput,
   snapshotFinishInput,
+  usersInput,
 } from './inputs';
-import { RelayStore } from './store';
+import { RelayStore, type LiveDevice } from './store';
+import { loginRouter } from './login';
+import { createUserCipher } from './user-crypto';
 
 export type RelayLog = { method: string; path: string; status: number; ms: number };
 export interface RelayOptions {
@@ -30,6 +34,10 @@ export interface RelayOptions {
   workerTokenSha256?: string;
   log?: (entry: RelayLog) => void;
   now?: () => number;
+  /** Base64 key for phone sign-in; without it sign-in is off. */
+  userKey?: string;
+  /** How many proxies sit in front of the relay (Render: one). */
+  trustProxyHops?: number;
 }
 
 /** How long the PC's wait request may stay open (Render allows far longer). */
@@ -84,8 +92,14 @@ export function createRelayApp(options: RelayOptions = {}) {
   const store = options.store ?? new RelayStore(createRelayClient());
   const now = options.now ?? Date.now;
   const log = options.log ?? ((entry) => console.info(JSON.stringify(entry)));
+  // A missing key leaves sign-in off; a wrong one stops the start.
+  const userKey = options.userKey ?? process.env.RELAY_USER_KEY;
+  const cipher = userKey ? createUserCipher(userKey) : undefined;
+  const hops = options.trustProxyHops ?? Number(process.env.RELAY_TRUST_PROXY_HOPS ?? 1);
+  if (!Number.isInteger(hops) || hops < 0 || hops > 5) throw new Error('RELAY_TRUST_PROXY_HOPS must be 0 to 5');
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', hops);
   app.set('json replacer', (_key: string, value: unknown) =>
     typeof value === 'bigint' ? value.toString() : value
   );
@@ -121,9 +135,36 @@ export function createRelayApp(options: RelayOptions = {}) {
       return next(new RelayError(401, 'UNAUTHORIZED', 'Worker authentication required.'));
     next();
   };
-  app.get('/relay/v1/worker/capabilities', workerAuth, validate(emptyInput, 'query'), (_req, res) => {
+  /*
+   * One main PC. The bound id is kept in memory, so checking it costs no Neon
+   * compute once loaded; only this process ever changes it.
+   */
+  let bound: string | null | undefined;
+  const installationFrom = (header: string | string[] | undefined) =>
+    z.guid().safeParse(header).data?.toLowerCase();
+  const mainPc: RequestHandler = async (req, res, next) => {
+    try {
+      const header = req.headers['x-hc-installation'];
+      const sent = installationFrom(header);
+      if (bound === undefined) {
+        const stored = (await store.installationId()) ?? null;
+        // A takeover may have landed while this was loading.
+        if (bound === undefined) bound = stored;
+      }
+      if (bound === null && sent) bound = await store.bindInstallation(sent);
+      // Nothing bound: older PCs, which send no id, keep working.
+      if (bound !== null && sent !== bound) {
+        res.locals.health = true; // A refused PC must not keep the database awake.
+        throw new RelayError(409, 'NOT_MAIN_PC', 'Another PC is the main PC for the phones.');
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  app.get('/relay/v1/worker/capabilities', workerAuth, mainPc, validate(emptyInput, 'query'), (_req, res) => {
     res.locals.health = true;
-    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true });
+    res.set('Cache-Control', 'no-store').json({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true, relayLogin: Boolean(cipher) });
   });
 
   /*
@@ -142,6 +183,7 @@ export function createRelayApp(options: RelayOptions = {}) {
   app.get(
     '/relay/v1/worker-wait',
     workerAuth,
+    mainPc,
     rateLimit(30, now),
     validate(waitQuery, 'query'),
     (_req, res) => {
@@ -171,9 +213,22 @@ export function createRelayApp(options: RelayOptions = {}) {
     }
   );
 
+  // The one worker route open to another PC: an admin there takes over.
+  app.post('/relay/v1/worker/installation/claim', workerAuth, rateLimit(10, now), async (req, res) => {
+    const sent = installationFrom(req.headers['x-hc-installation']);
+    if (!sent) throw new RelayError(400, 'INSTALLATION_REQUIRED', 'Use the installed app.');
+    await store.claimInstallation(sent);
+    bound = sent;
+    // Release the old PC's open wait, then have the new one check for actions.
+    for (const waiter of [...waiters]) waiter();
+    pending.actions = true;
+    res.json({ ok: true });
+  });
+
   const worker = express.Router();
   worker.use(
     workerAuth,
+    mainPc,
     rateLimit(120, now),
     countBody,
     express.json({ limit: MAX_BLOB_BYTES })
@@ -229,6 +284,21 @@ export function createRelayApp(options: RelayOptions = {}) {
       res.json(await store.saveResult(res.locals.params.id, res.locals.body));
     }
   );
+  worker.post('/users', validate(usersInput, 'body'), async (_req, res) => {
+    const { users } = res.locals.body as z.infer<typeof usersInput>;
+    // A list that would lock every admin out, or that contradicts itself, is refused whole.
+    if (!users.some(user => user.active && user.role === 'ADMIN') ||
+      new Set(users.map(user => user.id)).size !== users.length ||
+      new Set(users.map(user => user.username)).size !== users.length)
+      throw new RelayError(400, 'INVALID_USER_LIST', 'The account list is not valid.');
+    res.json(await store.replaceUsers(users, cipher));
+  });
+  worker.get('/users/pending', validate(emptyInput, 'query'), async (_req, res) => {
+    res.set('Cache-Control', 'no-store').json(await store.pendingForPc(cipher));
+  });
+  worker.post('/users/announced', validate(announcedInput, 'body'), async (_req, res) => {
+    res.json(await store.announced(res.locals.body.ids));
+  });
   worker.post('/devices', validate(deviceInput, 'body'), async (_req, res) => {
     if (timingSafeEqual(Buffer.from(res.locals.body.tokenSha256, 'hex'), expected)) {
       throw new RelayError(400, 'INVALID_DEVICE_TOKEN', 'Use a separate device token.');
@@ -259,6 +329,9 @@ export function createRelayApp(options: RelayOptions = {}) {
   });
   app.use('/relay/v1/worker', worker);
 
+  app.use('/relay/v1/auth', loginRouter({ store, cipher, now, countBody, validate,
+    wake: () => wakeWorker('refresh') }));
+
   const device = express.Router();
   device.use(
     async (req, res, next) => {
@@ -270,7 +343,7 @@ export function createRelayApp(options: RelayOptions = {}) {
           throw new RelayError(401, 'UNAUTHORIZED', 'Device authentication required.');
         const paired = await store.findDevice(hash.toString('hex'));
         if (!paired) throw new RelayError(401, 'UNAUTHORIZED', 'Device authentication required.');
-        if (paired.revokedAt)
+        if (paired.revokedAt || paired.accountInactive)
           throw new RelayError(401, 'DEVICE_REVOKED', 'This device has been revoked.');
         res.locals.device = paired;
         if (!paired.lastSeenAt || now() - paired.lastSeenAt.getTime() >= 60000) {
@@ -286,7 +359,7 @@ export function createRelayApp(options: RelayOptions = {}) {
     express.json({ limit: MAX_BLOB_BYTES })
   );
   device.get('/me', validate(emptyInput, 'query'), (_req, res) => {
-    const paired = res.locals.device as RelayDevice;
+    const paired = res.locals.device as LiveDevice;
     res
       .set('Cache-Control', 'no-store')
       .json({
@@ -294,6 +367,7 @@ export function createRelayApp(options: RelayOptions = {}) {
         userId: paired.userId,
         userName: paired.userName,
         role: paired.role,
+        accountRole: paired.accountRole,
         branchIds: paired.branchIds,
       });
   });

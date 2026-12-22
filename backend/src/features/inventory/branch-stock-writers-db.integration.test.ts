@@ -227,7 +227,9 @@ database('branch provenance through document stock writers', () => {
     if (inventoryAction === 'RECONCILE') await runFinancialTransaction(tx => BranchStockService.open(tx, { productId: id, branchId: a, quantity: 1, userId: fx.admin.userId, reason: 'A opening' }));
     const draft = await ProductImportService.createDraft({ fileName: 'made-up.csv', sourceSystem: code, brand: 'P2A', csvText: `Family:,TEST,Code,Description,Qty,,,${code},Made-up merge product,3,0,0` }, fx.admin);
     await ProductImportService.updateDraft(draft.id, { categoryMappings: { 'row:1': null } }, fx.admin);
-    const input = { decisions: [{ rowNumber: 1, action: 'MERGE' as const, targetProductId: id, mergeFields: [], inventoryAction }] };
+    const input = { decisions: [{ rowNumber: 1, action: 'MERGE' as const, targetProductId: id, mergeFields: [], inventoryAction, expectedStock: {
+      branchId: a, quantity: inventoryAction === 'RECONCILE' ? 1 : 0, counted: inventoryAction === 'RECONCILE', unassignedQuantity: 0,
+    } }] };
     await ProductImportService.commit(draft.id, input, fx.admin, { branchScope: scope(a) });
     await ProductImportService.commit(draft.id, input, fx.admin, { branchScope: scope(a) });
     expect(await balance(id, a)).toBe(3); expect(await balance(id, b)).toBe(13);

@@ -1,3 +1,4 @@
+import { DEFAULT_LOW_STOCK_LIMIT } from '../../../../shared/low-stock';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 
@@ -6,20 +7,21 @@ export const uuidList = (ids: string[]) => ids.length ? Prisma.join(ids.map(id =
 
 /** Call only after reloading current role/grants. The product alias is always p. */
 export function stockSelectionSql(branchIds: string[], masterTotal: boolean): StockSelectionSql {
-  if (masterTotal) return { join: Prisma.empty, quantity: Prisma.sql`p."stockQuantity"`, opened: Prisma.sql`NULL::timestamp` };
+  if (masterTotal) return { join: Prisma.empty, quantity: Prisma.sql`p."stockQuantity"`, opened: Prisma.sql`(SELECT MAX(b."openedAt") FROM product_branch_stock b WHERE b."productId"=p.id)` };
   return {
     join: Prisma.sql`LEFT JOIN (SELECT "productId", SUM(quantity) AS quantity, MAX("openedAt") AS opened_at
       FROM product_branch_stock WHERE "branchId" IN (${uuidList(branchIds)}) GROUP BY "productId") bs ON bs."productId"=p.id`,
     quantity: Prisma.sql`COALESCE(bs.quantity, 0)`, opened: Prisma.sql`bs.opened_at`,
   };
 }
-export function stockStatusSql(status: string | undefined, quantity: Prisma.Sql): Prisma.Sql {
+export function stockStatusSql(status: string | undefined, { quantity, opened }: StockSelectionSql): Prisma.Sql {
   switch (status) {
     case 'NOT_TRACKED': return Prisma.sql`NOT p."trackStock"`;
     case 'NOT_IN_INVENTORY': return Prisma.sql`NOT p."trackStock" AND ${quantity}=0 AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m."productId"=p.id)`;
-    case 'OUT_OF_STOCK': return Prisma.sql`p."trackStock" AND ${quantity}=0`;
-    case 'LOW_STOCK': return Prisma.sql`p."trackStock" AND ${quantity}>0 AND p."lowStockThreshold" IS NOT NULL AND ${quantity}<=p."lowStockThreshold"`;
-    case 'IN_STOCK': return Prisma.sql`p."trackStock" AND ${quantity}>0 AND (p."lowStockThreshold" IS NULL OR ${quantity}>p."lowStockThreshold")`;
+    case 'NOT_COUNTED': return Prisma.sql`p."trackStock" AND ${quantity}=0 AND ${opened} IS NULL`;
+    case 'OUT_OF_STOCK': return Prisma.sql`p."trackStock" AND ${quantity}=0 AND ${opened} IS NOT NULL`;
+    case 'LOW_STOCK': return Prisma.sql`p."trackStock" AND ${quantity}>0 AND ${quantity}<=COALESCE(p."lowStockThreshold", ${DEFAULT_LOW_STOCK_LIMIT})`;
+    case 'IN_STOCK': return Prisma.sql`p."trackStock" AND ${quantity}>0 AND ${quantity}>COALESCE(p."lowStockThreshold", ${DEFAULT_LOW_STOCK_LIMIT})`;
     default: return Prisma.sql`TRUE`;
   }
 }

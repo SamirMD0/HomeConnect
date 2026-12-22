@@ -9,6 +9,8 @@ import { applyClaimedActions } from './worker-actions';
 import { snapshotCursor, sourcePage, systemScope } from './worker-source';
 import { readChanges } from '../sync-feed.service';
 import { pushFigures, pushMoneyFigures } from './worker-figures';
+import { syncAccounts } from './worker-phones';
+import { InstallationIdError, NOT_MAIN_PC_MESSAGE } from './installation-id';
 import { expireVouchers } from './voucher-expiry';
 import { expireServiceJobs } from './service-job-expiry';
 import { expireStockTransfers } from './stock-transfer-expiry';
@@ -45,7 +47,7 @@ const defaults = {
   save: (data: Prisma.SyncWorkerStateUpdateInput, state?: SyncWorkerState) => prisma.syncWorkerState.updateMany({
     where: { id: 1, ...(state ? { enabled: true, relayUrl: state.relayUrl, workerSecretEncrypted: state.workerSecretEncrypted } : {}) }, data,
   }),
-  push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, moneyFigures: pushMoneyFigures, expire: expireRecords, apply: applyClaimedActions,
+  users: syncAccounts, push: pushRecords, refresh: refreshCustomerDates, figures: pushFigures, moneyFigures: pushMoneyFigures, expire: expireRecords, apply: applyClaimedActions,
   relay: (state: SyncWorkerState, deadline: number) => new WorkerRelay(state.relayUrl!, decryptWorkerSecret(state.workerSecretEncrypted!), deadline),
 };
 export type SchedulerDependencies = typeof defaults;
@@ -57,6 +59,12 @@ export function syncInterval(state: SyncWorkerState, clock = businessClock()) {
   const untilOpen = (minutes(start) - minutes(clock) + 1440) % 1440;
   return Math.min(60, untilOpen || 60) * 60000;
 }
+
+/** Another PC is the main one: ask the relay again no sooner than this. */
+const REFUSED_RETRY_MS = 60 * 60000;
+const refusedFor = (state: SyncWorkerState) => state.lastError === NOT_MAIN_PC_MESSAGE && state.lastCycleAt
+  ? Math.max(0, state.lastCycleAt.getTime() + REFUSED_RETRY_MS - Date.now()) : 0;
+const notMainPc = (error: unknown) => error instanceof RelayFailure && error.code === 'NOT_MAIN_PC';
 
 export class SyncWorkerScheduler {
   private running = false;
@@ -99,7 +107,7 @@ export class SyncWorkerScheduler {
     this.running = true;
     try {
       let state = await this.deps.state();
-      if (!state.enabled || !state.relayUrl || !state.workerSecretEncrypted) return;
+      if (!state.enabled || !state.relayUrl || !state.workerSecretEncrypted || refusedFor(state)) return;
       await this.deps.withLock(async () => {
         state = await this.deps.state();
         if (!state.enabled || !state.relayUrl || !state.workerSecretEncrypted) return;
@@ -136,6 +144,8 @@ export class SyncWorkerScheduler {
     try {
       state = await this.deps.state();
       if (!state.enabled || !state.relayUrl || !state.workerSecretEncrypted) { delay = 0; return; }
+      // Edits and "Sync now" must not turn a refused PC's hourly retry into a stream.
+      if (refusedFor(state)) { delay = refusedFor(state); return; }
       delay = syncInterval(state);
       await this.deps.withLock(async () => {
         // Re-read after the cross-process lock: another instance may have advanced.
@@ -150,6 +160,13 @@ export class SyncWorkerScheduler {
         await save({ lastCycleAt: new Date() });
         const relay = this.deps.relay(state, deadline);
         const sources = { cursor: snapshotCursor, page: sourcePage, scope: systemScope, save, feed: readChanges };
+        // Accounts first, so the phones' access is current before records and actions.
+        // A failure here still lets the rest run, but the cycle is not a success.
+        let usersFailure: { error: unknown } | undefined;
+        try { await this.deps.users(state, relay, save); } catch (error) {
+          if (notMainPc(error)) throw error;
+          usersFailure = { error };
+        }
         const caughtUp = await this.deps.push(state, relay, deadline - 25000, sources);
         state = await this.deps.state();
         if (!state.enabled || state.relayUrl !== config.relayUrl || state.workerSecretEncrypted !== config.workerSecretEncrypted) return;
@@ -159,14 +176,17 @@ export class SyncWorkerScheduler {
         const moved = Date.now() < deadline ? await this.deps.apply(relay, deadline) : [];
         // The funds box figures a phone payment changed go out now, not at the next 15-minute pass.
         if (caughtUp && state.snapshotDone && moved?.length && Date.now() < deadline - 5000) await this.deps.moneyFigures(state, relay, moved, deadline - 5000);
+        if (usersFailure) throw usersFailure.error;
         await save({ ...(caughtUp ? { lastSuccessAt: new Date() } : {}), lastError: null });
         this.failures = 0;
       });
     } catch (error) {
       if (!(error instanceof CycleExpired)) {
         this.failures++;
-        delay = Math.min(30 * 60000, 60000 * 2 ** Math.min(this.failures, 5));
-        const message = error instanceof RelayFailure && error.status === 401
+        delay = notMainPc(error) ? REFUSED_RETRY_MS : Math.min(30 * 60000, 60000 * 2 ** Math.min(this.failures, 5));
+        const message = notMainPc(error) ? NOT_MAIN_PC_MESSAGE
+          : error instanceof InstallationIdError ? error.message
+          : error instanceof RelayFailure && error.status === 401
           ? 'The relay rejected the worker secret. Check the saved secret in Settings.'
           : 'Cloud sync could not finish. It will retry automatically. Check the relay address and internet connection.';
         // Never persist raw exceptions: fetch/SQL errors may contain credentials or data.

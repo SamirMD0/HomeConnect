@@ -15,7 +15,7 @@ import {
 } from '../api/suppliers-api';
 import { selectedBranchHeaders } from '../branches/branch-selection';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
 import { receiptQueue, uploadFailureMessage } from '../services/receipt-queue';
@@ -327,6 +327,7 @@ export function ReceiptCaptureScreen({ connection, token, onDone, onSessionInval
           <View className="h-12 flex-row items-center gap-2 rounded-2xl bg-muted px-3">
             <Search size={18} color={colors['slate-500']} />
             <TextInput
+              maxFontSizeMultiplier={FONT_SCALE_CAP}
               accessibilityLabel="Search suppliers"
               value={filter}
               onChangeText={setFilter}

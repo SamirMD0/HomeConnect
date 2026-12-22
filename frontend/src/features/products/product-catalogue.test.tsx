@@ -196,10 +196,10 @@ describe('product catalogue toolbar rendering', () => {
 
   it('renders the core controls with accessible names and no competing autofocus', () => {
     const html = renderToStaticMarkup(view());
-    expect(html).toContain('Search products / بحث عن المنتجات');
-    expect(html).toContain('aria-label="Filter by brand / تصفية حسب الماركة"');
-    expect(html).toContain('aria-label="Filter by stock status / تصفية حسب حالة المخزون"');
-    expect(html).toContain('aria-label="Sort products / ترتيب المنتجات"');
+    expect(html).toContain('Search products');
+    expect(html).toContain('aria-label="Filter by brand"');
+    expect(html).toContain('aria-label="Filter by stock status"');
+    expect(html).toContain('aria-label="Sort products"');
     expect(html).not.toContain('autofocus');
   });
 
@@ -208,7 +208,7 @@ describe('product catalogue toolbar rendering', () => {
     const onReset = vi.fn();
     const tree = view({ search: 'fan', isFetching: true, resultCount: 12, onSearchChange, onReset });
     const elements = testElements(tree);
-    elements.find((element) => element.props['aria-label'] === 'Clear search / مسح البحث')?.props.onClick?.();
+    elements.find((element) => element.props['aria-label'] === 'Clear search')?.props.onClick?.();
     elements.find((element) => element.props.onClick && textOf(element.props.children).includes('Reset filters'))?.props.onClick?.();
     expect(onSearchChange).toHaveBeenCalledWith('');
     expect(onReset).toHaveBeenCalledTimes(1);
@@ -218,7 +218,7 @@ describe('product catalogue toolbar rendering', () => {
     expect(html).toContain('12 products');
 
     const idle = renderToStaticMarkup(view());
-    expect(idle).not.toContain('Clear search / مسح البحث');
+    expect(idle).not.toContain('Clear search');
     expect(idle).not.toContain('animate-spin');
     expect(idle).not.toContain('Reset filters');
   });
@@ -233,9 +233,9 @@ describe('product catalogue toolbar rendering', () => {
 
     const openHtml = renderToStaticMarkup(view({ advancedOpen: true }));
     expect(openHtml).toContain('id="advanced-products"');
-    expect(openHtml).toContain('aria-label="Filter by barcode / تصفية حسب الباركود"');
-    expect(openHtml).toContain('aria-label="Filter by stock tracking / تصفية حسب تتبع المخزون"');
-    expect(openHtml).toContain('aria-label="Products per page / عدد المنتجات في الصفحة"');
+    expect(openHtml).toContain('aria-label="Filter by barcode"');
+    expect(openHtml).toContain('aria-label="Filter by stock tracking"');
+    expect(openHtml).toContain('aria-label="Products per page"');
   });
 
   it('starts advanced filters open when a hidden filter is already present', () => {
@@ -249,7 +249,7 @@ describe('product catalogue toolbar rendering', () => {
       searchInputRef={{ current: null }}
     />);
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('Products per page / عدد المنتجات في الصفحة');
+    expect(html).toContain('Products per page');
   });
 });
 
@@ -313,8 +313,8 @@ describe('product catalogue stats and page states', () => {
   });
 
   it('uses the matching table/grid skeleton and an actionable alert state', () => {
-    expect(renderToStaticMarkup(<ProductsLoadingState view="table" />)).toContain('Loading products / جارٍ تحميل المنتجات');
-    expect(renderToStaticMarkup(<ProductsLoadingState view="grid" />)).toContain('Loading product grid / جارٍ تحميل شبكة المنتجات');
+    expect(renderToStaticMarkup(<ProductsLoadingState view="table" />)).toContain('Loading products');
+    expect(renderToStaticMarkup(<ProductsLoadingState view="grid" />)).toContain('Loading product grid');
     const retry = vi.fn();
     const error = syncElement(ProductsErrorState({ onRetry: retry }));
     expect(renderToStaticMarkup(error)).toContain('role="alert"');
@@ -331,7 +331,10 @@ describe('product identity and inventory catalogue state', () => {
     expect(html).toContain('uppercase');
     expect(html.indexOf(product.brand ?? '')).toBeLessThan(html.indexOf(product.name));
     expect(html.indexOf(product.name)).toBeLessThan(html.indexOf(product.model));
-    expect(html).toContain(`${product.sku}</span><span class="text-slate-400"> · ${product.barcode}`);
+    expect(html).toContain(product.barcode!);
+    expect(html).not.toContain(product.sku);
+    const fallback = renderToStaticMarkup(<ProductIdentity product={{ ...product, model: ' ' }} onView={onView} />);
+    expect(fallback).toContain(product.sku);
     testElements(tree).find((element) => element.type === 'button')?.props.onClick?.();
     expect(onView).toHaveBeenCalledTimes(1);
 
@@ -367,21 +370,21 @@ describe('product drawer, form, brands, and focus', () => {
   it('keeps the shared Make Order URL and shows both stock settings', () => {
     const html = renderDrawer(product);
     expect(html).toContain(`href="${salesOrderCreateUrl(product.id).replaceAll('&', '&amp;')}"`);
-    expect(html).toContain('Stock tracking / تتبع المخزون');
-    expect(html).toContain('Tracked / متتبع');
-    expect(html).toContain('Low-stock threshold / حد المخزون المنخفض');
+    expect(html).toContain('Stock tracking');
+    expect(html).toContain('Tracked');
+    expect(html).toContain('Low-stock threshold');
     expect(html).toContain('>2</dd>');
     expect(html).toContain('id="product-stock"');
   });
 
   it('shows explicit missing identity and image states and hides an irrelevant threshold', () => {
     const html = renderDrawer({ ...product, model: '', brand: null, barcode: null, trackStock: false, lowStockThreshold: null });
-    expect(html).toContain('No model / لا يوجد موديل');
-    expect(html).toContain('No brand / لا توجد ماركة');
-    expect(html).toContain('No barcode / لا يوجد باركود');
+    expect(html).toContain('No model');
+    expect(html).toContain('No brand');
+    expect(html).toContain('No barcode');
     expect(html).toContain('border-dashed');
     expect(html).toContain('lucide-package');
-    expect(html).toContain('Low-stock threshold / حد المخزون المنخفض');
+    expect(html).toContain('Low-stock threshold');
     expect(html).toContain('>—</dd>');
     expect(html).toContain('lg:max-w-2xl xl:max-w-3xl');
     expect(html).not.toContain('aria-label="Close product details"');
@@ -408,16 +411,16 @@ describe('product drawer, form, brands, and focus', () => {
       (client) => client.setQueryData(productKeys.brands(), [])
     );
     const headings = [
-      'Product identity / هوية المنتج',
-      'Inventory / المخزون',
-      'Image / الصورة',
-      'Specifications / المواصفات',
+      'Product identity',
+      'Inventory',
+      'Image',
+      'Specifications',
     ];
     for (let index = 1; index < headings.length; index += 1) {
       expect(html.indexOf(headings[index - 1])).toBeLessThan(html.indexOf(headings[index]));
     }
     expect(html.match(/aria-required="true"/g)).toHaveLength(2);
-    const barcodeStart = html.indexOf('Barcode / الباركود');
+    const barcodeStart = html.indexOf('Barcode');
     expect(html.slice(barcodeStart, barcodeStart + 900)).toContain('dir="ltr"');
     expect(html.slice(barcodeStart, barcodeStart + 900)).not.toContain('user-text-input');
 
@@ -426,10 +429,10 @@ describe('product drawer, form, brands, and focus', () => {
       (client) => client.setQueryData(productKeys.brands(), []),
       adminAuth
     );
-    expect(adminHtml).toContain('Pricing / التسعير');
-    expect(adminHtml).toContain('Pricing card template / قالب بطاقة السعر');
+    expect(adminHtml).toContain('Pricing');
+    expect(adminHtml).toContain('Pricing card template');
     expect(adminHtml).toContain('Inherit category or shop default');
-    expect(adminHtml.indexOf('Specifications / المواصفات')).toBeLessThan(adminHtml.indexOf('Pricing / التسعير'));
+    expect(adminHtml.indexOf('Specifications')).toBeLessThan(adminHtml.indexOf('>Pricing<'));
   });
 
   it('keeps hidden-error field tracking aligned with pricing correction visibility', () => {

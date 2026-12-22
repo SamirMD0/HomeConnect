@@ -8,13 +8,13 @@ export const PRODUCT_IMAGE_ACCEPT = PRODUCT_IMAGE_MIME_TYPES.join(',');
 /** Returns a bilingual message when the file is not acceptable, otherwise null. */
 export function productImageError(file: File): string | null {
   if (!PRODUCT_IMAGE_MIME_TYPES.includes(file.type)) {
-    return 'Use a PNG, JPEG, WebP or GIF image / استخدم صورة بصيغة PNG أو JPEG أو WebP أو GIF';
+    return 'Use a PNG, JPEG, WebP or GIF image';
   }
   if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
-    return 'Image must be 2 MB or smaller / يجب ألا تتجاوز الصورة 2 ميغابايت';
+    return 'Image must be 2 MB or smaller';
   }
   if (file.size === 0) {
-    return 'Image file is empty / ملف الصورة فارغ';
+    return 'Image file is empty';
   }
   return null;
 }

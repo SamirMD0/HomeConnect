@@ -52,7 +52,7 @@ export interface StockMovement {
 
 export interface ProductInventory {
   stock?: StockView;
-  product: Pick<Product, 'id' | 'sku' | 'name' | 'isActive' | 'trackStock' | 'stockQuantity' | 'lowStockThreshold'> & {
+  product: { model?: string } & Pick<Product, 'id' | 'sku' | 'name' | 'isActive' | 'trackStock' | 'stockQuantity' | 'lowStockThreshold'> & {
     stockStatus: ProductStockStatus;
   };
   onboardingStatus: 'NOT_IN_INVENTORY' | 'PENDING_ONBOARDING' | 'ONBOARDED';
@@ -72,6 +72,7 @@ export interface InventorySummary {
 }
 
 export interface LowStockProduct {
+  model?: string;
   id: string;
   sku: string;
   name: string;

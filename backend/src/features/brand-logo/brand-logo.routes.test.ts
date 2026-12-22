@@ -30,6 +30,7 @@ describe('brand logo routes', () => {
   });
 
   it('requires admin role for create, update, and archive', async () => {
+    expect((await request(app).post('/api/v1/brand-logos').set('Authorization', `Bearer ${admin}`).send({ displayName: 'Beko' })).status).toBe(201);
     const create = { displayName: 'Samsung', dataBase64: png, mimeType: 'image/png' };
     expect((await request(app).post('/api/v1/brand-logos').set('Authorization', `Bearer ${employee}`).send(create)).status).toBe(403);
     expect((await request(app).post('/api/v1/brand-logos').set('Authorization', `Bearer ${admin}`).send(create)).status).toBe(201);

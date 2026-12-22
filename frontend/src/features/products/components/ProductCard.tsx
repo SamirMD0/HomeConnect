@@ -6,7 +6,7 @@ import { ProductIdentity, ProductNotInInventoryChip, ProductPricingModeChip } fr
 import { ProductImageView } from './ProductImageView';
 import { ProductOverflowMenu } from './ProductOverflowMenu';
 import { ProductStatusBadge } from './ProductStatusBadge';
-import { ProductStockBadge } from './ProductStockBadge';
+import { ProductBalances, ProductStockBadge } from './ProductStockBadge';
 
 export interface ProductCardProps {
   product: Product;
@@ -58,9 +58,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <ProductStockBadge status={product.stockStatus} />
           <ProductNotInInventoryChip product={product} />
         </div>
+        <div className="mb-3"><ProductBalances product={product} /></div>
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-xs text-slate-500">Cash Price</span>
-          <span dir="ltr" className="text-lg font-bold tabular-nums text-brand-700">{preview ? formatMoney(preview.cashPrice) : product.price ? formatMoney(product.price) : '—'}</span>
+          <span className="text-right"><span dir="ltr" className="text-lg font-bold tabular-nums text-brand-700">{preview ? formatMoney(preview.cashPrice) : product.price ? formatMoney(product.netPrice ?? product.price) : '—'}</span>{!preview && product.price && product.netPrice != null && product.netPrice !== product.price && <span dir="ltr" className="ms-2 text-xs tabular-nums text-slate-400 line-through" title="List price before discount">{formatMoney(product.price)}</span>}</span>
         </div>
 
         {manualDiffers && <p className="mt-1 text-right text-[11px] text-amber-600">manual<span dir="ltr" className="tabular-nums">{formatMoney(product.price as string)}</span></p>}

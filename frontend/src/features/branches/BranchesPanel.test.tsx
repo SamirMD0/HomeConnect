@@ -2,12 +2,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BranchesPanel, confirmMultipleActiveBranches } from './BranchesPanel';
-import type { Branch, StaffBranchAccess } from './branches';
+import type { Branch } from './branches';
 
-const render = (branches: Branch[], staff: StaffBranchAccess[] = []) => {
+const render = (branches: Branch[]) => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   client.setQueryData(['branches'], branches);
-  client.setQueryData(['branches', 'staff-access'], staff);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <BranchesPanel />
@@ -29,18 +28,13 @@ describe('BranchesPanel', () => {
     expect(html).not.toContain('Staff branch access');
   });
 
-  it('lists branches with status and offers staff access only for active branches', () => {
-    const html = render([main, old], [
-      { id: 'u1', username: 'admin', fullName: 'Admin', role: 'ADMIN', isActive: true, allBranches: true, branchIds: [] },
-      { id: 'u2', username: 'sara', fullName: 'Sara', role: 'EMPLOYEE', isActive: true, allBranches: false, branchIds: ['b1'] },
-    ]);
+  it('lists branches with status and leaves staff access to Accounts', () => {
+    const html = render([main, old]);
     expect(html).toContain('MAIN');
     expect(html).toContain('Inactive');
-    expect(html).toContain('Staff branch access');
-    expect(html).toContain('All branches (administrator)');
-    expect(html).toContain('aria-label="Sara works in Main shop"');
-    expect(html).not.toContain('Sara works in Old shop');
-    expect(html).toMatch(/aria-label="Sara works in Main shop"[^>]*checked/);
+    expect(html).toContain('Settings → Accounts');
+    expect(html).not.toContain('Staff branch access');
+    expect(html).not.toContain('type="checkbox"');
   });
 });
 

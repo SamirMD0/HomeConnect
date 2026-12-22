@@ -52,7 +52,7 @@ export function BranchHeader({ menu = true }: { menu?: boolean }) {
       onPress: () => router.push('/(tabs)/more/connection-log'),
     },
     { kind: 'separator' },
-    { label: 'Sign out', icon: LogOut, destructive: true, onPress: () => void session.signOut() },
+    { label: 'Sign out', icon: LogOut, destructive: true, onPress: () => void session.confirmSignOut() },
   ];
 
   return (

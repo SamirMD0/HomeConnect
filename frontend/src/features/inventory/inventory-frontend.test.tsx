@@ -48,7 +48,7 @@ vi.mock('./components/ReportStockExceptionDialog', () => ({ ReportStockException
 
 const movement = {
   id: 'm1', productId: 'p1', movementType: 'MANUAL_ADD' as const, quantityChange: 2, quantityBefore: 1, quantityAfter: 3,
-  reason: 'New delivery / تسليم جديد', note: 'Shelf A', referenceType: null, referenceId: null, createdById: 'u1',
+  reason: 'New delivery', note: 'Shelf A', referenceType: null, referenceId: null, createdById: 'u1',
   createdBy: { id: 'u1', fullName: 'Ali', username: 'ali' }, createdAt: '2026-08-12T10:00:00Z',
 };
 
@@ -60,13 +60,13 @@ describe('inventory frontend', () => {
     expect(html).toContain('Current quantity');
     expect(html).toContain('<output');
     expect(html).not.toContain('value="12"');
-    expect(html).toContain('إعدادات المخزون');
+    expect(html).toContain('Stock settings');
   });
 
   it('renders newest-style movement details with bilingual user text', () => {
     const html = renderToStaticMarkup(<MovementHistory movements={[movement]} />);
     expect(html).toContain('1 → 3');
-    expect(html).toContain('New delivery / تسليم جديد');
+    expect(html).toContain('New delivery');
     expect(html).toContain('dir="auto"');
     expect(html).toContain('Ali (ali)');
   });
@@ -84,19 +84,19 @@ describe('inventory frontend', () => {
 
   it('renders the product inventory panel, history, and all five action choices', () => {
     const html = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="p1" /></MemoryRouter>);
-    for (const label of ['Add / إضافة', 'Remove / إزالة', 'Count / جرد', 'Damage/loss / تلف أو فقدان', 'Return / إعادة']) expect(html).toContain(label);
-    expect(html).toContain('Movement history / سجل الحركات');
+    for (const label of ['Add', 'Remove', 'Count', 'Damage or loss', 'Return']) expect(html).toContain(`${label}</button>`);
+    expect(html).toContain('Movement history');
     expect(html).toContain('1 → 3');
-    expect(html).toContain('Report missing / تسجيل ناقص');
-    expect(html).toContain('Not sellable / غير صالح للبيع');
-    expect(html).toContain('Missing – to check / ناقص: 2');
+    expect(html).toContain('Report missing</button>');
+    expect(html).toContain('Set aside</button>');
+    expect(html).toContain('Missing – to check: 2');
     expect(html).toContain('/inventory/stock-exceptions?tab=MISSING&amp;product=p1');
   });
 
   it('shows the opening-count action in the pending warning and unlocks actions after onboarding', () => {
     const pending = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="pending" /></MemoryRouter>);
     expect(pending).toContain('This branch needs a verified count');
-    expect(pending).toContain('Verify Opening Count / تأكيد الجرد الافتتاحي');
+    expect(pending).toContain('Verify Opening Count');
     expect(pending).toContain('disabled=""');
 
     const onboarded = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="p1" /></MemoryRouter>);
@@ -108,7 +108,7 @@ describe('inventory frontend', () => {
     const html = renderToStaticMarkup(<MemoryRouter><ProductInventoryPanel productId="not-in" /></MemoryRouter>);
     expect(html).toContain('This product is not in inventory');
     expect(html).not.toContain('needs a verified opening count');
-    expect(html).toContain('Verify Opening Count / تأكيد الجرد الافتتاحي');
+    expect(html).toContain('Verify Opening Count');
   });
 
   it('accepts zero and nonzero verified counts without a password and uses English-only action buttons', () => {
@@ -118,8 +118,7 @@ describe('inventory frontend', () => {
     const html = renderToStaticMarkup(<VerifyOpeningCountDialog productId="p1" productName="Low fan" open onClose={() => undefined} />);
     expect(html).toContain('Zero is valid for an empty shelf');
     expect(html).not.toContain('Account password');
-    expect(html).not.toContain('Cancel / إلغاء');
-    expect(html).not.toContain('Verify Opening Count / تأكيد الجرد الافتتاحي</button>');
+    expect(html).not.toContain('Cancel /');
     expect(html).toContain('>Cancel</button>');
     expect(html).toContain('>Verify Opening Count</button>');
   });
@@ -137,31 +136,31 @@ describe('inventory frontend', () => {
 
   it('omits the reason field and Arabic action labels from the stock-count dialog', () => {
     const html = renderToStaticMarkup(<StockMovementDialog productId="p1" productName="Low fan" currentQuantity={12} type="STOCK_COUNT" onClose={() => undefined} />);
-    expect(html).not.toContain('Reason / السبب');
-    expect(html).not.toContain('Cancel / إلغاء');
-    expect(html).not.toContain('Confirm / تأكيد');
+    expect(html).not.toContain('Reason');
+    expect(html).not.toContain('Cancel /');
+    expect(html).not.toContain('Confirm /');
     expect(html).toContain('>Cancel</button>');
     expect(html).toContain('>Confirm</button>');
   });
 
   it('renders summary cards, all filters, search, products, and recent movement section', () => {
     const html = renderToStaticMarkup(<MemoryRouter><InventoryPage /></MemoryRouter>);
-    expect(html).toContain('Inventory / المخزون');
+    expect(html).toContain('Inventory');
     expect(html).toContain('Tracked products');
-    expect(html).toContain('Low stock / منخفض');
-    expect(html).toContain('Out of stock / نافد');
-    expect(html).toContain('Untracked / غير متتبع');
+    expect(html).toContain('Low stock');
+    expect(html).toContain('Out of stock');
+    expect(html).toContain('Untracked');
     expect(html).toContain('Search or scan product');
     expect(html).toContain('Low fan');
     expect(html).toContain('Recent stock movements');
-    expect(html).toContain('Receive Stock / إدخال إلى المخزون');
+    expect(html).toContain('Receive Stock');
     expect(html).toContain('/inventory/receiving/new');
   });
 
   it('labels purchase receipts clearly in movement history', () => {
     const html = renderToStaticMarkup(<MovementHistory movements={[{ ...movement, movementType: 'PURCHASE_RECEIPT' }]} />);
-    expect(html).toContain('Supplier Receipt / إدخال من مورد');
-    expect(html).not.toContain('View receiving / عرض مستند الإدخال');
+    expect(html).toContain('Supplier Receipt');
+    expect(html).not.toContain('View receiving');
   });
 
   it('links purchase receipts to receiving detail when compatibility metadata is available', () => {
@@ -172,7 +171,7 @@ describe('inventory frontend', () => {
     }]} /></MemoryRouter>);
     expect(html).toContain('/inventory/receiving/receiving-1');
     expect(html).toContain('Supplier One · INV-77 · 14/08/2026');
-    expect(html).toContain('View receiving / عرض مستند الإدخال');
+    expect(html).toContain('View receiving');
   });
 
   it('adds the awaiting-deduction dashboard counter and filtered sales-order link', () => {
@@ -185,7 +184,7 @@ describe('inventory frontend', () => {
   it('shows unresolved code and a manual-search action without creating anything', () => {
     const html = renderToStaticMarkup(<ScanFeedback result={{ status: 'NOT_FOUND', normalizedCode: 'HC-MISSING', matchedBy: null, product: null }} isLooking={false} isError={false} onManualSearch={() => undefined} />);
     expect(html).toContain('HC-MISSING');
-    expect(html).toContain('Manual search / بحث يدوي');
+    expect(html).toContain('Manual search');
   });
 
   it('uses the inventory API and never sends quantity through the settings endpoint', async () => {

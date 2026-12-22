@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { TextInput, View } from 'react-native';
 import { Minus, Plus } from 'lucide-react-native';
 import { Pressable } from '../ui/Pressable';
@@ -47,6 +48,7 @@ export function QuantityStepper({
     <View className="flex-row items-center gap-2">
       {button('minus')}
       <TextInput
+        maxFontSizeMultiplier={FONT_SCALE_CAP}
         accessibilityLabel={label}
         value={text}
         keyboardType="number-pad"
@@ -57,9 +59,16 @@ export function QuantityStepper({
         onBlur={() => setText(String(value))}
         className={cn(
           'rounded-2xl bg-muted text-center font-sans-bold text-foreground',
-          size === 'large' ? 'h-14 w-24 text-2xl' : 'h-11 w-16 text-lg'
+          size === 'large' ? 'h-14 w-24' : 'h-11 w-16'
         )}
-        style={{ fontVariant: ['tabular-nums'] }}
+        // Android's default input padding plus a Tailwind line height clipped the digit.
+        style={{
+          fontVariant: ['tabular-nums'],
+          fontSize: size === 'large' ? 24 : 18,
+          paddingVertical: 0,
+          includeFontPadding: false,
+          textAlignVertical: 'center',
+        }}
       />
       {button('plus')}
     </View>

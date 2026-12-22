@@ -24,6 +24,7 @@ async function main() {
           password: hashedPassword,
           fullName: 'System Administrator',
           role: Role.ADMIN,
+          isSuperAdmin: true,
         },
       });
       console.log(`Created admin user with id: ${admin.id}`);

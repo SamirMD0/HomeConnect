@@ -86,6 +86,7 @@ export function BrandLogosPage() {
 
     if (selectedId === 'new') {
       create.mutate({
+        attachToProductBrand: true,
         displayName: draft.displayName.trim(),
         canonicalName: draft.canonicalName.trim() || undefined,
         dataBase64: draft.dataBase64!, mimeType: draft.mimeType!,

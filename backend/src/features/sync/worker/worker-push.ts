@@ -25,7 +25,12 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
       barrier = await deps.cursor();
       if (barrier === null) return false;
     }
-    const capabilities = await relay.request('/capabilities').catch(() => null);
+    // Only an old relay without this route means "no capabilities". A refusal or an
+    // outage must not look like a downgrade, which would restart the full snapshot.
+    const capabilities = await relay.request('/capabilities').catch(error => {
+      if (error instanceof RelayFailure && error.status !== 404) throw error;
+      return null;
+    });
     const supported = capabilities?.branchStock === true;
     const inventoryCostSupported = capabilities?.inventoryCostUsd === true;
     const customerAdvancesSupported = capabilities?.customerAdvances === true;
@@ -81,7 +86,8 @@ export async function pushRecords(state: SyncWorkerState, relay: Pick<WorkerRela
   } catch (error) {
     if (error instanceof RelayFailure && error.status === 409 &&
       ['STALE_PC_CURSOR', 'SNAPSHOT_CONFLICT', 'SNAPSHOT_IN_PROGRESS'].includes(error.code ?? '')) {
-      await deps.save({ snapshotDone: false, snapshotProgress: Prisma.DbNull });
+      // A restored database also holds an old account hash.
+      await deps.save({ snapshotDone: false, snapshotProgress: Prisma.DbNull, usersPushedHash: null });
       return false; // Next bounded cycle starts a replacement, including after backup restore.
     }
     throw error;

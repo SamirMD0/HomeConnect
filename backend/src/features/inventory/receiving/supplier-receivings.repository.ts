@@ -17,7 +17,7 @@ const detailInclude = {
   voidedBy: actorSelect,
   items: {
     include: {
-      product: { select: { id: true, sku: true, name: true, stockQuantity: true } },
+      product: { select: { id: true, sku: true, model: true, name: true, stockQuantity: true } },
       stockMovement: true,
       reversalStockMovement: true,
       reversedBy: actorSelect,

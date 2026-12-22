@@ -5,7 +5,7 @@ import { Alert, ScrollView, TextInput, View } from 'react-native';
 import { Check, CircleCheck, ClipboardCheck, Receipt, RotateCcw, Trash2, User } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { DateField } from '../kit/DateField';
 import { useColors } from '../theme/ThemeProvider';
@@ -227,6 +227,7 @@ export function PaymentScreen() {
                   <View className="flex-row items-center gap-3 rounded-2xl bg-muted px-4">
                     <Text className="font-sans-bold text-3xl text-muted-foreground">$</Text>
                     <TextInput
+                      maxFontSizeMultiplier={FONT_SCALE_CAP}
                       testID="payment-amount"
                       accessibilityLabel="Receipt amount in USD"
                       value={form.amount}
