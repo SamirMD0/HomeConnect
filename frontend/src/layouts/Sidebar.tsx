@@ -86,12 +86,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       <div
         className={cn(
-          'flex h-16 shrink-0 items-center gap-2.5 px-4',
+          'flex h-16 shrink-0 items-center gap-2 px-3',
           collapsed && 'h-24 flex-col justify-center gap-1 px-0'
         )}
       >
-        <img src="/homeconnects-logo.webp" alt="" className="h-11 w-11 shrink-0 object-contain" />
-        {!collapsed && <p className="min-w-0 flex-1 truncate text-[17px] font-bold tracking-tight text-slate-900">Home Connect</p>}
+        <img src="/homeconnects-logo.webp" alt="" className="h-10 w-10 shrink-0 object-contain" />
+        {!collapsed && <p className="min-w-0 flex-1 truncate text-[15px] font-bold tracking-tight text-slate-900">Home Connect</p>}
         {toggle}
       </div>
 
@@ -123,7 +123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <SidebarGroupHeader section={sub} open={subOpen}
                       waiting={subOpen ? 0 : nested.reduce((total, entry) => total + (badges[entry.key]?.count ?? 0), 0)}
                       containsActive={activeItem?.subgroup === sub.id} onToggle={() => groups.toggle(sub.id)} />
-                    {subOpen && <ul className="ms-4 mt-0.5 space-y-0.5 border-s border-slate-300/60 ps-1.5">{nested.map(link)}</ul>}
+                    {subOpen && <ul className="ms-2 mt-0.5 space-y-0.5 border-s border-slate-300/60 ps-1 [&_a]:gap-2 [&_a]:px-2">{nested.map(link)}</ul>}
                   </li>
                 );
               })}
@@ -303,7 +303,7 @@ const SidebarNavItem: React.FC<SidebarNavItemProps> = ({ item, active, badge }) 
           )}
         />
         <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
-          <span className={cn('max-w-[75%] flex-none truncate', active ? 'font-semibold' : 'font-medium')}>{visibleLabel.en}</span>
+          <span className={cn('max-w-[85%] flex-none truncate', active ? 'font-semibold' : 'font-medium')}>{visibleLabel.en}</span>
           <span
             dir="rtl"
             className={cn('min-w-0 truncate text-[11px] font-normal', active ? 'text-brand-700/80' : 'text-slate-500')}
