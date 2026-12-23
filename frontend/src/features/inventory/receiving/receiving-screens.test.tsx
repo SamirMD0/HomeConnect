@@ -182,9 +182,29 @@ describe('receiving register', () => {
 
   it('searches the reference on the server', async () => {
     await open('/inventory/receiving');
-    await type(named('Search reference / بحث بالمرجع'), 'INV-2');
-    await settle();
+    const before = listCalls().length;
+    for (const typed of ['I', 'IN', 'INV', 'INV-', 'INV-2']) {
+      await type(named('Search reference / بحث بالمرجع'), typed);
+      await settle();
+      expect(rows()).toBe(10);
+    }
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    // One request once typing pauses, and the table stays up until then.
+    expect(listCalls()).toHaveLength(before + 1);
     expect(listCalls().at(-1)).toMatchObject({ referenceNumber: 'INV-2', page: 1 });
+  });
+
+  it('names the branch of each supplier in the filter only under all branches', async () => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string, options?: unknown) => url === '/suppliers'
+      ? { data: { data: [{ id: 's1', name: 'Samsung', branchId: 'b1' }, { id: 's2', name: 'Samsung', branchId: 'b2' }], meta: { pagination: { page: 1, pageSize: 100, totalItems: 2, totalPages: 1 } } } }
+      : base(url, options));
+    const page = await open('/inventory/receiving');
+    await press('Filter');
+    const names = () => [...named<HTMLSelectElement>('Supplier / المورد').options].slice(1).map((option) => option.text);
+    expect(names()).toEqual(['Samsung', 'Samsung']);
+    await page.switchTo('all');
+    expect(names()).toEqual(['Samsung — Barja', 'Samsung — Jadra']);
   });
 
   it('exports and prints every matching row, not the page on screen', async () => {

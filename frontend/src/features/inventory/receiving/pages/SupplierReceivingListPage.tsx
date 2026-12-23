@@ -60,6 +60,13 @@ export const SupplierReceivingListPage: React.FC = () => {
   const createGuard = useCreateGuard();
   const showBranch = useShowBranchColumn();
 
+  const branchName = (id: string | undefined) => scope?.branches.find((item) => item.id === id)?.name ?? '';
+  // Two branches can each have a supplier of the same name.
+  const supplierLabel = (supplier: { name: string; branchId?: string }) => {
+    const where = showBranch ? branchName(supplier.branchId) : '';
+    return where ? `${supplier.name} — ${where}` : supplier.name;
+  };
+
   const allRows = () => fetchAllRows(async (next, size) => {
     const result = await supplierReceivingsApi.list({ ...filters, page: next, pageSize: size });
     return { items: result.items, totalPages: result.pagination.totalPages };
@@ -70,7 +77,7 @@ export const SupplierReceivingListPage: React.FC = () => {
     if (exporting.current) return;
     exporting.current = true;
     try {
-      const columns = receivingExportColumns(showBranch ? (id) => scope?.branches.find((item) => item.id === id)?.name ?? '' : undefined);
+      const columns = receivingExportColumns(showBranch ? branchName : undefined);
       downloadCsv(`receivings-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(columns, await allRows()));
     } catch {
       toast.error('Export failed. Try again.');
@@ -115,7 +122,7 @@ export const SupplierReceivingListPage: React.FC = () => {
               Supplier / المورد
               <select value={saved.supplierId ?? ''} onChange={(event) => setFilter('supplierId', event.target.value)} className={selectClass}>
                 <option value="">All / الكل</option>
-                {suppliers.data?.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+                {suppliers.data?.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplierLabel(supplier)}</option>)}
               </select>
             </label>
             <label className="block text-xs font-semibold text-slate-600">

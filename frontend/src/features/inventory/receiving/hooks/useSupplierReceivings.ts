@@ -14,9 +14,12 @@ export const supplierReceivingKeys = {
   duplicate: (supplierId: string, referenceNumber: string) => [...supplierReceivingKeys.all, 'duplicate', supplierId, referenceNumber] as const,
 };
 
-export const useSupplierReceivings = (filters: SupplierReceivingFilters = {}, enabled = true) => useQuery({
-  queryKey: supplierReceivingKeys.list(filters), queryFn: () => supplierReceivingsApi.list(filters), enabled,
-});
+export const useSupplierReceivings = (input: SupplierReceivingFilters = {}, enabled = true) => {
+  // The input stays responsive; the query fires once typing pauses.
+  const referenceNumber = useDebouncedValue(input.referenceNumber ?? '');
+  const filters = { ...input, referenceNumber: referenceNumber || undefined };
+  return useQuery({ queryKey: supplierReceivingKeys.list(filters), queryFn: () => supplierReceivingsApi.list(filters), enabled });
+};
 /** Every supplier of the current branch, archived ones too: their receipts stay in the register. */
 export const useReceivingSupplierOptions = () => useQuery({
   queryKey: ['suppliers', 'receiving-filter'],
