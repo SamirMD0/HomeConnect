@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Plus } from 'lucide-react';
 import { Button } from '../../../components/ui';
+import { ConfirmPopup } from '../../../components/ui/ConfirmPopup';
 import { Modal } from '../../../components/ui/Modal';
 import {
   canonicalMoneyInput,
@@ -68,6 +69,9 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
   /** Once the user writes their own description, stop overwriting it. */
   const [descriptionEdited, setDescriptionEdited] = useState(false);
   const create = useCreateSupplierPurchase();
+  /** Anything typed or chosen since the form was last emptied. */
+  const [dirty, setDirty] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
 
   const set =
     (key: keyof ReturnType<typeof emptyForm>) =>
@@ -129,11 +133,18 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
     setTreasuryBoxId(undefined);
     setLines([emptyLine()]);
     setDescriptionEdited(false);
+    setDirty(false);
+    setDiscarding(false);
     idempotencyKeyRef.current = createClientIdempotencyKey('supplier-purchase');
   };
   const close = () => {
     reset();
     onClose();
+  };
+  // Escape, the close button and a click outside ask before a half-filled bill is lost.
+  const requestClose = () => {
+    if (dirty) setDiscarding(true);
+    else close();
   };
 
   const submit = async (event: React.FormEvent) => {
@@ -177,13 +188,14 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
   const stockLineCount = lines.filter((line) => line.mode !== 'MANUAL').length;
 
   return (
+    <>
     <Modal
       isOpen={open}
-      onClose={close}
+      onClose={requestClose}
       title="Add Supplier Purchase / إضافة فاتورة مورد"
       maxWidth="max-w-4xl"
     >
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} onChange={() => setDirty(true)} className="space-y-4">
         <div className="rounded-md bg-slate-50 p-3">
           <p className="user-text font-semibold" dir="auto">
             {supplier.name}
@@ -233,7 +245,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
               size="sm"
               variant="ghost"
               icon={<Plus />}
-              onClick={() => setLines((current) => [...current, emptyLine()])}
+              onClick={() => { setDirty(true); setLines((current) => [...current, emptyLine()]); }}
             >
               Add line / إضافة بند
             </Button>
@@ -246,12 +258,14 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
               takenProductIds={new Set([...takenProductIds].filter((id) => id !== line.productId))}
               requireOpeningCount={form.receiveStock}
               canRemove={lines.length > 1}
-              onChange={(next) =>
-                setLines((current) => current.map((item) => (item.key === line.key ? next : item)))
-              }
-              onRemove={() =>
-                setLines((current) => current.filter((item) => item.key !== line.key))
-              }
+              onChange={(next) => {
+                setDirty(true);
+                setLines((current) => current.map((item) => (item.key === line.key ? next : item)));
+              }}
+              onRemove={() => {
+                setDirty(true);
+                setLines((current) => current.filter((item) => item.key !== line.key));
+              }}
             />
           ))}
         </section>
@@ -518,5 +532,14 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
         </button>
       </form>
     </Modal>
+    {open && discarding && (
+      <ConfirmPopup
+        title="Discard this bill? / تجاهل الفاتورة؟"
+        message="Everything typed in it will be lost. / سيضيع كل ما أدخلته."
+        onConfirm={close}
+        onCancel={() => setDiscarding(false)}
+      />
+    )}
+    </>
   );
 };

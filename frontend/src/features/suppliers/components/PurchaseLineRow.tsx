@@ -57,7 +57,11 @@ export const PurchaseLineRow: React.FC<Props> = ({ line, index, takenProductIds,
       </label>)}
     </div>
 
-    {line.mode === 'EXISTING_PRODUCT' && <div className="space-y-2">
+    {line.mode === 'EXISTING_PRODUCT' && <div
+      className="space-y-2"
+      // Enter in the product search looks a product up; it must not save the bill.
+      onKeyDown={(event) => { if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') event.preventDefault(); }}
+    >
       {line.productId
         ? <div className="flex items-center justify-between gap-3 rounded-md border border-brand-200 bg-brand-50 px-3 py-2">
             <span>
