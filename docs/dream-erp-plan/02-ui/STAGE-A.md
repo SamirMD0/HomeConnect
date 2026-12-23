@@ -130,7 +130,9 @@ _Built 2026-12-23. Added: register on the shared table, toolbar and paging, with
 
 ## A9 · Sales · Customers
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Added: register on the shared table, toolbar and paging, with the view filters in a Filter menu and search, filter, sort and page kept after visiting a profile; admin-only print and export of every matching row (no money totals); a profile header with "Account" and "Details & Notes" tabs; discard questions before a half-typed customer, an import review or a merge choice is closed; the branch shown next to each customer in pickers under All branches. Fixed: a double click on Save could create the customer three times, a background refresh could overwrite typing, a failed refresh replaced the whole profile, and the statement's default dates used the UTC day instead of the shop's. Left out: the reference's code, email, country and avatar columns (we do not record them), its left-column profile layout, and ten rows per page (the register still opens at 25). The insides of follow-up, communication, financial, service and sales sections, the statement document and the branch-transfer and delete dialogs are unchanged. Looked at with made-up data on a stand-in server, not the real backend or a printer. The two database suites were not run, as no backend code changed._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
