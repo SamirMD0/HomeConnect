@@ -59,10 +59,10 @@ export function validateOnboardingSelection(selection: OnboardingSelection): Onb
   const issues: OnboardingInputIssue[] = [];
   selection.forEach(({ product, count }) => {
     let message = '';
-    if (count === '') message = 'Opening count is required / الجرد الافتتاحي مطلوب';
-    else if (!Number.isInteger(count)) message = 'Enter a whole number / أدخل عددًا صحيحًا';
-    else if (count < 0) message = 'Count cannot be negative / لا يمكن أن يكون الجرد سالبًا';
-    else if (count > ONBOARDING_QUANTITY_LIMIT) message = 'Count exceeds 100,000 / الجرد يتجاوز 100,000';
+    if (count === '') message = 'Opening count is required';
+    else if (!Number.isInteger(count)) message = 'Enter a whole number';
+    else if (count < 0) message = 'Count cannot be negative';
+    else if (count > ONBOARDING_QUANTITY_LIMIT) message = 'Count exceeds 100,000';
     if (message) issues.push({ productId: product.productId, name: product.name, message });
   });
   return issues;
