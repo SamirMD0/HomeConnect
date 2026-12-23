@@ -48,7 +48,7 @@ export const supplierLedgerExportColumns: ExportColumn<SupplierTransaction>[] = 
   { header: 'Payment method', value: (row) => (row.paymentMethod ? supplierPaymentMethodLabel(row.paymentMethod) : '') },
   { header: 'Currency', value: (row) => row.currency ?? 'USD' },
   { header: 'Amount', value: (row) => row.amount },
-  { header: 'Effect', value: (row) => (row.direction === 'INCREASE_OWED' ? '+ Owed' : '- Owed') },
+  { header: 'Effect', value: (row) => (row.direction === 'INCREASE_OWED' ? 'Increases owed' : 'Reduces owed') },
   { header: 'Status', value: (row) => englishLabel(supplierTransactionStatusLabels[row.status]) },
 ];
 
@@ -56,10 +56,12 @@ export const SupplierLedgerPage: React.FC = () => {
   const { user } = useAuth();
   const canMutate = user?.role === 'ADMIN';
   const branch = useContext(BranchScopeContext)?.selection;
+  const branchKey = branch?.kind === 'branch' ? branch.branchId : branch?.kind;
   const list = useListQuery({
     listKey: 'supplier-ledger',
     userId: user?.id,
-    scope: { branch: branch?.kind === 'branch' ? branch.branchId : branch?.kind },
+    scope: { branch: branchKey },
+    scopedFilters: ['supplierId'],
     defaults: { sort: 'transactionDate', direction: 'desc' },
   });
   const { page, pageSize, search, dateFrom, dateTo, sort, direction } = list.query;
@@ -87,6 +89,12 @@ export const SupplierLedgerPage: React.FC = () => {
   const suppliers = useSuppliers({ isActive: true, page: 1, pageSize: 100, sortBy: 'name', sortOrder: 'asc' });
   const mutations = useSupplierTransactionMutations();
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  // A supplier belongs to one branch: the choice does not follow the user to another.
+  const [chosenIn, setChosenIn] = useState(branchKey);
+  if (chosenIn !== branchKey) {
+    setChosenIn(branchKey);
+    setSelectedSupplierId('');
+  }
   const [form, setForm] = useState<{ open: boolean; transaction: SupplierTransaction | null }>({ open: false, transaction: null });
   const [action, setAction] = useState<Action>(null);
   useRecordBranch(branchIdOf(form.transaction ?? action?.transaction));
@@ -101,7 +109,7 @@ export const SupplierLedgerPage: React.FC = () => {
   const startAdd = () => {
     const id = selectedSupplierId || chosen.supplierId || '';
     setSelectedSupplierId(id);
-    if (!id) { toast.error('Select a supplier first / اختر مورّداً أولاً'); return; }
+    if (!activeSuppliers.some((supplier) => supplier.id === id)) { toast.error('Select a supplier first / اختر مورّداً أولاً'); return; }
     setForm({ open: true, transaction: null });
   };
   const runAction = async (input: ProtectedActionInput) => {
@@ -140,7 +148,7 @@ export const SupplierLedgerPage: React.FC = () => {
 
   const panel = (
     <div className="space-y-5">
-      {ledger.data && <SupplierSummaryCards summary={ledger.data.summary} register={register} includeRemoved={chosen.includeRemoved} />}
+      {ledger.data && <SupplierSummaryCards summary={ledger.data.summary} register={register} />}
       <TablePanel
         toolbar={
           <TableToolbar

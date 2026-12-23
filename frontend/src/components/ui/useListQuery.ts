@@ -20,6 +20,8 @@ interface Options {
   /** Everything outside the toolbar that changes the result: branch, role, currency, date basis. */
   scope?: Record<string, string | undefined>;
   defaults?: Partial<ListQueryState>;
+  /** Filters naming a record of the current scope, e.g. a supplier of one branch: cleared when the scope changes. */
+  scopedFilters?: readonly string[];
 }
 
 const BLANK: ListQueryState = {
@@ -41,20 +43,25 @@ function load(key: string): { scope: string; query: Partial<ListQueryState> } | 
  * visit to a detail page, and both the saved state and the cache key belong to
  * the signed-in user.
  */
-export function useListQuery({ listKey, userId, scope = {}, defaults }: Options) {
+export function useListQuery({ listKey, userId, scope = {}, defaults, scopedFilters = [] }: Options) {
   const key = `homeconnect.list.${userId}.${listKey}`;
   const signature = JSON.stringify(scope);
   const initial = { ...BLANK, ...defaults };
+  const rescope = (query: ListQueryState): ListQueryState => ({
+    ...query,
+    page: 1,
+    filters: Object.fromEntries(Object.entries(query.filters).filter(([name]) => !scopedFilters.includes(name))),
+  });
   const read = () => {
     const saved = load(key);
     const query = { ...initial, ...saved?.query };
-    return { key, signature, query: saved && saved.scope !== signature ? { ...query, page: 1 } : query };
+    return { key, signature, query: saved && saved.scope !== signature ? rescope(query) : query };
   };
   const [state, setState] = useState(read);
 
   // Another user, list or scope: adjust during render so no stale page is ever requested.
   if (state.key !== key) setState(read());
-  else if (state.signature !== signature) setState({ key, signature, query: { ...state.query, page: 1 } });
+  else if (state.signature !== signature) setState({ key, signature, query: rescope(state.query) });
 
   const query = state.query;
 

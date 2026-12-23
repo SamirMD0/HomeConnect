@@ -12,12 +12,9 @@ export const SupplierSummaryCards: React.FC<{
   summary: SupplierSummary;
   /** A register of one type shows only the total that type adds up to. */
   register?: 'bills' | 'payments' | 'all';
-  /** The server counts removed entries in the paid and credited totals. */
-  includeRemoved?: boolean;
-}> = ({ summary, register = 'all', includeRemoved }) => {
+}> = ({ summary, register = 'all' }) => {
   const inOurFavour = summary.balance.startsWith('-');
   const basis = summary.basis === 'filtered' ? 'Current filters' : 'Lifetime';
-  const paidBasis = includeRemoved ? `${basis}, removed entries included` : basis;
   const all = [
     {
       label: inOurFavour ? 'Credit in our favour' : 'Balance payable',
@@ -41,14 +38,14 @@ export const SupplierSummaryCards: React.FC<{
     {
       label: 'Payments made',
       value: summary.totalPaid,
-      detail: paidBasis,
+      detail: basis,
       icon: CreditCard,
       strong: false,
     },
     {
       label: 'Credits received',
       value: summary.totalCredit,
-      detail: paidBasis,
+      detail: basis,
       icon: HandCoins,
       strong: false,
     },

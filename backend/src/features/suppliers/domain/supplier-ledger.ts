@@ -38,6 +38,7 @@ export function supplierLedger(rows: SupplierLedgerRow[]) {
 }
 
 /** Report aggregation retains cash paid separately from native payable relief. */
+/** Totals per type and currency. Removed rows may be listed, but they never count. */
 export function supplierSummaryRows(rows: Array<SupplierLedgerRow & { supplierId: string; type: string }>) {
   const groups = new Map<string, typeof rows>();
   for (const row of rows) { const group = groups.get(row.supplierId) ?? []; group.push(row); groups.set(row.supplierId, group); }
@@ -46,6 +47,7 @@ export function supplierSummaryRows(rows: Array<SupplierLedgerRow & { supplierId
   for (const group of groups.values()) {
     const ledger = supplierLedger(group);
     for (const row of group) {
+      if (row.status === 'REMOVED') continue;
       const key = `${row.type}:${row.direction}:${row.currency}`;
       const value = result.get(key) ?? { type: row.type, direction: row.direction, currency: row.currency,
         _sum: { baseAmount: new Decimal(0), bookAmount: new Decimal(0), amount: new Decimal(0) }, _count: { _all: 0 } };

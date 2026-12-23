@@ -122,6 +122,17 @@ describeDb('supplier statement against the ledger registers', () => {
       expect(moved('SUPPLIER_PAYMENT')).toBe(payments.summary.totalPaid);
       expect(all.summary.balance).toBe('90.00');
       expect(statement.openingBalance).toBe('25.00');
+      // Removed entries can be listed, in either currency, but no total counts them.
+      for (const [type, amount, currency] of [['SUPPLIER_PAYMENT', '7.00', 'USD'], ['SUPPLIER_CREDIT', '3.00', 'USD'], ['SUPPLIER_DEBT', '900000', 'LBP']] as const) {
+        await statementDb.supplierTransaction.create({ data: {
+          branchId, supplierId, amount, baseAmount: '7.00', currency, type, status: 'REMOVED', direction: type === 'SUPPLIER_DEBT' ? 'INCREASE_OWED' : 'DECREASE_OWED',
+          transactionDate: businessDateToPrisma('2026-08-13'), description: 'Removed fixture', createdById: userId,
+        } });
+      }
+      const withRemoved = await SupplierTransactionsService.ledger(
+        { supplierId, dateFrom: range.from, dateTo: range.to, includeRemoved: true, page: 1, pageSize: 100, sortBy: 'transactionDate', sortOrder: 'desc' }, scope);
+      expect(withRemoved.items).toHaveLength(17);
+      expect(withRemoved.summary).toEqual(all.summary);
       expect(new Prisma.Decimal(statement.closingBalance).minus(statement.openingBalance).toFixed(2)).toBe(all.summary.balance);
     } finally {
       await statementDb.supplierTransaction.deleteMany({ where: { supplierId } });

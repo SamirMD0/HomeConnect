@@ -95,7 +95,7 @@ _Built 2026-12-23. Added: status filter and created-date range (shop business da
 
 - [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
-_Built 2026-12-23. Added: supplier list and ledger on the shared table, toolbar and paging; separate Bills, Payments and All entries tabs filtered by the server; export and print of every match; identity header and tabs on the profile; a "Discard this bill?" question before a half-typed bill is closed, and Enter in a product search no longer submits it. LBP amounts in the ledger now show as LBP instead of with a dollar sign. Left out: print and export on the profile, a restyle of the bill photos tab, and any change to the statement document or the server. Both lists now open at ten rows. With "Include removed" on, the server ledger totals still count removed payments and credits; the card says so, the calculation is unchanged._
+_Built 2026-12-23. Added: supplier list and ledger on the shared table, toolbar and paging; separate Bills, Payments and All entries tabs filtered by the server; export and print of every match; identity header and tabs on the profile; a "Discard this bill?" question before a half-typed bill is closed, and Enter in a product search no longer submits it. LBP amounts in the ledger now show as LBP instead of with a dollar sign. Left out: print and export on the profile, a restyle of the bill photos tab, and any change to the statement document. Both lists now open at ten rows. Fixed in review: ledger totals no longer count removed entries, and a chosen supplier no longer follows a branch switch._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|

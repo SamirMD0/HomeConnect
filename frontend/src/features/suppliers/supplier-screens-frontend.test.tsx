@@ -150,6 +150,51 @@ describe('supplier ledger registers', () => {
   });
 });
 
+describe('supplier ledger details', () => {
+  it('exports the effect as plain words a spreadsheet shows as they are', async () => {
+    await open('/supplier-ledger');
+    await press('All entries / كل الحركات');
+    await press('Export');
+    await press('Export CSV (Excel)');
+    const csv = await downloads[0]!.text();
+    expect(csv).toContain(',Increases owed,');
+    expect(csv).toContain(',Reduces owed,');
+    expect(csv).not.toContain("'");
+  });
+
+  it('drops the chosen supplier on a branch switch, and Add asks for one of the new branch', async () => {
+    const answer = get.getMockImplementation()!;
+    let listed = supplier(1);
+    get.mockImplementation(async (url: string, options?: { params: Params }) => (url === '/suppliers'
+      ? { data: { data: [listed], meta: { pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 } } } }
+      : answer(url, options)));
+    sessionStorage.setItem('homeconnect.list.a.supplier-ledger', JSON.stringify({
+      scope: JSON.stringify({ branch: 'b1' }), query: { filters: { register: 'payments', supplierId: 's1' } },
+    }));
+    const client = await open('/supplier-ledger');
+    expect(ledgerCalls().at(-1)).toMatchObject({ supplierId: 's1' });
+    const choice = () => host.querySelector<HTMLSelectElement>('[aria-label="Supplier for a new entry"]')!;
+    const choose = async (id: string) => {
+      await act(async () => { choice().value = id; choice().dispatchEvent(new Event('change', { bubbles: true })); });
+      await settle();
+    };
+    await choose('s1');
+    listed = supplier(2);
+    await act(async () => root.render(tree(client, jadra, '/supplier-ledger')));
+    await act(async () => { await client.resetQueries(); });
+    await settle();
+    // The register stays; the Barja supplier does not.
+    expect(ledgerCalls().at(-1)?.type).toBe('SUPPLIER_PAYMENT');
+    expect(ledgerCalls().at(-1)).not.toHaveProperty('supplierId', 's1');
+    expect(choice().value).toBe('');
+    await press('Add Payment / إضافة دفعة');
+    await choose('s2');
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+    await press('Add Payment / إضافة دفعة');
+    expect(document.querySelector('[role=dialog]')!.textContent).toContain('Supplier 02');
+  });
+});
+
 describe('supplier list', () => {
   it('pages, exports and prints all 21 suppliers', async () => {
     await open('/suppliers');
