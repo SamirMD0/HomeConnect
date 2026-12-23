@@ -1,15 +1,23 @@
 import { displayModel } from '../../../../shared/product-model';
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, ClipboardCheck, PackageCheck, PackagePlus, PackageSearch, PackageX, ScanLine, Search, Warehouse } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Eye, FileSpreadsheet, History, PackageCheck, PackageSearch, PackageX, ReceiptText, ScanLine, Warehouse } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Pagination } from '../../components/ui/Pagination';
-import { buttonClasses } from '../../components/ui';
-import { ProductStockBadge } from '../../features/products/components/ProductStockBadge';
+import toast from 'react-hot-toast';
+import {
+  Card, Button, PageHeader, Pagination, Table, TablePanel, TableToolbar, buttonClasses,
+  downloadCsv, fetchAllRows, toCsv, useListQuery, type Column, type ExportColumn,
+} from '../../components/ui';
+import { ProductStockBadge, stockStatusLabel } from '../../features/products/components/ProductStockBadge';
+import { productsApi } from '../../features/products/api/products.api';
 import { useProducts } from '../../features/products/hooks/useProducts';
-import type { ProductFilters } from '../../features/products/types/product.types';
+import type { Product, ProductFilters } from '../../features/products/types/product.types';
+import { inventoryApi } from '../../features/inventory/api/inventory.api';
 import { InventoryProductDrawer } from '../../features/inventory/components/InventoryProductDrawer';
-import { MovementHistory } from '../../features/inventory/components/MovementHistory';
+import { movementTypeLabel } from '../../features/inventory/components/MovementHistory';
+import { StockHistoryModal } from '../../features/inventory/components/StockHistoryModal';
+import { StockMovementTable, movementAuthor, movementBranchName } from '../../features/inventory/components/StockMovementTable';
 import { useInventorySummary, usePendingOnboarding, useStockMovements } from '../../features/inventory/hooks/useInventory';
+import type { StockMovement } from '../../features/inventory/types/inventory.types';
 import { ScanFeedback } from '../../features/scanner/components/ScanFeedback';
 import { useScannerEvents } from '../../features/scanner/hooks/useScannerEvents';
 import { useScannerLookup } from '../../features/scanner/hooks/useScannerLookup';
@@ -17,36 +25,74 @@ import { StockError, StockScopeNote, useStockBranch } from '../../features/inven
 import { useAuth } from '../../hooks/useAuth';
 
 export type Filter = 'ALL' | 'NOT_COUNTED' | 'LOW_STOCK' | 'OUT_OF_STOCK' | 'TRACKED' | 'UNTRACKED';
+const FILTERS: Filter[] = ['ALL', 'NOT_COUNTED', 'LOW_STOCK', 'OUT_OF_STOCK', 'TRACKED', 'UNTRACKED'];
+
+/** Untracked and never-counted products have no quantity to show. */
+export const stockLevel = (item: Product): number | null =>
+  !item.trackStock || item.stockStatus === 'NOT_COUNTED' ? null : item.stockQuantity;
+
+export function stockExportColumns(branchView: string): ExportColumn<Product>[] {
+  return [
+    { header: 'Product', value: (item) => item.name },
+    { header: 'Model', value: (item) => displayModel(item), text: true },
+    { header: 'SKU', value: (item) => item.sku, text: true },
+    { header: 'Barcode', value: (item) => item.barcode, text: true },
+    { header: 'Branch', value: () => branchView },
+    { header: 'Quantity', value: (item) => stockLevel(item) },
+    { header: 'Status', value: (item) => stockStatusLabel(item.stockStatus) },
+  ];
+}
+
+export const movementExportColumns: ExportColumn<StockMovement>[] = [
+  { header: 'Date', value: (row) => new Date(row.createdAt).toLocaleString('en-GB') },
+  { header: 'Product', value: (row) => row.product?.name },
+  { header: 'SKU', value: (row) => row.product?.sku, text: true },
+  { header: 'Type', value: (row) => movementTypeLabel(row.movementType) },
+  { header: 'Branch', value: movementBranchName },
+  { header: 'Before', value: (row) => row.quantityBefore },
+  { header: 'Change', value: (row) => row.quantityChange },
+  { header: 'After', value: (row) => row.quantityAfter },
+  { header: 'Reason', value: (row) => row.reason },
+  { header: 'Note', value: (row) => row.note },
+  { header: 'By', value: movementAuthor },
+];
 
 export const InventoryPage: React.FC = () => {
   const { user } = useAuth();
   const scope = useStockBranch();
+  const allBranches = scope.selection?.kind === 'all';
+  const branchView = allBranches ? 'All branches' : scope.selectedBranch?.name ?? '';
   const [movementBranch, setMovementBranch] = useState('');
-  useEffect(() => { setMovementBranch(''); }, [scope.branchId]);
-  const movements = useStockMovements({ branchId: movementBranch || undefined, pageSize: 25 });
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<Filter>('ALL');
-  const [page, setPage] = useState(1);
+  const [movementPage, setMovementPage] = useState(1);
+  useEffect(() => { setMovementBranch(''); setMovementPage(1); }, [scope.branchId]);
+  const movements = useStockMovements({ branchId: movementBranch || undefined, page: movementPage, pageSize: 25 });
+  const movementPages = movements.data?.pagination?.totalPages;
+  if (movementPages !== undefined && movementPage > Math.max(1, movementPages)) setMovementPage(Math.max(1, movementPages));
+  const list = useListQuery({ listKey: 'inventory-stock', userId: user?.id, scope: { branch: allBranches ? 'all' : scope.branchId } });
+  const { search, page, pageSize } = list.query;
+  const filter = (list.query.filters.stock as Filter | undefined) ?? 'ALL';
   const [searchParams] = useSearchParams();
   // A stock exception's "count it" link opens the product's stock here.
   const [selectedProductId, setSelectedProductId] = useState<string | null>(() => searchParams.get('product'));
+  const [historyOf, setHistoryOf] = useState<{ id: string; name: string } | null>(null);
   // The sidebar's Stock Adjustment entry: adjustments start by choosing a product.
   const adjusting = searchParams.get('view') === 'adjustment';
   const searchInput = useRef<HTMLInputElement>(null);
   useEffect(() => { if (adjusting) searchInput.current?.focus(); }, [adjusting]);
-  const pageSize = 25;
   const summary = useInventorySummary();
   const products = useProducts(inventoryProductFiltersFor(filter, search, page, pageSize));
   const pendingOnboarding = usePendingOnboarding({ page: 1, pageSize: 25 }, scope.canWrite);
   const scanner = useScannerLookup({
     onFound: (result) => setSelectedProductId(result.product?.id ?? null),
-    onSearch: (value) => { setSearch(value); setPage(1); },
+    onSearch: (value) => list.update({ search: value }),
   });
   useScannerEvents({ enabled: true, onOpenProduct: setSelectedProductId, canOpenProduct: !selectedProductId });
 
   const rows = products.data?.items ?? [];
   const pagination = products.data?.pagination;
   const totalItems = pagination?.totalItems ?? rows.length;
+  // Only a real total may move the page: while loading there is none.
+  list.clampPage(products.isPlaceholderData ? undefined : pagination?.totalPages);
   const cards = [
     { label: 'Tracked products', value: summary.data?.trackedProducts, icon: Warehouse },
     { label: 'Low stock', value: summary.data?.lowStockProducts, icon: AlertTriangle },
@@ -54,24 +100,116 @@ export const InventoryPage: React.FC = () => {
     { label: 'Movements today', value: summary.data?.movementsToday, icon: PackageSearch },
   ];
 
-  const chooseFilter = (value: Filter) => {
-    setFilter(value);
-    setPage(1);
-  };
+  const chooseFilter = (value: Filter) => list.update({ filters: { stock: value } });
 
-  return <div className="space-y-6">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><div className="flex items-center gap-2"><Warehouse className="h-7 w-7 text-brand-700" /><h1 className="text-2xl font-bold">Inventory</h1></div><p className="mt-1 text-sm text-slate-500">Every quantity change has a reason and history</p></div><div className="flex flex-wrap gap-2">{user?.role === 'ADMIN' && <Link to="/inventory/onboarding" className="inline-flex items-center gap-2 rounded-lg border border-blue-600 px-4 py-2.5 text-sm font-semibold text-blue-700"><ClipboardCheck className="h-4 w-4" />Onboard products{scope.canWrite && <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800">{pendingOnboarding.data?.pagination.totalItems ?? 0}</span>}</Link>}<Link to="/inventory/receiving" className="rounded-lg border border-brand-600 px-4 py-2.5 text-sm font-semibold text-brand-700">Receiving history</Link><Link to="/inventory/receiving/new" className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"><PackagePlus className="h-4 w-4" />Receive Stock</Link></div></header>
+  const exporting = useRef(false);
+  const exportCsv = async <T,>(name: string, columns: ExportColumn<T>[], load: () => Promise<T[]>) => {
+    if (exporting.current) return;
+    exporting.current = true;
+    try {
+      downloadCsv(`${name}-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(columns, await load()));
+    } catch {
+      toast.error('Export failed. Try again.');
+    } finally {
+      exporting.current = false;
+    }
+  };
+  const exportStock = () => exportCsv('stock-levels', stockExportColumns(branchView), () => fetchAllRows(async (next, size) => {
+    const result = await productsApi.list(inventoryProductFiltersFor(filter, search, next, size));
+    return { items: result.items, totalPages: result.pagination.totalPages };
+  }));
+  const exportMovements = () => exportCsv('stock-movements', movementExportColumns, () => fetchAllRows(async (next, size) => {
+    const result = await inventoryApi.movements({ branchId: movementBranch || undefined, page: next, pageSize: size });
+    return { items: result.items, totalPages: result.pagination.totalPages };
+  }));
+
+  const columns: Column<Product>[] = [
+    {
+      header: 'Product',
+      accessor: (item) => <div className="min-w-[12rem]">
+        <strong className="user-text block text-slate-900" dir="auto">{item.name}</strong>
+        <span className="font-mono text-xs text-slate-500">{displayModel(item)}{item.barcode ? ` · ${item.barcode}` : ''}</span>
+      </div>,
+    },
+    { header: 'SKU', accessor: 'sku', code: true },
+    { header: `Quantity · ${branchView}`, align: 'end', accessor: (item) => <span className="text-base font-bold">{stockLevel(item) ?? '-'}</span> },
+    { header: 'Status', accessor: (item) => <ProductStockBadge status={item.stockStatus} /> },
+  ];
+
+  return <div className="space-y-5">
+    <PageHeader
+      title="Inventory"
+      icon={<Warehouse />}
+      description="Every quantity change has a reason and history"
+      actions={<>
+        {user?.role === 'ADMIN' && <Link to="/inventory/onboarding" className={buttonClasses('secondary')}><ClipboardCheck className="h-4 w-4" aria-hidden="true" />Onboard products{scope.canWrite && <span className="ms-1 rounded-full bg-amber-100 px-1.5 text-amber-800">{pendingOnboarding.data?.pagination.totalItems ?? 0}</span>}</Link>}
+        <Link to="/inventory/transfers" className={buttonClasses('secondary')}><ArrowRightLeft className="h-4 w-4" aria-hidden="true" />Branch transfers</Link>
+        {user?.role === 'ADMIN' && <Link to="/inventory/place-stock" className={buttonClasses('secondary')}><PackageCheck className="h-4 w-4" aria-hidden="true" />Place stock in branches</Link>}
+        <Link to="/inventory/receiving" className={buttonClasses('secondary')}><ReceiptText className="h-4 w-4" aria-hidden="true" />Receiving history</Link>
+      </>}
+      print
+      exports={[
+        { label: 'Stock levels CSV (Excel)', icon: FileSpreadsheet, onSelect: () => { void exportStock(); } },
+        { label: 'Stock movements CSV (Excel)', icon: FileSpreadsheet, onSelect: () => { void exportMovements(); } },
+      ]}
+      addNew={{ label: 'Receive Stock', to: '/inventory/receiving/new' }}
+    />
     <StockScopeNote />
     {adjusting && <p role="status" className="rounded-lg border border-brand-200 bg-brand-50 p-4 text-sm text-brand-900">Stock adjustment: search or scan a product and open it, then choose Add, Count, Return, Remove, or Damage or loss.</p>}
-    <div className="flex flex-wrap gap-2"><Link to="/inventory/transfers" className={buttonClasses('secondary')}><ArrowRightLeft className="h-4 w-4" aria-hidden="true" />Branch transfers</Link>{user?.role === 'ADMIN' && <Link to="/inventory/place-stock" className={buttonClasses('secondary')}><PackageCheck className="h-4 w-4" aria-hidden="true" />Place stock in branches</Link>}</div>
     {(summary.data?.unassignedUnits ?? 0) > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{summary.data?.unassignedUnits} unassigned units cannot be sold.<Link to="/inventory/place-stock" className={buttonClasses('secondary', 'sm', 'ms-2')}><PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />Place stock</Link></p>}
     {summary.isError && <StockError error={summary.error} />}
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{cards.map(({ label, value, icon: Icon }) => <div key={label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><Icon className="h-5 w-5 text-brand-700" /><p className="mt-2 text-2xl font-bold tabular-nums">{summary.isLoading ? '—' : value ?? 0}</p><p className="text-xs text-slate-500">{label}</p></div>)}</div>
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><form onSubmit={(event) => { event.preventDefault(); scanner.submit(search); }} className="flex gap-2"><label className="relative flex-1"><Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" /><input ref={searchInput} aria-label="Search or scan product" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); scanner.clear(); }} placeholder="Name, model, SKU or barcode" className="w-full rounded-lg border border-slate-300 py-2.5 pl-9 pr-3" /></label><button className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white"><ScanLine className="h-4 w-4" />Scan</button></form><ScanFeedback result={scanner.result} isLooking={scanner.isLooking} isError={scanner.isError} onOpenProduct={(id) => setSelectedProductId(id)} onManualSearch={scanner.clear} /></section>
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Inventory filters">{(['ALL', 'NOT_COUNTED', 'LOW_STOCK', 'OUT_OF_STOCK', 'TRACKED', 'UNTRACKED'] as Filter[]).map((value) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => chooseFilter(value)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${filter === value ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-600'}`}>{filterLabel(value)}</button>)}</div>
-    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><h2 className="font-bold">Products</h2><p className="text-sm font-semibold tabular-nums text-slate-600">{totalItems} total</p></div>{products.isLoading ? <p role="status" className="p-6 text-slate-500">Loading products…</p> : products.isError ? <StockError error={products.error} /> : rows.length ? <div className="divide-y divide-slate-100">{rows.map((item) => <button key={item.id} type="button" onClick={() => setSelectedProductId(item.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50"><span className="min-w-0"><strong className="user-text block truncate" dir="auto">{item.name}</strong><span className="font-mono text-xs text-slate-500">{displayModel(item)}{item.barcode ? ` · ${item.barcode}` : ''}</span></span><span className="flex items-center gap-3"><span className="text-xl font-bold tabular-nums">{!item.trackStock || item.stockStatus === 'NOT_COUNTED' ? '-' : item.stockQuantity}</span><ProductStockBadge status={item.stockStatus} /></span></button>)}</div> : <p className="p-6 text-center text-sm text-slate-500">No matching products</p>}<Pagination currentPage={page} totalPages={pagination?.totalPages ?? 1} onPageChange={setPage} /></section>
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="mb-2 font-bold">Recent stock movements</h2><label className="mb-3 block text-sm">Branch<select value={movementBranch} onChange={e => setMovementBranch(e.target.value)} className="ms-2 rounded-lg border border-slate-300 px-3 py-2"><option value="">Current view</option>{scope.branches?.filter(branch => !scope.branchId || branch.id === scope.branchId).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}{user?.role === 'ADMIN' && scope.selection?.kind === 'all' && <option value="unassigned">Unassigned and old history</option>}</select></label>{movements.isLoading ? <p role="status">Loading history…</p> : movements.isError ? <StockError error={movements.error} /> : <MovementHistory movements={movements.data?.items ?? []} />}</section>
-    <InventoryProductDrawer productId={selectedProductId} onClose={() => setSelectedProductId(null)} />
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{cards.map(({ label, value, icon: Icon }) => <Card key={label} dense className="flex items-center gap-3">
+      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-500/15 text-brand-700"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+      <div className="min-w-0"><p className="text-xs font-medium text-slate-500">{label}</p><p className="text-2xl font-bold tabular-nums text-slate-900">{summary.isLoading ? '—' : value ?? 0}</p></div>
+    </Card>)}</div>
+
+    <TablePanel
+      toolbar={<div className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-bold text-slate-900">Stock levels</h2><p className="text-sm font-semibold tabular-nums text-slate-600">{`${totalItems} total`}</p></div>
+        <TableToolbar
+          searchRef={searchInput}
+          search={{
+            value: search, label: 'Search or scan product', placeholder: 'Name, model, SKU or barcode',
+            onChange: (value) => { list.update({ search: value }); scanner.clear(); },
+            onSubmit: () => scanner.submit(search),
+          }}
+          actions={<Button variant="secondary" icon={<ScanLine />} onClick={() => scanner.submit(search)}>Scan</Button>}
+          onRefresh={() => { void products.refetch(); }}
+        />
+        <ScanFeedback result={scanner.result} isLooking={scanner.isLooking} isError={scanner.isError} onOpenProduct={(id) => setSelectedProductId(id)} onManualSearch={scanner.clear} />
+        <div className="no-print flex flex-wrap gap-2" role="group" aria-label="Inventory filters">{FILTERS.map((value) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => chooseFilter(value)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${filter === value ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-600'}`}>{filterLabel(value)}</button>)}</div>
+      </div>}
+      footer={rows.length ? <Pagination currentPage={page} totalPages={pagination?.totalPages ?? 1} onPageChange={list.setPage} pageSize={pageSize} onPageSizeChange={(size) => list.update({ pageSize: size })} /> : undefined}
+    >
+      {products.isLoading ? <p role="status" className="p-6 text-slate-500">Loading products…</p>
+        : products.isError ? <StockError error={products.error} />
+          : <Table
+            framed={false}
+            data={rows}
+            columns={columns}
+            keyExtractor={(item) => item.id}
+            onRowClick={(item) => setSelectedProductId(item.id)}
+            rowActions={(item) => [
+              { label: 'Open stock', icon: Eye, onSelect: () => setSelectedProductId(item.id) },
+              { label: 'Stock history', icon: History, onSelect: () => setHistoryOf({ id: item.id, name: item.name }) },
+            ]}
+            rowActionsLabel={(item) => `Actions for ${item.name}`}
+            emptyState={<p className="p-6 text-center text-sm text-slate-500">No matching products</p>}
+          />}
+    </TablePanel>
+
+    <TablePanel
+      toolbar={<div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-bold text-slate-900">Recent stock movements</h2>
+        <label className="no-print text-sm text-slate-600">Branch<select value={movementBranch} onChange={(event) => { setMovementBranch(event.target.value); setMovementPage(1); }} className="ms-2 h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800"><option value="">Current view</option>{scope.branches?.filter(branch => !scope.branchId || branch.id === scope.branchId).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}{user?.role === 'ADMIN' && allBranches && <option value="unassigned">Unassigned and old history</option>}</select></label>
+      </div>}
+      footer={<Pagination currentPage={movementPage} totalPages={movementPages ?? 1} onPageChange={setMovementPage} />}
+    >
+      {movements.isLoading ? <p role="status" className="p-6 text-slate-500">Loading history…</p> : movements.isError ? <StockError error={movements.error} /> : <StockMovementTable movements={movements.data?.items ?? []} />}
+    </TablePanel>
+
+    <InventoryProductDrawer productId={selectedProductId} onClose={() => setSelectedProductId(null)} onShowHistory={(name) => selectedProductId && setHistoryOf({ id: selectedProductId, name })} />
+    {historyOf && <StockHistoryModal key={historyOf.id} product={historyOf} onClose={() => setHistoryOf(null)} />}
   </div>;
 };
 

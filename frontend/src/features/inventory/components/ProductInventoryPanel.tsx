@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Ban, Minus, PackagePlus, PackageX, RotateCcw, SearchCheck, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, Ban, History, Minus, PackagePlus, PackageX, RotateCcw, SearchCheck, ShieldCheck, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button, buttonClasses } from '../../../components/ui';
 import { useAuth } from '../../../hooks/useAuth';
@@ -14,7 +14,8 @@ import type { StockExceptionKind } from '../api/stock-exceptions.api';
 import { useHeldForProduct } from '../hooks/useStockExceptions';
 import { VerifyOpeningCountDialog } from './VerifyOpeningCountDialog';
 
-export const ProductInventoryPanel: React.FC<{ productId: string }> = ({ productId }) => {
+/** `onShowHistory` replaces the inline history with a button, for pages that show history in its own dialog. */
+export const ProductInventoryPanel: React.FC<{ productId: string; onShowHistory?: (productName: string) => void }> = ({ productId, onShowHistory }) => {
   const { user } = useAuth();
   const scope = useStockBranch();
   const inventory = useProductInventory(productId);
@@ -53,7 +54,9 @@ export const ProductInventoryPanel: React.FC<{ productId: string }> = ({ product
     <section aria-label="Everyday stock changes" className="space-y-2"><h4 className="text-xs font-semibold uppercase text-slate-500">Everyday</h4><div className="flex flex-wrap gap-2">{actions.filter(item => item.group === 'everyday').map(item => <Button key={item.type} variant="secondary" size="sm" icon={<item.icon />} disabled={actionDisabled(item)} onClick={() => setAction(item.type)}>{item.label}</Button>)}</div></section>
     <section aria-label="Stock problems" className="space-y-2"><h4 className="text-xs font-semibold uppercase text-slate-500">Problems</h4><div className="flex flex-wrap gap-2">{actions.filter(item => item.group === 'problem').map(item => <Button key={item.type} variant="secondary" size="sm" icon={<item.icon />} disabled={actionDisabled(item)} onClick={() => setAction(item.type)}>{item.label}</Button>)}<Button variant="secondary" size="sm" icon={<PackageX />} disabled={!canReport} onClick={() => setReporting('MISSING')}>Report missing</Button><Button variant="secondary" size="sm" icon={<Ban />} disabled={!canReport} onClick={() => setReporting('NOT_SELLABLE')}>Set aside</Button></div></section>
     {heldRows.length > 0 && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm">{exceptionUnits('MISSING') > 0 && <Link className={buttonClasses('secondary', 'sm')} to={`/inventory/stock-exceptions?tab=MISSING&product=${productId}`}><PackageX className="h-3.5 w-3.5" aria-hidden="true" />Missing – to check: {exceptionUnits('MISSING')}</Link>}{exceptionUnits('NOT_SELLABLE') > 0 && <Link className={buttonClasses('secondary', 'sm')} to={`/inventory/stock-exceptions?tab=NOT_SELLABLE&product=${productId}`}><Ban className="h-3.5 w-3.5" aria-hidden="true" />Not sellable: {exceptionUnits('NOT_SELLABLE')}</Link>}<span className="text-xs text-slate-500">Held {heldRows.reduce((n, row) => n + row.heldQuantity, 0)} · outside sellable stock</span></div>}
-    <div><h4 className="mb-2 text-sm font-semibold uppercase text-slate-700">Movement history</h4><MovementHistory movements={data.recentMovements} /></div>
+    {onShowHistory
+      ? <Button variant="secondary" size="sm" icon={<History />} onClick={() => onShowHistory(data.product.name)}>Stock history</Button>
+      : <div><h4 className="mb-2 text-sm font-semibold uppercase text-slate-700">Movement history</h4><MovementHistory movements={data.recentMovements} /></div>}
     <StockMovementDialog productId={productId} productName={data.product.name} currentQuantity={data.product.stockQuantity} type={action} onClose={() => setAction(null)} />
     <ReportStockExceptionDialog productId={productId} productName={data.product.name} available={sellableHere} kind={reporting} onClose={() => setReporting(null)} />
     <VerifyOpeningCountDialog productId={productId} productName={data.product.name} open={verifyingOpeningCount} onClose={() => setVerifyingOpeningCount(false)} />
