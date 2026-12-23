@@ -10,11 +10,12 @@ export interface StockTransfer {
   createdBy: { fullName: string } | null; sentBy: { fullName: string } | null; receivedBy: { fullName: string } | null; cancelledBy: { fullName: string } | null;
   items: TransferLine[];
 }
+export interface TransferListFilters { status?: StockTransfer['status']; dateFrom?: string; dateTo?: string }
 export interface UnassignedProduct { id: string; name: string; model?: string; sku: string; stock: StockView }
 const data = async <T>(promise: Promise<{ data: { data: T } }>) => (await promise).data.data;
 export const branchStockApi = {
   branches: () => data<{ destinations: Array<{ id: string; name: string }>; sources: Array<{ id: string; name: string }> }>(api.get('/inventory/transfers/branches')),
-  list: async (page: number) => { const response = await api.get('/inventory/transfers', { params: { page, pageSize: 25 } }); return { items: response.data.data as StockTransfer[], pagination: response.data.meta.pagination as PaginationMeta }; },
+  list: async (page: number, pageSize = 25, filters: TransferListFilters = {}) => { const response = await api.get('/inventory/transfers', { params: { page, pageSize, ...filters } }); return { items: response.data.data as StockTransfer[], pagination: response.data.meta.pagination as PaginationMeta }; },
   get: (id: string) => data<StockTransfer>(api.get(`/inventory/transfers/${id}`)),
   create: (input: { fromBranchId: string; toBranchId: string; items: Array<{ productId: string; quantity: number }>; notes: string; idempotencyKey: string }) => data<StockTransfer>(api.post('/inventory/transfers', input)),
   send: (id: string) => data<StockTransfer>(api.post(`/inventory/transfers/${id}/send`)),
