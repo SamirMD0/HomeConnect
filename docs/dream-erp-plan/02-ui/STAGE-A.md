@@ -56,7 +56,9 @@ _Built 2026-12-23. Left out: category slug, date range, brand status and price-r
 
 ## A5 · Inventory · Branch stock
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Left out: warehouse, ID, unit, separate category and brand columns, date range and last-updated date on stock levels (no existing read, or not part of this list). Opening balances has no export. Print prints what is on screen, so a paged list prints one page; Export has every match. Stock levels now opens at ten rows and the movements list is paged. History from the inventory page opens in its own window; the product drawer is unchanged. Exception Review moved into the ⋮ menu and row click. Arabic text was removed from Place stock and Opening balances (inventory screens are English only). No backend change, so the named database suites were not run._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
