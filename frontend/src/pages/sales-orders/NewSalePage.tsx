@@ -315,10 +315,12 @@ function LineRow({ line, mode, currency, sellingBranchId, branches, onChange, on
   const others = (branches ?? []).filter((branch) => branch.id !== sellingBranchId);
   const sourceValue = line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER' ? `${line.stockSource}:${line.stockBranchId}` : line.stockSource;
   return <div className={`${LINE_GRID} py-3`}>
+    <p className="user-text min-w-0 basis-full break-words font-medium text-slate-900 md:col-span-full" dir="auto">
+      {line.name}
+      {(line.model || line.sku) && <span className="ms-2 text-xs font-normal text-slate-500">{line.model || line.sku}</span>}
+    </p>
     <div className="min-w-0 basis-full md:basis-auto">
-      <p className="user-text line-clamp-2 break-words font-medium text-slate-900" dir="auto" title={line.name}>{line.name}</p>
-      {(line.model || line.sku) && <p className="user-text text-xs text-slate-500" dir="auto">{line.model || line.sku}</p>}
-      {line.productId && line.trackStock && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      {line.productId && line.trackStock && <div className="flex flex-wrap items-center gap-2 text-xs">
         <Badge tone={here >= line.quantity ? 'success' : 'warning'} icon={<Store />}>Here: {here}</Badge>
         {others.map((branch) => <Badge key={branch.id} tone="neutral">{branch.name}: {branch.quantity}</Badge>)}
         <Select aria-label="Stock comes from" className="h-8 max-w-full text-xs" value={sourceValue} onChange={(event) => {
