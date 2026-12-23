@@ -86,11 +86,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3">
-        <button type="button" onClick={onView} className="inline-flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"><Eye className="h-4 w-4" />Details</button>
+      {/* A grid card is narrow: one unwrapped row, where only Details gives up width. */}
+      <div className={grid ? 'flex items-center gap-1.5 border-t border-slate-100 px-3 py-3 [&>button:first-child]:min-w-0 [&>button:first-child]:shrink [&>button]:shrink-0' : 'flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3'}>
+        <button type="button" onClick={onView} className="inline-flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"><Eye className={grid ? 'h-4 w-4 shrink-0' : 'h-4 w-4'} />{grid ? <span className="truncate">Details</span> : 'Details'}</button>
         <IconButton label="Edit product" onClick={onEdit}><Edit3 className="h-4 w-4" /></IconButton>
         <IconButton label="Inventory" onClick={onInventory}><Warehouse className="h-4 w-4" /></IconButton>
-        <ProductOverflowMenu product={product} canAdmin={canAdmin} onArchive={onArchive} onRestore={onRestore} />
+        <ProductOverflowMenu compact={grid} product={product} canAdmin={canAdmin} onArchive={onArchive} onRestore={onRestore} />
       </div>
     </article>
   );
