@@ -75,7 +75,9 @@ _Built 2026-12-23. Left out: warehouse, ID, unit, separate category and brand co
 
 ## A6 · Inventory · Transfers
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Added: status filter and created-date range (shop business day) on the list, with a small read-only server change; export of every match; print on list and detail. Sending and cancelling are now confirmed in dialogs, and Enter in a product search no longer saves the draft. Left out: search box, Sort By, column choice (the server has none) and per-product columns on the list (one row per transfer). From branch stays read-only and follows the top-bar switcher. The list now opens at ten rows. Sync was not touched, so `branch-stock-sync-db` was not run._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
