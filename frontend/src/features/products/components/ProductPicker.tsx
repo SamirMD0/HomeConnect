@@ -2,6 +2,7 @@ import { displayModel } from '../../../../../shared/product-model';
 import React, { useContext, useMemo, useState } from 'react';
 import { canCreateProducts } from '../../../../../shared/product-permissions';
 import { AuthContext } from '../../../context/AuthContext';
+import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
 import { Check, Plus, X } from 'lucide-react';
 import { Button, Card } from '../../../components/ui';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
@@ -42,6 +43,13 @@ export const ProductPicker: React.FC<LegacyProps | CatalogProductPickerProps> = 
 
 const CatalogProductPicker: React.FC<CatalogProductPickerProps> = (props) => {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  // The remembered product carries the stock of the branch it was chosen in: after a switch, load it again.
+  const branch = useContext(BranchScopeContext)?.selection ?? null;
+  const [chosenIn, setChosenIn] = useState(branch);
+  if (chosenIn !== branch) {
+    setChosenIn(branch);
+    setSelectedProduct(null);
+  }
   const search = useProductSearch({ isActive: true, sortBy: 'name', sortOrder: 'asc', limit: 10 });
   const products = useMemo(() => search.products.data?.items ?? [], [search.products.data?.items]);
   const localSelection = selectedProduct?.id === props.selectedProductId ? selectedProduct : null;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Save } from 'lucide-react';
@@ -31,8 +31,15 @@ export function InlineProductEditor({ productId }: { productId: string }) {
   const [specifications, setSpecifications] = useState<ProductSpecification[]>([]);
   const [specificationNotes, setSpecificationNotes] = useState('');
 
+  // Fill the fields only when what they show has changed: a reload that brings
+  // the same values (after a branch switch, say) must not wipe what was typed.
+  const filledWith = useRef('');
   useEffect(() => {
     if (!product.data) return;
+    const { id, name: savedName, model: savedModel, specifications: savedRows, specificationNotes: savedNotes } = product.data;
+    const values = JSON.stringify([id, savedName, savedModel, savedRows ?? [], savedNotes ?? '']);
+    if (filledWith.current === values) return;
+    filledWith.current = values;
     setName(product.data.name);
     setModel(product.data.model);
     setSpecifications(product.data.specifications ?? []);
