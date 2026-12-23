@@ -64,6 +64,7 @@ vi.mock('./hooks/useSupplierReceivings', () => ({
   useSupplierReceiving: () => receivingHooks.detail(),
   useSupplierReceivingDuplicate: () => receivingHooks.duplicate(),
   useUpdateReceivingMetadata: () => ({ mutateAsync: receivingHooks.updateMetadata, isPending: false }),
+  useReceivingSupplierOptions: () => ({ data: [] }),
   useVoidSupplierReceiving: () => ({ mutateAsync: receivingHooks.void, isPending: false }),
 }));
 vi.mock('../../products/hooks/useProducts', () => {
@@ -98,7 +99,8 @@ describe('supplier receiving frontend', () => {
     const html = renderToStaticMarkup(<MemoryRouter><SupplierReceivingListPage /></MemoryRouter>);
     expect(html).toContain('Stock Receiving / إدخال المخزون');
     expect(html).toContain('No supplier / بدون مورّد');
-    expect(html).toContain('View / عرض');
+    expect(html).toContain(`aria-label="View receiving ${receiving.id}"`);
+    expect(html).toContain('Actions for receiving');
     expect(html).not.toContain('Edit / تعديل');
     expect(html).not.toContain('Delete / حذف');
   });

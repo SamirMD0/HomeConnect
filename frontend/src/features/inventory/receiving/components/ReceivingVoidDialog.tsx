@@ -1,6 +1,7 @@
 import { displayModel } from '../../../../../../shared/product-model';
 import { AlertTriangle } from 'lucide-react';
 import React, { useState } from 'react';
+import { ConfirmPopup } from '../../../../components/ui/ConfirmPopup';
 import { Button, FormField, Modal, Textarea } from '../../../../components/ui';
 import { useVoidSupplierReceiving } from '../hooks/useSupplierReceivings';
 import { correctionReasonError, receivingCorrectionErrorMessage, reversibleLines } from '../utils/receiving-correction';
@@ -18,8 +19,15 @@ export const ReceivingVoidDialog: React.FC<{
 }> = ({ receiving, isOpen, onClose }) => {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const mutation = useVoidSupplierReceiving(receiving.id);
   const lines = reversibleLines(receiving);
+
+  // Escape, the close button, a click outside and Cancel ask before what was typed is lost.
+  const requestClose = () => {
+    if (reason.trim()) setDiscarding(true);
+    else onClose();
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -34,9 +42,10 @@ export const ReceivingVoidDialog: React.FC<{
     }
   };
 
-  return <Modal
+  return <>
+  <Modal
     isOpen={isOpen}
-    onClose={onClose}
+    onClose={requestClose}
     title="Void receiving document / إلغاء مستند الإدخال"
     size="lg"
   >
@@ -74,9 +83,16 @@ export const ReceivingVoidDialog: React.FC<{
 
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onClose}>Cancel / إلغاء</Button>
+        <Button type="button" variant="secondary" onClick={requestClose}>Cancel / إلغاء</Button>
         <Button type="submit" variant="danger" isLoading={mutation.isPending}>Void receiving / إلغاء المستند</Button>
       </div>
     </form>
-  </Modal>;
+  </Modal>
+  {isOpen && discarding && <ConfirmPopup
+    title="Discard this correction? / تجاهل التصحيح؟"
+    message="What you typed will be lost. / سيضيع ما كتبته."
+    onConfirm={onClose}
+    onCancel={() => setDiscarding(false)}
+  />}
+  </>;
 };
