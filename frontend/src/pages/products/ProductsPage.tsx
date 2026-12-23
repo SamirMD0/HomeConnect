@@ -85,6 +85,20 @@ export const ProductsPage: React.FC = () => {
     pageSize: resolveProductPageSize(params.get('pageSize')),
   }), [params, user?.role]);
   const products = useProducts(filters);
+  // Archiving the only row of the last page leaves the URL past the end, which would
+  // read as an empty catalogue. Only a settled count can say where the end is.
+  const lastPage = products.data && !products.isFetching && !products.isError
+    ? Math.max(1, products.data.pagination.totalPages)
+    : undefined;
+  const pastEnd = lastPage !== undefined && filters.page! > lastPage;
+  useEffect(() => {
+    if (!pastEnd) return;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('page', String(lastPage));
+      return next;
+    }, { replace: true });
+  }, [pastEnd, lastPage, setParams]);
   const brands = useProductBrands();
   const categories = useCategories();
   // `?product=<id>` is the link a notification or activity row carries; the drawer loads the product by id.
@@ -340,7 +354,7 @@ export const ProductsPage: React.FC = () => {
       <ScanFeedback result={scanner.result} isLooking={scanner.isLooking} isError={scanner.isError} onOpenProduct={focus} />
       {scannerMode && <RecentScansList scans={recentScans.scans} onOpenProduct={focus} onClear={recentScans.clear} />}
 
-      {products.isLoading
+      {products.isLoading || pastEnd
         ? <ProductsLoadingState view={view} />
         : products.isError
           ? <ProductsErrorState onRetry={() => products.refetch()} />
