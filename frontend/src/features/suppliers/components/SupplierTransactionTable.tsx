@@ -1,208 +1,146 @@
 import React, { useState } from 'react';
-import { Modal } from '../../../components/ui';
+import { Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { Badge, Modal } from '../../../components/ui';
+import { Table, type Column } from '../../../components/ui/Table';
 import { SupplierBills } from './SupplierBills';
 import { Link } from 'react-router-dom';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
+import { Money } from '../../treasury/TreasuryUI';
 import { SupplierTransaction } from '../types/supplier.types';
 import {
-  supplierDirectionLabels,
+  supplierPaymentMethodLabel,
   supplierTransactionStatusLabels,
   supplierTransactionTypeLabels,
 } from '../utils/supplier-labels';
 import { BranchRowLabel } from '../../branches/scope/branch-ui';
 
+/** A register narrows the rows to one type, and so the columns that describe them. */
+export type SupplierRegister = 'bills' | 'payments' | 'all';
+
 interface Props {
   items: SupplierTransaction[];
   canMutate: boolean;
   showSupplier?: boolean;
+  register?: SupplierRegister;
+  /** False inside a `TablePanel`. */
+  framed?: boolean;
+  emptyState?: React.ReactNode;
   onEdit: (transaction: SupplierTransaction) => void;
   onRemove: (transaction: SupplierTransaction) => void;
   onRestore: (transaction: SupplierTransaction) => void;
 }
 
-const cellHover =
-  'bg-white transition-all duration-200 group-hover:bg-brand-50 group-hover:text-slate-900';
-
 export const SupplierTransactionTable: React.FC<Props> = ({
   items,
   canMutate,
   showSupplier = true,
-  onEdit,
-  onRemove,
-  onRestore,
-}) => (
-  <>
-    <div className="space-y-2 lg:hidden">
-      {items.map((transaction) => (
-        <TransactionCard
-          key={transaction.id}
-          {...{ transaction, canMutate, showSupplier, onEdit, onRemove, onRestore }}
-        />
-      ))}
-    </div>
-
-    <div
-      className="data-table-scroll data-table-scroll-expanded hidden lg:block"
-      data-testid="supplier-ledger-scroll-table"
-    >
-      <table className="min-w-full border-separate border-spacing-y-1.5 text-xs text-slate-600">
-        <thead className="sticky top-0 z-10 bg-slate-100 text-left text-xs font-semibold text-slate-700">
-          <tr>
-            <Header>Date</Header>
-            {showSupplier && <Header>Supplier</Header>}
-            <Header>Type</Header>
-            <Header>Description</Header>
-            <Header right>Amount</Header>
-            <Header>Effect</Header>
-            <Header>Status</Header>
-            <Header right>Actions</Header>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((transaction) => (
-            <tr
-              key={transaction.id}
-              className={`group [filter:drop-shadow(0_1px_1px_rgba(15,23,42,0.05))] ${transaction.status === 'REMOVED' ? 'opacity-70' : ''}`}
-            >
-              <td className={`whitespace-nowrap rounded-l-md px-4 py-2 ${cellHover}`}>
-                {formatBusinessDate(transaction.transactionDate)}
-              </td>
-              {showSupplier && (
-                <td className={`px-4 py-2 ${cellHover}`}>
-                  <p className="user-text font-semibold text-slate-900 transition-colors group-hover:text-slate-900" dir="auto">
-                    {transaction.supplier.name}
-                  </p>
-                  <p className="text-[11px] text-slate-500 transition-colors group-hover:text-slate-900">
-                    {transaction.supplier.phone}
-                  </p>
-                  <BranchRowLabel branchId={transaction.branchId} />
-                </td>
-              )}
-              <td className={`px-4 py-2 ${cellHover}`}>
-                {englishLabel(supplierTransactionTypeLabels[transaction.type])}
-              </td>
-              <td className={`max-w-xs px-4 py-2 ${cellHover}`}>
-                <p className="user-text truncate font-medium" dir="auto" title={transaction.description}>
-                  {transaction.description}
-                </p>
-                {transaction.reference && (
-                  <p className="user-text text-[11px] text-slate-500 transition-colors group-hover:text-slate-900" dir="auto">
-                    Ref: {transaction.reference}
-                  </p>
-                )}
-                {transaction.supplierReceiving && <ReceivingLink transaction={transaction} />}
-                <BillsLink transaction={transaction} />
-              </td>
-              <td className={`px-4 py-2 text-right font-semibold tabular-nums ${cellHover}`}>
-                {formatMoney(transaction.amount)}
-              </td>
-              <td className={`px-4 py-2 font-medium ${cellHover} ${transaction.direction === 'INCREASE_OWED' ? 'text-red-700' : 'text-brand-700'}`}>
-                {transaction.direction === 'INCREASE_OWED' ? '+ Owed' : '- Owed'}
-              </td>
-              <td className={`px-4 py-2 ${cellHover}`}>
-                {englishLabel(supplierTransactionStatusLabels[transaction.status])}
-              </td>
-              <td className={`rounded-r-md px-4 py-2 text-right ${cellHover}`}>
-                <Actions {...{ transaction, canMutate, onEdit, onRemove, onRestore }} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  </>
-);
-
-const Header: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`whitespace-nowrap px-4 py-2.5 ${right ? 'text-right' : ''}`}>{children}</th>
-);
-
-const TransactionCard: React.FC<Omit<Props, 'items'> & { transaction: SupplierTransaction }> = ({
-  transaction,
-  canMutate,
-  showSupplier,
-  onEdit,
-  onRemove,
-  onRestore,
-}) => (
-  <article
-    className={`group rounded-lg border p-3 shadow-sm transition-all duration-200 hover:border-brand-300 hover:bg-brand-50 hover:shadow-md ${transaction.status === 'REMOVED' ? 'bg-slate-50 opacity-70' : 'bg-white'}`}
-  >
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        {showSupplier && (
-          <>
-            <p className="user-text font-semibold text-slate-900 transition-colors group-hover:text-slate-900" dir="auto">
-              {transaction.supplier.name}
-            </p>
-            <p className="text-xs text-slate-500 transition-colors group-hover:text-slate-900">
-              {transaction.supplier.phone}
-            </p>
-          </>
-        )}
-        <p className="mt-1 text-xs text-slate-500 transition-colors group-hover:text-slate-900">
-          {formatBusinessDate(transaction.transactionDate)}
-        </p>
-      </div>
-      <p className="font-bold tabular-nums text-slate-900 transition-colors group-hover:text-slate-900">
-        {formatMoney(transaction.amount)}
-      </p>
-    </div>
-    <p className="mt-2 text-sm font-semibold text-slate-800 transition-colors group-hover:text-slate-900">
-      {englishLabel(supplierTransactionTypeLabels[transaction.type])}
-    </p>
-    {/* whitespace-pre-line keeps a purchase's English and Arabic halves on
-        their own lines. The compact table row above stays truncated on purpose. */}
-    <p className="user-text mt-1 whitespace-pre-line text-sm text-slate-600 transition-colors group-hover:text-slate-900" dir="auto">
-      {transaction.description}
-    </p>
-    {transaction.supplierReceiving && <ReceivingLink transaction={transaction} />}
-    <BillsLink transaction={transaction} />
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs transition-colors group-hover:border-slate-500">
-      <span className="transition-colors group-hover:text-slate-900">
-        {englishLabel(supplierDirectionLabels[transaction.direction])}
-      </span>
-      <span className="transition-colors group-hover:text-slate-900">
-        {englishLabel(supplierTransactionStatusLabels[transaction.status])}
-      </span>
-      <Actions {...{ transaction, canMutate, onEdit, onRemove, onRestore }} />
-    </div>
-  </article>
-);
-
-const Actions: React.FC<Omit<Props, 'items' | 'showSupplier'> & { transaction: SupplierTransaction }> = ({
-  transaction,
-  canMutate,
+  register = 'all',
+  framed,
+  emptyState,
   onEdit,
   onRemove,
   onRestore,
 }) => {
-  if (!canMutate) return null;
-
-  const buttonClass =
-    'rounded border bg-white px-2.5 py-1.5 text-xs font-semibold transition-all hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500/50';
+  const columns: Column<SupplierTransaction>[] = [
+    {
+      header: 'Date',
+      accessor: (row) => <span className="whitespace-nowrap">{formatBusinessDate(row.transactionDate)}</span>,
+    },
+    ...(showSupplier
+      ? [
+          {
+            header: 'Supplier',
+            accessor: (row: SupplierTransaction) => (
+              <div className="min-w-[8rem]">
+                <p className="user-text font-semibold text-slate-900" dir="auto">{row.supplier.name}</p>
+                <p className="text-xs text-slate-500" dir="ltr">{row.supplier.phone}</p>
+                <BranchRowLabel branchId={row.branchId} />
+              </div>
+            ),
+          },
+        ]
+      : []),
+    ...(register === 'all'
+      ? [{ header: 'Type', accessor: (row: SupplierTransaction) => englishLabel(supplierTransactionTypeLabels[row.type]) }]
+      : []),
+    {
+      header: 'Description',
+      accessor: (row) => (
+        <div className="min-w-[10rem] max-w-xs">
+          <p className="user-text whitespace-pre-line font-medium" dir="auto">{row.description}</p>
+          {row.reference && (
+            <p className="user-text text-xs text-slate-500" dir="auto">Ref: {row.reference}</p>
+          )}
+          {row.supplierReceiving && <ReceivingLink transaction={row} />}
+          <BillsLink transaction={row} />
+        </div>
+      ),
+    },
+    ...(register === 'bills'
+      ? [
+          {
+            header: 'Due date',
+            accessor: (row: SupplierTransaction) => (
+              <span className="whitespace-nowrap">{row.dueDate ? formatBusinessDate(row.dueDate) : '—'}</span>
+            ),
+          },
+        ]
+      : []),
+    ...(register === 'payments'
+      ? [{ header: 'Method', accessor: (row: SupplierTransaction) => supplierPaymentMethodLabel(row.paymentMethod) }]
+      : []),
+    {
+      header: 'Amount',
+      align: 'end',
+      accessor: (row) =>
+        row.currency === 'LBP' ? (
+          <Money value={row.amount} currency="LBP" />
+        ) : (
+          <span className="whitespace-nowrap font-semibold">{formatMoney(row.amount)}</span>
+        ),
+    },
+    {
+      header: 'Effect',
+      accessor: (row) => (
+        <span className={`whitespace-nowrap font-medium ${row.direction === 'INCREASE_OWED' ? 'text-red-700' : 'text-brand-700'}`}>
+          {row.direction === 'INCREASE_OWED' ? '+ Owed' : '- Owed'}
+        </span>
+      ),
+    },
+    {
+      header: 'Status',
+      accessor: (row) => (
+        <Badge tone={row.status === 'ACTIVE' ? 'success' : 'neutral'}>
+          {englishLabel(supplierTransactionStatusLabels[row.status])}
+        </Badge>
+      ),
+    },
+  ];
 
   return (
-    <div className="inline-flex gap-2">
-      {transaction.status === 'ACTIVE' ? (
-        <>
-          <button type="button" onClick={() => onEdit(transaction)} className={`${buttonClass} border-slate-200 text-slate-600`}>
-            Edit
-          </button>
-          <button type="button" onClick={() => onRemove(transaction)} className={`${buttonClass} border-red-200 text-red-700`}>
-            Remove
-          </button>
-        </>
-      ) : (
-        <button type="button" onClick={() => onRestore(transaction)} className={`${buttonClass} border-brand-200 text-brand-700`}>
-          Restore
-        </button>
-      )}
-    </div>
+    <Table
+      framed={framed}
+      data={items}
+      columns={columns}
+      keyExtractor={(row) => row.id}
+      emptyState={emptyState}
+      rowActionsLabel={(row) => `Actions for ${row.description}`}
+      rowActions={
+        canMutate
+          ? (row) =>
+              row.status === 'ACTIVE'
+                ? [
+                    { label: 'Edit', icon: Pencil, onSelect: () => onEdit(row) },
+                    { label: 'Remove', icon: Trash2, tone: 'danger' as const, onSelect: () => onRemove(row) },
+                  ]
+                : [{ label: 'Restore', icon: RotateCcw, onSelect: () => onRestore(row) }]
+          : undefined
+      }
+    />
   );
 };
 
-function englishLabel(label: string): string {
+export function englishLabel(label: string): string {
   return label.split(' / ')[0];
 }
 
@@ -210,7 +148,7 @@ const ReceivingLink: React.FC<{ transaction: SupplierTransaction }> = ({ transac
   const receiving = transaction.supplierReceiving;
   if (!receiving) return null;
   const products = receiving.items.map((item) => `${item.product.name} ×${item.quantity}`).join(', ');
-  return <Link title={products} to={`/inventory/receiving/${receiving.id}`} className="mt-1 block max-w-xs truncate text-[11px] font-semibold text-emerald-700 hover:underline group-hover:text-slate-900">Receiving: {receiving.referenceNumber || receiving.receivedOn} · {products} / عرض مستند الإدخال</Link>;
+  return <Link title={products} to={`/inventory/receiving/${receiving.id}`} className="mt-1 block max-w-xs truncate text-xs font-semibold text-brand-700 hover:underline">Receiving: {receiving.referenceNumber || receiving.receivedOn} · {products} / عرض مستند الإدخال</Link>;
 };
 
 /** Bill photos on a purchase or payment row: direct pages plus its receiving's. */
@@ -226,7 +164,7 @@ const BillsLink: React.FC<{ transaction: SupplierTransaction }> = ({ transaction
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mt-1 block text-[11px] font-semibold text-brand-700 hover:underline group-hover:text-slate-900"
+        className="mt-1 block text-xs font-semibold text-brand-700 hover:underline"
       >
         Bill photos ({count}) / صور الفاتورة
       </button>

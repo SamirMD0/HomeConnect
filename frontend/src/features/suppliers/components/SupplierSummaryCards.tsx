@@ -8,14 +8,26 @@ import { SupplierSummary } from '../types/supplier.types';
  * Accounts-payable summary in ERP terms (QuickBooks, Zoho, Odoo): what we still
  * owe first, then what was billed, paid and credited.
  */
-export const SupplierSummaryCards: React.FC<{ summary: SupplierSummary }> = ({ summary }) => {
+export const SupplierSummaryCards: React.FC<{
+  summary: SupplierSummary;
+  /** A register of one type shows only the total that type adds up to. */
+  register?: 'bills' | 'payments' | 'all';
+  /** The server counts removed entries in the paid and credited totals. */
+  includeRemoved?: boolean;
+}> = ({ summary, register = 'all', includeRemoved }) => {
   const inOurFavour = summary.balance.startsWith('-');
   const basis = summary.basis === 'filtered' ? 'Current filters' : 'Lifetime';
-  const cards = [
+  const paidBasis = includeRemoved ? `${basis}, removed entries included` : basis;
+  const all = [
     {
       label: inOurFavour ? 'Credit in our favour' : 'Balance payable',
       value: summary.balance.replace(/^-/, ''),
-      detail: inOurFavour ? 'The supplier owes us this amount' : 'What we still owe this supplier',
+      detail:
+        summary.basis === 'filtered'
+          ? 'Net of the entries matching the filters'
+          : inOurFavour
+            ? 'The supplier owes us this amount'
+            : 'What we still owe this supplier',
       icon: Landmark,
       strong: true,
     },
@@ -29,18 +41,21 @@ export const SupplierSummaryCards: React.FC<{ summary: SupplierSummary }> = ({ s
     {
       label: 'Payments made',
       value: summary.totalPaid,
-      detail: basis,
+      detail: paidBasis,
       icon: CreditCard,
       strong: false,
     },
     {
       label: 'Credits received',
       value: summary.totalCredit,
-      detail: basis,
+      detail: paidBasis,
       icon: HandCoins,
       strong: false,
     },
   ];
+
+  const cards =
+    register === 'all' ? all : all.filter((card) => card.label === (register === 'bills' ? 'Total billed' : 'Payments made'));
 
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -67,7 +82,7 @@ export const SupplierSummaryCards: React.FC<{ summary: SupplierSummary }> = ({ s
                 </div>
               )}
             </div>
-            <card.icon className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+            <card.icon className="h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />
           </div>
         </div>
       ))}
