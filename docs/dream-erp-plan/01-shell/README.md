@@ -32,10 +32,10 @@ Reorganize the existing bilingual navigation without changing saved URLs. Use th
 
 **Status · Built.** Merged with 2.14.0 on 2026-12-22. Settings → Accounts shows only for a super admin in the sidebar and page search. Carry these gaps into A2.
 
-- [ ] Reserve the top bar space for the manual Lock button.
-- [ ] Nest Stock under Inventory as pictured. It is a separate group today.
-- [ ] Add an Adjustment entry that opens the adjustment view on `/inventory`.
-- [ ] Check the shell on screen in every layout mode. Only automated tests have run.
+- [x] Reserve the top bar space for the manual Lock button. _A2: space only; the button comes with B03A._
+- [x] Nest Stock under Inventory as pictured. It is a separate group today.
+- [x] Add an Adjustment entry that opens the adjustment view on `/inventory`. _A2: opens Inventory with a prompt; there is no separate adjustment screen._
+- [x] Check the shell on screen in every layout mode. Only automated tests have run. _A2, 2026-12-23: standard, mini, hover, hidden, full width, RTL and a 390 px window, with made-up data. Long menu names such as Stock Exceptions are still shortened._
 
 - [ ] Add a locked state to the shared navigation definition. Show a lock and disclosure chevron on Applications and Calls. Only disclosure toggles respond to click, Enter or Space. Expose expanded state and mark every child locked and disabled, even for admins. No child links, requests, badges, compose actions, shortcuts or lazy imports. The mail icon must obey the same lock.
 - [ ] Treat 176 and 200–202 plus all related dialogs as exclusion tests. Keep existing sales return approvals, CRM activity logs and document-specific workflows available separately.

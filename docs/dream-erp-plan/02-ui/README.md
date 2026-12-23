@@ -24,13 +24,13 @@ Keep existing phone behavior unchanged throughout Stage A. Preserve every phone 
 
 **Checklist**
 
-- [ ] Close the A1 gaps listed in [phase 01](../01-shell/README.md).
-- [ ] Start with approximately 12 px outer margins, 242 px rail, 12 px gutter, 58 px header and content beginning near x=266. Keep the light-gray gradient backdrop, glass sidebar, translucent cards, fine outlines, small radii and 16 px insets. Use the shop logo and existing typefaces.
-- [ ] Use logo blue for navigation, selected tabs, focus, links and actions. Reserve green for money in, paid, in stock and done. Use amber for attention and red for failed or destructive actions. Pair each color with text. Match 20 px titles, 14 px body and compact badges.
-- [ ] Extend PageHeader, Table, Pagination, RowMenu, Badge and FormField. Place Print, Export dropdown and Add New beside the heading where pictured. Put search and date range inside the panel opposite Filter, Sort By, column visibility and refresh. Match the simpler toolbar on small master lists.
-- [ ] Default to ten rows where shown, roughly 48 px high with horizontal separators. Put page size below left and numbered pages with previous and next below right. Emphasize customer or item names, mute codes, use small images or initials and a final vertical ellipsis. Preserve screenshot column order. Render dates like 11 Sep 2025 in English, localize Arabic, isolate mixed-direction IDs and align amounts consistently.
-- [ ] Use one query for results and filtered totals, including branch, role, currency, date basis, text, filters, sort, page and size. Reset page on filtering, break sort ties by stable ID, retain state on return from detail and scope caches to the active user. Export all matching authorized rows in selected order, with explicit currency and period. Print without controls or clipped columns.
-- [ ] Use the samples for alerts, avatar fallbacks, badges, grouped actions, breadcrumbs, cards, menus, grids, imagery, typography and icons. Keep the gallery internal.
+- [x] Close the A1 gaps listed in [phase 01](../01-shell/README.md).
+- [x] Start with approximately 12 px outer margins, 242 px rail, 12 px gutter, 58 px header and content beginning near x=266. Keep the light-gray gradient backdrop, glass sidebar, translucent cards, fine outlines, small radii and 16 px insets. Use the shop logo and existing typefaces.
+- [x] Use logo blue for navigation, selected tabs, focus, links and actions. Reserve green for money in, paid, in stock and done. Use amber for attention and red for failed or destructive actions. Pair each color with text. Match 20 px titles, 14 px body and compact badges.
+- [x] Extend PageHeader, Table, Pagination, RowMenu, Badge and FormField. Place Print, Export dropdown and Add New beside the heading where pictured. Put search and date range inside the panel opposite Filter, Sort By, column visibility and refresh. Match the simpler toolbar on small master lists. _Shared pieces; pages adopt them from A3._
+- [x] Default to ten rows where shown, roughly 48 px high with horizontal separators. Put page size below left and numbered pages with previous and next below right. Emphasize customer or item names, mute codes, use small images or initials and a final vertical ellipsis. Preserve screenshot column order. Render dates like 11 Sep 2025 in English, localize Arabic, isolate mixed-direction IDs and align amounts consistently. _Shared pieces; column order is set page by page from A3._
+- [x] Use one query for results and filtered totals, including branch, role, currency, date basis, text, filters, sort, page and size. Reset page on filtering, break sort ties by stable ID, retain state on return from detail and scope caches to the active user. Export all matching authorized rows in selected order, with explicit currency and period. Print without controls or clipped columns. _Shared pieces proven by tests; not wired to a real page yet. Printed output has not been looked at._
+- [x] Use the samples for alerts, avatar fallbacks, badges, grouped actions, breadcrumbs, cards, menus, grids, imagery, typography and icons. Keep the gallery internal. _No gallery ships in the app._
 
 **Pass when** With 21 matching rows the last page has one row and export contains 21. Filter to two results and verify page one. At narrow widths collapse the rail, wrap actions, stack cards and scroll wide tables inside their panel. Test keyboard and RTL at 200% zoom. No body-level horizontal scroll or hidden submit button.
 
@@ -62,11 +62,11 @@ Keep existing phone behavior unchanged throughout Stage A. Preserve every phone 
 
 **Checklist**
 
-- [ ] Match centered dialogs for short forms, wide history and permission panels, side drawers for CRM and QR, full pages for long documents. Preserve labeled required fields, populated edit state, close and cancel, bottom actions, focus return, Escape and recoverable validation errors. Retain entered data on failure. Avoid double submit.
-- [ ] Cover accordion, collapse, popover, progress, tabs, keyboard-reorderable drag, copy, range, lightbox, editors, selects and pickers. Check nested overlays and scrollable long forms.
-- [ ] Build dashboard panels from existing feature queries. Keep range, export and contextual create actions above the grid. Display period and units, legends, accessible values and comparison period. Link View All to the matching filtered list. Distinguish zero, unavailable, no permission, loading, failure with retry, empty dataset and no matches.
+- [x] Match centered dialogs for short forms, wide history and permission panels, side drawers for CRM and QR, full pages for long documents. Preserve labeled required fields, populated edit state, close and cancel, bottom actions, focus return, Escape and recoverable validation errors. Retain entered data on failure. Avoid double submit. _Shared dialog, drawer and form pieces; pages adopt them from A3._
+- [ ] Cover accordion, collapse, popover, progress, tabs, keyboard-reorderable drag, copy, range, lightbox, editors, selects and pickers. Check nested overlays and scrollable long forms. _Open: no rich-text editor was added. The other controls exist._
+- [ ] Build dashboard panels from existing feature queries. Keep range, export and contextual create actions above the grid. Display period and units, legends, accessible values and comparison period. Link View All to the matching filtered list. Distinguish zero, unavailable, no permission, loading, failure with retry, empty dataset and no matches. _Open: the panel and its states exist and are tested, but no dashboard is connected to them yet._
 
-- [ ] Standardize detail pages with a back link preserving filters, identity and status header, grouped facts, related lists, activity and print actions. Keep edit forms distinct from read views. Match 174 for profiles, 207 for documents and 195 for histories.
+- [x] Standardize detail pages with a back link preserving filters, identity and status header, grouped facts, related lists, activity and print actions. Keep edit forms distinct from read views. Match 174 for profiles, 207 for documents and 195 for histories. _Shared pieces proven by tests; no real detail page changed yet._
 
 **Pass when** Keyboard focus returns to the opener after cancel. Invalid input survives a save error. The filtered chart agrees with its register.
 
