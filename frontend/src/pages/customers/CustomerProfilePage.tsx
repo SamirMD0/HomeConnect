@@ -48,7 +48,10 @@ export const CustomerProfilePage: React.FC = () => {
   const { user } = useAuth();
   const canMutateFinancial = isFinancialAdmin(user?.role);
 
-  const { data: customer, isLoading } = useCustomer(id || '');
+  const { data: customer, isLoading, error } = useCustomer(id || '');
+  // Deleted, moved to a branch this user is not viewing, or no longer allowed.
+  const refused = (error as { response?: { status?: number } } | null)?.response?.status;
+  const isGone = refused === 404 || refused === 403;
   useRecordBranch(customer?.branchId);
   const updateCustomer = useUpdateCustomer();
   const deleteCustomer = useDeleteCustomer();
@@ -67,8 +70,8 @@ export const CustomerProfilePage: React.FC = () => {
     );
   }
 
-  // A failed refresh keeps the record on screen, and whatever is being typed over it.
-  if (!customer) {
+  // A refresh lost to the connection keeps the record on screen, and whatever is being typed over it.
+  if (!customer || isGone) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700" role="alert">
         Customer not found or failed to load.

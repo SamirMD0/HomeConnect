@@ -119,6 +119,17 @@ describe('customer profile', () => {
     expect(field('notes').value).toBe('Changed elsewhere');
   });
 
+  it.each([404, 403])('stops showing a customer the server no longer gives (%s)', async (status) => {
+    await open();
+    apiMock.get.mockRejectedValue(Object.assign(new Error('refused'), { response: { status } }));
+    await act(async () => { await screen.client.refetchQueries({ queryKey: ['customer', 'x'] }); });
+    await settle(20);
+
+    expect(screen.host.textContent).toContain('Customer not found');
+    expect(screen.host.textContent).not.toContain('علي حسن');
+    expect(findButton('Receive payment')).toBeUndefined();
+  });
+
   it('keeps the edit open when a refresh fails', async () => {
     await open();
     await click('Edit');

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { branchScope, click, dialog, mount, press, type, waitFor } from '../test-dom';
+import { branchScope, click, dialog, findButton, mount, press, settle, type, waitFor } from '../test-dom';
 import { CustomerCsvImportDialog } from './CustomerCsvImportDialog';
 import { CustomerMergeDialog } from './CustomerMergeDialog';
+import type { CustomerImportPreview } from '../api/customer-import.api';
 
-const { apiMock } = vi.hoisted(() => ({ apiMock: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
+const { apiMock } = vi.hoisted(() => ({ apiMock: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 vi.mock('../../../services/api', () => ({ api: apiMock }));
 
 const candidate = (id: string, branchName: string, amount: string) => ({
@@ -65,7 +66,7 @@ describe('closing the import dialog', () => {
   const chooseFile = async () => {
     await click('Continue');
     const input = dialog('Import customers from CSV')!.querySelector<HTMLInputElement>('input[type="file"]')!;
-    Object.defineProperty(input, 'files', { value: [new File(['name\nAli'], 'made-up.csv')] });
+    Object.defineProperty(input, 'files', { value: [Object.assign(new File(['name\nAli'], 'made-up.csv'), { text: async () => 'name\nAli' })] });
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
   };
 
@@ -85,6 +86,35 @@ describe('closing the import dialog', () => {
     await click('Close dialog');
     await click('Confirm', dialog('Stop this import?')!);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  const nothing = {
+    created: 0, updated: 0, skipped: 0, moved: 0, openingDebts: 0, openingDebtTotalUsd: '0.00',
+    balanceIncreases: 0, balanceIncreaseTotalUsd: '0.00', balancePayments: 0, balancePaymentTotalUsd: '0.00',
+  };
+  const draft: CustomerImportPreview = {
+    id: 'draft', branchId: 'b1', branch: { id: 'b1', name: 'Saida' }, fileName: 'made-up.csv', status: 'DRAFT',
+    headers: ['Name', 'Phone'], columnMapping: { name: 0, phone: 1 }, branches: [{ id: 'b1', code: 'SAIDA', name: 'Saida' }],
+    previousCommittedImport: null, summary: { total: 0, ready: 0, conflicts: 0, invalid: 0 }, planned: nothing, rows: [], result: null,
+  };
+  it.each([
+    ['the connection drops', new Error('Network Error'), 'Close without an answer?', 'may have gone through'],
+    ['the server refuses it', Object.assign(new Error('409'), { response: { status: 409, data: { error: { message: 'Balances changed' } } } }), 'Stop this import?', 'Nothing has been imported'],
+  ])('says what is known about the import when %s during the final step', async (_case, failure, title, words) => {
+    apiMock.post.mockImplementation((url: string) => url.endsWith('/commit') ? Promise.reject(failure) : Promise.resolve({ data: { data: draft } }));
+    apiMock.patch.mockResolvedValue({ data: { data: draft } });
+    await open();
+    await chooseFile();
+    for (let step = 1; step < 5; step += 1) {
+      await waitFor(() => expect(findButton('Continue')!.hasAttribute('disabled')).toBe(false));
+      await click('Continue');
+      await settle(10);
+    }
+    await click('Commit import');
+    await waitFor(() => expect(document.querySelector('[role="alert"]')).not.toBeNull());
+    await click('Close dialog');
+    expect(dialog(title)!.textContent).toContain(words);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('keeps the dialog’s own branch choice out of the question', async () => {

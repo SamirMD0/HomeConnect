@@ -1429,6 +1429,8 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   useRecordBranch(preview?.branchId);
   const [stopping, setStopping] = useState(false);
+  // The final step was sent but no answer came back: it may have been imported.
+  const [unanswered, setUnanswered] = useState(false);
   const close = () => {
     if (busy) return;
     // Once imported, or before a file is chosen, there is nothing to lose.
@@ -1517,13 +1519,19 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
           })
         );
       if (step === 5 && preview) {
+        setUnanswered(false);
         setResult(
-          await customerImportsApi.commit(
-            preview.id,
-            preview.rows.map((row) => row.decision),
-            preview.planned.dueDateRequired ? dueDate : undefined,
-            missingChoices(preview)
-          )
+          await customerImportsApi
+            .commit(
+              preview.id,
+              preview.rows.map((row) => row.decision),
+              preview.planned.dueDateRequired ? dueDate : undefined,
+              missingChoices(preview)
+            )
+            .catch((caught) => {
+              if (!(caught as { response?: unknown }).response) setUnanswered(true);
+              throw caught;
+            })
         );
         void queryClient.invalidateQueries({
           predicate: (query) => isBranchDependentQuery(query.queryKey),
@@ -1615,8 +1623,12 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
       </Modal>
       {stopping && (
         <ConfirmPopup
-          title="Stop this import?"
-          message="Your review of this file will be lost. Nothing has been imported. Confirm closes this window; Cancel goes back to it."
+          title={unanswered ? 'Close without an answer?' : 'Stop this import?'}
+          message={
+            unanswered
+              ? 'The connection dropped during the import, so it may have gone through. Cancel goes back, where pressing Commit import again is safe: it never imports twice. If you Confirm and close, check the customer list before importing this file again.'
+              : 'Your review of this file will be lost. Nothing has been imported. Confirm closes this window; Cancel goes back to it.'
+          }
           onCancel={() => setStopping(false)}
           onConfirm={onClose}
         />
