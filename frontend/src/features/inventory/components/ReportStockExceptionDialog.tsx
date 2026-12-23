@@ -29,7 +29,9 @@ export function ReportStockExceptionDialog({ productId, productName, available, 
   const [status, setStatus] = useState<'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'>('WAITING_REPAIR');
   const request = useRef<{ signature: string; key: string } | null>(null);
   useEffect(() => { if (kind) { setQuantity('1'); setReason(''); setNotes(''); setStatus('WAITING_REPAIR'); request.current = null; } }, [kind]);
+  const saving = useRef(false);
   const mutation = useMutation({
+    onSettled: () => { saving.current = false; },
     mutationFn: stockExceptionsApi.report,
     onSuccess: async () => {
       await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] })]);
@@ -41,7 +43,8 @@ export function ReportStockExceptionDialog({ productId, productName, available, 
   const valid = Boolean(kind) && /^\d+$/.test(quantity) && units >= 1 && units <= available && reason.trim().length > 0;
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!valid || !kind) return;
+    if (!valid || !kind || saving.current) return;
+    saving.current = true;
     const input = { productId, kind, quantity: units, reason: reason.trim(), notes: notes.trim() || null, ...(kind === 'NOT_SELLABLE' ? { status } : {}) };
     const signature = JSON.stringify({ ...input, branch: scope.branchId });
     if (request.current?.signature !== signature) request.current = { signature, key: createClientIdempotencyKey('stock-exception') };
