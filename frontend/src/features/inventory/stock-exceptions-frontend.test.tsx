@@ -54,7 +54,7 @@ describe('stock exceptions page', () => {
     expect(html).not.toContain('1 units');
     expect(html).toContain('1 missing entry is older than 7 days');
     expect(html).toContain('Fan 40cm');
-    expect(html).toContain('aria-label="Review Fan 40cm"');
+    expect(html).toContain('aria-label="Actions for Fan 40cm"');
     expect(html).toContain('$20.00');
     expect(html).not.toMatch(/[\u0600-\u06ff]/);
     // Entry dialog: what happened, the three choices, count and transfer as buttons.

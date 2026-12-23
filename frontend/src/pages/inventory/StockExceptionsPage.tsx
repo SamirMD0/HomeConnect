@@ -1,14 +1,17 @@
 import { unitsText } from '../../features/inventory/utils/units';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft, ArrowRightLeft, Ban, Check, ChevronDown, ChevronUp, ClipboardCheck, Hammer, PackageCheck, PackageSearch,
+  ArrowLeft, ArrowRightLeft, Ban, Check, ChevronDown, ChevronUp, ClipboardCheck, FileSpreadsheet, Hammer, PackageCheck, PackageSearch,
   PackageX, Receipt, ShoppingCart, Trash2, Truck, X,
+  RefreshCw,
 } from 'lucide-react';
-import { Badge, Button, Card, Modal, PageHeader, Pagination, Select, Textarea, buttonClasses } from '../../components/ui';
-import { FormField } from '../../components/ui';
+import {
+  Badge, Button, Card, FormField, IconButton, Modal, PageHeader, Pagination, Select, Table, TablePanel, Textarea, buttonClasses,
+  downloadCsv, fetchAllRows, toCsv, type Column, type ExportColumn,
+} from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
 import { formatUsdCost } from '../../../../shared/money-format';
 import {
@@ -38,6 +41,26 @@ const STATUS_OPTIONS: Record<StockExceptionKind, Array<{ value: string; label: s
 function StatusBadge({ row }: { row: Pick<StockException, 'kind' | 'status' | 'open' | 'overdue'> }) {
   const tone = row.kind === 'MISSING' ? (row.open ? 'danger' : 'success') : row.status === 'BACK_TO_STOCK' ? 'success' : row.status === 'WRITTEN_OFF' ? 'neutral' : 'warning';
   return <Badge tone={tone}>{statusLabels[row.status] ?? row.status}{row.overdue ? ' · 7+ days' : ''}</Badge>;
+}
+
+const statusText = (row: StockException) => `${statusLabels[row.status] ?? row.status}${row.overdue ? ' · 7+ days' : ''}`;
+const heldValue = (row: StockException) => row.heldQuantity > 0 ? row.cost?.heldValueUsd ?? null : null;
+
+/** The held value is exported only for someone who sees it on screen. */
+export function exceptionExportColumns(admin: boolean): ExportColumn<StockException>[] {
+  return [
+    { header: 'Product', value: (row) => row.product.name },
+    { header: 'Model', value: (row) => row.product.model, text: true },
+    { header: 'SKU', value: (row) => row.product.sku, text: true },
+    { header: 'Branch', value: (row) => row.branchName },
+    { header: 'Units', value: (row) => row.quantity },
+    ...(admin ? [{ header: 'Value held (USD)', value: heldValue }] : []),
+    { header: 'Reason', value: (row) => row.reason },
+    { header: 'Reported by', value: (row) => row.source === 'IMPORT' ? 'From import' : row.reportedByName },
+    { header: 'Reported', value: (row) => day(row.reportedAt) },
+    { header: 'Age (days)', value: (row) => row.ageDays },
+    { header: 'Status', value: statusText },
+  ];
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB');
@@ -71,10 +94,41 @@ export function StockExceptionsPage() {
   const summary = useStockExceptionSummary();
   const allBranches = scope?.selection?.kind !== 'branch';
   const items = list.data?.items ?? [];
+  const { user } = useAuth();
+  // Only a real total may move the page: while loading there is none.
+  const totalPages = list.data?.pagination.totalPages;
+  if (totalPages !== undefined && page > Math.max(1, totalPages)) setPage(Math.max(1, totalPages));
+  const exporting = useRef(false);
+  const exportList = async () => {
+    if (exporting.current) return;
+    exporting.current = true;
+    try {
+      const rows = await fetchAllRows(async (next, pageSize) => {
+        const result = await stockExceptionsApi.list({ ...filters, page: next, pageSize });
+        return { items: result.items, totalPages: result.pagination.totalPages };
+      });
+      downloadCsv(`stock-exceptions-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(exceptionExportColumns(user?.role === 'ADMIN'), rows));
+    } catch {
+      toast.error('Export failed. Try again.');
+    } finally {
+      exporting.current = false;
+    }
+  };
+  const columns: Column<StockException>[] = [
+    { header: 'Product', accessor: (row) => <div className="min-w-[9rem]"><bdi className="font-semibold text-slate-900">{row.product.name}</bdi>{row.product.model && <span className="block text-xs text-slate-500" dir="ltr">{row.product.model}</span>}</div> },
+    { header: 'Branch', accessor: (row) => <bdi>{row.branchName}</bdi> },
+    { header: 'Units', align: 'end', accessor: (row) => <div className={`font-semibold ${row.kind === 'MISSING' ? 'text-red-700' : ''}`}>{row.quantity}{heldValue(row) && <span className="block text-xs font-normal text-slate-500">{formatUsdCost(heldValue(row)!)}</span>}</div> },
+    { header: 'Reason', accessor: (row) => <bdi dir="auto" className="line-clamp-2 max-w-[16rem]">{row.reason}</bdi> },
+    { header: 'Reported', accessor: (row) => <div className="text-xs text-slate-600">{row.source === 'IMPORT' ? 'From import' : <bdi>{row.reportedByName}</bdi>}<span className="block text-slate-500">{day(row.reportedAt)}</span></div> },
+    { header: 'Age', accessor: (row) => <span className="whitespace-nowrap tabular-nums">{days(row.ageDays)}</span> },
+    { header: 'Status', accessor: (row) => <StatusBadge row={row} /> },
+  ];
 
   return <div className="space-y-5">
     <PageHeader title="Stock exceptions" icon={<PackageX />}
-      actions={<Link to="/inventory" className={buttonClasses('secondary')}><ArrowLeft className="h-4 w-4" aria-hidden="true" />Inventory</Link>} />
+      actions={<Link to="/inventory" className={buttonClasses('secondary')}><ArrowLeft className="h-4 w-4" aria-hidden="true" />Inventory</Link>}
+      print
+      exports={list.data?.items.length ? [{ label: 'Export CSV (Excel)', icon: FileSpreadsheet, onSelect: () => { void exportList(); } }] : undefined} />
     {summary.data && <div className="grid gap-3 sm:grid-cols-2">
       <Card dense className="flex items-center gap-3">
         <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-red-50 text-red-700"><PackageSearch className="h-5 w-5" aria-hidden="true" /></span>
@@ -97,50 +151,32 @@ export function StockExceptionsPage() {
       })}
     </div>
     {tab === 'MISSING' && (summary.data?.overdueMissing ?? 0) > 0 && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{summary.data!.overdueMissing} missing {summary.data!.overdueMissing === 1 ? 'entry is' : 'entries are'} older than {summary.data!.overdueDays} days.</p>}
-    <div className="flex flex-wrap items-center gap-2">
-      <Select aria-label="Branch" className="w-48" value={allBranches ? branchId : scope.branchId ?? ''} disabled={!allBranches} onChange={e => set({ branch: e.target.value || null })}>
-        {allBranches && <option value="">All my branches</option>}
-        {(scope?.branches ?? []).filter(row => allBranches || row.id === scope.branchId).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </Select>
-      <Select aria-label="Status" className="w-48" value={status} onChange={e => set({ status: e.target.value === 'open' ? null : e.target.value })}>{STATUS_OPTIONS[tab].map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
-      <Select aria-label="Age" className="w-48" value={age} onChange={e => set({ age: e.target.value || null })}>{AGE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
-      {productId && <Button variant="secondary" size="sm" icon={<X />} aria-label="Show all products" onClick={() => set({ product: null })}>One product only</Button>}
-    </div>
-    {list.isLoading && <Card role="status">Loading entries…</Card>}
-    {list.isError && <><StockError error={list.error} /><Button variant="secondary" onClick={() => list.refetch()}>Retry</Button></>}
-    {list.data && <Card variant="flush">
-      {!items.length && <p className="p-8 text-center text-sm text-slate-500">{tab === 'MISSING' ? 'Nothing missing here.' : 'Nothing set aside here.'}</p>}
-      {items.length > 0 && <>
-        <div className="hidden overflow-x-auto lg:block">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold text-slate-600"><tr>
-              {['Product', 'Branch', 'Units', 'Reason', 'Reported', 'Age', 'Status'].map(heading => <th key={heading} scope="col" className={`px-4 py-2.5 ${heading === 'Units' ? 'text-right' : ''}`}>{heading}</th>)}
-              <th scope="col" className="px-4 py-2.5"><span className="sr-only">Review</span></th>
-            </tr></thead>
-            <tbody className="divide-y divide-slate-100">{items.map(row => <tr key={row.id} className="align-top hover:bg-slate-50">
-              <td className="px-4 py-3"><bdi className="font-semibold">{row.product.name}</bdi>{row.product.model && <span className="block text-xs text-slate-500" dir="ltr">{row.product.model}</span>}</td>
-              <td className="px-4 py-3"><bdi>{row.branchName}</bdi></td>
-              <td className={`px-4 py-3 text-right font-semibold tabular-nums ${row.kind === 'MISSING' ? 'text-red-700' : ''}`}>{row.quantity}{row.cost?.heldValueUsd && row.heldQuantity > 0 && <span className="block text-xs font-normal text-slate-500">{formatUsdCost(row.cost.heldValueUsd)}</span>}</td>
-              <td className="max-w-[16rem] px-4 py-3"><bdi dir="auto" className="line-clamp-2">{row.reason}</bdi></td>
-              <td className="px-4 py-3 text-xs text-slate-600">{row.source === 'IMPORT' ? 'From import' : <bdi>{row.reportedByName}</bdi>}<span className="block text-slate-500">{day(row.reportedAt)}</span></td>
-              <td className="whitespace-nowrap px-4 py-3 tabular-nums">{days(row.ageDays)}</td>
-              <td className="px-4 py-3"><StatusBadge row={row} /></td>
-              <td className="px-4 py-3 text-right"><Button variant="secondary" size="sm" icon={<ClipboardCheck />} aria-label={`Review ${row.product.name}`} onClick={() => set({ entry: row.id })}>Review</Button></td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-        <ul className="divide-y divide-slate-100 lg:hidden">{items.map(row => <li key={row.id} className="space-y-2 px-4 py-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0"><bdi className="font-semibold">{row.product.name}</bdi>{row.product.model && <span className="block text-xs text-slate-500" dir="ltr">{row.product.model}</span>}</div>
-            <StatusBadge row={row} />
-          </div>
-          <p className="text-sm"><span className={`font-semibold tabular-nums ${row.kind === 'MISSING' ? 'text-red-700' : ''}`}>{unitsText(row.quantity)}</span><span className="mx-2">·</span><bdi>{row.branchName}</bdi><span className="mx-2">·</span><bdi dir="auto">{row.reason}</bdi></p>
-          <p className="text-xs text-slate-500">{row.source === 'IMPORT' ? 'From import' : <>Reported by <bdi>{row.reportedByName}</bdi></>} · {day(row.reportedAt)} · {days(row.ageDays)}{row.cost?.heldValueUsd && row.heldQuantity > 0 ? <> · <span className="tabular-nums">{formatUsdCost(row.cost.heldValueUsd)}</span></> : null}</p>
-          <Button variant="secondary" size="sm" icon={<ClipboardCheck />} aria-label={`Review ${row.product.name}`} onClick={() => set({ entry: row.id })}>Review</Button>
-        </li>)}</ul>
-      </>}
-      <Pagination currentPage={page} totalPages={list.data.pagination.totalPages || 1} onPageChange={setPage} />
-    </Card>}
+    <TablePanel
+      toolbar={<div className="no-print flex flex-wrap items-center gap-2">
+        <Select aria-label="Branch" className="w-48" value={allBranches ? branchId : scope.branchId ?? ''} disabled={!allBranches} onChange={e => set({ branch: e.target.value || null })}>
+          {allBranches && <option value="">All my branches</option>}
+          {(scope?.branches ?? []).filter(row => allBranches || row.id === scope.branchId).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </Select>
+        <Select aria-label="Status" className="w-48" value={status} onChange={e => set({ status: e.target.value === 'open' ? null : e.target.value })}>{STATUS_OPTIONS[tab].map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
+        <Select aria-label="Age" className="w-48" value={age} onChange={e => set({ age: e.target.value || null })}>{AGE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select>
+        {productId && <Button variant="secondary" size="sm" icon={<X />} aria-label="Show all products" onClick={() => set({ product: null })}>One product only</Button>}
+        <IconButton label="Refresh" variant="secondary" className="ms-auto" icon={<RefreshCw />} onClick={() => { void list.refetch(); }} />
+      </div>}
+      footer={list.data ? <Pagination currentPage={page} totalPages={list.data.pagination.totalPages || 1} onPageChange={setPage} /> : undefined}
+    >
+      {list.isLoading && <p role="status" className="p-6 text-slate-500">Loading entries…</p>}
+      {list.isError && <div className="space-y-2"><StockError error={list.error} /><Button variant="secondary" onClick={() => list.refetch()}>Retry</Button></div>}
+      {list.data && <Table
+        framed={false}
+        data={items}
+        columns={columns}
+        keyExtractor={(row) => row.id}
+        onRowClick={(row) => set({ entry: row.id })}
+        rowActions={(row) => [{ label: 'Review', icon: ClipboardCheck, onSelect: () => set({ entry: row.id }) }]}
+        rowActionsLabel={(row) => `Actions for ${row.product.name}`}
+        emptyState={<p className="p-8 text-center text-sm text-slate-500">{tab === 'MISSING' ? 'Nothing missing here.' : 'Nothing set aside here.'}</p>}
+      />}
+    </TablePanel>
     {entryId && <EntryDialog id={entryId} onClose={() => set({ entry: null })} />}
   </div>;
 }
@@ -196,6 +232,8 @@ function EntryModal({ row, onClose }: { row: StockExceptionDetail; onClose: () =
   const close = useEntryMutation((input: { reason: MissingCloseReason; note: string | null; salesOrderId: string | null }) => stockExceptionsApi.close(row.id, input), 'Missing entry closed', onClose);
   const move = useEntryMutation((input: { status: NotSellableStatus; note: string | null }) => stockExceptionsApi.changeStatus(row.id, input), 'Status saved', onClose);
   const mutation = canClose ? close : move;
+  const saving = useRef(false);
+  const release = { onSettled: () => { saving.current = false; } };
   const choices: Choice[] = canClose
     ? MISSING_CHOICES
     : (['BACK_TO_STOCK', 'WAITING_REPAIR', 'SENT_TO_SUPPLIER', 'WRITTEN_OFF'] as const)
@@ -204,9 +242,10 @@ function EntryModal({ row, onClose }: { row: StockExceptionDetail; onClose: () =
   const picked = choices.find(item => item.id === choice);
   const valid = Boolean(picked) && (!needsSale || Boolean(salesOrderId));
   const confirm = () => {
-    if (!picked) return;
-    if (canClose) close.mutate({ reason: picked.id as MissingCloseReason, note: note.trim() || null, salesOrderId: needsSale ? salesOrderId : null });
-    else move.mutate({ status: picked.id as NotSellableStatus, note: note.trim() || null });
+    if (!picked || saving.current) return;
+    saving.current = true;
+    if (canClose) close.mutate({ reason: picked.id as MissingCloseReason, note: note.trim() || null, salesOrderId: needsSale ? salesOrderId : null }, release);
+    else move.mutate({ status: picked.id as NotSellableStatus, note: note.trim() || null }, release);
   };
   const canSwitch = !inBranch && (scope.branches ?? []).some(branch => branch.id === row.branchId && branch.isActive);
   const held = row.heldQuantity;
