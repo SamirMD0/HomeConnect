@@ -17,19 +17,15 @@ describe('supplier components', () => {
   it('renders a bilingual directory and an English compact transaction table', () => {
     const directory = renderToStaticMarkup(<MemoryRouter><SupplierTable items={[supplier]} canMutate onEdit={noop} onArchive={noop} onRestore={noop} /></MemoryRouter>);
     expect(directory).toContain('شركة النور');
-    expect(directory).toContain('Archive / أرشفة');
+    // Edit and Archive live in the row's menu, which is closed here.
+    expect(directory).toContain('Actions for شركة النور');
+    expect(directory).toContain('المورّد');
     expect(directory).toContain('dir="auto"');
     const ledger = renderToStaticMarkup(<SupplierTransactionTable items={[transaction]} canMutate onEdit={noop} onRemove={noop} onRestore={noop} />);
     expect(ledger).toContain('Bill');
     expect(ledger).toContain('+ Owed');
-    expect(ledger).toContain('Remove');
+    expect(ledger).toContain('Actions for شراء مكيف');
     expect(ledger).not.toContain('Bill / فاتورة مورّد');
-    expect(ledger).not.toContain('Remove / حذف');
-    expect(ledger).toContain('data-testid="supplier-ledger-scroll-table"');
-    expect(ledger).toContain('data-table-scroll');
-    expect(ledger).toContain('data-table-scroll-expanded');
-    expect(ledger).toContain('group-hover:bg-brand-50');
-    expect(ledger).toContain('group-hover:text-slate-900');
   });
 
   it('renders authoritative summary amounts and removed-record filter', () => {

@@ -54,6 +54,7 @@ export const supplierReceivingListSchema = z.object({
   pageSize: z.coerce.number().int().positive().max(100).default(25),
   supplierId: uuid.optional(),
   referenceNumber: z.string().trim().max(200).optional(),
+  status: z.enum(['POSTED', 'VOIDED']).optional(),
 });
 export const supplierReceivingDuplicateSchema = z.object({
   supplierId: uuid,

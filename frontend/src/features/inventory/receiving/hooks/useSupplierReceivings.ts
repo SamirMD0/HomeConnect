@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { fetchAllRows } from '../../../../components/ui/list-export';
+import { suppliersApi } from '../../../suppliers/api/suppliers.api';
 import { inventoryKeys } from '../../hooks/useInventory';
 import { productKeys } from '../../../products/hooks/useProducts';
 import { useDebouncedValue } from '../../../../hooks/useDebouncedValue';
@@ -12,8 +14,19 @@ export const supplierReceivingKeys = {
   duplicate: (supplierId: string, referenceNumber: string) => [...supplierReceivingKeys.all, 'duplicate', supplierId, referenceNumber] as const,
 };
 
-export const useSupplierReceivings = (filters: SupplierReceivingFilters = {}, enabled = true) => useQuery({
-  queryKey: supplierReceivingKeys.list(filters), queryFn: () => supplierReceivingsApi.list(filters), enabled,
+export const useSupplierReceivings = (input: SupplierReceivingFilters = {}, enabled = true) => {
+  // The input stays responsive; the query fires once typing pauses.
+  const referenceNumber = useDebouncedValue(input.referenceNumber ?? '');
+  const filters = { ...input, referenceNumber: referenceNumber || undefined };
+  return useQuery({ queryKey: supplierReceivingKeys.list(filters), queryFn: () => supplierReceivingsApi.list(filters), enabled });
+};
+/** Every supplier of the current branch, archived ones too: their receipts stay in the register. */
+export const useReceivingSupplierOptions = () => useQuery({
+  queryKey: ['suppliers', 'receiving-filter'],
+  queryFn: () => fetchAllRows(async (page, pageSize) => {
+    const result = await suppliersApi.list({ page, pageSize, sortBy: 'name', sortOrder: 'asc' });
+    return { items: result.items, totalPages: result.pagination.totalPages };
+  }),
 });
 export const useSupplierReceiving = (id: string) => useQuery({
   queryKey: supplierReceivingKeys.detail(id), queryFn: () => supplierReceivingsApi.get(id), enabled: Boolean(id),

@@ -93,7 +93,9 @@ _Built 2026-12-23. Added: status filter and created-date range (shop business da
 
 ## A7 · Inventory · Suppliers and Purchase · Bills
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Added: supplier list and ledger on the shared table, toolbar and paging; separate Bills, Payments and All entries tabs filtered by the server; export and print of every match; identity header and tabs on the profile; a "Discard this bill?" question before a half-typed bill is closed, and Enter in a product search no longer submits it. LBP amounts in the ledger now show as LBP instead of with a dollar sign. Left out: print and export on the profile, a restyle of the bill photos tab, and any change to the statement document. Both lists now open at ten rows. Fixed in review: ledger totals no longer count removed entries, and a chosen supplier no longer follows a branch switch._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -110,7 +112,9 @@ _Built 2026-12-23. Added: status filter and created-date range (shop business da
 
 ## A8 · Purchase · Receiving
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Added: register on the shared table, toolbar and paging, with supplier and status filters applied by the server (status is one new optional read-only filter; leaving it out returns what it did before); export and print of every match; a two-column new-receipt form with a total quantity; receipt header, details and line table on the document page; a "Discard this correction?" question before a half-typed void or correction is closed. Fixed: Enter in a form field no longer posts the receipt, a double click can no longer post twice, and a chosen supplier is cleared (lines and notes kept) when the branch changes. Left out: any money value or payment column (receipts hold quantities only, so the pass condition was checked on quantities and the attached bill), date range and sorting, attaching bill photos on the new-receipt form, editing posted lines, and printing the bill photos. The register now opens at ten rows. Fixed in review: the reference search waits for a pause in typing instead of reloading the list on every letter, and under All branches the supplier filter names each supplier's branch._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|

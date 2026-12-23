@@ -75,6 +75,6 @@ export interface UpdateReceivingMetadataInput {
 }
 export interface VoidReceivingInput { reason: string }
 
-export interface SupplierReceivingFilters { page?: number; pageSize?: number; supplierId?: string; referenceNumber?: string }
+export interface SupplierReceivingFilters { page?: number; pageSize?: number; supplierId?: string; referenceNumber?: string; status?: SupplierReceivingStatus }
 export interface ReceivingPagination { page: number; pageSize: number; totalItems: number; totalPages: number }
 export interface DuplicateReceivingResult { duplicate: boolean; match: SupplierReceiving | null }
