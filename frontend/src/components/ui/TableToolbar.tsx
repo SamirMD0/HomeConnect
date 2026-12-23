@@ -24,6 +24,8 @@ export interface TableToolbarProps {
   sort?: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void };
   columns?: { options: string[]; hidden: string[]; onChange: (hidden: string[]) => void };
   onRefresh?: () => void;
+  /** Extra buttons for this list, before Refresh. */
+  actions?: React.ReactNode;
 }
 
 function ToolbarMenu({ label, icon, badge, className, children }: { label: string; icon: React.ReactNode; badge?: number; className?: string; children: React.ReactNode }) {
@@ -48,7 +50,7 @@ const option = 'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-start t
  * filter, sort, columns and refresh at the end. A small master list passes only
  * `search` and gets only the search field.
  */
-export const TableToolbar: React.FC<TableToolbarProps> = ({ search, searchRef, dateRange, filter, sort, columns, onRefresh }) => (
+export const TableToolbar: React.FC<TableToolbarProps> = ({ search, searchRef, dateRange, filter, sort, columns, onRefresh, actions }) => (
   <div className="no-print flex flex-wrap items-center justify-between gap-3">
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       {search && (
@@ -71,7 +73,7 @@ export const TableToolbar: React.FC<TableToolbarProps> = ({ search, searchRef, d
         </div>
       )}
     </div>
-    {(filter || sort || columns || onRefresh) && (
+    {(filter || sort || columns || onRefresh || actions) && (
       <div className="ms-auto flex flex-wrap items-center gap-2">
         {filter && <ToolbarMenu label="Filter" badge={filter.active} className={filter.className} icon={<Filter aria-hidden="true" className="size-4" />}>{filter.content}</ToolbarMenu>}
         {sort && (
@@ -95,6 +97,7 @@ export const TableToolbar: React.FC<TableToolbarProps> = ({ search, searchRef, d
             ))}
           </ToolbarMenu>
         )}
+        {actions}
         {onRefresh && <IconButton label="Refresh" variant="secondary" icon={<RefreshCw />} onClick={onRefresh} />}
       </div>
     )}

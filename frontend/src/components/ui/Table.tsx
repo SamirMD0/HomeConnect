@@ -22,11 +22,13 @@ interface TableProps<T> {
   hiddenColumns?: string[];
   /** Adds the final ellipsis column. */
   rowActions?: (item: T) => RowMenuItem[];
+  /** Accessible name of a row's menu; "Actions" when left out. */
+  rowActionsLabel?: (item: T) => string;
   /** False inside a `TablePanel`, which already draws the card. */
   framed?: boolean;
 }
 
-export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, hiddenColumns, rowActions, framed = true }: TableProps<T>) {
+export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, hiddenColumns, rowActions, rowActionsLabel, framed = true }: TableProps<T>) {
   const [menu, setMenu] = useState<string | number | null>(null);
   if (data.length === 0 && emptyState) {
     return <>{emptyState}</>;
@@ -70,7 +72,7 @@ export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, 
                 })}
                 {rowActions && (
                   <td className="no-print px-4 py-1 text-end" onClick={(event) => event.stopPropagation()}>
-                    <RowMenu compact label="Actions" items={rowActions(item)} open={menu === key} onOpenChange={(open) => setMenu(open ? key : null)} />
+                    <RowMenu compact label={rowActionsLabel?.(item) ?? 'Actions'} items={rowActions(item)} open={menu === key} onOpenChange={(open) => setMenu(open ? key : null)} />
                   </td>
                 )}
               </tr>

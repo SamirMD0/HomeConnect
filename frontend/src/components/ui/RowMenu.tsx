@@ -13,6 +13,9 @@ export interface RowMenuItem {
   /** Navigates instead of running `onSelect`. */
   to?: string;
   onSelect?: () => void;
+  /** Shown but not run; `title` says why. */
+  disabled?: boolean;
+  title?: string;
 }
 
 const MENU_WIDTH = 256;
@@ -74,7 +77,8 @@ export const RowMenuList: React.FC<{
         const text = englishLabel(item.label);
         const classes = cn(
           'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[15px] font-medium outline-none transition-colors',
-          TONES[item.tone ?? 'default']
+          TONES[item.tone ?? 'default'],
+          item.disabled && 'cursor-not-allowed opacity-50 hover:bg-transparent'
         );
         const content = (
           <>
@@ -89,7 +93,11 @@ export const RowMenuList: React.FC<{
             key={text}
             type="button"
             role="menuitem"
+            title={item.title}
+            // Not `disabled`: it stays reachable, so the reason can be read.
+            aria-disabled={item.disabled || undefined}
             onClick={() => {
+              if (item.disabled) return;
               onPick?.();
               item.onSelect?.();
             }}

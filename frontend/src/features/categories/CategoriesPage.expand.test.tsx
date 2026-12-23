@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AuthContext } from '../../context/AuthContext';
 import { CategoriesPage } from '../../pages/products/CategoriesPage';
-import type { Category } from './categories';
+import { categoriesApi, type Category } from './categories';
 
 const base = { isActive: true, assignable: false, productCount: 0, childCount: 0 };
 const rows: Category[] = [
@@ -53,7 +53,7 @@ it('starts with families only, opens a row on demand and always calls level 2 a 
   expect(container.textContent).toContain('3 · Category');
 });
 
-it('a search opens its matches, and Delete is a quiet labelled icon button', () => {
+it('a search opens its matches, and Delete cannot run for a category in use', () => {
   mounted = mount(rows);
   const { container } = mounted;
   const input = container.querySelector<HTMLInputElement>('input[aria-label="Search categories"]')!;
@@ -63,7 +63,26 @@ it('a search opens its matches, and Delete is a quiet labelled icon button', () 
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   expect(container.textContent).toContain('Cookers');
-  const del = container.querySelector<HTMLButtonElement>('button[aria-label="Delete Home"]')!;
-  expect(del.className).not.toContain('bg-red-600');
-  expect(del.disabled).toBe(true);
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Actions for Home"]')!.click());
+  const del = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Delete')!;
+  expect(del.getAttribute('aria-disabled')).toBe('true');
+  expect(del.title).toContain('In-use categories cannot be deleted');
+  act(() => del.click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it('adds a sub-family under the chosen family with the same request as before', async () => {
+  const create = vi.spyOn(categoriesApi, 'create').mockResolvedValue(undefined as never);
+  mounted = mount(rows);
+  const { container } = mounted;
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Actions for Home"]')!.click());
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent === 'Add sub-family')!.click());
+  const name = document.querySelector<HTMLInputElement>('[role="dialog"] input[maxlength="120"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, ' Laundry ');
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Save category')!.click());
+  expect(create).toHaveBeenCalledWith({ name: 'Laundry', parentId: 'a', isActive: true });
+  create.mockRestore();
 });

@@ -10,6 +10,8 @@ interface FormDialogProps {
   /** Saves. A rejection keeps the dialog open with everything typed and shows the reason. */
   onSubmit: () => Promise<unknown> | unknown;
   submitLabel?: string;
+  cancelLabel?: string;
+  submitDisabled?: boolean;
   size?: ModalSize;
   placement?: 'center' | 'start' | 'end';
   children: React.ReactNode;
@@ -26,7 +28,7 @@ function reason(error: unknown): string {
  * The fields keep their own state, so an edit opens populated.
  */
 export const FormDialog: React.FC<FormDialogProps> = ({
-  isOpen, onClose, title, description, onSubmit, submitLabel = 'Save', size, placement, children,
+  isOpen, onClose, title, description, onSubmit, submitLabel = 'Save', cancelLabel = 'Cancel', submitDisabled, size, placement, children,
 }) => {
   const formId = `form-${useId()}`;
   const saving = useRef(false);
@@ -48,7 +50,7 @@ export const FormDialog: React.FC<FormDialogProps> = ({
     event.preventDefault();
     // React bubbles this through the portal to any form around the dialog.
     event.stopPropagation();
-    if (saving.current) return;
+    if (saving.current || submitDisabled) return;
     saving.current = true;
     setBusy(true);
     setError('');
@@ -74,8 +76,8 @@ export const FormDialog: React.FC<FormDialogProps> = ({
       placement={placement}
       footer={(
         <>
-          <Button variant="secondary" onClick={close} disabled={busy}>Cancel</Button>
-          <Button type="submit" form={formId} isLoading={busy}>{submitLabel}</Button>
+          <Button variant="secondary" onClick={close} disabled={busy}>{cancelLabel}</Button>
+          <Button type="submit" form={formId} isLoading={busy} disabled={submitDisabled}>{submitLabel}</Button>
         </>
       )}
     >
