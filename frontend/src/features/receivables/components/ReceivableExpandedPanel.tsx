@@ -5,6 +5,7 @@ import { FinancialStatusBadge } from '../../customer-financial/components/Financ
 import { useCustomerFinancialSummary } from '../../customer-financial/hooks/useCustomerFinancialSummary';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { paymentMethodLabels } from '../../customer-financial/utils/financial-labels';
+import { isRecordGone } from '../../../lib/record-gone';
 
 interface ReceivableExpandedPanelProps {
   customerId: string;
@@ -17,7 +18,7 @@ export const ReceivableExpandedPanel: React.FC<ReceivableExpandedPanelProps> = (
   customerId,
   customerName,
 }) => {
-  const { data, isLoading, isError, refetch } = useCustomerFinancialSummary(customerId, {
+  const { data, isLoading, error, refetch } = useCustomerFinancialSummary(customerId, {
     includeCancelled: false,
     includePayments: true,
     paymentLimit: PAYMENTS_SHOWN,
@@ -35,7 +36,7 @@ export const ReceivableExpandedPanel: React.FC<ReceivableExpandedPanelProps> = (
     );
   }
 
-  if (isError || !data) {
+  if (!data || isRecordGone(error)) {
     return (
       <div className="flex flex-wrap items-center gap-3 text-xs text-red-700" role="alert">
         <span>Details for {customerName} could not be loaded.</span>

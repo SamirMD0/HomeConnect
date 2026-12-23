@@ -18,6 +18,7 @@ import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { FinancialStatusBadge } from './FinancialStatusBadge';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
 import { paymentMethodLabels } from '../utils/financial-labels';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface RecordDebtPaymentDialogProps {
   customerId: string;
@@ -44,6 +45,7 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
   onSuccess,
   contextVariant = 'debt',
 }) => {
+  const once = useSingleSubmit();
   const { user } = useAuth();
   const staffDate = !isFinancialAdmin(user?.role);
   const idempotencyKeyRef = useRef(createClientIdempotencyKey('debt-payment'));
@@ -103,7 +105,7 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <DebtPaymentContext debt={debt} variant={contextVariant} />
       {serverError && (
         <div

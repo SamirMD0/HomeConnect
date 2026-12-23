@@ -8,6 +8,7 @@ import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { normalizeFinancialError } from '../../customer-financial/utils/financial-form-errors';
 import { businessLabels } from '../../../shared/labels/business-labels';
 import { TextField, SubmitButton, inputClass } from '../../customer-financial/components/CreateDebtForm';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 const deliverSchema = z.object({
   remainderDueDate: z.string().optional(),
@@ -22,6 +23,7 @@ interface DeliverPrepaidDialogProps {
 }
 
 export const DeliverPrepaidDialog: React.FC<DeliverPrepaidDialogProps> = ({ item, onSuccess }) => {
+  const once = useSingleSubmit();
   const [serverError, setServerError] = useState<string | null>(null);
   const deliver = useDeliverPrepaidPurchase(item.id);
   const hasRemainder = !item.isFullyPaid;
@@ -60,7 +62,7 @@ export const DeliverPrepaidDialog: React.FC<DeliverPrepaidDialogProps> = ({ item
   });
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form onSubmit={once(onSubmit)} className="space-y-4">
       <div className="rounded-lg bg-slate-50 p-3 text-sm">
         <p className="user-text font-semibold text-slate-900" dir="auto">
           {item.itemName}

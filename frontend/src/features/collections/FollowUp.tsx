@@ -2,7 +2,8 @@ import { normalizeFinancialError } from '../customer-financial/utils/financial-f
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../hooks/useAuth';
-import { Modal } from '../../components/ui/Modal';
+import { GuardedModal } from '../../components/ui/GuardedModal';
+import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { formatBusinessDate, formatMoney } from '../customer-financial/utils/financial-format';
 import { collectionFilters, collectionsApi, outcomes, type CollectionFilter, type CollectionMetadata, type FollowUpPayload, type Outcome } from './collections.api';
 import { useWhatsAppMessage } from '../customer-communication/hooks/useWhatsAppMessage';
@@ -60,6 +61,7 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
   const [confirmSent, setConfirmSent] = useState(false);
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
+  const once = useSingleSubmit();
   // The latest saved result, so Not contacted can take it back.
   const history = useQuery({ queryKey: ['collections', customer.id, customer.branchId], queryFn: () => collectionsApi.customer(customer.id, customer.branchId) });
   const lastResult = history.data?.followUps.find(contact => !contact.voidedAt);
@@ -88,22 +90,22 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
   };
   const closeComposer = () => { setComposer(false); if (openedWhatsApp) setConfirmSent(true); };
   return <>
-    <Modal isOpen={!composer} onClose={() => { if (!busy) onClose(); }} title={`Log result · ${customer.name}`} size="md" description="Choose the customer's answer. No answer and Reminded save immediately.">
-      {confirmSent ? <div className="space-y-3"><p><Bi en="Did you send it?" ar="هل أرسلت الرسالة؟" /></p><button type="button" className={button} disabled={busy} onClick={() => void save('REMINDED', 'WHATSAPP')}><Bi en="Yes" ar="نعم" /></button> <button type="button" className={button} onClick={() => setConfirmSent(false)}><Bi en="No" ar="لا" /></button></div> : <>
+    <GuardedModal isOpen={!composer} keepsDraft={composer} busy={busy} onClose={onClose} title={`Log result · ${customer.name}`} size="md" description="Choose the customer's answer. No answer and Reminded save immediately.">
+      {confirmSent ? <div className="space-y-3"><p><Bi en="Did you send it?" ar="هل أرسلت الرسالة؟" /></p><button type="button" className={button} disabled={busy} onClick={() => void once(save)('REMINDED', 'WHATSAPP')}><Bi en="Yes" ar="نعم" /></button> <button type="button" className={button} onClick={() => setConfirmSent(false)}><Bi en="No" ar="لا" /></button></div> : <>
       <label className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-700"><span><Bi en="Call date" ar="تاريخ الاتصال" /></span>
         <input className="rounded-lg border border-slate-300 p-2" type="date" min={earliestCall} max={today} value={contactedOn} onChange={event => setContactedOn(event.target.value)} />
         {contactedOn !== today && <span className="text-xs text-amber-800">Logging a past call · <span lang="ar" dir="rtl">تسجيل اتصال سابق</span></span>}
       </label>
-      <div className="grid grid-cols-2 gap-2">{outcomes.map(([value, label]) => <button key={value} type="button" className={`${button} min-h-14 ${value === outcome ? 'border-brand-600 bg-brand-50' : ''}`} disabled={busy} aria-pressed={outcome === value} onClick={() => {
-        if (value === 'NO_ANSWER' || value === 'REMINDED') void save(value);
+      <div className="grid grid-cols-2 gap-2">{outcomes.map(([value, label]) => <button key={value} type="button" className={`${button} min-h-14 ${value === outcome ? 'border-brand-600 bg-brand-50' : ''}`} disabled={busy} aria-pressed={outcome === value} data-choice={value === 'NO_ANSWER' || value === 'REMINDED' ? undefined : true} onClick={() => {
+        if (value === 'NO_ANSWER' || value === 'REMINDED') void once(save)(value);
         else { setOutcome(value); if (value === 'CALL_BACK') setDate(today); }
       }}><Bi en={label} ar={OUTCOME_AR[value]} /></button>)}
         {/* Clears an unsaved pick; with nothing picked, an admin's click undoes the last saved result. */}
-        <button type="button" className={`${button} col-span-2 ${outcome === null && !lastResult ? 'border-slate-400 bg-slate-100' : ''}`} disabled={busy || (outcome === null && (!lastResult || !isAdmin))} aria-pressed={outcome === null && !lastResult} onClick={() => void notContacted()}><Bi en="Not contacted" ar="لم يتم التواصل" />
+        <button type="button" className={`${button} col-span-2 ${outcome === null && !lastResult ? 'border-slate-400 bg-slate-100' : ''}`} disabled={busy || (outcome === null && (!lastResult || !isAdmin))} aria-pressed={outcome === null && !lastResult} data-reset-choice onClick={() => void once(notContacted)()}><Bi en="Not contacted" ar="لم يتم التواصل" />
           {outcome === null && lastResult && <span className="mt-1 block text-xs font-normal text-slate-500">{isAdmin ? `Undo ${lastLabel} · ${formatBusinessDate(lastResult.businessDate.slice(0, 10))}` : `Last: ${lastLabel} · only an admin can undo`}</span>}
         </button>
       </div>
-      {outcome && <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void save(outcome); }}>
+      {outcome && <form className="mt-4 space-y-3" onSubmit={event => { event.preventDefault(); void once(save)(outcome); }}>
         {outcome === 'PROMISED' && <label className="block text-sm"><Bi en="Promise to Pay (USD)" ar="مبلغ الوعد (دولار)" /><input autoFocus className="mt-1 block w-full rounded-lg border p-2" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} required /></label>}
         {['PROMISED', 'CALL_BACK'].includes(outcome) && <label className="block text-sm">{outcome === 'PROMISED' ? <Bi en="Promised date" ar="تاريخ الوعد" /> : <Bi en="Call back on" ar="موعد معاودة الاتصال" />}<input className="mt-1 block w-full rounded-lg border p-2" type="date" min={earliestCall} value={date} onChange={event => {
           const value = event.target.value;
@@ -117,13 +119,13 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
       <button className="mt-4 text-sm font-semibold text-brand-700 underline" type="button" onClick={() => setComposer(true)}>Send WhatsApp reminder <span lang="ar" dir="rtl" className="font-normal text-slate-500 no-underline">· إرسال تذكير عبر واتساب</span></button>
       </>}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
-    </Modal>
+    </GuardedModal>
     {composer && <ReminderComposer customer={customer} onOpened={() => setOpenedWhatsApp(true)} onClose={closeComposer} />}
   </>;
 }
 function ReminderComposer({ customer, onOpened, onClose }: { customer: FollowUpCustomer; onOpened: () => void; onClose: () => void }) {
   const { state, actions } = useWhatsAppMessage({ customer, presetType: 'DEBT_REMINDER', onWhatsAppOpened: onOpened });
-  return <Modal isOpen onClose={onClose} title="Send WhatsApp reminder" size="xl"><WhatsAppMessageComposer state={state} actions={actions} /></Modal>;
+  return <GuardedModal isOpen onClose={onClose} title="Send WhatsApp reminder" size="xl"><WhatsAppMessageComposer state={state} actions={actions} /></GuardedModal>;
 }
 const compactButton = 'inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600';
 export function FollowUpButton({ customer, overdueAmount = '0.00', nextDueAmount, outstanding = '0.00', compact = false }: { customer: FollowUpCustomer; overdueAmount?: string; nextDueAmount?: string; outstanding?: string; compact?: boolean }) {
@@ -138,12 +140,13 @@ export function FollowUpSection({ customer, limit = 10 }: { customer: FollowUpCu
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [error, setError] = useState('');
+  const once = useSingleSubmit();
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['collections', customer.id, customer.branchId], queryFn: () => collectionsApi.customer(customer.id, customer.branchId) });
   return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" aria-label={`Follow-up for ${customer.name}`}>
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold text-slate-900">Follow-up</h2>{data && <FollowUpButton customer={customer} overdueAmount={data.overdueAmount} nextDueAmount={data.nextDueAmount} outstanding={data.outstanding} />}</div>
     {isLoading && <p role="status">Loading follow-up…</p>}{isError && <button type="button" className={button} onClick={() => void refetch()}>Retry follow-up history</button>}
     {data && <><div className="flex flex-wrap gap-3 text-sm"><FollowUpChip label={data.followUpLabel} /><span>{scoreLabel(data.promiseScore)}</span></div>
-      <ol className="divide-y divide-slate-100">{data.followUps.slice(0, limit).map(contact => <li key={contact.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{formatBusinessDate(contact.businessDate.slice(0, 10))} · {outcomes.find(([value]) => value === contact.outcome)?.[1]} · {CHANNEL_LABEL[contact.channel] ?? contact.channel}{contact.voidedAt ? ' · Voided' : ''}{contact.note ? ` · ${contact.note}` : ''}</span>{user?.role === 'ADMIN' && !contact.voidedAt && <button type="button" className="text-red-700 underline" onClick={async () => { try { await collectionsApi.void(contact.id, customer.branchId); await queryClient.invalidateQueries({ queryKey: ['collections'] }); await queryClient.invalidateQueries({ queryKey: ['receivables'] }); } catch { setError('Could not void follow-up. Try again.'); } }}>Void</button>}</li>)}</ol>
+      <ol className="divide-y divide-slate-100">{data.followUps.slice(0, limit).map(contact => <li key={contact.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{formatBusinessDate(contact.businessDate.slice(0, 10))} · {outcomes.find(([value]) => value === contact.outcome)?.[1]} · {CHANNEL_LABEL[contact.channel] ?? contact.channel}{contact.voidedAt ? ' · Voided' : ''}{contact.note ? ` · ${contact.note}` : ''}</span>{user?.role === 'ADMIN' && !contact.voidedAt && <button type="button" className="text-red-700 underline" onClick={once(async () => { try { await collectionsApi.void(contact.id, customer.branchId); await queryClient.invalidateQueries({ queryKey: ['collections'] }); await queryClient.invalidateQueries({ queryKey: ['receivables'] }); } catch { setError('Could not void follow-up. Try again.'); } })}>Void</button>}</li>)}</ol>
       {!data.followUps.length && <p className="text-sm text-slate-500">No follow-ups yet.</p>}
       <h3 className="text-sm font-semibold">Promises to Pay</h3><ul className="space-y-2 text-sm">{data.promises.map(promise => { const voided = data.followUps.some(contact => contact.id === promise.followUpId && contact.voidedAt); return <li key={promise.id} className={voided ? 'text-slate-400' : undefined}>{formatMoney(promise.promisedAmount)} · {formatBusinessDate(promise.promisedDate.slice(0, 10))} · {voided ? 'Voided' : PROMISE_STATUS[promise.status] ?? promise.status} · {formatMoney(promise.paidTowardAmount)} paid</li>; })}</ul>
     </>}{error && <p role="alert" className="text-red-700">{error}</p>}

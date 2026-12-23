@@ -6,6 +6,8 @@ import { canCancelDebt, canRecordDebtPayment } from '../utils/financial-auth';
 import { FinancialErrorState } from './FinancialErrorState';
 import { FinancialStatusBadge } from './FinancialStatusBadge';
 import { RecentPaymentsList } from './RecentPaymentsList';
+import { isRecordGone } from '../../../lib/record-gone';
+import { RefreshFailed } from '../../../components/ui/RefreshFailed';
 
 interface DebtDetailsProps {
   debtId: string | null;
@@ -28,13 +30,13 @@ export const DebtDetails: React.FC<DebtDetailsProps> = ({
   onVoidPayment,
   onEditPayment,
 }) => {
-  const { data: debt, isLoading, isError, refetch } = useDebtDetail(debtId);
+  const { data: debt, isLoading, isError, error, refetch } = useDebtDetail(debtId);
 
   if (isLoading) {
     return <div className="py-8 text-center text-sm text-slate-500">Loading debt details...</div>;
   }
 
-  if (isError || !debt) {
+  if (!debt || isRecordGone(error)) {
     return (
       <FinancialErrorState
         message="Debt details could not be loaded."
@@ -47,6 +49,7 @@ export const DebtDetails: React.FC<DebtDetailsProps> = ({
 
   return (
     <div className="space-y-6">
+      {isError && <RefreshFailed onRetry={() => void refetch()} />}
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <h3 className="user-text text-lg font-semibold text-slate-900" dir="auto">{debt.description}</h3>

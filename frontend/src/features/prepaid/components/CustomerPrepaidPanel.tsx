@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { Modal } from '../../../components/ui/Modal';
+import { GuardedModal } from '../../../components/ui/GuardedModal';
 import { CustomerPrepaidHistory } from './CustomerPrepaidHistory';
 import { ConvertPrepaidDialog } from './ConvertPrepaidDialog';
 import { PrepaidDetailsDialog } from './PrepaidDetailsDialog';
@@ -11,6 +11,7 @@ import { CreatePrepaidPurchaseForm } from '../../customer-financial/components/C
 import { RecordDebtPaymentDialog } from '../../customer-financial/components/RecordDebtPaymentDialog';
 import { FinancialSummaryCustomer } from '../../customer-financial/types/customer-financial.types';
 import { toPrepaidPaymentTarget } from '../utils/prepaid-payment-target';
+import { RecordBranchLine } from '../../branches/scope/branch-ui';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
 
 interface CustomerPrepaidPanelProps {
@@ -18,6 +19,7 @@ interface CustomerPrepaidPanelProps {
   canMutate: boolean;
   onOpenInvoice?: (debtId: string) => void;
   onOpenPlan?: (planId: string) => void;
+  branchId?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export const CustomerPrepaidPanel: React.FC<CustomerPrepaidPanelProps> = ({
   canMutate,
   onOpenInvoice,
   onOpenPlan,
+  branchId,
 }) => {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [detailsTarget, setDetailsTarget] = useState<PrepaidPurchase | null>(null);
@@ -77,13 +80,15 @@ export const CustomerPrepaidPanel: React.FC<CustomerPrepaidPanelProps> = ({
         />
       )}
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(convertTarget)}
         onClose={() => setConvertTarget(null)}
         title={businessLabels.prepaid.convert}
         maxWidth="max-w-2xl"
       >
         {convertTarget && (
+          <>
+          <RecordBranchLine branchId={convertTarget.branchId} />
           <ConvertPrepaidDialog
             item={convertTarget}
             onSuccess={(converted) => {
@@ -92,15 +97,17 @@ export const CustomerPrepaidPanel: React.FC<CustomerPrepaidPanelProps> = ({
               if (converted.remainderInstallmentPlanId) onOpenPlan?.(converted.remainderInstallmentPlanId);
             }}
           />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={isAddOpen}
         onClose={() => setIsAddOpen(false)}
         title={englishLabel(businessLabels.prepaid.addBill)}
         maxWidth="max-w-2xl"
       >
+        <RecordBranchLine branchId={branchId} />
         <CreatePrepaidPurchaseForm
           customer={customer}
           onBack={() => setIsAddOpen(false)}
@@ -109,15 +116,17 @@ export const CustomerPrepaidPanel: React.FC<CustomerPrepaidPanelProps> = ({
             void refetch();
           }}
         />
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(detailsTarget)}
         onClose={() => setDetailsTarget(null)}
         title={englishLabel(businessLabels.prepaid.viewDetails)}
         maxWidth="max-w-lg"
       >
         {detailsTarget && (
+          <>
+          <RecordBranchLine branchId={detailsTarget.branchId} />
           <PrepaidDetailsDialog
             item={detailsTarget}
             canMutate={false}
@@ -129,16 +138,19 @@ export const CustomerPrepaidPanel: React.FC<CustomerPrepaidPanelProps> = ({
               onOpenInvoice(debtId);
             } : undefined}
           />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(paymentTarget)}
         onClose={() => setPaymentTarget(null)}
         title={englishLabel(businessLabels.prepaid.recordPayment)}
         maxWidth="max-w-2xl"
       >
         {paymentTarget && (
+          <>
+          <RecordBranchLine branchId={paymentTarget.branchId} />
           <RecordDebtPaymentDialog
             customerId={customer.id}
             debt={toPrepaidPaymentTarget(paymentTarget)}
@@ -148,8 +160,9 @@ export const CustomerPrepaidPanel: React.FC<CustomerPrepaidPanelProps> = ({
               void refetch();
             }}
           />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
     </div>
   );
 };

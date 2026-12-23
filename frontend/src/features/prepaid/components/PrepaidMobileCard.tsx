@@ -3,6 +3,7 @@ import { PrepaidPurchase } from '../types/prepaid.types';
 import { PrepaidStatusBadge } from './PrepaidStatusBadge';
 import { PrepaidRowActions } from './PrepaidRowActions';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
+import { BranchRowLabel } from '../../branches/scope/branch-ui';
 
 interface PrepaidMobileCardProps {
   item: PrepaidPurchase;
@@ -43,6 +44,7 @@ export const PrepaidMobileCard: React.FC<PrepaidMobileCardProps> = ({
           <p className="user-text line-clamp-2 text-sm text-slate-600" dir="auto">
             {item.itemName}
           </p>
+          <BranchRowLabel branchId={item.branchId} />
         </div>
         <PrepaidRowActions
           item={item}

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
-import { Modal } from '../../components/ui/Modal';
+import { GuardedModal } from '../../components/ui/GuardedModal';
 import { useTreasuryContext, useTreasuryMutation, useTreasuryQuery } from './hooks';
 import { BoxSelect, CurrencySelect, FormError, QueryState } from './ExtrasUI';
 import { ChequeFields, emptyChequeDetails } from './ChequesPage';
@@ -11,14 +11,18 @@ import { treasuryDate } from './treasury-format';
 import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
 import type { AdvanceBalances, AdvanceTarget } from './extras-types';
 import type { CashBox, Currency } from './types';
+import { RecordBranchLine } from '../branches/scope/branch-ui';
 type Advance = AdvanceBalances['advances'][number];
 
 export function CustomerAdvancesPanel({
   customerId,
   storeCreditHeld,
+  branchId,
 }: {
   customerId: string;
   storeCreditHeld?: { USD: string; LBP: string };
+  /** Named in the money dialogs when several branches are in view. */
+  branchId?: string;
 }) {
   const context = useTreasuryContext(),
     balances = useTreasuryQuery<AdvanceBalances>(`customers/${customerId}/advances`),
@@ -178,9 +182,10 @@ export function CustomerAdvancesPanel({
           )}
         </>
       )}
-      {record && <ReceiveAdvanceDialog customerId={customerId} onClose={() => setRecord(false)} />}
+      {record && <ReceiveAdvanceDialog branchId={branchId} customerId={customerId} onClose={() => setRecord(false)} />}
       {apply && (
         <ApplyAdvanceDialog
+          branchId={branchId}
           customerId={customerId}
           advance={apply}
           onClose={() => setApply(undefined)}
@@ -188,6 +193,7 @@ export function CustomerAdvancesPanel({
       )}
       {refund && (
         <RefundAdvanceDialog
+          branchId={branchId}
           customerId={customerId}
           advance={refund}
           onClose={() => setRefund(undefined)}
@@ -199,7 +205,9 @@ export function CustomerAdvancesPanel({
 function ReceiveAdvanceDialog({
   customerId,
   onClose,
+  branchId,
 }: {
+  branchId?: string;
   customerId: string;
   onClose: () => void;
 }) {
@@ -233,14 +241,14 @@ function ReceiveAdvanceDialog({
     }
   }
   return (
-    <Modal
+    <GuardedModal
       isOpen
       title="Record customer advance / تسجيل سلفة الزبون"
       size="lg"
-      onClose={() => {
-        if (!mutation.isPending) onClose();
-      }}
+      busy={mutation.isPending}
+      onClose={onClose}
     >
+      <RecordBranchLine branchId={branchId} />
       <form className="space-y-4" onSubmit={submit}>
         <div className="grid gap-4 sm:grid-cols-2">
           <CurrencySelect
@@ -304,14 +312,16 @@ function ReceiveAdvanceDialog({
           Record receipt / تسجيل القبض
         </Button>
       </form>
-    </Modal>
+    </GuardedModal>
   );
 }
 function ApplyAdvanceDialog({
   customerId,
   advance,
   onClose,
+  branchId,
 }: {
+  branchId?: string;
   customerId: string;
   advance: Advance;
   onClose: () => void;
@@ -339,14 +349,14 @@ function ApplyAdvanceDialog({
     }
   }
   return (
-    <Modal
+    <GuardedModal
       isOpen
       title="Apply customer advance / استعمال سلفة الزبون"
       size="lg"
-      onClose={() => {
-        if (!mutation.isPending) onClose();
-      }}
+      busy={mutation.isPending}
+      onClose={onClose}
     >
+      <RecordBranchLine branchId={branchId} />
       <form className="space-y-4" onSubmit={submit}>
         <p className="text-sm text-slate-600">
           Advance available / السلفة المتاحة:{' '}
@@ -410,14 +420,16 @@ function ApplyAdvanceDialog({
           Apply advance / استعمال السلفة
         </Button>
       </form>
-    </Modal>
+    </GuardedModal>
   );
 }
 function RefundAdvanceDialog({
   customerId,
   advance,
   onClose,
+  branchId,
 }: {
+  branchId?: string;
   customerId: string;
   advance: Advance;
   onClose: () => void;
@@ -428,13 +440,13 @@ function RefundAdvanceDialog({
     [boxId, setBoxId] = useState(''),
     [requestId] = useState(() => crypto.randomUUID());
   return (
-    <Modal
+    <GuardedModal
       isOpen
       title="Refund customer advance / ردّ سلفة الزبون"
-      onClose={() => {
-        if (!mutation.isPending) onClose();
-      }}
+      busy={mutation.isPending}
+      onClose={onClose}
     >
+      <RecordBranchLine branchId={branchId} />
       <form
         className="space-y-4"
         onSubmit={async (event) => {
@@ -500,6 +512,6 @@ function RefundAdvanceDialog({
           Record refund / تسجيل الردّ
         </Button>
       </form>
-    </Modal>
+    </GuardedModal>
   );
 }

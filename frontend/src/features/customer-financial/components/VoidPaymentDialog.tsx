@@ -13,6 +13,7 @@ import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { paymentMethodLabels } from '../utils/financial-labels';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { englishLabel } from '../../../shared/labels/business-labels';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface VoidPaymentDialogProps {
   customerId: string;
@@ -30,6 +31,7 @@ export const VoidPaymentDialog: React.FC<VoidPaymentDialogProps> = ({
   sourceScreen,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const voidPayment = useVoidPayment(customerId, payment.id);
   const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -64,7 +66,7 @@ export const VoidPaymentDialog: React.FC<VoidPaymentDialogProps> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <p className="font-semibold">This will void the payment and remove its allocations from balances.</p>
         <p className="user-text mt-1" dir="auto">

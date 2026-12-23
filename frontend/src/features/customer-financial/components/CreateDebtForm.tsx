@@ -10,6 +10,7 @@ import { FinancialSummaryCustomer } from '../types/customer-financial.types';
 import { normalizeFinancialError } from '../utils/financial-form-errors';
 import { canonicalMoneyInput } from '../utils/money-input';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface CreateDebtFormProps {
   customer: FinancialSummaryCustomer;
@@ -18,6 +19,7 @@ interface CreateDebtFormProps {
 }
 
 export const CreateDebtForm: React.FC<CreateDebtFormProps> = ({ customer, onBack, onSuccess }) => {
+  const once = useSingleSubmit();
   const { user } = useAuth();
   const credit = useCreditLimitWarning();
   const createDebt = useCreateDebt(customer.id);
@@ -64,8 +66,8 @@ export const CreateDebtForm: React.FC<CreateDebtFormProps> = ({ customer, onBack
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
+      <button type="button" data-reset-choice onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
         <ArrowLeft className="h-4 w-4" />
         Back</button>
 

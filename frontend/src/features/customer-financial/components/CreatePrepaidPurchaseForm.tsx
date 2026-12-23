@@ -13,6 +13,7 @@ import { normalizeFinancialError } from '../utils/financial-form-errors';
 import { formatMoney } from '../utils/financial-format';
 import { canonicalMoneyInput, negativeMoneyInput, subtractMoneyInput } from '../utils/money-input';
 import { CustomerContext, inputClass, SubmitButton, TextField } from './CreateDebtForm';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface CreatePrepaidPurchaseFormProps {
   customer: FinancialSummaryCustomer;
@@ -25,6 +26,7 @@ export const CreatePrepaidPurchaseForm: React.FC<CreatePrepaidPurchaseFormProps>
   onBack,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const createPrepaidPurchase = useCreatePrepaidPurchase(customer.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -65,8 +67,8 @@ export const CreatePrepaidPurchaseForm: React.FC<CreatePrepaidPurchaseFormProps>
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
+      <button type="button" data-reset-choice onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
         <ArrowLeft className="h-4 w-4" />
         Back</button>
 

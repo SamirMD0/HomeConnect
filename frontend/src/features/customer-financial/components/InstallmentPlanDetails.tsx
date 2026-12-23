@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal } from '../../../components/ui/Modal';
+import { GuardedModal } from '../../../components/ui/GuardedModal';
 import { useInstallmentPlanDetail } from '../hooks/useCustomerFinancialSummary';
 import { InstallmentPlanDetail, RecentFinancialPayment } from '../types/customer-financial.types';
 import { formatBusinessDate, formatDateTime, formatMoney } from '../utils/financial-format';
@@ -8,6 +8,8 @@ import { FinancialErrorState } from './FinancialErrorState';
 import { FinancialStatusBadge } from './FinancialStatusBadge';
 import { RecentPaymentsList } from './RecentPaymentsList';
 import { ReallocatePaymentDialog } from './ReallocatePaymentDialog';
+import { isRecordGone } from '../../../lib/record-gone';
+import { RefreshFailed } from '../../../components/ui/RefreshFailed';
 
 interface InstallmentPlanDetailsProps {
   planId: string | null;
@@ -30,14 +32,14 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
   onVoidPayment,
   onEditPayment,
 }) => {
-  const { data: plan, isLoading, isError, refetch } = useInstallmentPlanDetail(planId);
+  const { data: plan, isLoading, isError, error, refetch } = useInstallmentPlanDetail(planId);
   const [paymentForReallocation, setPaymentForReallocation] = useState<RecentFinancialPayment | null>(null);
 
   if (isLoading) {
     return <div className="py-8 text-center text-sm text-slate-500">Loading plan details...</div>;
   }
 
-  if (isError || !plan) {
+  if (!plan || isRecordGone(error)) {
     return (
       <FinancialErrorState
         message="Installment plan details could not be loaded."
@@ -52,6 +54,7 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
 
   return (
     <div className="space-y-6">
+      {isError && <RefreshFailed onRetry={() => void refetch()} />}
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-3">
           <h3 className="user-text text-lg font-semibold text-slate-900" dir="auto">{plan.description}</h3>
@@ -143,8 +146,8 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
         onReallocatePayment={setPaymentForReallocation}
       />
 
-      <Modal
-        isOpen={Boolean(paymentForReallocation)}
+      {paymentForReallocation && <GuardedModal
+        isOpen
         onClose={() => setPaymentForReallocation(null)}
         title="Reallocate payment"
         maxWidth="max-w-4xl"
@@ -161,7 +164,7 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
             }}
           />
         )}
-      </Modal>
+      </GuardedModal>}
     </div>
   );
 };

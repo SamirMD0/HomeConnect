@@ -4,7 +4,7 @@ import React, { useContext, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRightLeft, Copy, Edit2, MessageCircle, Trash2, WalletCards } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Modal } from '../../components/ui/Modal';
+import { GuardedModal } from '../../components/ui/GuardedModal';
 import { CustomerDeleteModal } from '../../features/customers/components/CustomerDeleteModal';
 import { CustomerFormDialog } from '../../features/customers/components/CustomerFormDialog';
 import { Badge, Button, DetailHeader, FactGroup, Tabs, formatDisplayDate } from '../../components/ui';
@@ -18,7 +18,7 @@ import { isFinancialAdmin } from '../../features/customer-financial/utils/financ
 import { AddFinancialObligationDialog } from '../../features/customer-financial/components/AddFinancialObligationDialog';
 import { GlobalReceivePaymentDialog } from '../../features/financial-ledger/components/GlobalReceivePaymentDialog';
 import { CustomerCommunicationSection } from '../../features/customer-communication/components/CustomerCommunicationSection';
-import { BranchBadge, useRecordBranch } from '../../features/branches/scope/branch-ui';
+import { BranchBadge, useRecordBranch, RecordBranchLine } from '../../features/branches/scope/branch-ui';
 import { BranchScopeContext } from '../../features/branches/scope/BranchScopeProvider';
 import { CustomerBranchTransferDialog } from '../../features/customers/components/CustomerBranchTransferDialog';
 
@@ -202,6 +202,7 @@ export const CustomerProfilePage: React.FC = () => {
             label: 'Account',
             content: <CustomerFinancialProfile
               customerId={customer.id}
+              branchId={customer.branchId}
               initialInvoiceId={searchParams.get('invoice') ?? undefined}
               activeTab={(tab as FinancialProfileTab | null) ?? 'overview'}
               onTabChange={(next) => setSearchParams({ tab: next })}
@@ -234,9 +235,10 @@ export const CustomerProfilePage: React.FC = () => {
         customerName={customer.name}
         isDeleting={deleteCustomer.isPending}
       />
-      <Modal isOpen={financialAction !== null} onClose={() => setFinancialAction(null)} title={financialAction === 'payment' ? englishLabel(businessLabels.customer.recordPayment) : englishLabel(businessLabels.customer.addDebt)} maxWidth="max-w-3xl">
+      <GuardedModal isOpen={financialAction !== null} onClose={() => setFinancialAction(null)} title={financialAction === 'payment' ? englishLabel(businessLabels.customer.recordPayment) : englishLabel(businessLabels.customer.addDebt)} maxWidth="max-w-3xl">
+        <RecordBranchLine branchId={customer.branchId} />
         {financialAction === 'add' ? <AddFinancialObligationDialog customer={customer} onSuccess={() => setFinancialAction(null)} /> : financialAction === 'payment' ? <GlobalReceivePaymentDialog initialCustomer={customer} onSuccess={() => setFinancialAction(null)} /> : null}
-      </Modal>
+      </GuardedModal>
     </div>
   );
 };

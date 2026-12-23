@@ -20,6 +20,7 @@ import {
 } from '../../customer-financial/components/CreateDebtForm';
 import { PrepaidPurchase } from '../types/prepaid.types';
 import { businessLabels } from '../../../shared/labels/business-labels';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface EditPrepaidPurchaseDialogProps {
   item: PrepaidPurchase;
@@ -41,6 +42,7 @@ export const EditPrepaidPurchaseDialog: React.FC<EditPrepaidPurchaseDialogProps>
   item,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const updateDebt = useUpdateDebt(item.customer.id, item.debtId);
   const [serverError, setServerError] = useState<string | null>(null);
   const schema = useMemo(() => buildEditSchema(item.amountPaid), [item.amountPaid]);
@@ -89,7 +91,7 @@ export const EditPrepaidPurchaseDialog: React.FC<EditPrepaidPurchaseDialogProps>
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
         <p className="user-text font-semibold text-slate-900" dir="auto">
           {item.customer.name}

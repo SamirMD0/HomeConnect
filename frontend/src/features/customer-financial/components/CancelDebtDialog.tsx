@@ -12,6 +12,7 @@ import { formatMoney } from '../utils/financial-format';
 import { canCancelDebt } from '../utils/financial-auth';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { DebtPaymentTarget } from './RecordDebtPaymentDialog';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface CancelDebtDialogProps {
   customerId: string;
@@ -24,6 +25,7 @@ export const CancelDebtDialog: React.FC<CancelDebtDialogProps> = ({
   debt,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const cancelDebt = useCancelDebt(customerId, debt.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const isPrepaid = debt.kind === 'PREPAID_PURCHASE';
@@ -53,7 +55,7 @@ export const CancelDebtDialog: React.FC<CancelDebtDialogProps> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <div className="mb-2 flex items-center gap-2 font-semibold">
           <AlertTriangle className="h-4 w-4" />
