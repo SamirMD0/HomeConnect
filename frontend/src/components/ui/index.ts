@@ -62,3 +62,4 @@ export { DashboardPanel, PanelState } from './DashboardPanel';
 export type { PanelStatus } from './DashboardPanel';
 export { DetailHeader, FactGroup, ActivityList } from './Detail';
 export { Alert, Avatar, NameCell, Breadcrumbs, ButtonGroup } from './Samples';
+export { usePrintAll } from './usePrintAll';
