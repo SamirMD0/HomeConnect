@@ -5,6 +5,7 @@ import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { itemTypeLabels } from '../utils/financial-labels';
 import { FinancialEmptyState } from './FinancialEmptyState';
 import { englishLabel } from '../../../shared/labels/business-labels';
+import { Table } from '../../../components/ui/Table';
 
 interface OverdueItemsListProps {
   items: OverdueFinancialItem[];
@@ -30,32 +31,38 @@ export const OverdueItemsList: React.FC<OverdueItemsListProps> = ({ items, onOpe
           Overdue items
         </h2>
       </div>
-      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-200 text-sm">
-          <thead className="bg-slate-100 text-left text-xs font-semibold text-slate-700">
-            <tr>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Description</th>
-              <th className="px-4 py-3">Due date</th>
-              <th className="px-4 py-3 text-right">Remaining</th>
-              <th className="px-4 py-3">Overdue</th>
-              <th className="px-4 py-3 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {items.map((item) => (
-              <tr key={`${item.type}-${item.obligationId}`} className="align-top">
-                <td className="px-4 py-3 font-medium text-red-700">{englishLabel(itemTypeLabels[item.type])}</td>
-                <td className="user-text px-4 py-3 text-slate-900" dir="auto">{item.description}</td>
-                <td className="px-4 py-3 text-slate-600">{formatBusinessDate(item.dueDate)}</td>
-                <td className="px-4 py-3 text-right font-semibold text-slate-900">
-                  {formatMoney(item.remainingAmount)}
-                </td>
-                <td className="px-4 py-3 text-slate-600">
-                  {item.daysOverdue} day{item.daysOverdue === 1 ? '' : 's'}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  {item.type === 'DEBT' ? (
+      <Table
+        data={items}
+        keyExtractor={(item) => `${item.type}-${item.obligationId}`}
+        columns={[
+          { header: 'Type', accessor: (item) => (
+            <>
+              <span className="font-medium text-red-700">{englishLabel(itemTypeLabels[item.type])}</span>
+            </>
+          ) },
+          { header: 'Description', accessor: (item) => (
+            <>
+              <span className="user-text text-slate-900" dir="auto">{item.description}</span>
+            </>
+          ) },
+          { header: 'Due date', accessor: (item) => (
+            <>
+              {formatBusinessDate(item.dueDate)}
+            </>
+          ) },
+          { header: 'Remaining', align: 'end', accessor: (item) => (
+            <>
+              <span className="font-semibold text-slate-900">{formatMoney(item.remainingAmount)}</span>
+            </>
+          ) },
+          { header: 'Overdue', accessor: (item) => (
+            <>
+              {item.daysOverdue} day{item.daysOverdue === 1 ? '' : 's'}
+            </>
+          ) },
+          { header: 'Action', align: 'end', accessor: (item) => (
+            <>
+              {item.type === 'DEBT' ? (
                     <button
                       type="button"
                       onClick={() => onOpenDebt?.(item.obligationId)}
@@ -73,12 +80,10 @@ export const OverdueItemsList: React.FC<OverdueItemsListProps> = ({ items, onOpe
                       View plan
                     </button>
                   )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </>
+          ) },
+        ]}
+      />
     </section>
   );
 };

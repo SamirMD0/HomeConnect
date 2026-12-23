@@ -1,6 +1,13 @@
-import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, HandCoins } from 'lucide-react';
-import { Modal } from '../components/ui/Modal';
+import React, { useContext, useEffect, useState } from 'react';
+import { HandCoins } from 'lucide-react';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Pagination } from '../components/ui/Pagination';
+import { RefreshFailed } from '../components/ui/RefreshFailed';
+import { TablePanel } from '../components/ui/TableToolbar';
+import { useListQuery } from '../components/ui/useListQuery';
+import { BranchScopeContext } from '../features/branches/scope/BranchScopeProvider';
+import { isRecordGone } from '../lib/record-gone';
+import { GuardedModal } from '../components/ui/GuardedModal';
 import { useAuth } from '../hooks/useAuth';
 import { isFinancialAdmin } from '../features/customer-financial/utils/financial-auth';
 import { PrepaidFilters } from '../features/prepaid/components/PrepaidFilters';
@@ -26,13 +33,41 @@ import {
 import { defaultPrepaidFilters } from '../features/prepaid/utils/prepaid-query';
 import { toPrepaidPaymentTarget } from '../features/prepaid/utils/prepaid-payment-target';
 import { businessLabels } from '../shared/labels/business-labels';
-import { branchIdOf, useRecordBranch } from '../features/branches/scope/branch-ui';
+import { branchIdOf, RecordBranchLine, useRecordBranch } from '../features/branches/scope/branch-ui';
 
 export const PrepaidPurchasesPage: React.FC = () => {
   const { user } = useAuth();
   const canMutate = isFinancialAdmin(user?.role);
+  const selection = useContext(BranchScopeContext)?.selection;
 
-  const [filters, setFilters] = useState<PrepaidFiltersType>({ ...defaultPrepaidFilters });
+  const list = useListQuery({
+    listKey: 'prepaid',
+    userId: user?.id,
+    scope: { branch: selection?.kind === 'branch' ? selection.branchId : selection?.kind, role: user?.role },
+    defaults: { sort: 'createdAt', direction: 'desc', pageSize: 25 },
+  });
+  const filters: PrepaidFiltersType = {
+    ...defaultPrepaidFilters,
+    status: (list.query.filters.status || 'PENDING') as PrepaidFiltersType['status'],
+    fullyPaidOnly: list.query.filters.fullyPaidOnly === '1',
+    search: list.query.search || undefined,
+    dateFrom: list.query.dateFrom || undefined,
+    dateTo: list.query.dateTo || undefined,
+    sortBy: list.query.sort as PrepaidFiltersType['sortBy'],
+    sortOrder: list.query.direction,
+    page: list.query.page,
+    pageSize: list.query.pageSize,
+  };
+  const setFilters = (next: PrepaidFiltersType) =>
+    list.update({
+      search: next.search ?? '',
+      dateFrom: next.dateFrom ?? '',
+      dateTo: next.dateTo ?? '',
+      sort: next.sortBy ?? 'createdAt',
+      direction: next.sortOrder ?? 'desc',
+      filters: { status: next.status ?? 'PENDING', fullyPaidOnly: next.fullyPaidOnly ? '1' : '' },
+    });
+
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
   const [deliverTarget, setDeliverTarget] = useState<PrepaidPurchase | null>(null);
   const [convertTarget, setConvertTarget] = useState<PrepaidPurchase | null>(null);
@@ -40,12 +75,17 @@ export const PrepaidPurchasesPage: React.FC = () => {
   const [detailsTarget, setDetailsTarget] = useState<PrepaidPurchase | null>(null);
   const [editTarget, setEditTarget] = useState<PrepaidPurchase | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<PrepaidPurchase | null>(null);
-  useRecordBranch(branchIdOf(deliverTarget ?? convertTarget ?? revertTarget ?? editTarget ?? paymentTarget ?? detailsTarget));
   const [cancelTarget, setCancelTarget] = useState<PrepaidPurchase | null>(null);
+  const recordBranch = branchIdOf(deliverTarget ?? convertTarget ?? revertTarget ?? editTarget ?? paymentTarget ?? cancelTarget ?? detailsTarget);
+  useRecordBranch(recordBranch);
 
-  const { data, isLoading, isError, refetch } = usePrepaidPurchases(filters);
+  const { data, isLoading, isError, error, isPlaceholderData, refetch } = usePrepaidPurchases(filters);
 
-  const goToPage = (page: number) => setFilters((current) => ({ ...current, page }));
+  const { clampPage } = list;
+  const totalPages = isPlaceholderData ? undefined : data?.pagination.totalPages;
+  useEffect(() => {
+    clampPage(totalPages);
+  }, [clampPage, totalPages]);
 
   const closeDialogs = () => {
     setDeliverTarget(null);
@@ -70,123 +110,116 @@ export const PrepaidPurchasesPage: React.FC = () => {
     setter(target);
   };
 
+  const retry = () => {
+    void refetch();
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <HandCoins className="h-6 w-6 text-brand-600" aria-hidden="true" />
-          <div>
-            <h1 className="text-xl font-semibold text-slate-900">
-              {businessLabels.prepaid.title}
-            </h1>
-            <p className="text-sm text-slate-500">
-              Items paid for but not yet handed to the customer. The amount shown is what the
-              business owes.
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title={businessLabels.prepaid.title}
+        icon={<HandCoins />}
+        description="Items paid for but not yet handed to the customer. The amount shown is what the business owes."
+      />
 
       {isLoading && <PrepaidLoadingState />}
-      {isError && <PrepaidErrorState onRetry={() => refetch()} />}
+      {isError && (data && !isRecordGone(error) ? <RefreshFailed onRetry={retry} /> : <PrepaidErrorState onRetry={retry} />)}
 
-      {data && (
+      {data && !isRecordGone(error) && (
         <>
           <PrepaidSummaryCards summary={data.summary} />
-          <PrepaidFilters filters={filters} onChange={setFilters} />
-
-          {data.items.length === 0 ? (
-            <PrepaidEmptyState />
-          ) : (
-            <PrepaidTable
-              items={data.items}
-              canMutate={canMutate}
-              openMenuKey={openMenuKey}
-              onOpenMenuChange={setOpenMenuKey}
-              onDeliver={setDeliverTarget}
-              onConvert={setConvertTarget}
-              onRevertDelivery={setRevertTarget}
-              onViewDetails={setDetailsTarget}
-              onEdit={setEditTarget}
-              onRecordPayment={setPaymentTarget}
-              onCancel={setCancelTarget}
-            />
-          )}
-
-          <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
-            <p>
-              Page {data.pagination.page} of {Math.max(1, data.pagination.totalPages)} ·{' '}
-              {data.pagination.total} record{data.pagination.total === 1 ? '' : 's'}
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => goToPage(Math.max(1, data.pagination.page - 1))}
-                disabled={data.pagination.page <= 1}
-                className="inline-flex items-center rounded-md border border-slate-200 px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <ChevronLeft className="mr-1 h-4 w-4" />
-                Previous / السابق
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  goToPage(Math.min(data.pagination.totalPages, data.pagination.page + 1))
-                }
-                disabled={data.pagination.page >= data.pagination.totalPages}
-                className="inline-flex items-center rounded-md border border-slate-200 px-3 py-2 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Next / التالي
-                <ChevronRight className="ml-1 h-4 w-4" />
-              </button>
-            </div>
-          </div>
+          <TablePanel
+            toolbar={<PrepaidFilters filters={filters} onChange={setFilters} onRefresh={retry} />}
+            footer={
+              <div className="space-y-1">
+                <p className="px-1 text-sm text-slate-600">
+                  {data.pagination.total} record{data.pagination.total === 1 ? '' : 's'}
+                </p>
+                <Pagination
+                  currentPage={data.pagination.page}
+                  totalPages={Math.max(1, data.pagination.totalPages)}
+                  onPageChange={list.setPage}
+                  pageSize={list.query.pageSize}
+                  onPageSizeChange={(pageSize) => list.update({ pageSize })}
+                />
+              </div>
+            }
+          >
+            {data.items.length === 0 ? (
+              <PrepaidEmptyState />
+            ) : (
+              <PrepaidTable
+                items={data.items}
+                canMutate={canMutate}
+                openMenuKey={openMenuKey}
+                onOpenMenuChange={setOpenMenuKey}
+                onDeliver={setDeliverTarget}
+                onConvert={setConvertTarget}
+                onRevertDelivery={setRevertTarget}
+                onViewDetails={setDetailsTarget}
+                onEdit={setEditTarget}
+                onRecordPayment={setPaymentTarget}
+                onCancel={setCancelTarget}
+              />
+            )}
+          </TablePanel>
         </>
       )}
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(deliverTarget)}
         onClose={closeDialogs}
         title={businessLabels.prepaid.markDelivered}
         maxWidth="max-w-lg"
       >
         {deliverTarget && (
+          <>
+          <RecordBranchLine branchId={recordBranch} />
           <DeliverPrepaidDialog item={deliverTarget} onSuccess={closeDialogs} />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(convertTarget)}
         onClose={closeDialogs}
         title={businessLabels.prepaid.convert}
         maxWidth="max-w-lg"
       >
         {convertTarget && (
+          <>
+          <RecordBranchLine branchId={recordBranch} />
           <ConvertPrepaidDialog item={convertTarget} onSuccess={(converted) => {
             closeDialogs();
             setDetailsTarget(converted);
           }} />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(revertTarget)}
         onClose={closeDialogs}
         title={businessLabels.prepaid.revertDelivery}
         maxWidth="max-w-lg"
       >
         {revertTarget && (
+          <>
+          <RecordBranchLine branchId={recordBranch} />
           <RevertPrepaidDeliveryDialog item={revertTarget} onSuccess={closeDialogs} />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(detailsTarget)}
         onClose={closeDialogs}
         title={businessLabels.prepaid.viewDetails}
         maxWidth="max-w-lg"
       >
         {detailsTarget && (
+          <>
+          <RecordBranchLine branchId={recordBranch} />
           <PrepaidDetailsDialog
             item={detailsTarget}
             canMutate={canMutate}
@@ -194,50 +227,60 @@ export const PrepaidPurchasesPage: React.FC = () => {
             onRecordPayment={() => openFromDetails(detailsTarget, setPaymentTarget)}
             onCancel={() => openFromDetails(detailsTarget, setCancelTarget)}
           />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(editTarget)}
         onClose={closeDialogs}
         title={businessLabels.prepaid.editPurchase}
         maxWidth="max-w-lg"
       >
         {editTarget && (
+          <>
+          <RecordBranchLine branchId={recordBranch} />
           <EditPrepaidPurchaseDialog item={editTarget} onSuccess={finishMutation} />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(paymentTarget)}
         onClose={closeDialogs}
         title={businessLabels.prepaid.recordPayment}
         maxWidth="max-w-lg"
       >
         {paymentTarget && (
+          <>
+          <RecordBranchLine branchId={recordBranch} />
           <RecordDebtPaymentDialog
             customerId={paymentTarget.customer.id}
             debt={toPrepaidPaymentTarget(paymentTarget)}
             contextVariant="prepaid"
             onSuccess={finishMutation}
           />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(cancelTarget)}
         onClose={closeDialogs}
         title={businessLabels.prepaid.cancelPurchase}
         maxWidth="max-w-lg"
       >
         {cancelTarget && (
+          <>
+          <RecordBranchLine branchId={recordBranch} />
           <CancelDebtDialog
             customerId={cancelTarget.customer.id}
             debt={toPrepaidPaymentTarget(cancelTarget)}
             onSuccess={finishMutation}
           />
+          </>
         )}
-      </Modal>
+      </GuardedModal>
     </div>
   );
 };

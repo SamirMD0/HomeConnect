@@ -36,18 +36,18 @@ const columns: ColumnDefinition[] = [
     header: 'Outstanding',
     sortKey: 'outstanding',
     className: 'px-3',
-    headerClassName: 'text-right',
+    headerClassName: '!text-end',
   },
   {
     key: 'overdue',
     header: 'Overdue',
     sortKey: 'overdue',
     className: 'px-3',
-    headerClassName: 'text-right',
+    headerClassName: '!text-end',
   },
   { key: 'followUp', header: 'Follow-up', className: 'px-3' },
   { key: 'promise', header: 'Promise', className: 'hidden px-3 xl:table-cell' },
-  { key: 'actions', header: '', className: 'w-px pl-2 pr-3' },
+  { key: 'actions', header: 'Action', className: 'w-px pl-2 pr-3' },
 ];
 
 export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
@@ -68,18 +68,18 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
 
   return (
     <>
-      <div className="hidden w-full overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm lg:block">
-        <table className="w-full text-left text-sm text-slate-600">
+      <div className="data-table-wrap hidden w-full overflow-x-auto lg:block">
+        <table className="w-full text-start text-sm text-slate-700">
           <caption className="sr-only">
             Customer accounts receivable standing, sorted by {sortBy}
           </caption>
-          <thead className="border-b border-slate-200 bg-slate-100 text-xs text-slate-700 font-semibold">
+          <thead className="border-b border-slate-200 text-sm font-semibold text-slate-800">
             <tr>
               {visibleColumns.map((column) => (
                 <th
                   key={column.key}
                   scope="col"
-                  className={`py-3 font-semibold whitespace-nowrap ${column.className} ${column.headerClassName ?? ''}`}
+                  className={`whitespace-nowrap py-3 text-start font-semibold ${column.className} ${column.headerClassName ?? ''}`}
                   aria-sort={
                     column.sortKey
                       ? column.sortKey === sortBy
@@ -95,16 +95,14 @@ export const ReceivablesTable: React.FC<ReceivablesTableProps> = ({
                       type="button"
                       onClick={() => onSort(column.sortKey as ReceivableSortBy)}
                       className={`inline-flex items-center gap-1 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 ${
-                        column.headerClassName === 'text-right' ? 'flex-row-reverse' : ''
+                        column.headerClassName === '!text-end' ? 'flex-row-reverse' : ''
                       }`}
                     >
                       {column.header}
                       <SortIcon active={column.sortKey === sortBy} sortOrder={sortOrder} />
                     </button>
                   ) : (
-                    <span className={column.header ? '' : 'sr-only'}>
-                      {column.header || 'Row actions'}
-                    </span>
+                    <span>{column.header}</span>
                   )}
                 </th>
               ))}

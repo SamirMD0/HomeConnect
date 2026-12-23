@@ -2,7 +2,8 @@ import React from 'react';
 import { PrepaidPurchase } from '../types/prepaid.types';
 import { PrepaidStatusBadge } from './PrepaidStatusBadge';
 import { PrepaidMobileCard } from './PrepaidMobileCard';
-import { PrepaidRowActions } from './PrepaidRowActions';
+import { buildPrepaidMenuItems } from './PrepaidRowActions';
+import { Table } from '../../../components/ui/Table';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { BranchRowLabel } from '../../branches/scope/branch-ui';
 
@@ -63,83 +64,35 @@ export const PrepaidTable: React.FC<PrepaidTableProps> = ({
       ))}
     </div>
 
-    <div className="hidden rounded-lg border border-slate-200 bg-white shadow-sm md:block">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 text-sm">
-          <caption className="sr-only">Prepaid purchases</caption>
-          <thead className="sticky top-0 bg-slate-100 font-semibold">
-            <tr className="text-left text-xs font-semibold text-slate-700">
-              <th scope="col" className="px-4 py-3">Customer</th>
-              <th scope="col" className="min-w-44 px-4 py-3">Item</th>
-              <th scope="col" className="hidden px-4 py-3 text-right xl:table-cell">
-                Full price
-              </th>
-              <th scope="col" className="px-4 py-3 text-right">Paid</th>
-              <th scope="col" className="px-4 py-3 text-right">We owe</th>
-              <th scope="col" className="px-4 py-3 text-right">Remaining</th>
-              <th scope="col" className="px-4 py-3">Status</th>
-              <th scope="col" className="hidden px-4 py-3 lg:table-cell">
-                Created
-              </th>
-              <th scope="col" className="w-14 px-4 py-3">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {items.map((item) => (
-              <tr key={item.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3">
-                  <p className="user-text font-semibold text-slate-900" dir="auto">
-                    {item.customer.name}
-                  </p>
-                  <p className="user-text text-xs text-slate-500" dir="auto">
-                    {item.customer.phone}
-                  </p>
-                  <BranchRowLabel branchId={item.branchId} />
-                </td>
-                <td className="px-4 py-3">
-                  <p className="user-text text-slate-700" dir="auto">{item.itemName}</p>
-                </td>
-                <td className="hidden px-4 py-3 text-right tabular-nums text-slate-600 xl:table-cell">
-                  {formatMoney(item.fullAmount)}
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums text-slate-700">
-                  {formatMoney(item.amountPaid)}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <PrepaidAmountOwed value={item.adminDebt} />
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums text-slate-600">
-                  {item.status === 'PENDING' ? formatMoney(item.remainingToCollect) : '—'}
-                </td>
-                <td className="px-4 py-3">
-                  <PrepaidStatusBadge status={item.status} />
-                </td>
-                <td className="hidden px-4 py-3 text-slate-500 lg:table-cell">
-                  {formatBusinessDate(item.createdAt.slice(0, 10))}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <PrepaidRowActions
-                    item={item}
-                    canMutate={canMutate}
-                    menuKey={item.id}
-                    openMenuKey={openMenuKey}
-                    onOpenChange={onOpenMenuChange}
-                    onDeliver={onDeliver}
-                    onConvert={onConvert}
-                    onRevertDelivery={onRevertDelivery}
-                    onViewDetails={onViewDetails}
-                    onEdit={onEdit}
-                    onRecordPayment={onRecordPayment}
-                    onCancel={onCancel}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <div className="hidden md:block">
+      <Table
+        framed={false}
+        data={items}
+        keyExtractor={(item) => item.id}
+        rowActionsLabel={(item) => `Actions for ${item.itemName}`}
+        rowActions={(item) => buildPrepaidMenuItems({
+          item, canMutate, onDeliver, onConvert, onRevertDelivery, onViewDetails, onEdit, onRecordPayment, onCancel,
+        })}
+        columns={[
+          {
+            header: 'Customer',
+            accessor: (item) => (
+              <>
+                <p className="user-text font-semibold text-slate-900" dir="auto">{item.customer.name}</p>
+                <p className="text-xs text-slate-500"><bdi dir="ltr">{item.customer.phone}</bdi></p>
+                <BranchRowLabel branchId={item.branchId} />
+              </>
+            ),
+          },
+          { header: 'Item', className: 'min-w-44', accessor: (item) => <p className="user-text" dir="auto">{item.itemName}</p> },
+          { header: 'Full price', align: 'end', className: 'hidden xl:table-cell', accessor: (item) => formatMoney(item.fullAmount) },
+          { header: 'Paid', align: 'end', accessor: (item) => formatMoney(item.amountPaid) },
+          { header: 'We owe', align: 'end', accessor: (item) => <PrepaidAmountOwed value={item.adminDebt} /> },
+          { header: 'Remaining', align: 'end', accessor: (item) => (item.status === 'PENDING' ? formatMoney(item.remainingToCollect) : '—') },
+          { header: 'Status', accessor: (item) => <PrepaidStatusBadge status={item.status} /> },
+          { header: 'Created', className: 'hidden whitespace-nowrap lg:table-cell', accessor: (item) => formatBusinessDate(item.createdAt.slice(0, 10)) },
+        ]}
+      />
     </div>
   </>
 );
