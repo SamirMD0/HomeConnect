@@ -117,7 +117,8 @@ describe('product brand UI', () => {
     expect(html).toContain('3 spellings');
     expect(html).toContain('KOZANO');
     expect(html).toContain('/products?brand=Kozano');
-    expect(html).toContain('Fix spellings');
+    expect(html).toContain('Actions for Kozano');
+    expect(html).not.toContain('Add brand');
     expect(html).not.toContain('2026-08-21-normalize-product-brands.sql');
     expect(html).not.toContain('Read-only brand spellings');
   });
