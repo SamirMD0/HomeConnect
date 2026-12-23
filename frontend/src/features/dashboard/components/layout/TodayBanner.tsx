@@ -33,7 +33,7 @@ export function TodayBanner({ totals }: { totals?: SalesAnalyticsData['totals'] 
           </p>
         )}
         <div className="mt-6 flex flex-wrap items-center gap-2">
-          <Link to="/sales-orders?new=1" className={buttonClasses('primary', 'lg')}>
+          <Link to="/sales-orders/new" className={buttonClasses('primary', 'lg')}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             <BilingualLabel label={{ en: 'New sale', ar: 'بيع جديد' }} compact />
           </Link>

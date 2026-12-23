@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Banknote, Minus, PackagePlus, Plus, Receipt, ShoppingCart, Store, Trash2, Wallet, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { canCreateProducts } from '../../../../shared/product-permissions';
-import { Badge, Button, Card, FormField, IconButton, Input, PageHeader, Select } from '../../components/ui';
+import { Badge, BilingualLabel, Button, Card, DetailHeader, FormField, IconButton, Input, PageHeader, Select } from '../../components/ui';
+import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
+import { ConfirmPopup } from '../../components/ui/ConfirmPopup';
 import { useAuth } from '../../hooks/useAuth';
 import { useBranchScope } from '../../features/branches/scope/BranchScopeProvider';
 import { CustomerModeButtons } from '../../features/sales-orders/components/CustomerModeButtons';
@@ -13,13 +15,14 @@ import { useCreateProduct, useProduct } from '../../features/products/hooks/useP
 import type { Product } from '../../features/products/types/product.types';
 import { productSellingPrice } from '../../features/sales-orders/utils/quick-order-payload';
 import { useBusyLock } from '../../features/updates/UpdateBusyContext';
+import { todayString as today } from '../../features/sales-orders/utils/sales-order-dates';
+import { CHECK_ORDER_LIST, saveError } from '../../features/sales-orders/utils/sales-errors';
 import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
 import {
   buildNewSalePayload, dropAutoPayments, dueIn, followCash, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate,
   type PaymentMethod, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
 } from '../../features/sales-orders/new-sale/new-sale-model';
 
-const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
 const key = () => crypto.randomUUID();
 const METHODS: [PaymentMethod, string][] = [['CASH', 'Cash / نقدًا'], ['CARD', 'Card / بطاقة'], ['BANK_TRANSFER', 'Bank transfer / تحويل'], ['CHECK', 'Cheque / شيك']];
 const BOX_KIND: Record<string, string> = { CUSTODY: 'My box', BRANCH_CASH: 'Branch cash', BANK: 'Bank', CHEQUE_WALLET: 'Cheque wallet' };
@@ -52,6 +55,10 @@ export function NewSalePage() {
   const createProduct = useCreateProduct();
   const [newProduct, setNewProduct] = useState<{ name: string; model: string } | null>(null);
   useBusyLock('sales-order-in-progress', Boolean(draft?.lines.length), 'Sale in progress');
+  const saveOnce = useSingleSubmit();
+  const addOnce = useSingleSubmit();
+  const [failure, setFailure] = useState<{ message: string; alreadySaved: boolean } | null>(null);
+  const leave = useLeaveWarning(Boolean(draft?.lines.length));
 
   // An automatic cash payment follows every change to the lines, the currency or the delivery fee.
   const set = (patch: Partial<SaleDraft>) => setDraft((current) => current ? followCash({ ...current, ...patch }) : current);
@@ -73,6 +80,20 @@ export function NewSalePage() {
     addProduct(prefill.data);
   });
 
+  // Stock places and cash boxes belong to the branch they were chosen in: choose them again.
+  const lastBranch = useRef(sellingBranchId);
+  useEffect(() => {
+    const previous = lastBranch.current;
+    lastBranch.current = sellingBranchId;
+    if (!previous || previous === sellingBranchId || !draft) return;
+    setDraft((current) => current ? {
+      ...current,
+      lines: current.lines.map((line) => ({ ...line, stockSource: 'HERE' as StockSource, stockBranchId: null, placed: false })),
+      payments: current.payments.map((payment) => ({ ...payment, boxId: '' })),
+    } : current);
+    if (draft.lines.length || draft.payments.length) toast('Selling branch changed: check where the stock comes from and each cash box. / تغيّر فرع البيع: تحقق من مصدر المخزون وصندوق كل دفعة.');
+  }, [sellingBranchId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // A new line takes the best place for its stock once the figures arrive.
   useEffect(() => {
     if (!draft || !stock.data || !sellingBranchId) return;
@@ -86,7 +107,7 @@ export function NewSalePage() {
       return { ...line, ...(draft.mode === 'QUICK' && suggestion.stockSource === 'WAITING' ? { stockSource: 'HERE' as StockSource, stockBranchId: null } : suggestion), placed: true };
     });
     if (changed) set({ lines });
-  }, [stock.data, draft?.lines.length, sellingBranchId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stock.data, draft?.lines.length, draft?.lines.filter((line) => !line.placed).length, sellingBranchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!draft) return <ModeChooser canInvoice={canInvoice} onChoose={(mode) => setDraft(mode === 'QUICK' ? startCash(emptyDraft(mode), key()) : emptyDraft(mode))} />;
 
@@ -113,86 +134,101 @@ export function NewSalePage() {
     return followCash(dropAutoPayments({ ...current, mode }));
   });
 
-  const submit = async () => {
+  // Wrapped when pressed, not while rendering: the save reads the sale key ref.
+  const submit = () => saveOnce(async () => {
     if (problems.length) return;
+    setFailure(null);
     try {
       const order = await checkout.mutateAsync(buildNewSalePayload(draft, saleKey.current, lbpRate));
       toast.success(`Sale ${order.orderNumber} saved / تم حفظ البيع`);
       navigate(`/sales-orders/${order.id}`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The sale was not saved');
+      const code = (error as { response?: { data?: { error?: { code?: string } } } }).response?.data?.error?.code;
+      // The sale key already did its work, with other contents: a sale exists.
+      setFailure(code === 'PAYMENT_IDEMPOTENCY_CONFLICT'
+        ? { alreadySaved: true, message: 'This sale was already saved from an earlier try, before these changes. Open the order list and check it. / حُفظ هذا البيع في محاولة سابقة قبل هذه التغييرات. افتح قائمة الطلبات وتحقق منه.' }
+        : { alreadySaved: false, message: saveError(error, CHECK_ORDER_LIST, 'The sale was not saved') });
     }
-  };
+  })();
+
+  const addAndSell = addOnce(async () => {
+    if (!newProduct) return;
+    try { addProduct(await createProduct.mutateAsync({ name: newProduct.name.trim(), model: newProduct.model.trim() })); setNewProduct(null); }
+    catch (error) { toast.error(saveError(error, { en: 'Check the product list', ar: 'تحقق من قائمة المنتجات' }, 'The product was not added')); }
+  });
+
+  const title = draft.mode === 'QUICK' ? { en: 'Quick sale', ar: 'بيع سريع' } : { en: 'New invoice', ar: 'فاتورة جديدة' };
 
   return <div className="space-y-5">
-    <PageHeader
-      title={draft.mode === 'QUICK' ? { en: 'Quick sale', ar: 'بيع سريع' } : { en: 'New invoice', ar: 'فاتورة جديدة' }}
-      description={draft.mode === 'QUICK' ? 'Walk-in, paid now, leaves now.' : 'Named customer: partly paid or a debt, delivery, stock from another place.'}
-      icon={draft.mode === 'QUICK' ? <Zap /> : <Receipt />}
-      actions={<div className="flex flex-wrap items-center gap-2">
-        <Select aria-label="Sale type" value={draft.mode} onChange={(event) => changeMode(event.target.value as SaleMode)}>
-          <option value="QUICK">Quick sale / بيع سريع</option>
-          <option value="INVOICE" disabled={!canInvoice}>Invoice / فاتورة{canInvoice ? '' : ' (accountant or admin)'}</option>
-        </Select>
-        <Select aria-label="Selling branch" value={sellingBranchId ?? ''} onChange={(event) => event.target.value && scope.select({ kind: 'branch', branchId: event.target.value })}>
-          <option value="">Selling branch…</option>
-          {scope.branches.filter((branch) => branch.isActive !== false).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-        </Select>
-        <Select aria-label="Currency" value={draft.currency} disabled={draft.lines.length > 0 || draft.payments.some((payment) => !payment.auto)} title={draft.lines.length ? 'Start a new sale to change the currency' : undefined} onChange={(event) => set({ currency: event.target.value as SaleCurrency })}>
-          <option value="USD">USD</option><option value="LBP">LBP</option>
-        </Select>
-        <Badge tone={lbpRate ? 'info' : 'warning'}>{lbpRate ? `Today: 1 USD = ${lbpRate.toLocaleString('en-US')} LBP` : 'No rate for today'}</Badge>
-      </div>}
+    <DetailHeader
+      backTo="/sales-orders"
+      backLabel="Sales orders"
+      title={<BilingualLabel label={title} compact />}
+      subtitle={draft.mode === 'QUICK' ? 'Walk-in, paid now, leaves now.' : 'Named customer: partly paid or a debt, delivery, stock from another place.'}
+      status={<Badge tone={lbpRate ? 'info' : 'warning'}>{lbpRate ? `Today: 1 USD = ${lbpRate.toLocaleString('en-US')} LBP` : 'No rate for today'}</Badge>}
     />
 
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
-      <div className="space-y-4">
-        <Card className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold text-slate-900">Products / المنتجات</h2>
-            {canCreateProducts(user?.role)
-              ? <Button size="sm" variant="ghost" icon={<PackagePlus />} onClick={() => setNewProduct((open) => open ? null : { name: '', model: '' })}>New product</Button>
-              : <span className="text-xs text-slate-500">Not in the list? Ask an admin to add it. / اطلب من المسؤول إضافته.</span>}
-          </div>
-          {newProduct && <div className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto]">
-            <Input aria-label="New product name" placeholder="Name *" userText value={newProduct.name} onChange={(event) => setNewProduct({ ...newProduct, name: event.target.value })} />
-            <Input aria-label="New product model" placeholder="Model *" userText value={newProduct.model} onChange={(event) => setNewProduct({ ...newProduct, model: event.target.value })} />
-            <Button size="sm" isLoading={createProduct.isPending} disabled={newProduct.name.trim().length < 2 || !newProduct.model.trim()} onClick={async () => {
-              try { addProduct(await createProduct.mutateAsync({ name: newProduct.name.trim(), model: newProduct.model.trim() })); setNewProduct(null); }
-              catch (error) { toast.error(error instanceof Error ? error.message : 'The product was not added'); }
-            }}>Add and sell</Button>
-          </div>}
-          <ProductPicker selectedProductId={null} onSelect={addProduct} />
-        </Card>
-
-        <Card className="space-y-3">
-          <h2 className="text-base font-semibold text-slate-900">Lines / البنود <span className="text-sm font-normal text-slate-500">({draft.lines.length})</span></h2>
-          {!draft.lines.length && <p className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">Search a product by name, code or barcode to start.</p>}
-          {draft.lines.map((line) => <LineRow key={line.key} line={line} mode={draft.mode} currency={draft.currency} sellingBranchId={sellingBranchId} branches={stockFor(line.productId)}
-            onChange={(patch) => set({ lines: draft.lines.map((item) => item.key === line.key ? { ...item, ...patch } : item) })}
-            onRemove={() => set({ lines: draft.lines.filter((item) => item.key !== line.key) })} />)}
-        </Card>
-      </div>
-
-      <div className="space-y-4">
-        <Card className="space-y-3">
+    <Card className="space-y-6">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="space-y-3">
           <h2 className="text-base font-semibold text-slate-900">Customer / الزبون</h2>
           {draft.mode === 'QUICK' && <CustomerModeButtons cash={!showPicker} onCash={pressCash} onChoose={() => setChoosingCustomer(true)} />}
           {showPicker && <CustomerPicker value={draft.customerId ?? ''} onChange={(id) => set({ customerId: id || null })} />}
-          {draft.mode === 'INVOICE' && <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Sale channel">{(field) => <Select {...field} value={draft.salesChannel} onChange={(event) => set({ salesChannel: event.target.value as SaleDraft['salesChannel'] })}>
-              <option value="SHOP_DIRECT">In shop</option><option value="SHOP_DELIVERY">Delivery</option><option value="PHONE_ORDER">Phone order</option>
-            </Select>}</FormField>
-            <FormField label="Debt due date" hint="When something is left to pay">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.debtDueDate} onChange={(event) => set({ debtDueDate: event.target.value })} />}</FormField>
-            {draft.salesChannel !== 'SHOP_DIRECT' && <>
-              <FormField label="Delivery date">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.deliveryDate} onChange={(event) => set({ deliveryDate: event.target.value })} />}</FormField>
-              <FormField label={`Delivery fee (${draft.currency})`}>{(field) => <Input {...field} numeric inputMode="decimal" value={draft.deliveryFee} onChange={(event) => set({ deliveryFee: event.target.value })} />}</FormField>
-              <FormField label="Delivery address" className="sm:col-span-2">{(field) => <Input {...field} userText value={draft.deliveryAddress} onChange={(event) => set({ deliveryAddress: event.target.value })} />}</FormField>
-            </>}
-          </div>}
-        </Card>
+        </section>
+        <section className="grid content-start gap-3 sm:grid-cols-3">
+          <FormField label="Sale type">{(field) => <Select {...field} aria-label="Sale type" value={draft.mode} onChange={(event) => changeMode(event.target.value as SaleMode)}>
+            <option value="QUICK">Quick sale / بيع سريع</option>
+            <option value="INVOICE" disabled={!canInvoice}>Invoice / فاتورة{canInvoice ? '' : ' (accountant or admin)'}</option>
+          </Select>}</FormField>
+          <FormField label="Selling branch">{(field) => <Select {...field} aria-label="Selling branch" value={sellingBranchId ?? ''} onChange={(event) => event.target.value && scope.select({ kind: 'branch', branchId: event.target.value })}>
+            <option value="">Selling branch…</option>
+            {scope.branches.filter((branch) => branch.isActive !== false).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+          </Select>}</FormField>
+          <FormField label="Currency">{(field) => <Select {...field} aria-label="Currency" value={draft.currency} disabled={draft.lines.length > 0 || draft.payments.some((payment) => !payment.auto)} title={draft.lines.length ? 'Start a new sale to change the currency' : undefined} onChange={(event) => set({ currency: event.target.value as SaleCurrency })}>
+            <option value="USD">USD</option><option value="LBP">LBP</option>
+          </Select>}</FormField>
+        </section>
+      </div>
 
-        <Card className="space-y-3">
+      {draft.mode === 'INVOICE' && <div className="grid gap-3 sm:grid-cols-2">
+        <FormField label="Sale channel">{(field) => <Select {...field} value={draft.salesChannel} onChange={(event) => set({ salesChannel: event.target.value as SaleDraft['salesChannel'] })}>
+          <option value="SHOP_DIRECT">In shop</option><option value="SHOP_DELIVERY">Delivery</option><option value="PHONE_ORDER">Phone order</option>
+        </Select>}</FormField>
+        <FormField label="Debt due date" hint="When something is left to pay">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.debtDueDate} onChange={(event) => set({ debtDueDate: event.target.value })} />}</FormField>
+        {draft.salesChannel !== 'SHOP_DIRECT' && <>
+          <FormField label="Delivery date">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.deliveryDate} onChange={(event) => set({ deliveryDate: event.target.value })} />}</FormField>
+          <FormField label={`Delivery fee (${draft.currency})`}>{(field) => <Input {...field} numeric inputMode="decimal" value={draft.deliveryFee} onChange={(event) => set({ deliveryFee: event.target.value })} />}</FormField>
+          <FormField label="Delivery address" className="sm:col-span-2">{(field) => <Input {...field} userText value={draft.deliveryAddress} onChange={(event) => set({ deliveryAddress: event.target.value })} />}</FormField>
+        </>}
+      </div>}
+
+      <section className="space-y-3 border-t border-slate-200 pt-5">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold text-slate-900">Products / المنتجات <span className="text-sm font-normal text-slate-500">({draft.lines.length})</span></h2>
+          {canCreateProducts(user?.role)
+            ? <Button size="sm" variant="ghost" icon={<PackagePlus />} onClick={() => setNewProduct((open) => open ? null : { name: '', model: '' })}>New product</Button>
+            : <span className="text-xs text-slate-500">Not in the list? Ask an admin to add it. / اطلب من المسؤول إضافته.</span>}
+        </div>
+        {newProduct && <div className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_1fr_auto]">
+          <Input aria-label="New product name" placeholder="Name *" userText value={newProduct.name} onChange={(event) => setNewProduct({ ...newProduct, name: event.target.value })} />
+          <Input aria-label="New product model" placeholder="Model *" userText value={newProduct.model} onChange={(event) => setNewProduct({ ...newProduct, model: event.target.value })} />
+          <Button size="sm" isLoading={createProduct.isPending} disabled={newProduct.name.trim().length < 2 || !newProduct.model.trim()} onClick={addAndSell}>Add and sell</Button>
+        </div>}
+        <ProductPicker selectedProductId={null} onSelect={addProduct} />
+        {!draft.lines.length
+          ? <p className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">Search a product by name, code or barcode to start.</p>
+          : <div className="divide-y divide-slate-200 border-y border-slate-200">
+            <div aria-hidden="true" className={`${LINE_GRID} py-2 text-sm font-semibold text-slate-800 max-md:hidden`}>
+              <span>Product</span><span className="text-center">Qty</span><span>Unit price</span><span className="text-end">Amount</span><span />
+            </div>
+            {draft.lines.map((line) => <LineRow key={line.key} line={line} mode={draft.mode} currency={draft.currency} sellingBranchId={sellingBranchId} branches={stockFor(line.productId)}
+              onChange={(patch) => set({ lines: draft.lines.map((item) => item.key === line.key ? { ...item, ...patch } : item) })}
+              onRemove={() => set({ lines: draft.lines.filter((item) => item.key !== line.key) })} />)}
+          </div>}
+      </section>
+
+      <div className="grid gap-6 border-t border-slate-200 pt-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <section className="space-y-3">
           <div className="flex items-center justify-between"><h2 className="text-base font-semibold text-slate-900">Payment / الدفع</h2>
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" icon={<Plus />} disabled={remaining <= 0} onClick={() => addPayment(draft.currency)}>{draft.currency}</Button>
@@ -202,21 +238,57 @@ export function NewSalePage() {
           {!draft.payments.length && <p className="text-sm text-slate-500">{draft.mode === 'QUICK' ? 'Press Cash above, or add a payment. Split it across USD and LBP if needed.' : 'No payment yet: the whole invoice becomes a debt.'}</p>}
           {draft.payments.map((payment) => <PaymentRow key={payment.key} payment={payment} branchId={sellingBranchId}
             onChange={(patch) => changePayment(payment, patch)} onRemove={() => set({ payments: draft.payments.filter((item) => item.key !== payment.key) })} />)}
-          <dl className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
-            <div className="flex justify-between"><dt className="text-slate-600">Total</dt><dd className="font-semibold tabular-nums text-slate-900">{money(total, draft.currency)}</dd></div>
+        </section>
+
+        <section className="space-y-3">
+          <dl className="space-y-1 text-sm">
+            <div className="flex justify-between"><dt className="text-slate-600">Total</dt><dd className="text-base font-bold tabular-nums text-slate-900">{money(total, draft.currency)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-600">Paid now</dt><dd className="tabular-nums text-emerald-700">{money(paid, draft.currency)}</dd></div>
             <div className="flex justify-between border-t border-slate-200 pt-1"><dt className="font-medium text-slate-700">{remaining >= 0 ? (draft.mode === 'INVOICE' ? 'Left as debt' : 'Still due') : 'Too much'}</dt>
               <dd className={`font-semibold tabular-nums ${remaining > 0 ? 'text-amber-700' : remaining < 0 ? 'text-red-700' : 'text-slate-900'}`}>{money(Math.abs(remaining), draft.currency)}</dd></div>
           </dl>
           {problems.length > 0 && <ul role="status" className="space-y-1 text-sm text-amber-800">{problems.map((problem) => <li key={problem} className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{problem}</li>)}</ul>}
-          <Button className="w-full" size="lg" icon={<ShoppingCart />} isLoading={checkout.isPending} disabled={problems.length > 0} onClick={submit}>
-            {draft.mode === 'QUICK' ? 'Confirm sale / تأكيد البيع' : 'Save invoice / حفظ الفاتورة'}
-          </Button>
-        </Card>
+          {failure && <div role="alert" className="space-y-1 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <p dir="auto">{failure.message}</p>
+            {failure.alreadySaved && <Link to="/sales-orders" className="font-semibold text-brand-700 underline">Open the order list / قائمة الطلبات</Link>}
+          </div>}
+          <div className="flex justify-end">
+            <Button className="w-full sm:w-auto" size="lg" icon={<ShoppingCart />} isLoading={checkout.isPending} disabled={problems.length > 0} onClick={submit}>
+              {draft.mode === 'QUICK' ? 'Confirm sale / تأكيد البيع' : 'Save invoice / حفظ الفاتورة'}
+            </Button>
+          </div>
+        </section>
       </div>
-    </div>
+    </Card>
+    {leave.asking && <ConfirmPopup title="Leave this sale?" message="The products and payments you entered will be lost. Confirm leaves; Cancel stays on this sale." onConfirm={leave.confirm} onCancel={leave.cancel} />}
   </div>;
 }
+
+/**
+ * Asks before an in-app link throws the sale away. The router here cannot block a
+ * navigation itself, so the click is held instead; Back is not covered.
+ */
+function useLeaveWarning(active: boolean) {
+  const navigate = useNavigate();
+  const [to, setTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    const hold = (event: MouseEvent) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const link = (event.target as Element).closest?.('a[href]');
+      const href = link?.getAttribute('href') ?? '';
+      if (link?.getAttribute('target') === '_blank' || !(href.startsWith('/') || href.startsWith('#/'))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setTo(href.replace(/^#/, ''));
+    };
+    document.addEventListener('click', hold, true);
+    return () => document.removeEventListener('click', hold, true);
+  }, [active]);
+  return { asking: to !== null, cancel: () => setTo(null), confirm: () => { if (to) navigate(to); setTo(null); } };
+}
+
+const LINE_GRID = 'flex flex-wrap items-center gap-2 md:grid md:grid-cols-[minmax(0,1fr)_9.5rem_7rem_8rem_2.5rem] md:items-center md:gap-3';
 
 function ModeChooser({ canInvoice, onChoose }: { canInvoice: boolean; onChoose: (mode: SaleMode) => void }) {
   return <div className="space-y-5">
@@ -242,35 +314,33 @@ function LineRow({ line, mode, currency, sellingBranchId, branches, onChange, on
   const here = branches?.find((branch) => branch.id === sellingBranchId)?.quantity ?? 0;
   const others = (branches ?? []).filter((branch) => branch.id !== sellingBranchId);
   const sourceValue = line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER' ? `${line.stockSource}:${line.stockBranchId}` : line.stockSource;
-  return <div className="rounded-xl border border-slate-200 p-3">
-    <div className="flex flex-wrap items-start gap-3">
-      <div className="min-w-0 basis-full">
-        <p className="user-text line-clamp-2 break-words font-medium text-slate-900" dir="auto" title={line.name}>{line.name}</p>
-        {(line.model || line.sku) && <p className="user-text text-xs text-slate-500" dir="auto">{line.model || line.sku}</p>}
-      </div>
-      <div className="ml-auto flex items-center gap-1">
-        <IconButton label="One less" icon={<Minus />} size="sm" variant="secondary" disabled={line.quantity <= 1} onClick={() => onChange({ quantity: line.quantity - 1 })} />
-        <Input aria-label="Quantity" numeric className="w-14" value={line.quantity} onChange={(event) => onChange({ quantity: Math.min(999, Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1)) })} />
-        <IconButton label="One more" icon={<Plus />} size="sm" variant="secondary" disabled={line.quantity >= 999} onClick={() => onChange({ quantity: line.quantity + 1 })} />
-      </div>
-      <Input aria-label="Unit price" numeric inputMode="decimal" className="w-28" value={line.unitPrice} onChange={(event) => onChange({ unitPrice: event.target.value })} />
-      <p className="w-28 pt-2 text-right font-semibold tabular-nums text-slate-900">{money(lineTotal(line), currency)}</p>
-      <IconButton label="Remove line" icon={<Trash2 />} size="sm" onClick={onRemove} />
+  return <div className={`${LINE_GRID} py-3`}>
+    <div className="min-w-0 basis-full md:basis-auto">
+      <p className="user-text line-clamp-2 break-words font-medium text-slate-900" dir="auto" title={line.name}>{line.name}</p>
+      {(line.model || line.sku) && <p className="user-text text-xs text-slate-500" dir="auto">{line.model || line.sku}</p>}
+      {line.productId && line.trackStock && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <Badge tone={here >= line.quantity ? 'success' : 'warning'} icon={<Store />}>Here: {here}</Badge>
+        {others.map((branch) => <Badge key={branch.id} tone="neutral">{branch.name}: {branch.quantity}</Badge>)}
+        <Select aria-label="Stock comes from" className="h-8 max-w-full text-xs" value={sourceValue} onChange={(event) => {
+          const [source, branchId] = event.target.value.split(':');
+          onChange({ stockSource: source as StockSource, stockBranchId: branchId ?? null });
+        }}>
+          <option value="HERE">From this branch</option>
+          {others.map((branch) => <option key={`f${branch.id}`} value={`FROM_BRANCH:${branch.id}`} disabled={branch.quantity < line.quantity}>Sell from {branch.name} ({branch.quantity})</option>)}
+          {mode === 'INVOICE' && others.map((branch) => <option key={`t${branch.id}`} value={`TRANSFER:${branch.id}`} disabled={branch.quantity < line.quantity}>Transfer here from {branch.name} first</option>)}
+          {mode === 'INVOICE' && <option value="WAITING">Waiting for stock (order from supplier)</option>}
+        </Select>
+      </div>}
+      {line.stockSource === 'WAITING' && <p className="mt-2 text-xs text-amber-700">Nothing to sell here: the line waits for stock. Sellable stock never goes below zero.</p>}
     </div>
-    {line.productId && line.trackStock && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-      <Badge tone={here >= line.quantity ? 'success' : 'warning'} icon={<Store />}>Here: {here}</Badge>
-      {others.map((branch) => <Badge key={branch.id} tone="neutral">{branch.name}: {branch.quantity}</Badge>)}
-      <Select aria-label="Stock comes from" className="ml-auto h-8 text-xs" value={sourceValue} onChange={(event) => {
-        const [source, branchId] = event.target.value.split(':');
-        onChange({ stockSource: source as StockSource, stockBranchId: branchId ?? null });
-      }}>
-        <option value="HERE">From this branch</option>
-        {others.map((branch) => <option key={`f${branch.id}`} value={`FROM_BRANCH:${branch.id}`} disabled={branch.quantity < line.quantity}>Sell from {branch.name} ({branch.quantity})</option>)}
-        {mode === 'INVOICE' && others.map((branch) => <option key={`t${branch.id}`} value={`TRANSFER:${branch.id}`} disabled={branch.quantity < line.quantity}>Transfer here from {branch.name} first</option>)}
-        {mode === 'INVOICE' && <option value="WAITING">Waiting for stock (order from supplier)</option>}
-      </Select>
-    </div>}
-    {line.stockSource === 'WAITING' && <p className="mt-2 text-xs text-amber-700">Nothing to sell here: the line waits for stock. Sellable stock never goes below zero.</p>}
+    <div className="flex items-center gap-1 md:justify-center">
+      <IconButton label="One less" icon={<Minus />} size="sm" variant="secondary" disabled={line.quantity <= 1} onClick={() => onChange({ quantity: line.quantity - 1 })} />
+      <Input aria-label="Quantity" numeric className="w-14" value={line.quantity} onChange={(event) => onChange({ quantity: Math.min(999, Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1)) })} />
+      <IconButton label="One more" icon={<Plus />} size="sm" variant="secondary" disabled={line.quantity >= 999} onClick={() => onChange({ quantity: line.quantity + 1 })} />
+    </div>
+    <Input aria-label="Unit price" numeric inputMode="decimal" className="w-28" value={line.unitPrice} onChange={(event) => onChange({ unitPrice: event.target.value })} />
+    <p className="ms-auto font-semibold tabular-nums text-slate-900 md:ms-0 md:text-end">{money(lineTotal(line), currency)}</p>
+    <IconButton label="Remove line" icon={<Trash2 />} size="sm" onClick={onRemove} />
   </div>;
 }
 
@@ -288,7 +358,7 @@ function PaymentRow({ payment, branchId, onChange, onRemove }: { payment: SalePa
       <Select aria-label="Payment method" value={payment.method} onChange={(event) => onChange({ method: event.target.value as PaymentMethod, boxId: '' })}>
         {METHODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </Select>
-      <Input aria-label={`Amount in ${payment.currency}`} numeric inputMode="decimal" className="w-32" value={payment.amount} onChange={(event) => onChange({ amount: event.target.value })} />
+      <Input aria-label={`Amount in ${payment.currency}`} numeric inputMode="decimal" className="w-24 sm:w-32" value={payment.amount} onChange={(event) => onChange({ amount: event.target.value })} />
       <span className="w-10 text-sm font-medium text-slate-600">{payment.currency}</span>
     </div>
     <div className="flex items-center gap-2">
