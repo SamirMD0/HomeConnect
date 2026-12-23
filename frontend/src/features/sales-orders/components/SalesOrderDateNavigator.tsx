@@ -51,18 +51,19 @@ export function SalesOrderDateNavigator({
           if (start === null || end === undefined) return;
           const distance = end - start;
           if (Math.abs(distance) < SWIPE_THRESHOLD) return;
-          step(distance > 0 ? -1 : 1);
+          const back = event.currentTarget.closest('[dir="rtl"]') ? distance < 0 : distance > 0;
+          step(back ? -1 : 1);
         }}
       >
         <div className="flex items-center gap-2">
           <IconButton
             label="Previous / السابق"
             variant="secondary"
-            icon={<ChevronLeft />}
+            icon={<ChevronLeft className="rtl:rotate-180" />}
             disabled={showingAll}
             onClick={() => step(-1)}
           />
-          <div className="min-w-[13rem] text-center sm:text-left">
+          <div className="min-w-[13rem] text-center sm:text-start">
             <p className="text-sm font-semibold text-slate-900">{rangeLabel(range)}</p>
             <p className="text-xs text-slate-500">
               {showingAll ? 'Showing every order / عرض كل الطلبات' : 'Swipe or use ← → to change'}
@@ -71,7 +72,7 @@ export function SalesOrderDateNavigator({
           <IconButton
             label="Next / التالي"
             variant="secondary"
-            icon={<ChevronRight />}
+            icon={<ChevronRight className="rtl:rotate-180" />}
             disabled={showingAll || atLatest}
             onClick={() => step(1)}
           />

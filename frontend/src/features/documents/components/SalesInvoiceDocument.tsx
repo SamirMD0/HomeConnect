@@ -1,6 +1,7 @@
 import { BilingualLabel } from '../../../components/ui';
 import { formatBusinessDate } from '../../customer-financial/utils/financial-format';
 import type { SalesOrder, SalesOrderPaymentStatus } from '../../sales-orders/types/sales-orders.types';
+import { FULFILLMENT_STATUS_LABELS } from '../../sales-orders/utils/sales-order-labels';
 import type { BusinessSettings } from '../types/document.types';
 import { DocumentMoney } from './DocumentMoney';
 import { DocumentBranchLine } from './DocumentBranchLine';
@@ -15,6 +16,7 @@ const labels = {
   phone: { en: 'Phone', ar: 'الهاتف' },
   address: { en: 'Address', ar: 'العنوان' },
   paymentStatus: { en: 'Payment status', ar: 'حالة الدفع' },
+  orderStatus: { en: 'Order status', ar: 'حالة الطلب' },
   item: { en: 'Item', ar: 'الصنف' },
   quantity: { en: 'Qty', ar: 'الكمية' },
   unitPrice: { en: 'Unit price', ar: 'سعر الوحدة' },
@@ -31,6 +33,14 @@ const labels = {
   remaining: { en: 'Remaining', ar: 'المتبقي' },
   dueDate: { en: 'Debt due date', ar: 'تاريخ استحقاق الدين' },
   notes: { en: 'Notes', ar: 'ملاحظات' },
+} as const;
+
+/** The wording for a sale that carries no VAT. */
+const plain = {
+  lineTotal: { en: 'Line total', ar: 'الإجمالي' },
+  itemsSubtotal: { en: 'Items subtotal', ar: 'مجموع الأصناف' },
+  delivery: { en: 'Delivery', ar: 'التوصيل' },
+  total: { en: 'Total', ar: 'الإجمالي' },
 } as const;
 
 const paymentLabels: Record<SalesOrderPaymentStatus, { en: string; ar: string }> = {
@@ -62,6 +72,9 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
   const totals = invoiceTotalsFromOrder(order);
   const exchangeRateIsRelevant = order.currency !== 'USD' || !/^1(?:\.0+)?$/.test(order.exchangeRate);
   const dueDate = order.debt?.dueDate ?? null;
+  // The shop charges no VAT; an older sale that stored some still shows it, or its figures would not add up.
+  const hasVat = Number(order.vatAmount) !== 0;
+  const [statusEn, statusAr] = FULFILLMENT_STATUS_LABELS[order.fulfillmentStatus].split(' / ');
 
   return (
     <article className="document-page sales-invoice" aria-label={`Invoice ${order.orderNumber}`}>
@@ -78,7 +91,10 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
             <p className="user-text-pre mt-1 text-sm text-slate-700" dir="auto">{configured(business.address, 'Address', 'العنوان')}</p>
             <p className="mt-1 text-sm" dir="ltr">{configured(business.phone, 'Phone', 'الهاتف')}</p>
             <p className="mt-1 text-sm" dir="ltr">{configured(business.email, 'Email', 'البريد الإلكتروني')}</p>
-            <p className="mt-1 text-sm font-semibold" dir="ltr">VAT / الضريبة: {configured(business.taxNumber, 'Tax number', 'الرقم الضريبي')}</p><DocumentBranchLine data={order} />
+            {hasVat
+              ? <p className="mt-1 text-sm font-semibold" dir="ltr">VAT / الضريبة: {configured(business.taxNumber, 'Tax number', 'الرقم الضريبي')}</p>
+              : business.taxNumber && <p className="mt-1 text-sm font-semibold" dir="ltr">Tax no. / الرقم المالي: {business.taxNumber}</p>}
+            <DocumentBranchLine data={order} />
           </div>
         </div>
         <div className="text-right">
@@ -98,6 +114,7 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
           <p className="user-text-pre mt-1 text-sm" dir="auto">{order.deliveryAddressSnapshot ?? order.customer?.address ?? '[Address not available / العنوان غير متوفر]'}</p>
         </div>
         <dl className="document-facts">
+          <Fact label={labels.orderStatus}><BilingualLabel compact label={{ en: statusEn, ar: statusAr }} /></Fact>
           <Fact label={labels.paymentStatus}><BilingualLabel compact label={paymentLabels[order.paymentStatus]} /></Fact>
           {dueDate && <Fact label={labels.dueDate}><span dir="ltr">{formatBusinessDate(dueDate)}</span></Fact>}
         </dl>
@@ -108,9 +125,9 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
           <th><BilingualLabel compact label={labels.item} /></th>
           <th className="text-center"><BilingualLabel compact label={labels.quantity} /></th>
           <th className="text-right"><BilingualLabel compact label={labels.unitPrice} /></th>
-          <th className="text-center"><BilingualLabel compact label={labels.vatRate} /></th>
-          <th className="text-right"><BilingualLabel compact label={labels.vatAmount} /></th>
-          <th className="text-right"><BilingualLabel compact label={labels.lineTotal} /></th>
+          {hasVat && <th className="text-center"><BilingualLabel compact label={labels.vatRate} /></th>}
+          {hasVat && <th className="text-right"><BilingualLabel compact label={labels.vatAmount} /></th>}
+          <th className="text-right"><BilingualLabel compact label={hasVat ? labels.lineTotal : plain.lineTotal} /></th>
         </tr></thead>
         <tbody>
           {order.items.map((item) => (
@@ -118,8 +135,8 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
               <td><p className="user-text font-semibold" dir="auto">{item.productNameSnapshot}</p>{(item.productModelSnapshot || item.skuSnapshot) && <p className="user-text text-xs text-slate-500" dir="auto">{item.productModelSnapshot ?? item.skuSnapshot}</p>}</td>
               <td className="text-center tabular-nums" dir="ltr">{item.quantity}</td>
               <td className="text-right"><DocumentMoney field={`items.${item.id}.unitPrice`} value={item.unitPrice} currency={order.currency} /></td>
-              <td className="text-center tabular-nums" dir="ltr">{item.taxRateSnapshot}%</td>
-              <td className="text-right"><DocumentMoney field={`items.${item.id}.vatAmount`} value={item.vatAmount} currency={order.currency} /></td>
+              {hasVat && <td className="text-center tabular-nums" dir="ltr">{item.taxRateSnapshot}%</td>}
+              {hasVat && <td className="text-right"><DocumentMoney field={`items.${item.id}.vatAmount`} value={item.vatAmount} currency={order.currency} /></td>}
               <td className="text-right font-semibold"><DocumentMoney field={`items.${item.id}.lineTotalIncVat`} value={item.lineTotalIncVat} currency={order.currency} /></td>
             </tr>
           ))}
@@ -127,17 +144,19 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
       </table>
 
       <div className="document-summary">
-        <div className="text-sm text-slate-600">
+        {hasVat ? <div className="text-sm text-slate-600">
           <p><strong>Delivery VAT / ضريبة التوصيل:</strong> {deliveryTreatmentLabels[order.deliveryTaxTreatment]}</p>
           <p className="mt-1" dir="ltr">{order.deliveryTaxCodeSnapshot ?? '—'} · {order.deliveryTaxRateSnapshot}%</p>
-        </div>
+        </div> : <div />}
         <dl className="document-totals">
-          <MoneyFact label={labels.itemsSubtotal} field="itemsSubtotal" value={totals.itemsSubtotal} order={order} />
-          <MoneyFact label={labels.deliveryBeforeVat} field="deliveryFeeExVat" value={totals.deliveryFeeExVat} order={order} />
-          <MoneyFact label={labels.deliveryVat} field="deliveryVatAmount" value={totals.deliveryVatAmount} order={order} />
-          <MoneyFact label={labels.subtotalBeforeVat} field="subtotalExVat" value={totals.subtotalExVat} order={order} />
-          <MoneyFact label={labels.totalVat} field="vatAmount" value={totals.vatAmount} order={order} />
-          <MoneyFact strong label={labels.total} field="totalAmount" value={totals.totalAmount} order={order} />
+          <MoneyFact label={hasVat ? labels.itemsSubtotal : plain.itemsSubtotal} field="itemsSubtotal" value={totals.itemsSubtotal} order={order} />
+          <MoneyFact label={hasVat ? labels.deliveryBeforeVat : plain.delivery} field="deliveryFeeExVat" value={totals.deliveryFeeExVat} order={order} />
+          {hasVat && <>
+            <MoneyFact label={labels.deliveryVat} field="deliveryVatAmount" value={totals.deliveryVatAmount} order={order} />
+            <MoneyFact label={labels.subtotalBeforeVat} field="subtotalExVat" value={totals.subtotalExVat} order={order} />
+            <MoneyFact label={labels.totalVat} field="vatAmount" value={totals.vatAmount} order={order} />
+          </>}
+          <MoneyFact strong label={hasVat ? labels.total : plain.total} field="totalAmount" value={totals.totalAmount} order={order} />
           <MoneyFact label={labels.paid} field="paidAmount" value={totals.paidAmount} order={order} />
           <MoneyFact strong label={labels.remaining} field="remainingAmount" value={totals.remainingAmount} order={order} />
         </dl>

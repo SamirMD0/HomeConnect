@@ -1,7 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Button, Modal, SkeletonText } from '../../../components/ui';
+import { Button, SkeletonText } from '../../../components/ui';
+import { GuardedModal } from '../../../components/ui/GuardedModal';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
+import { RecordBranchLine } from '../../branches/scope/branch-ui';
+import { CHECK_ORDER, saveError } from '../utils/sales-errors';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { salesOrdersApi } from '../api/sales-orders.api';
 import { useSalesOrderAction } from '../hooks/useSalesOrders';
@@ -13,38 +17,49 @@ import type { SalesOrderCancelPreview } from '../types/sales-orders.types';
  * debt or installment plan. When money was already received the cancel is
  * refused and the admin is told to post a sales return instead.
  */
-export function SalesOrderCancelDialog({ orderId, onClose, onOpenReturn }: { orderId: string; onClose: () => void; onOpenReturn?: () => void }) {
+export function SalesOrderCancelDialog({ orderId, branchId, onClose, onOpenReturn }: { orderId: string; branchId?: string; onClose: () => void; onOpenReturn?: () => void }) {
   const preview = useQuery({ queryKey: ['sales-orders', orderId, 'cancel-preview'], queryFn: () => salesOrdersApi.cancelPreview(orderId) });
   const cancelMutation = useSalesOrderAction(salesOrdersApi.cancel, orderId);
   const [cancelLinked, setCancelLinked] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const once = useSingleSubmit();
   const data = preview.data;
   const needsDecision = Boolean(data?.decisionRequired);
   const canConfirm = Boolean(data?.canCancel) && (!needsDecision || cancelLinked);
 
-  const run = async () => {
+  const run = once(async () => {
+    setFailure(null);
     try {
       await cancelMutation.mutateAsync({
         ...(needsDecision && cancelLinked ? { linkedFinancialAction: 'CANCEL_WITH_ORDER' as const } : {}),
       });
       toast.success('Sales order cancelled');
       onClose();
-    } catch {
-      toast.error('Unable to cancel the sales order');
+    } catch (error) {
+      setFailure(saveError(error, CHECK_ORDER, 'Unable to cancel the sales order'));
     }
-  };
+  });
 
-  return <Modal isOpen onClose={onClose} title="Cancel sale / إلغاء البيع" footer={<><Button variant="secondary" onClick={onClose}>Close</Button>{data?.suggestReturn && onOpenReturn
-      ? <Button onClick={onOpenReturn}>Post a sales return / تسجيل مرتجع</Button>
-      : <Button variant="danger" disabled={!canConfirm} isLoading={cancelMutation.isPending} onClick={run}>Cancel sale</Button>}</>}>
-    {preview.isLoading || !data ? <SkeletonText lines={4} /> : <div className="space-y-4">
-      <StockSection preview={data} />
-      <FinancialSection preview={data} cancelLinked={cancelLinked} setCancelLinked={setCancelLinked} />
-      {data.blockers.length > 0 && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-        <p className="font-semibold">This sale cannot be cancelled / لا يمكن إلغاء هذا البيع</p>
-        <ul className="mt-1 list-disc ps-5">{data.blockers.map((blocker) => <li key={blocker}><Bilingual text={blocker} /></li>)}</ul>
+  return <GuardedModal isOpen onClose={onClose} busy={cancelMutation.isPending} title="Cancel sale / إلغاء البيع">
+    <RecordBranchLine branchId={branchId} />
+    {preview.isError && !data
+      ? <div role="alert" className="space-y-2 text-sm text-red-700"><p>Could not load what cancelling would do. / تعذّر تحميل ما سيفعله الإلغاء.</p><Button size="sm" variant="secondary" onClick={() => preview.refetch()}>Retry</Button></div>
+      : !data ? <SkeletonText lines={4} /> : <div className="space-y-4">
+        <StockSection preview={data} />
+        <FinancialSection preview={data} cancelLinked={cancelLinked} setCancelLinked={setCancelLinked} />
+        {data.blockers.length > 0 && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          <p className="font-semibold">This sale cannot be cancelled / لا يمكن إلغاء هذا البيع</p>
+          <ul className="mt-1 list-disc ps-5">{data.blockers.map((blocker) => <li key={blocker}><Bilingual text={blocker} /></li>)}</ul>
+        </div>}
       </div>}
-    </div>}
-  </Modal>;
+    {failure && <p role="alert" dir="auto" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{failure}</p>}
+    <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4">
+      <Button variant="secondary" data-discards onClick={onClose}>Close</Button>
+      {data?.suggestReturn && onOpenReturn
+        ? <Button data-discards onClick={onOpenReturn}>Post a sales return / تسجيل مرتجع</Button>
+        : <Button variant="danger" disabled={!canConfirm} isLoading={cancelMutation.isPending} onClick={run}>Cancel sale</Button>}
+    </div>
+  </GuardedModal>;
 }
 
 export function StockSection({ preview }: { preview: SalesOrderCancelPreview }) {
