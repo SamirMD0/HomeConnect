@@ -112,7 +112,9 @@ _Built 2026-12-23. Added: supplier list and ledger on the shared table, toolbar 
 
 ## A8 · Purchase · Receiving
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Added: register on the shared table, toolbar and paging, with supplier and status filters applied by the server (status is one new optional read-only filter; leaving it out returns what it did before); export and print of every match; a two-column new-receipt form with a total quantity; receipt header, details and line table on the document page; a "Discard this correction?" question before a half-typed void or correction is closed. Fixed: Enter in a form field no longer posts the receipt, a double click can no longer post twice, and a chosen supplier is cleared (lines and notes kept) when the branch changes. Left out: any money value or payment column (receipts hold quantities only, so the pass condition was checked on quantities and the attached bill), date range and sorting, attaching bill photos on the new-receipt form, editing posted lines, and printing the bill photos. The register now opens at ten rows._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
