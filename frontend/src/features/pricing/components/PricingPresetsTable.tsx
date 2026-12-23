@@ -1,3 +1,61 @@
-import React from'react';import{Archive,CheckCircle2,Edit3,KeyRound,RotateCcw,Star}from'lucide-react';import{PricingPreset,PricingPresetAction}from'../types/pricing.types';
-export const PricingPresetsTable:React.FC<{items:PricingPreset[];admin:boolean;onEdit:(p:PricingPreset)=>void;onAction:(p:PricingPreset,a:PricingPresetAction)=>void}>=({items,admin,onEdit,onAction})=><><div className="hidden overflow-x-auto rounded-lg border border-slate-200 bg-white lg:block"><table className="min-w-[1100px] w-full text-left text-sm"><thead className="bg-slate-100 text-xs text-slate-700 font-semibold"><tr>{['Name','Product Type','Expenses','Profit','Buffer','Installment','Down Payment','Months','Mode','Status','Actions'].map(h=><th key={h} className="whitespace-nowrap px-3 py-3">{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{items.map(p=><tr key={p.id} className={p.isActive?'hover:bg-slate-50':'bg-slate-50 text-slate-500'}><td className="px-3 py-3"><span dir="auto" className="user-text font-semibold text-slate-900">{p.name}</span>{p.isDefault&&<span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Default</span>}{p.isLabelSecretAllowed&&<span className="ml-2 rounded bg-violet-100 px-2 py-0.5 text-xs text-violet-800">Allowed for staff labels / مسموح لرمز الموظف</span>}</td><td dir="auto" className="user-text px-3 py-3">{p.productType??'—'}</td>{[p.expensePercent,p.profitPercent,p.discountBufferPercent,p.installmentMarkupPercent,p.downPaymentPercent].map((v,i)=><td key={i} dir="ltr" className="px-3 py-3 tabular-nums">{v}%</td>)}<td className="px-3 py-3">{p.defaultInstallmentMonths}</td><td className="px-3 py-3">{p.calculationMode}</td><td className="px-3 py-3">{p.isActive?<span className="text-emerald-700">Active</span>:<span>Archived</span>}</td><td className="px-3 py-3"><div className="flex gap-1"><Icon label="Edit" onClick={()=>onEdit(p)}><Edit3/></Icon>{admin&&!p.isDefault&&p.isActive&&<Icon label="Set default" onClick={()=>onAction(p,'default')}><Star/></Icon>}{admin&&p.isActive&&(p.isLabelSecretAllowed?<Icon label="Remove from staff label pricing" onClick={()=>onAction(p,'clearLabelSecret')}><KeyRound/></Icon>:<Icon label="Allow for staff label pricing" onClick={()=>onAction(p,'labelSecret')}><KeyRound/></Icon>)}{admin&&(p.isActive?!p.isLabelSecretAllowed&&<Icon label="Archive" onClick={()=>onAction(p,'archive')}><Archive/></Icon>:<Icon label="Restore" onClick={()=>onAction(p,'restore')}><RotateCcw/></Icon>)}</div></td></tr>)}</tbody></table></div><div className="grid gap-3 lg:hidden">{items.map(p=><article key={p.id} className="rounded-lg border border-slate-200 bg-white p-4"><div className="flex justify-between gap-3"><div><h3 dir="auto" className="user-text font-semibold">{p.name}</h3>{p.isLabelSecretAllowed&&<span className="mt-1 inline-block rounded bg-violet-100 px-2 py-0.5 text-xs text-violet-800">Allowed for staff labels / مسموح لرمز الموظف</span>}<p dir="auto" className="user-text text-sm text-slate-500">{p.productType??'—'}</p></div>{p.isDefault?<Star className="h-5 w-5 fill-amber-400 text-amber-500"/>:<CheckCircle2 className={`h-5 w-5 ${p.isActive?'text-emerald-600':'text-slate-300'}`}/>}</div><dl className="mt-3 grid grid-cols-3 gap-2 text-xs">{[['Expenses',p.expensePercent],['Profit',p.profitPercent],['Buffer',p.discountBufferPercent],['Installment',p.installmentMarkupPercent],['Down',p.downPaymentPercent],['Months',String(p.defaultInstallmentMonths)]].map(([l,v])=><div key={l}><dt className="text-slate-500">{l}</dt><dd dir="ltr" className="font-semibold">{v}{l!=='Months'?'%':''}</dd></div>)}</dl><div className="mt-3 flex gap-2 border-t pt-3"><Icon label="Edit" onClick={()=>onEdit(p)}><Edit3/></Icon>{admin&&!p.isDefault&&p.isActive&&<Icon label="Set default" onClick={()=>onAction(p,'default')}><Star/></Icon>}{admin&&p.isActive&&(p.isLabelSecretAllowed?<Icon label="Remove from staff label pricing" onClick={()=>onAction(p,'clearLabelSecret')}><KeyRound/></Icon>:<Icon label="Allow for staff label pricing" onClick={()=>onAction(p,'labelSecret')}><KeyRound/></Icon>)}{admin&&(p.isActive?!p.isLabelSecretAllowed&&<Icon label="Archive" onClick={()=>onAction(p,'archive')}><Archive/></Icon>:<Icon label="Restore" onClick={()=>onAction(p,'restore')}><RotateCcw/></Icon>)}</div></article>)}</div></>;
-const Icon:React.FC<{label:string;onClick:()=>void;children:React.ReactElement}>=({label,onClick,children})=><button type="button" title={label} aria-label={label} onClick={onClick} className="rounded-md border border-slate-200 p-2 text-slate-600 hover:bg-slate-100">{React.cloneElement(children,{className:'h-4 w-4'} as object)}</button>;
+import React from 'react';
+import { Archive, Edit3, KeyRound, RotateCcw, Star } from 'lucide-react';
+import { Badge } from '../../../components/ui/Badge';
+import type { RowMenuItem } from '../../../components/ui/RowMenu';
+import { Table, type Column } from '../../../components/ui/Table';
+import { PricingPreset, PricingPresetAction } from '../types/pricing.types';
+
+interface Handlers {
+  admin: boolean;
+  onEdit: (preset: PricingPreset) => void;
+  onAction: (preset: PricingPreset, action: PricingPresetAction) => void;
+}
+
+/** A preset that sets the hidden label price cannot be archived; the default cannot be set twice. */
+export function presetRowActions(preset: PricingPreset, { admin, onEdit, onAction }: Handlers): RowMenuItem[] {
+  const items: RowMenuItem[] = [{ label: 'Edit', icon: Edit3, onSelect: () => onEdit(preset) }];
+  if (!admin) return items;
+  if (!preset.isActive) return [...items, { label: 'Restore', icon: RotateCcw, onSelect: () => onAction(preset, 'restore') }];
+  if (!preset.isDefault) items.push({ label: 'Set default', icon: Star, onSelect: () => onAction(preset, 'default') });
+  items.push(preset.isLabelSecretAllowed
+    ? { label: 'Remove from staff label pricing', icon: KeyRound, onSelect: () => onAction(preset, 'clearLabelSecret') }
+    : { label: 'Allow for staff label pricing', icon: KeyRound, onSelect: () => onAction(preset, 'labelSecret') });
+  if (!preset.isLabelSecretAllowed) items.push({ label: 'Archive', icon: Archive, tone: 'danger', onSelect: () => onAction(preset, 'archive') });
+  return items;
+}
+
+const percent = (value: string) => <bdi dir="ltr" className="tabular-nums">{value}%</bdi>;
+
+const columns: Column<PricingPreset>[] = [
+  {
+    header: 'Name',
+    className: 'min-w-48',
+    accessor: (preset) => (
+      <div className="flex flex-wrap items-center gap-2">
+        <span dir="auto" className="user-text font-semibold text-slate-900">{preset.name}</span>
+        {preset.isDefault && <Badge tone="warning">Default</Badge>}
+        {preset.isLabelSecretAllowed && <Badge tone="info">Allowed for staff labels / مسموح لرمز الموظف</Badge>}
+      </div>
+    ),
+  },
+  { header: 'Product Type', accessor: (preset) => <span dir="auto" className="user-text">{preset.productType ?? '—'}</span> },
+  { header: 'Expenses', accessor: (preset) => percent(preset.expensePercent) },
+  { header: 'Profit', accessor: (preset) => percent(preset.profitPercent) },
+  { header: 'Buffer', accessor: (preset) => percent(preset.discountBufferPercent) },
+  { header: 'Installment', accessor: (preset) => percent(preset.installmentMarkupPercent) },
+  { header: 'Down Payment', accessor: (preset) => percent(preset.downPaymentPercent) },
+  { header: 'Months', accessor: 'defaultInstallmentMonths' },
+  { header: 'Mode', accessor: 'calculationMode' },
+  { header: 'Status', accessor: (preset) => <Badge tone={preset.isActive ? 'brand' : 'neutral'}>{preset.isActive ? 'Active' : 'Archived'}</Badge> },
+];
+
+export const PricingPresetsTable: React.FC<Handlers & { items: PricingPreset[] }> = ({ items, ...handlers }) => (
+  <Table
+    framed={false}
+    data={items}
+    columns={columns}
+    keyExtractor={(preset) => preset.id}
+    rowActions={(preset) => presetRowActions(preset, handlers)}
+    rowActionsLabel={(preset) => `Actions for ${preset.name}`}
+  />
+);

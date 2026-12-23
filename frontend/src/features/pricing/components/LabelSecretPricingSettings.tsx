@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { KeyRound, Plus } from 'lucide-react';
+import { Button } from '../../../components/ui/Button';
 import { useCreateLabelSecretEncoding, useLabelSecretConfiguration, useUpdateLabelSecretEncoding, useUpdateLabelSecretSettings } from '../hooks/usePricingPresets';
 import { LabelSecretEncodingInput, LabelSecretEncodingMode } from '../types/pricing.types';
 
@@ -70,10 +71,10 @@ export const LabelSecretPricingSettings: React.FC = () => {
     mutation.mutate(variables as never, { onSuccess: () => { setEncodingPassword(''); toast.success('Encoding preset saved'); }, onError: () => toast.error('Unable to save encoding preset') });
   };
 
-  return <section className="space-y-4 rounded-xl border border-violet-200 bg-violet-50/40 p-4">
-    <div className="flex items-center gap-2"><KeyRound className="h-5 w-5 text-violet-700" /><h2 className="font-bold text-slate-900">Label Secret Pricing / تسعير رمز الملصق</h2></div>
+  return <section className="no-print space-y-4 rounded-xl border border-slate-200 bg-white/85 p-4 shadow-sm">
+    <div className="flex items-center gap-2"><KeyRound className="h-5 w-5 text-brand-600" /><h2 className="font-bold text-slate-900">Label Secret Pricing / تسعير رمز الملصق</h2></div>
     <p className="text-sm text-slate-600">Internal staff-code obfuscation only. Product prices, SKUs and barcodes are never changed.</p>
-    <fieldset className="rounded-lg border border-violet-200 bg-white/70 p-3">
+    <fieldset className="rounded-lg border border-slate-200 p-3">
       <legend className="px-1 text-xs font-semibold text-slate-700">Allowed hidden pricing presets</legend>
       <p className="mb-2 text-xs text-slate-500">Enable at least one preset that calculates a price below the public selling price and not below cost.</p>
       <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -93,9 +94,9 @@ export const LabelSecretPricingSettings: React.FC = () => {
       </Field>
       <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium"><input type="checkbox" checked={showCode} onChange={(event) => setShowCode(event.target.checked)} />Show secret code on labels</label>
       <Field label="Admin password"><input type="password" value={settingsPassword} onChange={(event) => setSettingsPassword(event.target.value)} className="control" /></Field>
-      <button type="button" disabled={pending} onClick={submitSettings} className="self-end rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save secret settings</button>
+      <Button className="self-end" disabled={pending} onClick={submitSettings}>Save secret settings</Button>
     </div>
-    <div className="border-t border-violet-200 pt-4">
+    <div className="border-t border-slate-200 pt-4">
       <div className="mb-3 flex items-center gap-2"><Plus className="h-4 w-4" /><h3 className="font-semibold">Encoding rules</h3></div>
       <div className="grid gap-3 md:grid-cols-4">
         <Field label="Edit preset"><select value={encodingId} onChange={(event) => selectEncoding(event.target.value)} className="control"><option value="new">New encoding preset</option>{config.encodingPresets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
@@ -109,7 +110,7 @@ export const LabelSecretPricingSettings: React.FC = () => {
         {encoding.mode === 'DIGIT_MAP_PRICE' && <Field label="Digit map (0 through 9)"><input value={encoding.digitMap ?? ''} onChange={(event) => setEncoding((value) => ({ ...value, digitMap: event.target.value }))} placeholder="MARKETPLUS" className="control" /></Field>}
         <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium"><input type="checkbox" checked={encoding.isActive} onChange={(event) => setEncoding((value) => ({ ...value, isActive: event.target.checked }))} />Active</label>
         <Field label="Admin password"><input type="password" value={encodingPassword} onChange={(event) => setEncodingPassword(event.target.value)} className="control" /></Field>
-        <button type="button" disabled={pending || !encoding.name.trim()} onClick={submitEncoding} className="self-end rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save encoding preset</button>
+        <Button className="self-end" variant="secondary" disabled={pending || !encoding.name.trim()} onClick={submitEncoding}>Save encoding preset</Button>
       </div>
     </div>
   </section>;
