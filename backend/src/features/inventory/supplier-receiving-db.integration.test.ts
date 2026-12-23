@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { SupplierReceivingsService } from './receiving/supplier-receivings.service';
 import { SupplierReceivingsRepository } from './receiving/supplier-receivings.repository';
+import { listReceiptsForReceiving } from '../suppliers/receipts/receipts.service';
 import { todayInBusinessTimezone } from '../financial/domain/business-date';
 const phase3bScope = async (prisma: PrismaClient) => ({ mode: 'single' as const, branchIds: [await branchFixture(prisma)] });
 
@@ -318,6 +319,82 @@ describeDatabase('supplier receiving database contract', () => {
       await prisma.supplier.deleteMany({ where: { id: supplierId } });
       await prisma.userBranchAccess.deleteMany({ where: { userId } });
       await prisma.user.deleteMany({ where: { id: userId } });
+      await prisma.$disconnect();
+    }
+  }, 60_000);
+  it('reopens a saved receipt and its bill photo with identical quantities, and filters it by status', async () => {
+    const prisma = new PrismaClient();
+    const userId = randomUUID();
+    const supplierId = randomUUID();
+    const productIds = [randomUUID(), randomUUID()];
+    const user = { userId, role: 'ADMIN' as const };
+    process.env.BUSINESS_TIMEZONE = 'Asia/Beirut';
+
+    try {
+      await prisma.user.create({
+        data: { id: userId, username: `receiving-reopen-${userId}`, password: 'not-used', fullName: 'Receiving Reopen User', role: 'ADMIN' },
+      });
+      const branchId = await branchFixture(prisma);
+      const scope = await phase3bScope(prisma);
+      await prisma.userBranchAccess.create({ data: { userId, branchId, grantedById: userId } });
+      await prisma.supplier.create({ data: { branchId, id: supplierId, name: 'Receiving Reopen Supplier', phone: `recv-open-${supplierId}`, createdById: userId } });
+      await prisma.product.createMany({
+        data: productIds.map((id, index) => ({
+          id, sku: `HC-RECV-OPEN-${id}`, name: `Reopen Product ${index + 1}`, model: `OPEN-${index + 1}`, trackStock: true, stockQuantity: 0, createdById: userId,
+        })),
+      });
+      await prisma.stockMovement.createMany({
+        data: productIds.map((productId) => ({
+          productId, movementType: StockMovementType.OPENING_BALANCE, quantityChange: 0, quantityBefore: 0, quantityAfter: 0, reason: 'Verified zero opening count', createdById: userId,
+        })),
+      });
+
+      const posted = [{ productId: productIds[0], quantity: 3 }, { productId: productIds[1], quantity: 70000 }];
+      const saved = await SupplierReceivingsService.create({
+        supplierId, referenceNumber: 'REOPEN-1', note: 'Two lines', receivedOn: todayInBusinessTimezone(), items: posted,
+      }, user, scope);
+      const photo = await prisma.supplierReceivingReceipt.create({
+        data: { supplierId, branchId, supplierReceivingId: saved.id, filename: 'bill.jpg', mime: 'image/jpeg', bytes: 10, capturedById: userId },
+      });
+
+      const quantities = (items: Array<{ productId: string; quantity: number }>) =>
+        Object.fromEntries(items.map((item) => [item.productId, item.quantity]));
+      const reopened = await SupplierReceivingsService.get(saved.id, user);
+      expect(quantities(reopened.items!)).toEqual(quantities(posted));
+      expect(reopened).toMatchObject({ referenceNumber: 'REOPEN-1', note: 'Two lines', receivedOn: saved.receivedOn, status: 'POSTED' });
+      const bills = await listReceiptsForReceiving(saved.id, scope);
+      expect(bills.map((bill) => bill.id)).toEqual([photo.id]);
+
+      const list = (status?: 'POSTED' | 'VOIDED', where = scope) =>
+        SupplierReceivingsService.list({ page: 1, pageSize: 25, supplierId, status }, user, where);
+      expect((await list()).total).toBe(1);
+      expect((await list('POSTED')).total).toBe(1);
+      expect((await list('VOIDED')).total).toBe(0);
+
+      await SupplierReceivingsService.void(saved.id, { reason: 'Returned to the supplier' }, user, { branchScope: scope });
+      expect((await list('POSTED')).total).toBe(0);
+      expect((await list('VOIDED')).items.map((item) => item.id)).toEqual([saved.id]);
+      expect((await list()).total).toBe(1);
+      // Another branch sees nothing, with or without the filter.
+      const elsewhere = { mode: 'single' as const, branchIds: [randomUUID()] };
+      expect((await list(undefined, elsewhere)).total).toBe(0);
+      expect((await list('VOIDED', elsewhere)).total).toBe(0);
+      // The voided document keeps what it originally received.
+      expect(quantities((await SupplierReceivingsService.get(saved.id, user)).items!)).toEqual(quantities(posted));
+      expect((await listReceiptsForReceiving(saved.id, scope)).map((bill) => bill.id)).toEqual([photo.id]);
+    } finally {
+      const receivingIds = (await prisma.supplierReceiving.findMany({ where: { supplierId }, select: { id: true } })).map(({ id }) => id);
+      await prisma.supplierReceivingReceipt.deleteMany({ where: { supplierId } });
+      await prisma.supplierReceivingAudit.deleteMany({ where: { receivingId: { in: receivingIds } } });
+      await prisma.supplierReceivingItem.deleteMany({ where: { receivingId: { in: receivingIds } } });
+      await prisma.supplierReceiving.deleteMany({ where: { id: { in: receivingIds } } });
+      await prisma.stockMovement.deleteMany({ where: { productId: { in: productIds } } });
+      await prisma.productBranchStock.deleteMany({ where: { productId: { in: productIds } } });
+      await prisma.product.deleteMany({ where: { id: { in: productIds } } });
+      await prisma.supplier.deleteMany({ where: { id: supplierId } });
+      await prisma.userBranchAccess.deleteMany({ where: { userId } });
+      // Audit rows may still name the user; leaving it in a disposable database is harmless.
+      await prisma.user.deleteMany({ where: { id: userId } }).catch(() => undefined);
       await prisma.$disconnect();
     }
   }, 60_000);

@@ -117,10 +117,11 @@ export class SupplierReceivingsRepository {
       orderBy: [{ receivedOn: 'desc' }, { createdAt: 'desc' }],
     });
   }
-  static async list(input: { page: number; pageSize: number; supplierId?: string; referenceNumber?: string }, scope: BranchScope) {
+  static async list(input: { page: number; pageSize: number; supplierId?: string; referenceNumber?: string; status?: SupplierReceivingStatus }, scope: BranchScope) {
     const where: Prisma.SupplierReceivingWhereInput = {
       ...scopeWhere(scope),
       ...(input.supplierId ? { supplierId: input.supplierId } : {}),
+      ...(input.status ? { status: input.status } : {}),
       ...(input.referenceNumber ? { referenceNumber: { contains: input.referenceNumber, mode: 'insensitive' } } : {}),
     };
     const [items, total] = await Promise.all([
