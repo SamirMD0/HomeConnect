@@ -16,7 +16,21 @@ const SIZES: Record<ModalSize, string> = {
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Open dialogs, oldest first: only the newest answers Escape and Tab. */
+const openDialogs: string[] = [];
+
+/** Centred for short forms; `start`/`end` are side drawers, `bottom` a sheet. */
+export type ModalPlacement = 'center' | 'start' | 'end' | 'bottom';
+
+const PLACEMENTS: Record<ModalPlacement, { wrap: string; panel: string; from: { x?: number; y?: number; scale?: number } }> = {
+  center: { wrap: 'items-center justify-center p-4 sm:p-0', panel: 'max-h-[90vh] rounded-2xl', from: { scale: 0.95, y: 10 } },
+  start: { wrap: 'items-stretch justify-start', panel: 'h-full rounded-e-2xl', from: { x: -40 } },
+  end: { wrap: 'items-stretch justify-end', panel: 'h-full rounded-s-2xl', from: { x: 40 } },
+  bottom: { wrap: 'items-end justify-center', panel: 'max-h-[85vh] rounded-t-2xl', from: { y: 40 } },
+};
+
 interface ModalProps {
+  placement?: ModalPlacement;
   isOpen: boolean;
   onClose: () => void;
   title: string;
@@ -42,7 +56,13 @@ export const Modal: React.FC<ModalProps> = ({
   size = 'md',
   description,
   footer,
+  placement = 'center',
 }) => {
+  const layout = PLACEMENTS[placement];
+  // A drawer on the start side slides in from the right in Arabic.
+  const rtl = typeof document !== 'undefined' && !!document.querySelector('[dir="rtl"]:not(span)[class*="app-backdrop"]');
+  const from = rtl && layout.from.x ? { x: -layout.from.x } : layout.from;
+  const rest = { opacity: 1, scale: 1, x: 0, y: 0 };
   const overlayRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
@@ -67,6 +87,16 @@ export const Modal: React.FC<ModalProps> = ({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    openDialogs.push(reactId);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      openDialogs.splice(openDialogs.indexOf(reactId), 1);
+      if (!openDialogs.length) document.body.style.overflow = 'unset';
+    };
+  }, [isOpen, reactId]);
+
   // Move focus into the dialog once it has mounted.
   useEffect(() => {
     if (!isOpen) return;
@@ -82,6 +112,7 @@ export const Modal: React.FC<ModalProps> = ({
     if (!isOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (openDialogs.at(-1) !== reactId) return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
@@ -114,12 +145,8 @@ export const Modal: React.FC<ModalProps> = ({
     };
 
     document.addEventListener('keydown', handleKeyDown, true);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true);
-      document.body.style.overflow = 'unset';
-    };
-  }, [isOpen, onClose, getFocusable]);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, onClose, getFocusable, reactId]);
 
   const handleOverlayClick = (event: React.MouseEvent) => {
     if (event.target === overlayRef.current) onClose();
@@ -128,7 +155,7 @@ export const Modal: React.FC<ModalProps> = ({
   return portalToBody(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-0">
+        <div dir={rtl ? 'rtl' : undefined} className={cn('fixed inset-0 z-50 flex', layout.wrap)}>
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -139,9 +166,9 @@ export const Modal: React.FC<ModalProps> = ({
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            initial={{ opacity: 0, ...from }}
+            animate={rest}
+            exit={{ opacity: 0, ...from }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
             ref={panelRef}
             role="dialog"
@@ -150,7 +177,8 @@ export const Modal: React.FC<ModalProps> = ({
             aria-describedby={description ? descriptionId : undefined}
             tabIndex={-1}
             className={cn(
-              'relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl focus:outline-none',
+              'relative flex w-full flex-col overflow-hidden border border-slate-200 bg-white shadow-xl focus:outline-none',
+              layout.panel,
               maxWidth ?? SIZES[size]
             )}
           >
@@ -174,7 +202,7 @@ export const Modal: React.FC<ModalProps> = ({
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="overflow-y-auto p-6">{children}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
             {footer && (
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4">
                 {footer}

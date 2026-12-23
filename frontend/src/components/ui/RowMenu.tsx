@@ -117,6 +117,8 @@ export interface RowMenuProps {
   label?: string;
   /** Shown when there is nothing to do on this row. */
   emptyHint?: string;
+  /** Smaller button for 48 px table rows. */
+  compact?: boolean;
 }
 
 /**
@@ -125,7 +127,7 @@ export interface RowMenuProps {
  * table can't clip it. Right-click leaves form fields and selected text alone,
  * so copying from a row still works.
  */
-export const RowMenu: React.FC<RowMenuProps> = ({ items = [], renderList, open, onOpenChange, label = 'Open row actions', emptyHint }) => {
+export const RowMenu: React.FC<RowMenuProps> = ({ items = [], renderList, open, onOpenChange, label = 'Open row actions', emptyHint, compact }) => {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const pointRef = useRef<{ x: number; y: number } | null>(null);
@@ -227,7 +229,8 @@ export const RowMenu: React.FC<RowMenuProps> = ({ items = [], renderList, open, 
           onOpenChange(!open);
         }}
         className={cn(
-          'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-white text-slate-700 shadow-sm transition-colors',
+          compact ? 'inline-flex h-8 w-8' : 'inline-flex h-10 w-10',
+          'shrink-0 items-center justify-center rounded-lg border bg-white text-slate-700 shadow-sm transition-colors',
           'hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
           open ? 'border-brand-400 bg-brand-50 text-brand-700' : 'border-slate-300'
         )}

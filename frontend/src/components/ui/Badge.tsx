@@ -29,14 +29,14 @@ export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
 export const Badge: React.FC<BadgeProps> = ({ tone = 'neutral', icon, className, children, ...props }) => (
   <span
     className={cn(
-      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset',
+      'inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold leading-4 ring-1 ring-inset',
       TONES[tone],
       className
     )}
     {...props}
   >
     {icon && (
-      <span className="inline-flex shrink-0 [&>svg]:h-3.5 [&>svg]:w-3.5" aria-hidden="true">
+      <span className="inline-flex shrink-0 [&>svg]:h-3 [&>svg]:w-3" aria-hidden="true">
         {icon}
       </span>
     )}

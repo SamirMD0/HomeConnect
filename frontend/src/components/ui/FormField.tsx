@@ -9,6 +9,8 @@ export interface FormFieldProps {
   error?: string | null;
   required?: boolean;
   className?: string;
+  /** Spans both columns of a `FormSection`. */
+  wide?: boolean;
   /**
    * Receives the wiring the control needs. Spread it onto Input/Select/Textarea
    * so label association and error announcement are correct by construction.
@@ -32,6 +34,7 @@ export const FormField: React.FC<FormFieldProps> = ({
   error,
   required = false,
   className,
+  wide,
   children,
 }) => {
   const reactId = useId();
@@ -42,7 +45,7 @@ export const FormField: React.FC<FormFieldProps> = ({
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ');
 
   return (
-    <div className={cn('flex flex-col gap-1.5', className)}>
+    <div className={cn('flex min-w-0 flex-col gap-1.5', wide && 'sm:col-span-2', className)}>
       <label htmlFor={id} className="text-sm font-medium text-slate-700">
         {label}
         {required && (

@@ -236,6 +236,22 @@
       overflow: visible !important;
       padding: 0 !important;
     }
+
+    /* Lists print whole: no scroll box, no clipped columns. */
+    .data-table-wrap {
+      overflow: visible !important;
+    }
+
+    .data-table-wrap :is(th, td, bdi) {
+      white-space: normal !important;
+      padding-inline: 4px !important;
+    }
+
+    .table-panel {
+      border: 0 !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+    }
   }
 }
 
