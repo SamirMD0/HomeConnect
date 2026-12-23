@@ -1,6 +1,8 @@
 import { branchFixture } from "../../../test/branch-fixture";
 import { isIsolatedTestDatabase } from '../../../test/database';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { SupplierStatementService } from '../statement/supplier-statement.service';
+import { SupplierTransactionsService } from '../transactions/supplier-transactions.service';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { SupplierPayablesService } from './supplier-payables.service';
@@ -80,6 +82,51 @@ describeDb('supplier payable database invariants', () => {
       await deleteTreasuryRowsFor(db, { userIds: [userId] });
       await db.adminVerificationLog.deleteMany({ where: { userId } });
       await db.user.delete({ where: { id: userId } });
+    }
+  }, 30_000);
+});
+
+describeDb('supplier statement against the ledger registers', () => {
+  const statementDb = new PrismaClient();
+  afterAll(() => statementDb.$disconnect());
+  it('closes on the same figures as the bills and payments filtered to the same supplier and dates', async () => {
+    const userId = randomUUID();
+    const supplierId = randomUUID();
+    const branchId = await branchFixture(statementDb);
+    await statementDb.user.create({ data: { id: userId, username: `statement-${userId}`, fullName: 'Statement Admin', role: 'ADMIN', password: 'unused-test-password-hash' } });
+    await statementDb.supplier.create({ data: { branchId, id: supplierId, name: 'Statement Test Supplier', phone: `stm-${supplierId}`, createdById: userId } });
+    try {
+      // Twelve bills, so the register has more than one page of ten.
+      const entries = [
+        ...Array.from({ length: 12 }, () => ['10.00', '2026-08-10', 'SUPPLIER_DEBT'] as const),
+        ['25.00', '2026-08-11', 'SUPPLIER_PAYMENT'] as const, ['5.00', '2026-08-12', 'SUPPLIER_CREDIT'] as const,
+        ['40.00', '2026-07-01', 'SUPPLIER_DEBT'] as const, ['15.00', '2026-07-02', 'SUPPLIER_PAYMENT'] as const,
+      ];
+      for (const [amount, day, type] of entries) await statementDb.supplierTransaction.create({ data: {
+        branchId, supplierId, amount, baseAmount: amount, type, direction: type === 'SUPPLIER_DEBT' ? 'INCREASE_OWED' : 'DECREASE_OWED',
+        transactionDate: businessDateToPrisma(day), description: 'Statement fixture', createdById: userId,
+      } });
+      const scope = { mode: 'single' as const, branchIds: [branchId] };
+      const range = { from: '2026-08-01', to: '2026-08-31' };
+      const statement = await SupplierStatementService.get(supplierId, range, scope);
+      const register = (type?: 'SUPPLIER_DEBT' | 'SUPPLIER_PAYMENT') => SupplierTransactionsService.ledger(
+        { supplierId, type, dateFrom: range.from, dateTo: range.to, includeRemoved: false, page: 1, pageSize: 10, sortBy: 'transactionDate', sortOrder: 'desc' }, scope);
+      const [bills, payments, all] = [await register('SUPPLIER_DEBT'), await register('SUPPLIER_PAYMENT'), await register()];
+
+      const moved = (type: string) => statement.entries.filter((entry) => entry.type === type)
+        .reduce((sum, entry) => sum.plus(entry.balanceEffect), new Prisma.Decimal(0)).abs().toFixed(2);
+      expect(bills.pagination).toMatchObject({ total: 12, totalPages: 2 });
+      expect(bills.summary.totalOwed).toBe('120.00');
+      expect(moved('SUPPLIER_DEBT')).toBe(bills.summary.totalOwed);
+      expect(payments.summary.totalPaid).toBe('25.00');
+      expect(moved('SUPPLIER_PAYMENT')).toBe(payments.summary.totalPaid);
+      expect(all.summary.balance).toBe('90.00');
+      expect(statement.openingBalance).toBe('25.00');
+      expect(new Prisma.Decimal(statement.closingBalance).minus(statement.openingBalance).toFixed(2)).toBe(all.summary.balance);
+    } finally {
+      await statementDb.supplierTransaction.deleteMany({ where: { supplierId } });
+      await statementDb.supplier.delete({ where: { id: supplierId } });
+      await statementDb.user.delete({ where: { id: userId } });
     }
   }, 30_000);
 });
