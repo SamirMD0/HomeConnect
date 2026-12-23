@@ -24,7 +24,9 @@ Preserve these paths in [App.tsx](../../../frontend/src/App.tsx). The index at `
 
 ## A3 · Inventory · Products and imports
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Left out: separate Category, Brand and Unit columns (category and brand stay in the product cell so price and stock stay on screen; there is no unit data), a date range (products have no date filter) and KPI change badges (no existing read). Add and edit stay a dialog. The list now opens at ten rows. The shared `Table`, `useListQuery`, `FormDialog` and `DetailHeader` did not fit this page (no selection, column widths or sticky column; no URL state; no field errors; no back link); A2's `PageHeader`, `TablePanel`, `TableToolbar`, `Pagination`, `list-export`, `FormSection` and `FactGroup` are used._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
