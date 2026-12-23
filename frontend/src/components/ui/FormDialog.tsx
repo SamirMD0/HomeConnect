@@ -32,6 +32,11 @@ export const FormDialog: React.FC<FormDialogProps> = ({
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) setError('');
+  }
 
   const close = () => {
     if (saving.current) return;
@@ -41,6 +46,8 @@ export const FormDialog: React.FC<FormDialogProps> = ({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    // React bubbles this through the portal to any form around the dialog.
+    event.stopPropagation();
     if (saving.current) return;
     saving.current = true;
     setBusy(true);

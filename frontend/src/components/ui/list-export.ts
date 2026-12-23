@@ -24,24 +24,28 @@ export async function fetchAllRows<T>(
 export interface ExportColumn<T> {
   header: string;
   value: (row: T) => string | number | null | undefined;
+  /** Phone numbers and codes: a spreadsheet must not turn them into numbers. */
+  text?: boolean;
 }
 
-function cell(value: string | number | null | undefined): string {
+function cell(value: string | number | null | undefined, asText = false): string {
   let text = String(value ?? '');
+  // ="..." is how a CSV tells Excel to keep text; doubled quotes keep it inert. Excel caps the literal at 255.
+  if (asText && text && text.length <= 255) text = `="${text.replace(/"/g, '""')}"`;
   // A spreadsheet would run text starting like a formula; signed numbers stay numbers.
-  if (/^[=+\-@\t\r]/.test(text) && !/^[+-]?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
+  else if (/^[=+\-@\t\r]/.test(text) && (asText || !/^[+-]?\d+(\.\d+)?$/.test(text))) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 /** CSV with the currency and period written above the columns. The BOM keeps Arabic readable in Excel. */
 export function toCsv<T>(columns: ExportColumn<T>[], rows: T[], meta: { currency?: string; period?: string } = {}): string {
-  const lines = [
+  const heading = [
     ...(meta.currency ? [['Currency', meta.currency]] : []),
     ...(meta.period ? [['Period', meta.period]] : []),
     columns.map((column) => column.header),
-    ...rows.map((row) => columns.map((column) => column.value(row))),
-  ];
-  return `\uFEFF${lines.map((line) => line.map(cell).join(',')).join('\r\n')}\r\n`;
+  ].map((line) => line.map((value) => cell(value)).join(','));
+  const body = rows.map((row) => columns.map((column) => cell(column.value(row), column.text)).join(','));
+  return `\uFEFF${[...heading, ...body].join('\r\n')}\r\n`;
 }
 
 export function downloadCsv(filename: string, csv: string): void {

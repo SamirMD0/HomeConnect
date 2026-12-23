@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../../lib/cn';
+import { useLayer } from './layers';
 import { portalToBody } from './portal';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -16,8 +17,8 @@ const SIZES: Record<ModalSize, string> = {
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Open dialogs, oldest first: only the newest answers Escape and Tab. */
-const openDialogs: string[] = [];
+/** The page scrolls again only once the last dialog has gone. */
+let openDialogs = 0;
 
 /** Centred for short forms; `start`/`end` are side drawers, `bottom` a sheet. */
 export type ModalPlacement = 'center' | 'start' | 'end' | 'bottom';
@@ -67,6 +68,7 @@ export const Modal: React.FC<ModalProps> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
   const reactId = useId();
+  const isTopLayer = useLayer(isOpen);
   const titleId = `modal-title-${reactId}`;
   const descriptionId = `modal-description-${reactId}`;
 
@@ -89,13 +91,13 @@ export const Modal: React.FC<ModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    openDialogs.push(reactId);
+    openDialogs += 1;
     document.body.style.overflow = 'hidden';
     return () => {
-      openDialogs.splice(openDialogs.indexOf(reactId), 1);
-      if (!openDialogs.length) document.body.style.overflow = 'unset';
+      openDialogs -= 1;
+      if (!openDialogs) document.body.style.overflow = 'unset';
     };
-  }, [isOpen, reactId]);
+  }, [isOpen]);
 
   // Move focus into the dialog once it has mounted.
   useEffect(() => {
@@ -112,7 +114,8 @@ export const Modal: React.FC<ModalProps> = ({
     if (!isOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (openDialogs.at(-1) !== reactId) return;
+      // A popover or row menu opened above the dialog handles its own keys.
+      if (!isTopLayer()) return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
@@ -146,7 +149,7 @@ export const Modal: React.FC<ModalProps> = ({
 
     document.addEventListener('keydown', handleKeyDown, true);
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [isOpen, onClose, getFocusable, reactId]);
+  }, [isOpen, onClose, getFocusable, isTopLayer]);
 
   const handleOverlayClick = (event: React.MouseEvent) => {
     if (event.target === overlayRef.current) onClose();

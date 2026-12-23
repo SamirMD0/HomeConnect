@@ -73,5 +73,10 @@ export function useListQuery({ listKey, userId, scope = {}, defaults }: Options)
     setState((current) => ({ ...current, query: { ...current.query, page } }));
   }, []);
 
-  return { query, update, setPage, queryKey: ['list', listKey, userId, scope, query] as const };
+  /** Call with the result's page count, or undefined while it loads: a saved page past the end moves back. */
+  const clampPage = (totalPages: number | undefined) => {
+    if (totalPages !== undefined && query.page > Math.max(1, totalPages)) setPage(Math.max(1, totalPages));
+  };
+
+  return { query, update, setPage, clampPage, queryKey: ['list', listKey, userId, scope, query] as const };
 }

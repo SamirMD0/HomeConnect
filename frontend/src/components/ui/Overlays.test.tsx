@@ -11,6 +11,8 @@ import { FormDialog } from './FormDialog';
 import { FormField } from './FormField';
 import { CopyButton, ReorderList } from './Interactions';
 import { Modal } from './Modal';
+import { RowMenu, type RowMenuItem } from './RowMenu';
+import { Popover, PopoverContent, PopoverTrigger } from '../shadcn/popover';
 import { Alert, Avatar, Breadcrumbs, ButtonGroup } from './Samples';
 
 const host = document.createElement('div');
@@ -22,6 +24,17 @@ const click = async (label: string) => { expect(button(label), label).toBeDefine
 const key = (target: Element, name: string, more: KeyboardEventInit = {}) =>
   act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, ...more })); });
 const dialogs = () => document.querySelectorAll('[role="dialog"]');
+/** Lets closing animations finish. Each step is its own act, so React can apply what they report. */
+const until = async (check: () => boolean) => {
+  for (let step = 0; step < 100 && !check(); step += 1) await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(check()).toBe(true);
+};
+/** A dialog takes focus on its first frame; acting sooner than a person could would race it. */
+const settled = () => until(() => !!dialogs()[0]?.contains(document.activeElement));
+function Menu({ items }: { items: RowMenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  return <RowMenu items={items} open={open} onOpenChange={setOpen} label="Row actions" />;
+}
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -70,7 +83,7 @@ describe('dialogs', () => {
     await submit();
     expect(save).toHaveBeenCalledTimes(2);
     // The closing animation keeps the form for a moment.
-    await act(() => vi.waitFor(() => expect(document.querySelector('form')).toBeNull()));
+    await until(() => !document.querySelector('form'));
   });
 
   it('saves once however often it is submitted, and cannot be closed while saving', async () => {
@@ -85,6 +98,82 @@ describe('dialogs', () => {
     expect(button('Save').disabled).toBe(true);
     expect(document.querySelector('form')).not.toBeNull();
     await act(async () => finish());
+  });
+
+  it('submits only itself when it sits inside another form', async () => {
+    const outer = vi.fn((event: React.FormEvent) => event.preventDefault());
+    const save = vi.fn().mockResolvedValue(undefined);
+    await render(<form onSubmit={outer}><FormDialog isOpen onClose={() => {}} title="Add brand" onSubmit={save}><p>x</p></FormDialog></form>);
+    await act(async () => { document.querySelector<HTMLFormElement>('[role="dialog"] form')!.requestSubmit(); });
+    expect(save).toHaveBeenCalledOnce();
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('closes an open popover first, leaving Tab to it, and the dialog only on the next Escape', async () => {
+    const close = vi.fn();
+    await render(
+      <Modal isOpen onClose={close} title="History">
+        <Popover>
+          <PopoverTrigger asChild><button type="button">Filter</button></PopoverTrigger>
+          <PopoverContent><button type="button">Paid</button><button type="button">Unpaid</button></PopoverContent>
+        </Popover>
+      </Modal>,
+    );
+    await settled();
+    await click('Filter');
+    button('Unpaid').focus();
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    await act(async () => { button('Unpaid').dispatchEvent(tab); });
+    expect(dialogs()[0]!.contains(document.activeElement)).toBe(false);
+    await key(document.activeElement!, 'Escape');
+    expect(button('Paid')).toBeUndefined();
+    expect(close).not.toHaveBeenCalled();
+    await key(document.activeElement!, 'Escape');
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('closes an open row menu first, by Escape or Tab, and the dialog only on the next Escape', async () => {
+    const close = vi.fn();
+    await render(<Modal isOpen onClose={close} title="History"><Menu items={[{ label: 'View' }]} /></Modal>);
+    await settled();
+    for (const name of ['Escape', 'Tab']) {
+      await click('Row actions');
+      await key(document.querySelector('[role="menuitem"]')!, name);
+      expect(document.querySelector('[role="menu"]'), name).toBeNull();
+      expect(document.activeElement, name).toBe(button('Row actions'));
+      expect(close).not.toHaveBeenCalled();
+    }
+    await key(document.activeElement!, 'Escape');
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('returns focus to the row menu button after a dialog opened from its menu closes', async () => {
+    function Row() {
+      const [editing, setEditing] = useState(false);
+      return (
+        <>
+          <Menu items={[{ label: 'Edit', onSelect: () => setEditing(true) }]} />
+          <Modal isOpen={editing} onClose={() => setEditing(false)} title="Edit"><p>x</p></Modal>
+        </>
+      );
+    }
+    await render(<Row />);
+    await click('Row actions');
+    await click('Edit');
+    await key(document.body, 'Escape');
+    expect(document.activeElement).toBe(button('Row actions'));
+  });
+
+  it('forgets an old save error when it is opened again', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('Name is taken'));
+    const dialog = (open: boolean) => <FormDialog isOpen={open} onClose={() => {}} title="Edit" onSubmit={save}><p>x</p></FormDialog>;
+    await render(dialog(true));
+    await submit();
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    await render(dialog(false));
+    await until(() => !document.querySelector('form'));
+    await render(dialog(true));
+    expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('closes only the top dialog on Escape when two are stacked', async () => {

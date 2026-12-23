@@ -32,9 +32,10 @@ function serve(query: ListQueryState, page = query.page, pageSize = query.pageSi
 }
 
 let exported: Row[] = [];
-function Register({ userId = 'u1', branchId = 'b1' }: { userId?: string; branchId?: string }) {
+function Register({ userId = 'u1', branchId = 'b1', loading = false }: { userId?: string; branchId?: string; loading?: boolean }) {
   const list = useListQuery({ listKey: 'rows', userId, scope: { branchId }, defaults: { sort: 'name' } });
   const result = serve(list.query);
+  list.clampPage(loading ? undefined : result.totalPages);
   return (
     <TablePanel
       toolbar={<TableToolbar
@@ -115,6 +116,16 @@ describe('list query, table and pagination', () => {
     expect(rows()[0]).toBe('Row 01');
   });
 
+  it('goes to the last page when the saved one no longer exists, but only once the total is known', async () => {
+    const saved = () => JSON.parse(sessionStorage.getItem('homeconnect.list.u1.rows')!).query.page;
+    sessionStorage.setItem('homeconnect.list.u1.rows', JSON.stringify({ scope: JSON.stringify({ branchId: 'b1' }), query: { page: 5 } }));
+    await render(<Register loading />);
+    expect(saved()).toBe(5);
+    await render(<Register />);
+    expect(rows()).toEqual(['Row 21']);
+    expect(saved()).toBe(3);
+  });
+
   it('breaks sort ties by id so pages never overlap', () => {
     const tied = [{ id: 'b', v: 1 }, { id: 'a', v: 1 }];
     expect(sortRows(tied, (x, y) => x.v - y.v, (row) => row.id, 'asc').map((row) => row.id)).toEqual(['a', 'b']);
@@ -127,6 +138,18 @@ describe('export', () => {
     const csv = toCsv([{ header: 'Name', value: (row: { name: string }) => row.name }, { header: 'Amount', value: () => '-5.00' }],
       [{ name: '=SUM(A1)' }, { name: 'Smith, "J"' }], { currency: 'USD', period: '2026-12' });
     expect(csv).toBe('\uFEFFCurrency,USD\r\nPeriod,2026-12\r\nName,Amount\r\n\'=SUM(A1),-5.00\r\n"Smith, ""J""",-5.00\r\n');
+  });
+});
+
+describe('export of codes', () => {
+  it('keeps phone numbers and leading zeros as text, and amounts as numbers', () => {
+    const csv = toCsv(
+      [{ header: 'Phone', text: true, value: () => '+96170123456' }, { header: 'Code', text: true, value: () => '00120' },
+        { header: 'Note', text: true, value: () => '=1+"x"' }, { header: 'Amount', value: () => '-5.00' }, { header: 'Empty', text: true, value: () => null }],
+      [{}],
+    );
+    const written = (text: string) => `"=""${text}"""`;
+    expect(csv.split('\r\n')[1]).toBe([written('+96170123456'), written('00120'), written('=1+""""x""""'), '-5.00', ''].join(','));
   });
 });
 

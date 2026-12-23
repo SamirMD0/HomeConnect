@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { MoreVertical, type LucideIcon } from 'lucide-react';
 import { englishLabel } from '../../shared/labels/business-labels';
 import { cn } from '../../lib/cn';
+import { useLayer } from './layers';
 
 export interface RowMenuItem {
   label: string;
@@ -133,6 +134,7 @@ export const RowMenu: React.FC<RowMenuProps> = ({ items = [], renderList, open, 
   const pointRef = useRef<{ x: number; y: number } | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  useLayer(open);
 
   useEffect(() => {
     onOpenChangeRef.current = onOpenChange;
@@ -162,7 +164,10 @@ export const RowMenu: React.FC<RowMenuProps> = ({ items = [], renderList, open, 
       onOpenChangeRef.current(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      // Inside a dialog, Tab leaves the menu back to its button instead of running off the page.
+      const tabInDialog = event.key === 'Tab' && !!triggerRef.current?.closest('[role="dialog"]');
+      if (event.key !== 'Escape' && !tabInDialog) return;
+      if (tabInDialog) event.preventDefault();
       onOpenChangeRef.current(false);
       triggerRef.current?.focus();
     };
@@ -240,6 +245,10 @@ export const RowMenu: React.FC<RowMenuProps> = ({ items = [], renderList, open, 
       {open && position && typeof document !== 'undefined' && createPortal(
         <div
           ref={menuRef}
+          // Before the item runs: it unmounts, and a dialog it opens must find its way back to the button.
+          onClickCapture={(event) => {
+            if ((event.target as Element).closest('[role="menuitem"]')) triggerRef.current?.focus({ preventScroll: true });
+          }}
           style={{ top: position.top, left: position.left, width: MENU_WIDTH }}
           className="fixed z-50 max-h-[calc(100vh-1rem)] overflow-y-auto"
         >
