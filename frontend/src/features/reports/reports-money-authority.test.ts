@@ -18,7 +18,7 @@ describe('reports frontend money authority', () => {
     const printCss = fs.readFileSync(path.resolve(process.cwd(), 'frontend/src/features/reports/print.css'), 'utf8');
     const layout = fs.readFileSync(path.resolve(process.cwd(), 'frontend/src/layouts/DashboardLayout.tsx'), 'utf8');
     expect(printCss).not.toMatch(/(^|,)\s*header\s*(,|\{)/m);
-    expect(layout).toContain('<header className="no-print ');
+    expect(layout).toMatch(/<header className=(?:"|\{cn\(\s*')no-print /);
     expect(printCss).toContain('.report-print-root thead');
   });
 });
