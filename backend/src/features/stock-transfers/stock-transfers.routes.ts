@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { validate } from '../../middleware/validate.middleware';
 import { databaseUuidSchema } from '../../validators/database-uuid';
+import { parseBusinessDate } from '../financial/domain/business-date';
 import { StockReadService } from '../inventory/stock-read.service';
-import { StockTransfersService } from './stock-transfers.service';
+import { StockTransfersService, TRANSFER_STATUSES } from './stock-transfers.service';
 
 const uuid = databaseUuidSchema();
 const quantity = z.number().int().min(0).max(100_000);
@@ -13,6 +14,8 @@ const receive = z.object({ items: z.array(z.object({ lineId: uuid, receivedQuant
 const cancel = z.object({ reason: z.string().trim().min(1).max(1000) }).strict();
 const params = z.object({ transferId: uuid });
 const pagination = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
+const businessDate = z.string().refine((value) => { try { parseBusinessDate(value); return true; } catch { return false; } }, 'Use a real date as YYYY-MM-DD');
+const listQuery = pagination.extend({ status: z.enum(TRANSFER_STATUSES).optional(), dateFrom: businessDate.optional(), dateTo: businessDate.optional() });
 const action = (work: (req: Request<{ transferId: string }>) => Promise<unknown>, status = 200) => async (req: Request<{ transferId: string }>, res: Response, next: NextFunction) => {
   try { res.status(status).json({ success: true, data: await work(req) }); } catch (error) { next(error); }
 };
@@ -23,10 +26,10 @@ stockTransfersRoutes.get('/branches', async (req, res, next) => {
     res.json({ success: true, data: { destinations: await prisma.branch.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }), sources: policy.branches.filter((branch) => branch.isActive) } });
   } catch (error) { next(error); }
 });
-stockTransfersRoutes.get('/', validate(pagination, 'query'), async (req, res, next) => {
+stockTransfersRoutes.get('/', validate(listQuery, 'query'), async (req, res, next) => {
   try {
-    const query = req.query as unknown as z.infer<typeof pagination>;
-    const result = await StockTransfersService.list(req.user!, req.branchScope!, query.page, query.pageSize);
+    const { page, pageSize, ...filters } = req.query as unknown as z.infer<typeof listQuery>;
+    const result = await StockTransfersService.list(req.user!, req.branchScope!, page, pageSize, filters);
     res.json({ success: true, data: result.items, meta: { pagination: { page: result.page, pageSize: result.pageSize, totalItems: result.total, totalPages: Math.ceil(result.total / result.pageSize) } } });
   } catch (error) { next(error); }
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { useRouter, type Href } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -120,7 +121,7 @@ export function ActionBell() {
         />
         {unread ? (
           <View style={styles.badge}>
-            <Text style={styles.badgeText}>{badge}</Text>
+            <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.badgeText}>{badge}</Text>
           </View>
         ) : total ? (
           <View style={styles.dot} />
@@ -140,8 +141,8 @@ export function ActionBell() {
               style={({ pressed }) => [styles.item, pressed && styles.pressed]}
             >
               <IconTile icon={item.icon} tone={item.count ? item.tone : 'neutral'} size={44} />
-              <Text style={styles.itemTitle}>{item.title}</Text>
-              <Text style={[styles.itemCount, !item.count && styles.zero]}>{item.count}</Text>
+              <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.itemTitle}>{item.title}</Text>
+              <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={[styles.itemCount, !item.count && styles.zero]}>{item.count}</Text>
               <Ionicons
                 name="chevron-forward"
                 size={20}
@@ -160,10 +161,10 @@ export function ActionBell() {
             style={({ pressed }) => [styles.item, pressed && styles.pressed]}
           >
             <IconTile icon="time-outline" tone="neutral" size={44} />
-            <Text style={styles.itemTitle}>Recent activity</Text>
+            <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.itemTitle}>Recent activity</Text>
             <Ionicons name="chevron-forward" size={20} color={theme.colors.muted} accessible={false} />
           </Pressable>
-          {!total ? <Text style={styles.empty}>Nothing waiting.</Text> : null}
+          {!total ? <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.empty}>Nothing waiting.</Text> : null}
         </View>
       </Sheet>
     </>

@@ -59,7 +59,7 @@ export class ProductsController {
       const selection = await StockReadService.catalogSelection(req.user!, req.branchScope!, query.stockStatus, query.sortBy === 'stock');
       const result = await ProductsService.list(query, req.user, selection);
       const views = await StockReadService.getMany(result.items.map(item => item.id), req.user!, req.branchScope!);
-      result.items = result.items.map(item => { const stock = views.get(item.id)!; return { ...item, stockQuantity: stock.quantity, stockStatus: deriveProductStockStatus({ ...item, stockQuantity: stock.quantity }), stock }; });
+      result.items = result.items.map(item => { const stock = views.get(item.id)!; return { ...item, stockQuantity: stock.quantity, stockStatus: deriveProductStockStatus({ ...item, stockQuantity: stock.quantity, counted: stock.counted }), stock }; });
       res.json({ success: true, data: result.items, meta: { pagination: { page: result.page, pageSize: result.pageSize, totalItems: result.total, totalPages: Math.ceil(result.total / result.pageSize) } } });
     } catch (error) { next(error); }
   }
@@ -192,7 +192,7 @@ async function withStock<T>(req: Request<any>, value: T): Promise<T> {
   if (!value || typeof value !== 'object' || !('stockQuantity' in value) || !('id' in value)) return value;
   const product = value as T & { id: string; stockQuantity: number; trackStock: boolean; lowStockThreshold: number | null };
   const stock = await StockReadService.get(product.id, req.user!, req.branchScope!);
-  return { ...product, stockQuantity: stock.quantity, stockStatus: deriveProductStockStatus({ ...product, stockQuantity: stock.quantity }), stock };
+  return { ...product, stockQuantity: stock.quantity, stockStatus: deriveProductStockStatus({ ...product, stockQuantity: stock.quantity, counted: stock.counted }), stock };
 }
 
 /** The same stock view the list used, so "every matching product" matches what the admin saw. */

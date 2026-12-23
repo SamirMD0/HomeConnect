@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { PageJump } from './PageJump';
-import { UserAvatar } from './TopBarActions';
+import { PageJump, jumpSections } from './PageJump';
+import { LockedMail, UserAvatar } from './TopBarActions';
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', role: 'ADMIN', fullName: 'Sam Owner' } }),
@@ -36,4 +36,28 @@ describe('UserAvatar', () => {
     const html = renderToStaticMarkup(<UserAvatar name="samir" />);
     expect(html).not.toContain('disabled=""');
   });
+});
+
+it('excludes locked applications and unauthorized routes from page jump', () => {
+  for (const role of ['ADMIN', 'EMPLOYEE', 'ACCOUNTANT'] as const) {
+    const pages = jumpSections(role).flatMap(section => section.items);
+    expect(pages.some(item => /chat|calls|calendar|email|file manager|notes|to do|workflow/i.test(item.label.en))).toBe(false);
+    expect(pages.some(item => item.path === '/accounting')).toBe(role === 'ADMIN');
+    expect(pages.some(item => item.path === '/inventory/onboarding')).toBe(role === 'ADMIN');
+    expect(pages.some(item => item.path === '/sales-returns')).toBe(true);
+  }
+});
+
+it('keeps mail visible and disabled', () => {
+  const html = renderToStaticMarkup(<LockedMail />);
+  expect(html).toContain('aria-label="Email, locked"');
+  expect(html).toContain('disabled=""');
+  expect(html).not.toContain('href=');
+});
+
+it('offers the Accounts page only to a super admin', () => {
+  const paths = (isSuperAdmin?: boolean) =>
+    jumpSections('ADMIN', isSuperAdmin).flatMap(section => section.items.map(item => item.path));
+  expect(paths(true)).toContain('/settings/accounts');
+  expect(paths()).not.toContain('/settings/accounts');
 });

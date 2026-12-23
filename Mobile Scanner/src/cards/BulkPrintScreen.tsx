@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
@@ -94,7 +95,7 @@ function Bulk() {
                   <View key={product.id} className={`flex-row items-center gap-2 px-4 py-3 ${index ? 'border-t border-border' : ''}`}>
                     <View className="min-w-0 flex-1">
                       <Text className="font-sans-semibold text-[15px]" style={{ writingDirection: 'auto', textAlign: 'left' }}>{product.name}</Text>
-                      <Text className="text-[13px] text-muted-foreground">{missing ? `${product.sku} · No card template` : product.sku}</Text>
+                      <Text className="text-[13px] text-muted-foreground">{missing ? `${productCode(product)} · No card template` : productCode(product)}</Text>
                     </View>
                     {queued ? null : (
                       <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${product.name}`} onPress={() => update(removeProduct(listRef.current, product.id))}

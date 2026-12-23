@@ -24,7 +24,6 @@ export const BrandNearMatchHint: React.FC<{
   onAdopt: (canonical: string) => void;
 }> = ({ match, onAdopt }) => <p className="mt-1 text-xs text-amber-700">
   Did you mean <button type="button" onClick={() => onAdopt(match.canonical)} className="font-semibold underline" dir="auto">{match.canonical}</button>?
-  {' / '}هل تقصد <button type="button" onClick={() => onAdopt(match.canonical)} className="font-semibold underline" dir="auto">{match.canonical}</button>؟
 </p>;
 
 const normalizeBrand = (value: string) => value.trim().replace(/\s+/gu, ' ').toLowerCase();
@@ -126,7 +125,7 @@ export const BrandCombobox: React.FC<BrandComboboxProps> = ({
     {nearMatch && !disabled && <BrandNearMatchHint match={nearMatch} onAdopt={() => choose(nearMatch)} />}
     {selectedSummary && selectedSummary.spellings.length > 1 && !disabled && (
       <Link to="/products/brands" className="mt-1 inline-block text-xs text-slate-500 underline-offset-2 hover:text-brand-700 hover:underline">
-        This brand has {selectedSummary.spellings.length} spellings — Fix in Brands / لهذه الماركة {selectedSummary.spellings.length} تهجئات — إصلاحها في الماركات
+        This brand has {selectedSummary.spellings.length} spellings — Fix in Brands
       </Link>
     )}
     {open && options.length > 0 && !disabled && <ul id={listId} role="listbox" className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">

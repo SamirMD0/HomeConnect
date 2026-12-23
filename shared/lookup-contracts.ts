@@ -22,6 +22,9 @@ export interface ProductRead {
   cardStatus?: { status: 'NO_TEMPLATE' | 'NEVER_PRINTED' | 'CURRENT' | 'PRICE_CHANGED'; hasTemplate: boolean; templateId: string | null; templateName: string | null;
     lastPrintedAt: string | null; lastPrintedPrice: string | null; lastPrintedCurrency: string | null; lastPrintedVia: 'DESKTOP' | 'PHONE_REQUEST' | null;
     currentPrice: string | null; currentCurrency: string | null } | null;
+  /** Admin phones only (the PC sends `stock.unassigned` / `stock.inTransit`). */
+  unassignedQuantity?: number;
+  inTransitQuantity?: number;
   branchQuantities?: Array<{ branchId: string; name?: string; quantity: number; openedAt?: string | null }>;
   lowStockThreshold?: number | null;
   stock?: { quantity: number; total: number; unassigned?: number; inTransit?: number; branches: Array<{ branchId: string; name: string; quantity: number; openedAt: string | null }> };
@@ -90,6 +93,10 @@ export interface CategoryRead {
   path: string;
   isActive: boolean;
   assignable: boolean;
+  /** Null for a family. Synced category records and the PC both carry it; older copies may not. */
+  parentId?: string | null;
+  /** Products directly in this category (the PC's figure); absent on the phone's copy. */
+  productCount?: number;
 }
 export interface BrandRead {
   canonical: string;

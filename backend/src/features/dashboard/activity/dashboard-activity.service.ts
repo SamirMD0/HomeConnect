@@ -30,8 +30,8 @@ export class DashboardActivityService {
       ...records.supplierTransactions.map((row) => ({ id: `supplier:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'suppliers' as const, kind: row.type === 'SUPPLIER_PAYMENT' ? 'supplier_payment' as const : 'supplier_debt' as const, action: 'SUPPLIER_TRANSACTION_ADDED', entityId: row.id, title: supplierTitle(row.type, row.supplier.name), amount: moneyToApiString(row.amount), currency: row.currency, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/suppliers/${row.supplierId}` })),
       ...records.serviceJobs.map((row) => ({ id: `service:${row.id}`, branchId: row.branchId, branchName: row.branch?.name ?? null, module: 'service' as const, kind: 'service' as const, action: 'SERVICE_JOB_CREATED', entityId: row.id, title: `Service job ${row.jobNumber} created for ${row.customer.name}`, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/service/${row.id}` })),
       ...records.serviceAudits.map((row) => ({ id: `service-audit:${row.id}`, branchId: row.serviceJob?.branchId ?? null, branchName: row.serviceJob?.branch?.name ?? null, module: 'service' as const, kind: 'service' as const, action: row.action, entityId: row.serviceJobId!, title: `Service job ${row.serviceJob?.jobNumber ?? ''} updated`, occurredAt: row.changedAt.toISOString(), actor: row.changedByName, route: `/service/${row.serviceJobId}` })),
-      ...records.products.map((row) => ({ id: `product:${row.id}`, branchId: null, branchName: null, module: 'products' as const, kind: 'other' as const, action: 'PRODUCT_ADDED', entityId: row.id, title: `Product ${row.name} added`, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/products/${row.id}` })),
-      ...records.presets.map((row) => ({ id: `pricing:${row.id}`, branchId: null, branchName: null, module: 'pricing' as const, kind: 'other' as const, action: 'PRICING_PRESET_UPDATED', entityId: row.id, title: `Pricing preset ${row.name} updated`, occurredAt: row.updatedAt.toISOString(), actor: row.updatedBy?.fullName ?? row.createdBy.fullName, route: `/pricing-presets/${row.id}` })),
+      ...records.products.map((row) => ({ id: `product:${row.id}`, branchId: null, branchName: null, module: 'products' as const, kind: 'other' as const, action: 'PRODUCT_ADDED', entityId: row.id, title: `Product ${row.name} added`, occurredAt: row.createdAt.toISOString(), actor: row.createdBy.fullName, route: `/products?product=${row.id}` })),
+      ...records.presets.map((row) => ({ id: `pricing:${row.id}`, branchId: null, branchName: null, module: 'pricing' as const, kind: 'other' as const, action: 'PRICING_PRESET_UPDATED', entityId: row.id, title: `Pricing preset ${row.name} updated`, occurredAt: row.updatedAt.toISOString(), actor: row.updatedBy?.fullName ?? row.createdBy.fullName, route: '/pricing-presets' })),
     ];
     return { items: items.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id)).slice(0, limit) };
   }
@@ -52,18 +52,20 @@ function legacyTitle(action: string, entityType: string): string {
   return `${entityType.replaceAll('_', ' ')} ${action.replaceAll('_', ' ').toLowerCase()}`;
 }
 
-/** A payment or debt log row that names its customer opens that customer's profile. */
+/**
+ * An old log row opens the record it names: a customer's profile for a customer row, the payment or
+ * debt customer in its details, a service job, a supplier or a product. Branch and tax rows open Settings.
+ */
 function legacyRoute(row: LegacyActivityRow): string {
-  const module = moduleForEntity(row.entityType);
+  const type = row.entityType.toLowerCase();
   const customerId = (row.details as { customerId?: unknown } | null | undefined)?.customerId;
-  if ((module === 'payments' || module === 'debts' || module === 'customers') && typeof customerId === 'string' && customerId) return customerRoute(customerId);
-  return routeFor(module, row.entityId);
-}
-
-function routeFor(module: DashboardActivityItem['module'], id: string): string {
-  if (module === 'service') return `/service/${id}`;
-  if (module === 'products') return `/products/${id}`;
-  if (module === 'suppliers') return `/suppliers/${id}`;
+  if (type.includes('supplier')) return `/suppliers/${row.entityId}`;
+  if (type.includes('service')) return `/service/${row.entityId}`;
+  if (type.includes('product')) return `/products?product=${row.entityId}`;
+  if (type.includes('pricing')) return '/pricing-presets';
+  if (type.includes('branch') || type.includes('tax')) return '/settings';
+  if (type === 'customer') return customerRoute(row.entityId);
+  if (typeof customerId === 'string' && customerId) return customerRoute(customerId);
   return '/ledger';
 }
 

@@ -1,8 +1,8 @@
-import React, { FormEvent, useEffect, useState } from 'react';
+import React, { FormEvent, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { StockScopeNote, useStockBranch } from './BranchStock';
-import { Modal } from '../../../components/ui/Modal';
+import { Button, FormField, Input, Modal, Textarea } from '../../../components/ui';
 import { useVerifyOpeningCount } from '../hooks/useInventory';
 
 interface Props {
@@ -17,16 +17,17 @@ export function validateOpeningCountForm(
   reason: string
 ): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (!Number.isInteger(verifiedCount) || verifiedCount < 0) errors.verifiedCount = 'Enter a non-negative whole count / أدخل جردًا صحيحًا غير سالب';
-  if (!reason.trim()) errors.reason = 'Reason is required / السبب مطلوب';
+  if (!Number.isInteger(verifiedCount) || verifiedCount < 0) errors.verifiedCount = 'Enter a non-negative whole count';
+  if (!reason.trim()) errors.reason = 'Reason is required';
   return errors;
 }
 
 export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productName, open, onClose }) => {
   const scope = useStockBranch();
   const mutation = useVerifyOpeningCount();
+  const saving = useRef(false);
   const [verifiedCount, setVerifiedCount] = useState<number | ''>('');
-  const [reason, setReason] = useState('Physical opening count / جرد افتتاحي فعلي');
+  const [reason, setReason] = useState('Physical opening count');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
@@ -34,7 +35,7 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
   useEffect(() => {
     if (!open) return;
     setVerifiedCount('');
-    setReason('Physical opening count / جرد افتتاحي فعلي');
+    setReason('Physical opening count');
     setNote('');
     setErrors({});
     setServerError('');
@@ -47,7 +48,8 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
     const parsedCount = verifiedCount === '' ? Number.NaN : verifiedCount;
     const nextErrors = validateOpeningCountForm(parsedCount, reason);
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) return;
+    if (Object.keys(nextErrors).length || saving.current) return;
+    saving.current = true;
     setServerError('');
     try {
       await mutation.mutateAsync({ productId, input: {
@@ -55,25 +57,30 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
         reason: reason.trim(),
         note: note.trim() || null,
       } });
-      toast.success('Opening count verified / تم تأكيد الجرد الافتتاحي');
+      toast.success('Opening count verified');
       onClose();
     } catch (error) {
       setServerError(axios.isAxiosError(error)
-        ? error.response?.data?.error?.message ?? 'Opening count verification failed / فشل تأكيد الجرد الافتتاحي'
-        : 'Opening count verification failed / فشل تأكيد الجرد الافتتاحي');
+        ? error.response?.data?.error?.message ?? 'Opening count verification failed'
+        : 'Opening count verification failed');
+    } finally {
+      saving.current = false;
     }
   };
 
-  return <Modal isOpen onClose={onClose} title="Verify Opening Count / تأكيد الجرد الافتتاحي" description={productName}>
-    <form onSubmit={submit} className="space-y-4">
+  return <Modal isOpen onClose={onClose} title="Verify Opening Count" description={productName}
+    footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="opening-count-form" disabled={!scope.canWrite} isLoading={mutation.isPending}>{mutation.isPending ? 'Verifying…' : 'Verify Opening Count'}</Button></>}>
+    <form id="opening-count-form" onSubmit={submit} noValidate className="space-y-4">
       <StockScopeNote />
       {serverError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" dir="auto">{serverError}</p>}
-      <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">Physically count this product before confirming. Zero is valid for an empty shelf / عدّ هذا المنتج فعليًا قبل التأكيد. الصفر صالح للرف الفارغ.</p>
-      <label className="block text-sm font-semibold text-slate-700">Verified count / الجرد المؤكد<input aria-label="Verified count / الجرد المؤكد" type="number" min="0" step="1" value={verifiedCount} onChange={(event) => setVerifiedCount(event.target.value === '' ? '' : Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />{errors.verifiedCount && <span className="mt-1 block text-xs text-red-600">{errors.verifiedCount}</span>}</label>
-      <div className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-center text-lg font-bold tabular-nums">0 → {verifiedCount === '' ? '—' : verifiedCount}</div>
-      <label className="block text-sm font-semibold text-slate-700">Reason / السبب<textarea dir="auto" value={reason} onChange={(event) => setReason(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" />{errors.reason && <span className="mt-1 block text-xs text-red-600">{errors.reason}</span>}</label>
-      <label className="block text-sm font-semibold text-slate-700">Note (optional) / ملاحظة (اختياري)<textarea dir="auto" value={note} onChange={(event) => setNote(event.target.value)} className="user-text-input mt-1 w-full rounded-lg border border-slate-300 p-3" /></label>
-      <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2">Cancel</button><button disabled={!scope.canWrite || mutation.isPending} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{mutation.isPending ? 'Verifying…' : 'Verify Opening Count'}</button></div>
+      <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">Physically count this product before confirming. Zero is valid for an empty shelf</p>
+      <FormField label="Verified count" required error={errors.verifiedCount}>{field => <Input {...field} type="number" min="0" step="1" value={verifiedCount} onChange={(event) => setVerifiedCount(event.target.value === '' ? '' : Number(event.target.value))} />}</FormField>
+      <dl className="grid grid-cols-2 gap-3 rounded-lg border border-brand-200 bg-brand-50 p-3 text-center text-brand-800">
+        <div><dt className="text-xs">Now</dt><dd className="text-lg font-bold tabular-nums">0</dd></div>
+        <div><dt className="text-xs">After saving</dt><dd className="text-lg font-bold tabular-nums">{verifiedCount === '' ? '—' : verifiedCount}</dd></div>
+      </dl>
+      <FormField label="Reason" required error={errors.reason}>{field => <Textarea {...field} dir="auto" value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
+      <FormField label="Note (optional)">{field => <Textarea {...field} dir="auto" value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>
     </form>
   </Modal>;
 };

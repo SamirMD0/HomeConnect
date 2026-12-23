@@ -11,7 +11,7 @@ export default function Branches() {
         error={session.branch.error}
         onSelect={(branch) => void session.branch.choose(branch)}
         onRetry={session.branch.retry}
-        onLogout={() => void session.signOut()}
+        onLogout={() => void session.confirmSignOut()}
       />
     </SafeAreaView>
   );

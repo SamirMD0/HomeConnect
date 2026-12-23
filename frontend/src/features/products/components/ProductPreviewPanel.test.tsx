@@ -63,7 +63,8 @@ describe('ProductPreviewPanel', () => {
   it('shows authenticated product detail pricing, stock, and uploaded image', () => {
     const html = render();
     expect(html).toContain('Coffee grinder');
-    expect(html).toContain('HC-000001');
+    expect(html).toContain('CG-8');
+    expect(html).not.toContain('HC-000001');
     expect(html).toContain('1234567890123');
     expect(html).toContain('$35.00');
     expect(html).toContain('Out of stock');

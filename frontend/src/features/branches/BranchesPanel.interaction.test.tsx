@@ -15,8 +15,6 @@ vi.mock('./branches', async (importOriginal) => {
       isError: false,
     }),
     useBranchMutation: () => ({ mutateAsync: mutate, isPending: false }),
-    useStaffBranchAccess: () => ({ data: [], isLoading: false, isError: false }),
-    useSetUserBranchAccess: () => ({ mutateAsync: vi.fn(), isPending: false }),
   };
 });
 import { BranchesPanel } from './BranchesPanel';

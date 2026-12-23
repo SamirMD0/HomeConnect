@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { ChooseSuperAdmin } from '../features/accounts/ChooseSuperAdmin';
 import { Loader2 } from 'lucide-react';
 
 interface ProtectedRouteProps {
@@ -31,6 +32,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
     // If they are logged in but don't have permission to view the page
     return <Navigate to="/unauthorized" replace />;
   }
+
+  if (user?.needsSuperAdmin) return <ChooseSuperAdmin />;
 
   return <>{children}</>;
 };

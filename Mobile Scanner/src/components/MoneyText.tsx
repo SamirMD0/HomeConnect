@@ -1,4 +1,5 @@
 import { Text, type TextProps } from 'react-native';
+import { FONT_SCALE_CAP } from './ui/text';
 import { formatMoney } from '@shared/money-format';
 import { theme } from '../theme';
 export function MoneyText({
@@ -10,6 +11,7 @@ export function MoneyText({
 }: TextProps & { value: string; currency?: 'USD' | 'LBP'; direction?: 'in' | 'out' }) {
   return (
     <Text
+      maxFontSizeMultiplier={FONT_SCALE_CAP}
       {...props}
       style={[
         {

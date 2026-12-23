@@ -1,7 +1,14 @@
 import React, { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Calculator, Plus } from 'lucide-react';
+import { Calculator, FileSpreadsheet } from 'lucide-react';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { downloadCsv, fetchAllRows, toCsv, type ExportColumn } from '../../components/ui/list-export';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { Pagination } from '../../components/ui/Pagination';
+import { SkeletonTable } from '../../components/ui/Skeleton';
+import { TablePanel, TableToolbar } from '../../components/ui/TableToolbar';
+import { useListQuery } from '../../components/ui/useListQuery';
+import { pricingApi } from '../../features/pricing/api/pricing.api';
 import { useAuth } from '../../hooks/useAuth';
 import { LabelSecretPricingSettings } from '../../features/pricing/components/LabelSecretPricingSettings';
 import { PricingPresetActionDialog } from '../../features/pricing/components/PricingPresetActionDialog';
@@ -14,10 +21,40 @@ import {
 import { PricingPreset, PricingPresetAction, PricingPresetFilters } from '../../features/pricing/types/pricing.types';
 import { pricingLabels } from '../../features/pricing/utils/pricing-labels';
 
+const STATUSES = [
+  { value: 'active', label: 'Active / نشطة' },
+  { value: 'archived', label: 'Archived / مؤرشفة' },
+  { value: 'all', label: 'All / الكل' },
+];
+const SORTS = [{ value: 'name:asc', label: 'Name A–Z' }, { value: 'updatedAt:desc', label: 'Recently updated' }];
+const EXPORT_COLUMNS: ExportColumn<PricingPreset>[] = [
+  { header: 'Name', value: (preset) => preset.name },
+  { header: 'Product type', value: (preset) => preset.productType },
+  { header: 'Expenses %', value: (preset) => preset.expensePercent },
+  { header: 'Profit %', value: (preset) => preset.profitPercent },
+  { header: 'Buffer %', value: (preset) => preset.discountBufferPercent },
+  { header: 'Installment %', value: (preset) => preset.installmentMarkupPercent },
+  { header: 'Down payment %', value: (preset) => preset.downPaymentPercent },
+  { header: 'Months', value: (preset) => preset.defaultInstallmentMonths },
+  { header: 'Mode', value: (preset) => preset.calculationMode },
+  { header: 'Rounding', value: (preset) => preset.roundingMode },
+  { header: 'Default', value: (preset) => (preset.isDefault ? 'Yes' : 'No') },
+  { header: 'Status', value: (preset) => (preset.isActive ? 'Active' : 'Archived') },
+];
+
 export const PricingPresetsPage: React.FC = () => {
   const { user } = useAuth();
   const admin = user?.role === 'ADMIN';
-  const [filters, setFilters] = useState<PricingPresetFilters>({ isActive: true, page: 1, pageSize: 25 });
+  const list = useListQuery({ listKey: 'price-rules', userId: user?.id });
+  const { search, sort, direction, page, pageSize } = list.query;
+  const status = list.query.filters.status ?? 'active';
+  const filters: PricingPresetFilters = {
+    search: search || undefined,
+    isActive: status === 'all' ? undefined : status === 'active',
+    ...(sort ? { sortBy: sort as PricingPresetFilters['sortBy'], sortOrder: direction } : {}),
+    page,
+    pageSize,
+  };
   const [form, setForm] = useState<{open:boolean;preset:PricingPreset|null}>({ open: false, preset: null });
   const [action, setAction] = useState<{preset:PricingPreset;type:PricingPresetAction}|null>(null);
   const query = usePricingPresets(filters);
@@ -26,6 +63,19 @@ export const PricingPresetsPage: React.FC = () => {
   const setDefault = useSetDefaultPricingPreset();
   const setLabelSecret = useSetLabelSecretPricingPreset();
   const clearLabelSecret = useClearLabelSecretPricingPreset();
+  list.clampPage(query.isFetching ? undefined : query.data?.pagination.totalPages);
+
+  const exportList = async () => {
+    try {
+      const rows = await fetchAllRows(async (nextPage, size) => {
+        const result = await pricingApi.list({ ...filters, page: nextPage, pageSize: size });
+        return { items: result.items, totalPages: result.pagination.totalPages };
+      });
+      downloadCsv(`price-rules-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(EXPORT_COLUMNS, rows));
+    } catch {
+      toast.error('Could not export the pricing presets. Try again.');
+    }
+  };
 
   const execute = (input: {reason?:string;accountPassword?:string}) => {
     if (!action) return;
@@ -38,18 +88,46 @@ export const PricingPresetsPage: React.FC = () => {
     mutation.mutate({ id: action.preset.id, input: protectedInput }, { onSuccess, onError });
   };
 
+  const items = query.data?.items ?? [];
   return <div className="space-y-5">
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div><div className="flex items-center gap-3"><Calculator className="h-7 w-7 text-brand-600" /><h1 className="text-2xl font-bold">{pricingLabels.pricingPresets}</h1></div><p className="mt-1 text-sm text-slate-500">Reusable product pricing formulas / صيغ قابلة لإعادة الاستخدام لتسعير المنتجات</p></div>
-      {admin && <button onClick={() => setForm({ open: true, preset: null })} className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"><Plus className="h-4 w-4" />{pricingLabels.createPreset}</button>}
-    </header>
+    <PageHeader
+      title={pricingLabels.pricingPresets}
+      description="Reusable product pricing formulas / صيغ قابلة لإعادة الاستخدام لتسعير المنتجات"
+      print
+      exports={[{ label: 'Export CSV (Excel)', icon: FileSpreadsheet, onSelect: () => { void exportList(); } }]}
+      addNew={admin ? { label: pricingLabels.createPreset, onClick: () => setForm({ open: true, preset: null }) } : undefined}
+    />
+    <TablePanel
+      toolbar={<TableToolbar
+        search={{ value: search, onChange: (value) => list.update({ search: value }), label: 'Search name or type', placeholder: 'Search name or type / بحث بالاسم أو النوع', busy: query.isFetching }}
+        filter={{ active: status === 'active' ? 0 : 1, content: (
+          <label className="block text-sm font-medium text-slate-700">Status / الحالة
+            <select value={status} onChange={(event) => list.update({ filters: { status: event.target.value } })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+              {STATUSES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+        ) }}
+        sort={{ value: `${sort || 'name'}:${sort ? direction : 'asc'}`, options: SORTS, onChange: (value) => {
+          const [nextSort, nextDirection] = value.split(':');
+          list.update({ sort: nextSort, direction: nextDirection as 'asc' | 'desc' });
+        } }}
+        onRefresh={() => { void query.refetch(); }}
+      />}
+      footer={items.length ? <Pagination currentPage={page} totalPages={query.data!.pagination.totalPages} onPageChange={list.setPage} pageSize={pageSize} onPageSizeChange={(size) => list.update({ pageSize: size })} /> : undefined}
+    >
+      {query.isLoading
+        ? <div aria-label="Loading / جارٍ التحميل"><SkeletonTable rows={5} columns={6} /></div>
+        : query.isError
+          ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">Unable to load pricing presets / تعذر تحميل صيغ التسعير</div>
+          : items.length
+            ? <PricingPresetsTable items={items} admin={admin} onEdit={(preset) => setForm({ open: true, preset })} onAction={(preset, type) => setAction({ preset, type })} />
+            : <EmptyState
+                icon={<Calculator className="h-8 w-8 text-slate-300" />}
+                title={search || status !== 'active' ? 'No matching presets / لا توجد نتائج' : pricingLabels.noPresets}
+                description={search || status !== 'active' ? 'Change the search or the status filter.' : 'Presets hold the percentages a product price is calculated from.'}
+              />}
+    </TablePanel>
     {admin && <LabelSecretPricingSettings />}
-    <section className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_180px_180px]">
-      <input dir="auto" value={filters.search ?? ''} onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value, page: 1 }))} placeholder="Search name or type / بحث بالاسم أو النوع" className="user-text-input rounded-lg border border-slate-300 px-3 py-2" />
-      <select value={filters.isActive === undefined ? 'all' : String(filters.isActive)} onChange={(event) => setFilters((current) => ({ ...current, isActive: event.target.value === 'all' ? undefined : event.target.value === 'true', page: 1 }))} className="rounded-lg border border-slate-300 px-3 py-2"><option value="true">Active / نشطة</option><option value="false">Archived / مؤرشفة</option><option value="all">All / الكل</option></select>
-      <select value={`${filters.sortBy ?? 'name'}:${filters.sortOrder ?? 'asc'}`} onChange={(event) => { const [sortBy, sortOrder] = event.target.value.split(':'); setFilters((current) => ({ ...current, sortBy: sortBy as PricingPresetFilters['sortBy'], sortOrder: sortOrder as PricingPresetFilters['sortOrder'] })); }} className="rounded-lg border border-slate-300 px-3 py-2"><option value="name:asc">Name A–Z</option><option value="updatedAt:desc">Recently updated</option></select>
-    </section>
-    {query.isLoading ? <div className="p-12 text-center text-slate-500">Loading / جارٍ التحميل…</div> : query.isError ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">Unable to load pricing presets / تعذر تحميل صيغ التسعير</div> : query.data?.items.length ? <><PricingPresetsTable items={query.data.items} admin={admin} onEdit={(preset) => setForm({ open: true, preset })} onAction={(preset, type) => setAction({ preset, type })} /><Pagination currentPage={filters.page ?? 1} totalPages={query.data.pagination.totalPages} onPageChange={(page) => setFilters((current) => ({ ...current, page }))} /></> : <div className="rounded-lg border border-dashed border-slate-300 bg-white p-12 text-center"><Calculator className="mx-auto h-8 w-8 text-slate-300" /><p className="mt-3 font-medium">{pricingLabels.noPresets}</p></div>}
     <PricingPresetFormDialog open={form.open} preset={form.preset} onClose={() => setForm({ open: false, preset: null })} />
     <PricingPresetActionDialog preset={action?.preset ?? null} action={action?.type ?? 'archive'} pending={archive.isPending || restore.isPending || setDefault.isPending || setLabelSecret.isPending || clearLabelSecret.isPending} onClose={() => setAction(null)} onConfirm={execute} />
   </div>;

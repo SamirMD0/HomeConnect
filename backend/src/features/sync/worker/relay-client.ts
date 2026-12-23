@@ -2,6 +2,7 @@ import { legacyStockProjection } from '../../../../../shared/branch-stock-projec
 import { projectCostVisibility, withoutAccountingFields } from '../../../../../shared/cost-visibility';
 import { projectCustomerAdvances } from '../../../../../shared/customer-advance-projection';
 import { withoutCostMissingFlag } from '../../../../../shared/product-cost-missing';
+import { installationHeaders } from './installation-id';
 export class RelayFailure extends Error {
   constructor(readonly status: number, readonly code?: string) { super('Cloud sync request failed'); }
 }
@@ -44,7 +45,7 @@ export class WorkerRelay {
     // Refuse redirects: a relay address must never redirect the credential.
     const response = await this.fetcher(`${this.url}/relay/v1/worker${path}`, {
       method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal,
-      headers: { Authorization: `Bearer ${this.secret}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: `Bearer ${this.secret}`, ...installationHeaders(), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     // Rate limited: wait as long as the relay asks, while the cycle still has time.

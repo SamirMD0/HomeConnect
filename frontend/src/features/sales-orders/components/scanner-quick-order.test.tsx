@@ -24,6 +24,11 @@ vi.mock('../../products/hooks/useProducts', () => ({
   },
 }));
 vi.mock('../hooks/useSalesOrders', () => ({ useCreateSalesOrder: () => createState }));
+vi.mock('../new-sale/new-sale.api', () => ({
+  useCheckout: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSaleBoxes: () => ({ data: [{ id: 'box-1', isDefault: true }], isError: false }),
+  useSaleStock: () => ({ data: undefined }),
+}));
 vi.mock('../../customers/hooks/useCustomerSearch', () => ({
   useCustomerSearch: () => ({
     query: '',
@@ -113,8 +118,8 @@ describe('ScannerQuickOrderDialog', () => {
       'Paid in full',
       'Partial',
       'Debt',
-      'Search customer',
-      'Quick create',
+      'Cash',
+      'Choose customer',
       'Order note (optional)',
       'Total',
       'Remaining',
@@ -132,8 +137,12 @@ describe('ScannerQuickOrderDialog', () => {
     expect(html).not.toContain('type="password"');
   });
 
-  it('shows the admin fully-paid customer hint', () => {
-    expect(renderDialog()).toContain('Optional for an admin-recorded fully paid sale');
+  it('starts as Cash with no customer picker, and asks for the selling branch', () => {
+    const html = renderDialog();
+    expect(html).not.toContain('Search customer');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('Choose the selling branch at the top of the screen');
+    expect(html).not.toContain('Stock is not taken out');
   });
 
   it('shows archived and loading/error states with no create action', () => {

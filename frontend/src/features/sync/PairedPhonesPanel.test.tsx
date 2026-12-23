@@ -3,14 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../services/api', () => ({ api: {} }));
 vi.mock('../scanner/components/PairingQrCode', () => ({ PairingQrCode: () => null }));
-import { DeviceSecurityStatus, deletePhonesMessage } from './PairedPhonesPanel';
-describe('deleting revoked phones', () => {
-  it('names one phone, counts several, and says waiting phones are kept', () => {
-    expect(deletePhonesMessage([{ name: 'Counter', userName: 'Ali' }])).toContain('"Counter · Ali"');
-    const many = deletePhonesMessage([{ name: 'A', userName: 'x' }, { name: 'B', userName: 'y' }]);
-    expect(many).toContain('2 revoked phones');
-    expect(many).toContain('cannot be undone');
-    expect(many).toContain('still waiting for the PC is kept');
+import { DeviceSecurityStatus, removePhoneMessage } from './PairedPhonesPanel';
+describe('removing a phone', () => {
+  it('names the phone and its user, and says it cannot be undone', () => {
+    const message = removePhoneMessage({ name: 'Counter', userName: 'Ali' });
+    expect(message).toContain('"Counter · Ali"');
+    expect(message).toContain('cannot be undone');
   });
 });
 describe('paired phone security status', () => {

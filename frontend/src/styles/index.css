@@ -236,6 +236,22 @@
       overflow: visible !important;
       padding: 0 !important;
     }
+
+    /* Lists print whole: no scroll box, no clipped columns. */
+    .data-table-wrap {
+      overflow: visible !important;
+    }
+
+    .data-table-wrap :is(th, td, bdi) {
+      white-space: normal !important;
+      padding-inline: 4px !important;
+    }
+
+    .table-panel {
+      border: 0 !important;
+      box-shadow: none !important;
+      padding: 0 !important;
+    }
   }
 }
 
@@ -578,7 +594,7 @@
       0 20px 50px -20px rgb(15 23 42 / 0.30);
   }
 
-  .app-main.glass-panel { border-radius: 1.25rem; }
+  .app-main.glass-panel { border-radius: 0.875rem; }
 }
 
 /* Dashboard "Hide numbers": blur figures until the eye button shows them again. */

@@ -13,7 +13,7 @@ import type {
   UpdateShopProfileInput,
   UpdateShopProfileLogoInput,
   FeatureIconInput,
-  BrandLogoInput,
+  BrandLogoInput, CreateBrandInput,
   PricingCardTemplateInput,
   PricingCardIndexEntry,
 } from '../types/pricing-card.types';
@@ -57,7 +57,7 @@ export const pricingCardApi = {
     (await api.post(`/pricing-card-feature-icons/${id}/archive`, {})).data.data,
   brandLogos: async (activeOnly = true): Promise<BrandLogo[]> =>
     (await api.get('/brand-logos', { params: { activeOnly } })).data.data,
-  createBrandLogo: async (input: BrandLogoInput): Promise<BrandLogo> =>
+  createBrandLogo: async (input: CreateBrandInput): Promise<BrandLogo> =>
     (await api.post('/brand-logos', input)).data.data,
   updateBrandLogo: async (id: string, input: BrandLogoInput): Promise<BrandLogo> =>
     (await api.patch(`/brand-logos/${id}`, input)).data.data,

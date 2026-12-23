@@ -4,32 +4,22 @@ import { useAuth } from '../hooks/useAuth';
 import { LocalStatusIndicator } from '../features/system/components/LocalStatusIndicator';
 import { Sidebar } from './Sidebar';
 import { PageJump } from './PageJump';
-import { UserAvatar } from './TopBarActions';
+import { Menu } from 'lucide-react';
+import { cn } from '../lib/cn';
+import { readPreferences, type SetShell } from './ShellMenus';
+import { UserAvatar, LockedMail, ShellActions } from './TopBarActions';
 import { NotificationBell } from '../features/notifications/NotificationBell';
 import { BranchScopeProvider, useBranchScope } from '../features/branches/scope/BranchScopeProvider';
 import { BranchSelector } from '../features/branches/scope/BranchSelector';
 
-const COLLAPSED_STORAGE_KEY = 'homeconnect.sidebar.collapsed';
-
-/** Below this width the expanded sidebar covers the page instead of pushing it. */
-function isNarrowViewport(): boolean {
-  return window.innerWidth < 1024;
-}
-
-function readInitialCollapsed(): boolean {
-  if (isNarrowViewport()) return true;
-  try {
-    return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export const DashboardLayout: React.FC = () => (
-  <BranchScopeProvider>
-    <DashboardShell />
-  </BranchScopeProvider>
-);
+export const DashboardLayout: React.FC = () => {
+  const { user } = useAuth();
+  return (
+    <BranchScopeProvider>
+      <DashboardShell key={user?.id} />
+    </BranchScopeProvider>
+  );
+};
 
 const DashboardShell: React.FC = () => {
   const { user, logout } = useAuth();
@@ -37,22 +27,49 @@ const DashboardShell: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const mainRef = React.useRef<HTMLElement>(null);
-  const [collapsed, setCollapsed] = React.useState<boolean>(readInitialCollapsed);
+  const storageKey = 'homeconnect.shell.' + user?.id;
+  const [preferences, setPreferences] = React.useState(() => readPreferences(storageKey));
+  const { mode, rtl } = preferences;
+  const [narrow, setNarrow] = React.useState(() => window.innerWidth < 1024);
+  const [drawer, setDrawer] = React.useState(false);
+  const [hovered, setHovered] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+  const hover = !narrow && mode === 'hover';
+  const floating = mode === 'full' || narrow;
+  const noRail = floating || mode === 'hidden';
+  const collapsed = !drawer && (mode === 'mini' || (hover && !hovered && !focused));
 
-  React.useEffect(() => {
-    if (isNarrowViewport()) return;
-    try {
-      window.localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
-    } catch {
-      /* private mode / storage disabled — keep state in memory only */
+  const change: SetShell = (next) => {
+    setPreferences(current => ({ ...current, ...next }));
+    if (next.mode) {
+      setDrawer(false);
+      setHovered(false);
+      setFocused(false);
     }
-  }, [collapsed]);
+  };
 
-  // <main> is the scroll container, so a new page must start from its top.
   React.useEffect(() => {
-    mainRef.current?.scrollTo(0, 0);
-    if (isNarrowViewport()) setCollapsed(true);
-  }, [location.pathname]);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(preferences));
+    } catch {
+      // Keep the in-memory preference when browser storage is unavailable.
+    }
+  }, [preferences, storageKey]);
+
+  React.useEffect(() => {
+    const resize = () => setNarrow(window.innerWidth < 1024);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+
+  React.useEffect(() => {
+    mainRef.current?.scrollTo?.(0, 0);
+  }, [location.pathname, narrow]);
+
+  // A link that only changes the query (Stock Adjustment) must close the drawer too.
+  React.useEffect(() => {
+    setDrawer(false);
+  }, [location.pathname, location.search, narrow]);
 
   const handleLogout = async () => {
     await logout();
@@ -60,42 +77,71 @@ const DashboardShell: React.FC = () => {
   };
 
   return (
-    <div className="app-backdrop flex h-screen overflow-hidden bg-background print:h-auto print:overflow-visible font-sans text-foreground">
-      <Sidebar
-        collapsed={collapsed}
-        onToggle={() => setCollapsed((prev) => !prev)}
-        onLogout={handleLogout}
-      />
+    <div dir={rtl ? 'rtl' : 'ltr'} onKeyDown={event => {
+      if (event.key === 'Escape' && drawer) setDrawer(false);
+    }} className="app-backdrop relative flex h-screen overflow-hidden bg-background font-sans text-foreground print:h-auto print:overflow-visible">
+      {drawer && (
+        <button type="button" tabIndex={-1} aria-label="Dismiss navigation"
+          onClick={() => setDrawer(false)} className="no-print absolute inset-0 z-30 bg-slate-900/20" />
+      )}
+      {(!noRail || drawer) && (
+        <div className={cn('no-print flex shrink-0', hover && 'w-24')}
+          onMouseEnter={() => hover && setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          onFocus={() => hover && setFocused(true)}
+          onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+          }}>
+          <Sidebar
+            collapsed={collapsed}
+            overlay={drawer || (hover && !collapsed)}
+            preferences={preferences}
+            onChangeLayout={change}
+            onToggle={() => drawer ? setDrawer(false) : change({ mode: collapsed ? 'standard' : 'mini' })}
+            onLogout={handleLogout}
+          />
+        </div>
+      )}
 
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden print:overflow-visible">
-        <header className="no-print z-30 flex h-[4.5rem] shrink-0 items-center justify-between gap-3 px-4 lg:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <PageJump />
+        <header className={cn(
+          'no-print glass-panel relative z-20 mb-3 me-3 mt-3 flex min-h-[3.625rem] shrink-0 items-center justify-between gap-1 rounded-xl px-2 lg:px-4',
+          noRail && 'ms-3', mode === 'full' && 'm-0 mb-3 rounded-none'
+        )}>
+          <div className="flex min-w-0 items-center gap-2 overflow-hidden">
+            {noRail && (
+              <button type="button" aria-label="Show navigation" aria-expanded={drawer}
+                onClick={() => mode === 'hidden' && !narrow ? change({ mode: 'standard' }) : setDrawer(true)}
+                className="rounded-lg p-2 text-slate-600 hover:bg-white">
+                <Menu className="size-5" aria-hidden="true" />
+              </button>
+            )}
+            {noRail && <img src="/homeconnects-logo.webp" alt="Home Connect" className="size-8 object-contain" />}
             <BranchSelector />
           </div>
-
-          <div className="flex items-center gap-4">
-            <div className="hidden items-center gap-4 xl:flex">
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
+            <div className="hidden items-center gap-3 xl:flex">
               <LocalStatusIndicator />
-              <span className="whitespace-nowrap text-sm font-medium text-slate-600">
-                {new Date().toLocaleDateString('en-GB', {
-                  weekday: 'short',
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })}
-              </span>
+              <time className="hidden whitespace-nowrap text-xs text-slate-600 2xl:block">
+                {new Date().toLocaleDateString(rtl ? 'ar-LB' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+              </time>
             </div>
-
-            <NotificationBell />
-            <UserAvatar name={user?.fullName} />
+            <PageJump />
+            <ShellActions rtl={rtl} toggle={() => change({ rtl: !rtl })} />
+            <div className="rtl:[&_[role=dialog]]:left-0 rtl:[&_[role=dialog]]:right-auto">
+              <NotificationBell />
+            </div>
+            <LockedMail />
+            {/* Space for the manual Lock button; B03A adds the button and the lock. */}
+            <span data-slot="lock" aria-hidden="true" className="hidden size-9 shrink-0 sm:block" />
+            <UserAvatar name={user?.fullName} rtl={rtl} onLogout={handleLogout} />
           </div>
         </header>
-
-        <main ref={mainRef} className="app-main glass-panel relative mb-2 mr-2 flex-1 overflow-y-auto p-4 max-lg:ml-2 lg:mb-3 lg:mr-3 lg:p-6">
-          {branchScopeReady ? (
-            <Outlet />
-          ) : (
+        <main ref={mainRef} className={cn(
+          'app-main glass-panel relative mb-3 me-3 min-w-0 flex-1 overflow-y-auto p-4',
+          noRail && 'ms-3'
+        )}>
+          {branchScopeReady ? <Outlet /> : (
             <div role="status" className="flex h-40 items-center justify-center text-sm text-slate-500">
               Loading branches…
             </div>

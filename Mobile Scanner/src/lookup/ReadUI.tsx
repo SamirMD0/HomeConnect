@@ -1,4 +1,5 @@
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -71,7 +72,7 @@ export function Card({ title, children }: PropsWithChildren<{ title?: string }>)
   return (
     <View style={readStyles.card}>
       {title && (
-        <Text accessibilityRole="header" style={readStyles.section}>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header" style={readStyles.section}>
           {title}
         </Text>
       )}
@@ -94,7 +95,7 @@ export function Field({
 }) {
   return (
     <View style={readStyles.row}>
-      <Text style={readStyles.label}>{label}</Text>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={readStyles.label}>{label}</Text>
       {money ? (
         <MoneyText
           value={typeof value === 'string' ? value : ''}
@@ -103,7 +104,7 @@ export function Field({
           style={{ flexShrink: 1, textAlign: 'right' }}
         />
       ) : (
-        <Text selectable style={readStyles.value}>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} selectable style={readStyles.value}>
           {value === null || value === undefined || value === '' ? '—' : String(value)}
         </Text>
       )}
@@ -142,7 +143,7 @@ export function PagedRows<T>({
   const current = Math.min(page, totalPages);
   return (
     <View style={{ gap: 12 }}>
-      <Text accessibilityRole="header" style={readStyles.section}>
+      <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header" style={readStyles.section}>
         {title}
       </Text>
       {rows.length ? (
@@ -154,7 +155,7 @@ export function PagedRows<T>({
       )}
       {totalPages > 1 && (
         <View style={{ gap: 8 }}>
-          <Text style={readStyles.subtitle}>
+          <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={readStyles.subtitle}>
             Page {current} of {totalPages}
           </Text>
           <AppButton

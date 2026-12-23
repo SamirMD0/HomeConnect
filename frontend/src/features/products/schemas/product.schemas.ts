@@ -48,10 +48,10 @@ export const productPricingModeFormSchema = z.object({
   price: z.string(),
 }).superRefine((values, context) => {
   if ((values.mode === 'PRESET' || values.mode === 'CUSTOM') && !values.costPrice.trim()) {
-    context.addIssue({ code: 'custom', path: ['costPrice'], message: 'Cost price is required / سعر التكلفة مطلوب' });
+    context.addIssue({ code: 'custom', path: ['costPrice'], message: 'Cost price is required' });
   }
   if (values.mode === 'MANUAL' && !values.price.trim()) {
-    context.addIssue({ code: 'custom', path: ['price'], message: 'Manual price is required / السعر اليدوي مطلوب' });
+    context.addIssue({ code: 'custom', path: ['price'], message: 'Manual price is required' });
   }
 });
 

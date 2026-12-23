@@ -155,12 +155,12 @@ export function PinForm({ setup = false }: { setup?: boolean }) {
         "SELECT count(*) AS count FROM outbox WHERE archived=0 AND local_status IN ('queued','sent','awaiting_photo','pending','claimed')"
       );
       Alert.alert(
-        'Pair this phone again?',
+        'Sign in again?',
         `${count} unfinished action${count === 1 ? '' : 's'} on this phone. Unsent actions and photos cannot be sent after this reset. Their summaries will be kept. Check the shop PC before entering them again.`,
         [
           { text: 'Keep phone', style: 'cancel' },
           {
-            text: 'Reset and pair again',
+            text: 'Reset and sign in again',
             style: 'destructive',
             onPress: () => void security.controller!.forget().catch((failure) => setError(failure.message)),
           },

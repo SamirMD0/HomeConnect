@@ -102,9 +102,14 @@ describe('isBranchDependentQuery', () => {
     for (const key of [['customers'], ['dashboard', 'overview'], ['sales-orders', 'list'], ['inventory', 'receivings'], ['reports']]) {
       expect(isBranchDependentQuery(key)).toBe(true);
     }
-    for (const key of [['products', 'list'], ['categories'], ['branches', 'accessible', 'u'], ['pricing-presets'], ['exchange-rates']]) {
+    for (const key of [['products', 'brands'], ['products', 'image', 'p1', 'v1'], ['products', 'labels', 'p1'], ['categories'], ['branches', 'accessible', 'u'], ['pricing-presets'], ['exchange-rates']]) {
       expect(isBranchDependentQuery(key)).toBe(false);
     }
+  });
+
+  it('resets product lists and records, which carry the branch stock', () => {
+    expect(isBranchDependentQuery(['products', 'list', { page: 1 }])).toBe(true);
+    expect(isBranchDependentQuery(['products', 'detail', 'p1'])).toBe(true);
   });
 
   it('still resets a product\'s service-job history', () => {

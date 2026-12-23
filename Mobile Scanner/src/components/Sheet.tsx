@@ -1,4 +1,5 @@
 import type { PropsWithChildren } from 'react';
+import { FONT_SCALE_CAP } from './ui/text';
 import {
   Modal,
   ScrollView,
@@ -40,7 +41,7 @@ export function Sheet({
         >
           <View style={styles.handle} />
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title} numberOfLines={2}>
+            <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header" style={styles.title} numberOfLines={2}>
               {title}
             </Text>
             <Pressable

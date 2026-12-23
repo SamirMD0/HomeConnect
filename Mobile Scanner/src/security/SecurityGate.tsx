@@ -38,7 +38,7 @@ export function SecurityGate({ children }: PropsWithChildren) {
     <LockMessage
       error={state.error ?? 'Could not read security settings.'}
       onReset={() =>
-        Alert.alert('Pair again?', 'Saved action summaries will be kept. Check the PC before entering actions again.', [
+        Alert.alert('Sign in again?', 'Saved action summaries will be kept. Check the PC before entering actions again.', [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Reset phone', style: 'destructive', onPress: () => void security.controller!.forget() },
         ])

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import { PairedPhonesPanel } from './PairedPhonesPanel';
+import { ConfirmPopup } from '../../components/ui/ConfirmPopup';
 
 interface Status {
   enabled: boolean; relayUrl: string | null; secretConfigured: boolean;
-  openingStart: string; openingEnd: string; syncMinutes?: 10 | 15 | 30; lastSuccessAt: string | null; lastError: string | null;
+  openingStart: string; openingEnd: string; syncMinutes?: 10 | 15 | 30; lastSuccessAt: string | null; lastError: string | null; notMainPc?: boolean;
 }
 
 interface UsageEstimate { monthToDateCuHours: number; projectedMonthCuHours: number; freeCuHours: number; warn: boolean }
@@ -17,6 +18,7 @@ export function PhoneCloudSyncPanel() {
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
   const [generated,setGenerated]=useState<{secret:string;sha256:string}|null>(null);
+  const [confirmMain, setConfirmMain] = useState(false);
   const [usage, setUsage] = useState<UsageEstimate | null>(null);
   // What the PC has saved, not what is being typed: relay calls need saved settings.
   const [saved, setSaved] = useState<Status | null>(null);
@@ -42,7 +44,7 @@ export function PhoneCloudSyncPanel() {
     const refresh = () => api.get('/sync/worker').then(response => {
       if (mounted) setSaved(response.data.data);
       if (mounted) setStatus(previous => previous ? {
-        ...previous, lastSuccessAt: response.data.data.lastSuccessAt, lastError: response.data.data.lastError,
+        ...previous, lastSuccessAt: response.data.data.lastSuccessAt, lastError: response.data.data.lastError, notMainPc: response.data.data.notMainPc,
       } : response.data.data);
     }).catch(() => { if (mounted) setError('Could not load cloud sync settings. Try opening Settings again.'); });
     void refresh();
@@ -68,6 +70,15 @@ export function PhoneCloudSyncPanel() {
     setPending(true); setError(''); setMessage('');
     try { await api.post('/sync/worker/run-now'); setMessage('Sync queued. The last sync time will update when it finishes.'); }
     catch { setError('Could not start sync. Please try again.'); }
+    finally { setPending(false); }
+  }
+  async function makeMain() {
+    setConfirmMain(false); setPending(true); setError(''); setMessage('');
+    try {
+      await api.post('/sync/worker/make-main', {});
+      setStatus(previous => previous ? { ...previous, lastError: null, notMainPc: false } : previous);
+      setMessage('This PC is now the main PC. It is sending its data to the phones.');
+    } catch { setError('Could not make this the main PC. Check the internet connection and try again.'); }
     finally { setPending(false); }
   }
   const input = 'mt-1 block min-h-11 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-200';
@@ -115,6 +126,7 @@ export function PhoneCloudSyncPanel() {
       </div>
       <p className="text-sm text-slate-600">Last sync: {status.lastSuccessAt ? new Date(status.lastSuccessAt).toLocaleString('en-GB') : 'Never'}</p>
       {status.lastError && <p role="status" className="text-sm text-amber-800">{status.lastError}</p>}
+      {status.notMainPc && <button type="button" disabled={pending} onClick={() => setConfirmMain(true)} className="min-h-11 rounded-md border border-brand-600 px-4 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 disabled:opacity-50">Make this the main PC</button>}
       {usage && <p className="text-sm text-slate-600">Cloud usage this month: about {usage.monthToDateCuHours} of {usage.freeCuHours} hours so far, heading for about {usage.projectedMonthCuHours} (estimate).</p>}
       {usage?.warn && <p role="alert" className="text-sm text-amber-800">Cloud use is high. Sync less often or check Neon's dashboard.</p>}
       <div className="flex flex-wrap gap-3">
@@ -124,5 +136,6 @@ export function PhoneCloudSyncPanel() {
       {dirty && <p className="text-sm text-slate-500">Save your changes before syncing.</p>}
     </form>}
     {relayReady && <PairedPhonesPanel />}
+    {confirmMain && <ConfirmPopup title="Make this the main PC" message="Phones will use this PC's data from now on. The other PC will stop syncing with phones." onConfirm={() => void makeMain()} onCancel={() => setConfirmMain(false)} />}
   </section>;
 }

@@ -1,10 +1,12 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import type { Server } from 'node:http';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcrypt';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import { cloudE2eEnabled } from '../../test/cloud-e2e-databases';
@@ -15,6 +17,7 @@ const enabled = cloudE2eEnabled();
 // Dynamic imports keep the Node-only harness and independent relay out of the PC build graph.
 const root = process.cwd(),
   phonePath = resolve(root, 'Mobile Scanner/src/offline/testing/cloud-phone.ts'),
+  signInPath = resolve(root, 'Mobile Scanner/src/offline/cloud-sign-in.ts'),
   relayPath = resolve(root, 'backend/src/relay');
 const nativeFetch = globalThis.fetch,
   origin = 'https://cloud-e2e.invalid';
@@ -43,6 +46,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       customerId = randomUUID(),
       supplierId = randomUUID(),
       productId = randomUUID();
+    const userKey = randomBytes(32).toString('base64');
     const secret = randomBytes(32).toString('hex'),
       date = new Date().toISOString().slice(0, 10),
       metrics: Metric[] = [];
@@ -175,6 +179,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
             fullName: 'Cloud admin',
             password: 'unused',
             role: 'ADMIN',
+            isSuperAdmin: true,
           },
           {
             id: staffId,
@@ -336,6 +341,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
           relay.createRelayApp({
             store: new relayStore.RelayStore(relayDb),
             workerTokenSha256: createHash('sha256').update(secret).digest('hex'),
+            userKey,
             log: () => {},
             now: () => Date.now() + scenarioClock,
           })
@@ -1317,7 +1323,9 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       // The posted return reaches every role of the branch, waiting for review, with no cost.
       for (const device of [accountantPhone, staffPhone, phone])
         expect(await data(device, 'sales_return', postedReturn.id)).toMatchObject({ status: 'POSTED', reviewStatus: 'PENDING_REVIEW', lines: [{ quantity: 1, soldQuantity: 2 }] });
-      const figures = await phone.db.query("SELECT data FROM records WHERE entity='approvals'");
+      // The admin's phone follows the account, so it now holds every branch the shop has added.
+      expect(await phone.db.query("SELECT id FROM records WHERE entity='approvals' AND branch_id<>?", [branchId])).not.toEqual([]);
+      const figures = await phone.db.query("SELECT data FROM records WHERE entity='approvals' AND branch_id=?", [branchId]);
       expect(figures).toHaveLength(1);
       expect(JSON.parse(figures[0].data).response.returns).toMatchObject({ pendingRequests: 1, awaitingReview: 1 });
       for (const device of [staffPhone, accountantPhone]) expect(await device.db.query("SELECT id FROM records WHERE entity='approvals'")).toEqual([]);
@@ -1456,10 +1464,8 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect(
         (await phone.db.query("SELECT id FROM records WHERE entity='report'")).length
       ).toBeGreaterThan(0);
-      await relayDb.relayDevice.update({
-        where: { id: pairing.deviceId },
-        data: { role: 'EMPLOYEE' },
-      });
+      // The live account decides, not the copy made at pairing.
+      await relayDb.relayUser.update({ where: { id: userId }, data: { role: 'EMPLOYEE' } });
       await phone.sync();
       expect(
         await phone.db.query(
@@ -1467,9 +1473,9 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
         )
       ).toEqual([]);
       expect(await pc.user.findUnique({ where: { id: userId } })).toMatchObject({ role: 'ADMIN' });
-      expect((await relayDb.relayDevice.findUnique({ where: { id: pairing.deviceId } })).role).toBe(
-        'EMPLOYEE'
-      );
+      expect((await relayDb.relayUser.findUnique({ where: { id: userId } })).role).toBe('EMPLOYEE');
+      // The PC sends only changed lists, so put the relay back for the later scenarios.
+      await relayDb.relayUser.update({ where: { id: userId }, data: { role: 'ADMIN' } });
     });
     scenario('6 PC revoke wipes data and retains unsent summaries', async () => {
       await phone.queue({
@@ -1607,6 +1613,136 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
         (await pc.product.findUniqueOrThrow({ where: { id: productId } })).price?.toFixed(2)
       ).toBe('44.00');
       await expectCopyMatchesPc(restorePhone);
+    });
+    scenario('8b phone sign-in by code and password, with the PC on and off', async () => {
+      const { signIn } = await import(signInPath);
+      const onPhone = (request: Record<string, string>) =>
+        signIn(request, 'Sign-in phone', { relay: origin, fetch: transport });
+      const onPc = async (username: string, password: string) =>
+        (await nativeFetch(pcUrl + '/api/v1/auth/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        })).status;
+      const firstPassword = 'first-password-1', secondPassword = 'second-password-2';
+      // A request may already have queued a background cycle: wait for the wanted state.
+      const cycleUntil = (check: () => Promise<void>) =>
+        vi.waitFor(async () => { await worker.syncWorker.cycle(); await check(); }, { timeout: 60000, interval: 500 });
+      // The relay has the same account version as the PC, so the newest code or password is there.
+      const sent = (id: string) => cycleUntil(async () => expect((await relayDb.relayUser.findUnique({ where: { id } }))?.credentialVersion)
+        .toBe((await pc.user.findUniqueOrThrow({ where: { id } })).credentialVersion));
+      const pcHolds = async (id: string, password: string) =>
+        bcrypt.compare(password, (await pc.user.findUniqueOrThrow({ where: { id } })).password);
+
+      // 1: a new employee goes from a code to working, with no approval step.
+      const created = await pcRequest('/users', {
+        username: 'e2e-new', fullName: 'New person', role: 'EMPLOYEE', branchIds: [branchId],
+      });
+      const newId = created.user.id as string;
+      await sent(newId);
+      const first = await onPhone({ kind: 'activate', username: 'e2e-new', code: created.code, newPassword: firstPassword });
+      const newPhone = await phoneModule.createCloudPhone(first, transport);
+      await newPhone.sync();
+      expect(await row(newPhone, 'product', productId)).toBeDefined();
+      await cycleUntil(async () => expect(await pcHolds(newId, firstPassword)).toBe(true));
+      expect(await onPc('e2e-new', firstPassword)).toBe(200);
+
+      // 2 and 4: the PC is off. A code it already sent still works on a phone.
+      const reset = await pcRequest(`/users/${newId}/code`, {});
+      await sent(newId);
+      worker.syncWorker.stop();
+      try {
+        const second = await onPhone({ kind: 'activate', username: 'e2e-new', code: reset.code, newPassword: secondPassword });
+        expect(second.userId).toBe(newId);
+        await expect(onPhone({ kind: 'login', username: 'e2e-new', password: firstPassword })).rejects.toThrow('Wrong username or password.');
+        const third = await onPhone({ kind: 'login', username: 'e2e-new', password: secondPassword });
+        const away = await phoneModule.createCloudPhone(third, transport);
+        await away.sync();
+        expect(await row(away, 'customer', customerId)).toBeDefined();
+        const paid = await pc.payment.count();
+        const action = await away.queue({
+          branchId, submissionKey: randomUUID(), summary: 'Payment while the PC is off', type: 'customer_payment.create',
+          payload: { targetType: 'DEBT', targetId: debtId, amount: '1.00', paymentDate: date, paymentMethod: 'CASH' },
+        });
+        away.reconnect();
+        await away.sync();
+        expect(await pc.payment.count()).toBe(paid);
+
+        // The PC returns: the new password works there and the payment is applied once.
+        worker.syncWorker.start();
+        await cycleUntil(async () => {
+          expect(await pcHolds(newId, secondPassword)).toBe(true);
+          expect(await pc.payment.count()).toBe(paid + 1);
+        });
+        await worker.syncWorker.cycle();
+        expect(await onPc('e2e-new', secondPassword)).toBe(200);
+        expect(await onPc('e2e-new', firstPassword)).not.toBe(200);
+        expect(await pc.payment.count()).toBe(paid + 1);
+        away.reconnect();
+        await away.sync();
+        expect((await away.rows()).find((r: any) => r.id === action.id).local_status).toBe('applied');
+      } finally {
+        worker.syncWorker.start();
+      }
+
+      // 7: a phone paired by QR before all of this still works.
+      restorePhone.reconnect();
+      await restorePhone.sync();
+      expect(restorePhone.revoked).toBe(false);
+      expect(restorePhone.engine.getStatus().error).toBeNull();
+    });
+    scenario('9 a second installation is refused until it takes over, even with a lower counter', async () => {
+      const first = await mkdtemp(join(tmpdir(), 'hc-pc-a-')), second = await mkdtemp(join(tmpdir(), 'hc-pc-b-'));
+      // Installed PCs: each has its own config folder, and so its own id.
+      const onInstallation = (directory: string) => {
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.stubEnv('HOME_CONNECT_CONFIG_DIR', directory);
+      };
+      const originalEnv = { NODE_ENV: process.env.NODE_ENV, HOME_CONNECT_CONFIG_DIR: process.env.HOME_CONNECT_CONFIG_DIR };
+      const syncState = () => pc.syncWorkerState.findUniqueOrThrow({ where: { id: 1 } });
+      const relayState = () => relayDb.relayWorker.findUniqueOrThrow({ where: { id: 1 } });
+      // A request may already have queued a background cycle: wait for the wanted state.
+      const cycleUntil = (check: () => Promise<void>) =>
+        vi.waitFor(async () => { await worker.syncWorker.cycle(); await check(); }, { timeout: 60000, interval: 500 });
+      try {
+        // Accounts follow the PC to a phone that was paired earlier.
+        const staffPair = await pcRequest('/sync/worker/devices', { userId: staffId, name: 'Live phone', branchIds: [branchId] });
+        const me = async () => {
+          const response = await transport(origin + '/relay/v1/device/me', { headers: { Authorization: 'Bearer ' + staffPair.token } });
+          return { status: response.status, body: await response.json() };
+        };
+        onInstallation(first);
+        await pc.user.update({ where: { id: staffId }, data: { role: 'ACCOUNTANT' } });
+        await cycleUntil(async () => expect((await me()).body).toMatchObject({ role: 'EMPLOYEE', accountRole: 'ACCOUNTANT' }));
+        const bound = (await relayState()).installationId;
+        expect(bound).toMatch(/^[0-9a-f-]{36}$/);
+        await pcRequest('/users/' + staffId, undefined, 'DELETE');
+        await cycleUntil(async () => expect((await me()).status).toBe(401));
+
+        // The first PC's counter is far ahead of the second's.
+        await relayDb.relayWorker.update({ where: { id: 1 }, data: { lastPcSeq: '900000000' } });
+        const products = await relayDb.relayRecord.count({ where: { entity: 'product' } });
+        onInstallation(second);
+        await pc.product.create({ data: { id: randomUUID(), sku: 'SECOND', model: 'New', name: 'Second PC only', price: '5.00', createdById: userId } });
+        await cycleUntil(async () => expect((await syncState()).lastError).toBe('Another PC is the main PC for the phones.'));
+        expect((await relayState()).installationId).toBe(bound);
+        expect((await relayState()).lastPcSeq).toBe('900000000');
+        expect(await relayDb.relayRecord.count({ where: { entity: 'product' } })).toBe(products);
+        expect((await syncState()).snapshotDone).toBe(true);
+
+        await pcRequest('/sync/worker/make-main', {});
+        await cycleUntil(async () => expect(await syncState()).toMatchObject({ lastError: null, snapshotDone: true }));
+        expect((await relayState()).installationId).not.toBe(bound);
+        expect(BigInt((await relayState()).lastPcSeq)).toBeLessThan(900000000n);
+        expect(await relayDb.relayRecord.count({ where: { entity: 'product', op: 'upsert' } })).toBe(2);
+        await restorePhone.sync();
+        await expectCopyMatchesPc(restorePhone);
+      } finally {
+        vi.stubEnv('NODE_ENV', originalEnv.NODE_ENV ?? 'test');
+        if (originalEnv.HOME_CONNECT_CONFIG_DIR === undefined) delete process.env.HOME_CONNECT_CONFIG_DIR;
+        else process.env.HOME_CONNECT_CONFIG_DIR = originalEnv.HOME_CONNECT_CONFIG_DIR;
+        await rm(first, { recursive: true, force: true });
+        await rm(second, { recursive: true, force: true });
+      }
     });
   }
 );

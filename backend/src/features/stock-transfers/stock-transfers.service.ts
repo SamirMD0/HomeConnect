@@ -4,7 +4,7 @@ import { prisma } from '../../lib/prisma';
 import { requireCurrentAdmin } from '../../lib/admin-verification';
 import { AppError, NotFoundError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
-import { todayInBusinessTimezone } from '../financial/domain/business-date';
+import { businessDateStartInstant, businessDateToPrisma, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { createIdempotencyFingerprint, assertIdempotentReplay } from '../financial/infrastructure/idempotency';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -15,14 +15,22 @@ import { normalizeRequiredReason } from '../inventory/inventory.validator';
 type Actor = { userId: string; role: string };
 type Tx = Prisma.TransactionClient;
 export interface CreateTransferInput { fromBranchId: string; toBranchId: string; items: Array<{ productId: string; quantity: number }>; notes?: string | null; idempotencyKey: string }
+export const TRANSFER_STATUSES = ['DRAFT', 'SENT', 'RECEIVED', 'CANCELLED'] as const;
+export interface TransferListFilters { status?: (typeof TRANSFER_STATUSES)[number]; dateFrom?: string; dateTo?: string }
 export interface ReceiveTransferInput { items: Array<{ lineId: string; receivedQuantity: number; shortQuantity: number }>; shortReason?: string | null }
 const actor = { select: { id: true, fullName: true } };
 const include = {
   fromBranch: { select: { id: true, name: true } }, toBranch: { select: { id: true, name: true } },
   createdBy: actor, sentBy: actor, receivedBy: actor, cancelledBy: actor,
-  items: { include: { product: { select: { id: true, name: true, sku: true } } }, orderBy: { productId: 'asc' as const } },
+  items: { include: { product: { select: { id: true, name: true, model: true, sku: true } } }, orderBy: { productId: 'asc' as const } },
 } satisfies Prisma.StockTransferInclude;
 const conflict = (message: string) => new AppError(message, 409, 'TRANSFER_CONFLICT');
+/** Created on these shop business days, both ends included. */
+function createdBetween(from?: string, to?: string): Prisma.DateTimeFilter {
+  const after = to ? businessDateToPrisma(to) : null;
+  after?.setUTCDate(after.getUTCDate() + 1);
+  return { ...(from ? { gte: businessDateStartInstant(from) } : {}), ...(after ? { lt: businessDateStartInstant(prismaDateToBusinessDate(after)) } : {}) };
+}
 const whole = (quantity: number) => Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= 100_000;
 
 async function load(tx: Tx, id: string) {
@@ -137,9 +145,14 @@ export class StockTransfersService {
     });
   }
 
-  static async list(user: Actor, scope: BranchScope, page = 1, pageSize = 25) {
+  static async list(user: Actor, scope: BranchScope, page = 1, pageSize = 25, filters: TransferListFilters = {}) {
     const policy = await StockReadService.policy(user, scope);
-    const where = { OR: [{ fromBranchId: { in: policy.branchIds } }, { toBranchId: { in: policy.branchIds } }] };
+    // The branch rule is its own OR; filters sit beside it, so they can only narrow it.
+    const where: Prisma.StockTransferWhereInput = {
+      OR: [{ fromBranchId: { in: policy.branchIds } }, { toBranchId: { in: policy.branchIds } }],
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.dateFrom || filters.dateTo ? { createdAt: createdBetween(filters.dateFrom, filters.dateTo) } : {}),
+    };
     const [items, total] = await Promise.all([prisma.stockTransfer.findMany({ where, include, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }), prisma.stockTransfer.count({ where })]);
     return { items, total, page, pageSize };
   }

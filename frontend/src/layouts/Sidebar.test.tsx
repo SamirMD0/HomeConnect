@@ -44,8 +44,8 @@ describe('Sidebar', () => {
     authState.role = 'ADMIN';
     const html = render({ path: '/', collapsed: true });
     expect(html).not.toContain('>Sales<');
-    expect(html).toContain('aria-label="Customers / الزبائن"');
-    expect(html).toContain('title="Customers / الزبائن"');
+    expect(html).toContain('aria-label="Sales / المبيعات"');
+    expect(html).toContain('title="Sales / المبيعات"');
   });
 
   it('opens the group that holds the current page', () => {
@@ -97,7 +97,7 @@ describe('Sidebar', () => {
     authState.role = 'ADMIN';
     const html = render({ path: '/', collapsed: false });
     expect(html).toContain('dir="rtl"');
-    expect(html).toContain('الزبائن');
+    expect(html).toContain('المبيعات');
     expect(html).not.toMatch(/<aside[^>]*dir="rtl"/);
   });
 
@@ -194,5 +194,34 @@ describe('navigation helpers', () => {
     expect(anchor).toContain('aria-label="Sales Dashboard / لوحة المبيعات"');
     expect(anchor).toMatch(/>Sales<\/span>/);
     expect(anchor).not.toMatch(/>Sales Dashboard<\/span>/);
+  });
+});
+
+describe('Inventory → Stock and Adjustment', () => {
+  it('has no separate Stock section; Stock nests under Inventory', () => {
+    authState.role = 'ADMIN';
+    expect(NAVIGATION.map((section) => section.id)).not.toContain('stock');
+    const html = render({ path: '/products', collapsed: false });
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-label="Stock \/ إدارة المخزون"/);
+    expect(html).not.toContain('href="/inventory/transfers"');
+  });
+
+  it('opens the nested Stock list on a stock page', () => {
+    authState.role = 'ADMIN';
+    const html = render({ path: '/inventory/transfers', collapsed: false });
+    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*aria-label="Stock \/ إدارة المخزون"/);
+    for (const href of ['/inventory/place-stock', '/inventory?view=adjustment', '/inventory/stock-exceptions', '/inventory/onboarding']) {
+      expect(html).toContain(`href="${href}"`);
+    }
+  });
+
+  it('marks exactly one of Stock Levels and Adjustment as the current page', () => {
+    authState.role = 'ADMIN';
+    for (const [path, href] of [['/inventory', '/inventory'], ['/inventory?view=adjustment', '/inventory?view=adjustment'], ['/inventory?product=p1', '/inventory']] as const) {
+      const html = render({ path, collapsed: false });
+      const current = html.match(/<a[^>]*aria-current="page"[^>]*>/g) ?? [];
+      expect(current, path).toHaveLength(1);
+      expect(current[0]).toContain(`href="${href}"`);
+    }
   });
 });

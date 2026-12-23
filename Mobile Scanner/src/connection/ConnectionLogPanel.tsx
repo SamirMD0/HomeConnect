@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { theme } from '../theme';
@@ -26,17 +27,17 @@ export function ConnectionLogPanel({ limit = 60 }: { limit?: number }) {
   return (
     <View style={styles.panel}>
       <View style={styles.head}>
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="header" style={styles.title}>
           Recent attempts
         </Text>
         {entries.length > 0 && (
           <Pressable accessibilityRole="button" hitSlop={10} onPress={clearConnectionLog}>
-            <Text style={styles.clear}>Clear</Text>
+            <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.clear}>Clear</Text>
           </Pressable>
         )}
       </View>
       {entries.length === 0 ? (
-        <Text style={styles.empty}>No attempts yet</Text>
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.empty}>No attempts yet</Text>
       ) : (
         entries.map((entry) => {
           const outcome = OUTCOME[entry.outcome];
@@ -44,12 +45,12 @@ export function ConnectionLogPanel({ limit = 60 }: { limit?: number }) {
             <View key={entry.id} style={styles.row} accessible accessibilityLabel={`${outcome.label}, ${entry.host}, ${entry.action}, ${entry.ms} milliseconds`}>
               <Ionicons name={outcome.icon} size={20} color={outcome.color} accessible={false} />
               <View style={styles.body}>
-                <Text style={styles.line}>
-                  <Text style={{ color: outcome.color, fontWeight: '700' }}>{outcome.label}</Text>
+                <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.line}>
+                  <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={{ color: outcome.color, fontWeight: '700' }}>{outcome.label}</Text>
                   {'  '}
                   {entry.host}
                 </Text>
-                <Text style={styles.meta} numberOfLines={2}>
+                <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.meta} numberOfLines={2}>
                   {time(entry.at)} · {entry.action} · {entry.ms} ms
                   {entry.detail ? ` · ${entry.detail}` : ''}
                 </Text>

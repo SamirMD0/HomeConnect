@@ -34,7 +34,7 @@ export function stockPill(product: Pick<ProductRead, 'stockStatus' | 'stockQuant
   if (!product.trackStock || product.stockStatus === 'NOT_TRACKED') return { label: 'Not tracked', tone: 'neutral' };
   if (product.stockStatus === 'OUT_OF_STOCK') return { label: 'Out', tone: 'danger' };
   if (product.stockStatus === 'LOW_STOCK') return { label: `${product.stockQuantity} low`, tone: 'warning' };
-  if (product.stockStatus === 'NOT_IN_INVENTORY') return { label: 'Not counted', tone: 'neutral' };
+  if (product.stockStatus === 'NOT_IN_INVENTORY' || product.stockStatus === 'NOT_COUNTED') return { label: 'Not counted', tone: 'neutral' };
   return { label: `${product.stockQuantity} in stock`, tone: 'success' };
 }
 
@@ -140,3 +140,81 @@ export function sessionSummary<T>(lines: T[], quantity: (line: T) => number) {
 
 /** "+3" / "-2" / "0" for a count difference already worked out by stock-logic. */
 export const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
+
+// ------------------------------------------------------- quantity per branch
+
+export type BranchQuantityInput = { branchId: string; name?: string; quantity: number; openedAt?: string | null };
+
+/** Per-branch rows: the cloud copy sends `branchQuantities`, the PC on shop Wi-Fi sends `stock.branches`. */
+/** Unassigned and in-transit units, for administrators only: staff never get these lines. */
+export function productExtraStock(
+  product: { unassignedQuantity?: number; inTransitQuantity?: number; stock?: { unassigned?: number; inTransit?: number } | null },
+  admin: boolean
+) {
+  if (!admin) return {};
+  return { unassigned: product.stock?.unassigned ?? product.unassignedQuantity, inTransit: product.stock?.inTransit ?? product.inTransitQuantity };
+}
+
+export function productBranchQuantities(product: { branchQuantities?: BranchQuantityInput[]; stock?: { branches?: BranchQuantityInput[] } | null }) {
+  return product.branchQuantities ?? product.stock?.branches;
+}
+
+export interface BranchStockSummary {
+  /** `1B 2J 3W`: branches with stock only, the selected branch first. */
+  chips: { branchId: string; text: string; letters: string; quantity: number; selected: boolean }[];
+  /** Every visible branch with its full name, zeros included, selected first. */
+  rows: { branchId: string; name: string; quantity: number; selected: boolean; /** False only when the branch was never counted (openedAt is null); copies without openedAt count as counted. */ counted: boolean }[];
+  /** Admin only: stock held outside any branch, and units on their way between branches. */
+  unassigned: number;
+  inTransit: number;
+  /** Branches plus unassigned: the product's real total (in-transit units are on the way, not on a shelf). */
+  total: number;
+  /** "2 in Barja, 1 in Jadra": full names, for screen readers. */
+  spoken: string;
+}
+
+/** First letter of each branch name; names sharing a first letter get the shortest prefixes that tell them apart. */
+export function branchLetters(names: string[]): string[] {
+  const clean = names.map((name) => name.trim());
+  return clean.map((name, index) => {
+    if (!name) return '•';
+    const chars = Array.from(name);
+    const same = clean.map((other, at) => ({ other, at })).filter(({ other, at }) => at !== index && Array.from(other)[0]?.toLowerCase() === chars[0]!.toLowerCase());
+    if (!same.length) return chars[0]!.toUpperCase();
+    for (let length = 2; length <= chars.length; length += 1) {
+      const prefix = chars.slice(0, length).join('').toLowerCase();
+      if (same.every(({ other }) => !Array.from(other).slice(0, length).join('').toLowerCase().startsWith(prefix) || Array.from(other).length < length)) {
+        return chars[0]!.toUpperCase() + chars.slice(1, length).join('').toLowerCase();
+      }
+    }
+    return name;
+  });
+}
+
+/**
+ * Per-branch quantities for the stock list. `rows` is what the phone already
+ * projected to the branches this user may see: nothing is added here, so staff
+ * never get a branch they cannot access. `names` fills in a missing branch name.
+ */
+export function branchStockSummary(
+  rows: readonly BranchQuantityInput[] | undefined,
+  selectedBranchId?: string | null,
+  names: Readonly<Record<string, string>> = {},
+  extras: { unassigned?: number; inTransit?: number } = {}
+): BranchStockSummary | null {
+  if (!rows?.length) return null;
+  const all = rows.map((row) => ({ branchId: row.branchId, name: row.name?.trim() || names[row.branchId] || 'Branch', quantity: row.quantity, counted: row.openedAt !== null }));
+  const letters = branchLetters(all.map((row) => row.name));
+  const ordered = all
+    .map((row, index) => ({ ...row, letters: letters[index]!, selected: row.branchId === selectedBranchId }))
+    .sort((a, b) => Number(b.selected) - Number(a.selected));
+  const withStock = ordered.filter((row) => row.quantity > 0);
+  return {
+    chips: withStock.map((row) => ({ branchId: row.branchId, text: `${row.quantity}${row.letters}`, letters: row.letters, quantity: row.quantity, selected: row.selected })),
+    rows: ordered.map(({ branchId, name, quantity, selected, counted }) => ({ branchId, name, quantity, selected, counted })),
+    unassigned: Math.max(0, extras.unassigned ?? 0),
+    inTransit: Math.max(0, extras.inTransit ?? 0),
+    total: all.reduce((sum, row) => sum + row.quantity, 0) + Math.max(0, extras.unassigned ?? 0),
+    spoken: withStock.map((row) => `${row.quantity} in ${row.name}`).join(', '),
+  };
+}

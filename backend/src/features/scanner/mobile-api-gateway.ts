@@ -22,6 +22,9 @@ export const MOBILE_DENIED_PREFIXES = [
   '/api/v1/admin/diagnostics',
   '/api/v1/admin/preflight',
   '/api/v1/auth/setup',
+  '/api/v1/auth/activate',
+  '/api/v1/auth/super-admin',
+  '/api/v1/users',
 ] as const;
 
 function canonicalPath(raw: string): string | null {

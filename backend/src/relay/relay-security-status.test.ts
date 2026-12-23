@@ -9,6 +9,7 @@ describe('device security metadata persistence', () => {
       ]);
     const store = new RelayStore({
       relayDevice: { updateMany, findMany },
+      relayWorker: { findUniqueOrThrow: async () => ({ usersSyncedAt: null }) },
     } as unknown as RelayClient);
     await store.deviceStatus('device', { pinSet: true, lastUnlockAt: '2026-11-17T12:00:00Z' });
     expect(updateMany).toHaveBeenCalledWith({

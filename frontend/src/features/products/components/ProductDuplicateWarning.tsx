@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, ExternalLink } from 'lucide-react';
 import { ProductDuplicateMatch } from '../types/product.types';
-import { businessLabels } from '../../../shared/labels/business-labels';
+import { businessLabelsEn as businessLabels } from '../../../shared/labels/english-labels';
 
 interface ProductDuplicateWarningProps {
   matches: ProductDuplicateMatch[];
@@ -21,15 +21,15 @@ export const ProductDuplicateWarning: React.FC<ProductDuplicateWarningProps> = (
           <ul className="mt-2 space-y-1">
             {warnings.map((match) => (
               <li key={match.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span className="min-w-0"><span className="user-text" dir="auto">{match.name} · {match.model}{match.brand ? ` · ${match.brand}` : ''}{!match.isActive ? ' (Archived / مؤرشف)' : ''}</span><span className="block text-xs text-amber-700">{duplicateReasonLabel(match)}</span></span>
+                <span className="min-w-0"><span className="user-text" dir="auto">{match.name} · {match.model}{match.brand ? ` · ${match.brand}` : ''}{!match.isActive ? ' (Archived' : ''}</span><span className="block text-xs text-amber-700">{duplicateReasonLabel(match)}</span></span>
                 <button type="button" onClick={() => onView(match.id)} className="inline-flex items-center gap-1 font-medium text-amber-900 underline">
-                  View / عرض <ExternalLink className="h-3 w-3" />
+                  View<ExternalLink className="h-3 w-3" />
                 </button>
               </li>
             ))}
           </ul>
           <button type="button" onClick={onContinue} className="mt-3 rounded-md border border-amber-400 bg-white px-3 py-1.5 font-semibold">
-            Continue Anyway / المتابعة على أي حال
+            Continue Anyway
           </button>
         </div>
       </div>
@@ -47,13 +47,13 @@ export const ProductDuplicateInlineError: React.FC<{
   if (!blocking.length) return null;
   return <div role="alert" className="mt-1 space-y-1 text-xs font-medium text-red-700">
     {blocking.map((match) => <p key={match.id} className="flex flex-wrap items-center gap-1">
-      <span>{field} already used by: / {field === 'Barcode' ? 'الباركود مستخدم بالفعل لدى' : 'رمز المنتج مستخدم بالفعل لدى'}:</span>
+      <span>{field} already used by:</span>
       <span className="user-text font-semibold" dir="auto">{match.name}</span>
-      <button type="button" onClick={() => onView(match.id)} className="inline-flex items-center gap-1 underline">Open / فتح <ExternalLink className="h-3 w-3" /></button>
+      <button type="button" onClick={() => onView(match.id)} className="inline-flex items-center gap-1 underline">Open<ExternalLink className="h-3 w-3" /></button>
     </p>)}
   </div>;
 };
 
 const duplicateReasonLabel = (match: ProductDuplicateMatch) => match.reason === 'SAME_NAME_MODEL'
-  ? 'Same name and model / نفس الاسم والموديل'
-  : 'Same model and brand / نفس الموديل والماركة';
+  ? 'Same name and model'
+  : 'Same model and brand';

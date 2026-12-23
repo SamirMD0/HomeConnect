@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { ClipboardCheck, Minus, Plus, Receipt, RotateCcw, Trash2, X } from 'lucide-react-native';
@@ -10,8 +11,11 @@ import {
   dueIn,
   money,
   paidTotal,
+  dropAutoPayments,
+  followCash,
   priceIn,
   saleTotal,
+  startCash,
   suggestSource,
   type ChequeDraft,
   type PaymentMethod,
@@ -20,7 +24,7 @@ import {
   type SalePayment,
 } from '@shared/new-sale-model';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { DateField } from '../kit/DateField';
 import { useColors } from '../theme/ThemeProvider';
@@ -97,7 +101,7 @@ export function NewSaleScreen() {
   ) as Record<string, string>;
   const sellingBranchId = data.branchId;
   const change = (patch: Partial<PhoneSale>) => {
-    if (sale) draft.edit({ ...sale, ...patch });
+    if (sale) draft.edit(followCash({ ...sale, ...patch }));
   };
 
   const addProduct = async (product: ProductRead, eventKey?: string) => {
@@ -109,7 +113,7 @@ export function NewSaleScreen() {
     const stock = productStock(product, branchNames);
     if (existing >= 0) {
       const lines = current.lines.map((line, index) => (index === existing ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line));
-      await draft.store.edit({ ...current, lines, stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey });
+      await draft.store.edit(followCash({ ...current, lines, stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }));
       setPicker(null);
       return;
     }
@@ -121,12 +125,13 @@ export function NewSaleScreen() {
       productId: product.id,
       name: product.name,
       sku: product.sku,
+      model: product.model ?? null,
       trackStock: product.trackStock,
       quantity: 1,
       unitPrice: priceIn(current.currency, price, (product.priceCurrency ?? 'USD') as SaleCurrency, data.lbpRate),
       ...source,
     };
-    await draft.store.edit({ ...current, lines: [...current.lines, line], stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey });
+    await draft.store.edit(followCash({ ...current, lines: [...current.lines, line], stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }));
     setPicker(null);
   };
 
@@ -164,21 +169,28 @@ export function NewSaleScreen() {
   const total = sale ? saleTotal(sale.lines, sale.mode === 'INVOICE' && sale.salesChannel !== 'SHOP_DIRECT' ? sale.deliveryFee : '0') : 0;
   const paid = sale ? paidTotal(sale.payments, sale.currency, data.lbpRate) : 0;
   const remaining = total - paid;
-  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(sale, data.lbpRate, data.isAdmin, sale.stock ?? {}, sellingBranchId)] : [];
+  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(sale, data.lbpRate, data.canInvoice, sale.stock ?? {}, sellingBranchId)] : [];
   const editLine = (index: number, patch: Partial<SaleLine>) =>
     sale && change({ lines: sale.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
   const editPayment = (index: number, patch: Partial<SalePayment>) =>
-    sale && change({ payments: sale.payments.map((payment, i) => (i === index ? { ...payment, ...patch } : payment)) });
+    sale && change({ payments: sale.payments.map((payment, i) => (i === index ? { ...payment, ...patch, ...('amount' in patch || 'method' in patch || 'currency' in patch ? { auto: false } : {}) } : payment)) });
   const addPayment = (currency: SaleCurrency) =>
     sale &&
     change({
-      payments: [...sale.payments, { key: Crypto.randomUUID(), method: 'CASH', currency, amount: dueIn(currency, remaining, sale.currency, data.lbpRate), boxId: '' }],
+      payments: [...sale.payments.map((payment) => (payment.auto ? { ...payment, auto: false } : payment)), { key: Crypto.randomUUID(), method: 'CASH', currency, amount: dueIn(currency, remaining, sale.currency, data.lbpRate), boxId: '' }],
     });
   const setMode = (mode: PhoneSale['mode']) => {
     if (!sale) return;
     // A quick sale leaves now: lines waiting or transferred first go back to here.
     const lines = mode === 'QUICK' ? sale.lines.map((line) => (line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER' ? { ...line, stockSource: 'HERE' as const, stockBranchId: null } : line)) : sale.lines;
-    change({ mode, lines, ...(mode === 'QUICK' ? { salesChannel: 'SHOP_DIRECT' as const, debtDueDate: '' } : {}) });
+    const next = { ...sale, mode, lines, ...(mode === 'QUICK' ? { salesChannel: 'SHOP_DIRECT' as const, debtDueDate: '' } : {}) };
+    // Quick starts the automatic cash payment again; an invoice never keeps one (it would be paid in full silently).
+    draft.edit(followCash(mode === 'QUICK' ? startCash(next, Crypto.randomUUID()) : dropAutoPayments(next)));
+  };
+  const pressCash = () => {
+    if (!sale) return;
+    const cleared = { ...sale, customerId: null, customerActionId: null, customerName: '' };
+    draft.edit(followCash(startCash(cleared, Crypto.randomUUID())));
   };
   const discard = () =>
     Alert.alert('Discard this sale?', 'This removes the unsaved sale from this phone.', [
@@ -188,7 +200,7 @@ export function NewSaleScreen() {
   const submit = () =>
     draft.mutation.mutate({
       build: (value, key) => {
-        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.isAdmin, value.stock ?? {}, sellingBranchId)];
+        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.canInvoice, value.stock ?? {}, sellingBranchId)];
         if (found.length) throw new Error(found[0]);
         // The sale happens when it is confirmed: today's date, with the rate the screen showed (kept on retry).
         return buildPhoneSalePayload({ ...value, orderDate: localDate() }, key, data.lbpRate);
@@ -200,7 +212,7 @@ export function NewSaleScreen() {
             submissionKey: payload.idempotencyKey,
             branchId: draft.scope.branchId,
             payload: { ...payload },
-            summary: `${original.mode === 'QUICK' ? 'Quick sale' : 'Invoice'} · ${original.customerName || 'Walk-in'}`,
+            summary: `${original.mode === 'QUICK' ? 'Quick sale' : 'Invoice'} · ${original.customerName || 'Cash customer'}`,
           });
           return { kind: 'queued', actionId: action.id };
         }
@@ -272,10 +284,10 @@ export function NewSaleScreen() {
               {draft.error ? <InlineError message={draft.error} /> : null}
               {locked ? <InlineError message="This may already be saved. Retry sends the same sale." /> : null}
               <View pointerEvents={locked || busy ? 'none' : 'auto'} className={cn('gap-4', locked && 'opacity-60')}>
-                <FormBlock title="Sale" hint={data.isAdmin ? 'Quick sale is paid in full now. An invoice can be paid later.' : 'Quick sale, paid in full now. Invoices are made by an admin.'}>
+                <FormBlock title="Sale" hint={data.canInvoice ? 'Quick sale is paid in full now. An invoice can be paid later.' : 'Quick sale, paid in full now. Invoices are made by an accountant or an admin.'}>
                   <View className="flex-row flex-wrap gap-2">
                     <ChoiceChip label="Quick sale" selected={sale.mode === 'QUICK'} onPress={() => setMode('QUICK')} />
-                    {data.isAdmin ? <ChoiceChip label="Invoice" selected={sale.mode === 'INVOICE'} onPress={() => setMode('INVOICE')} /> : null}
+                    {data.canInvoice ? <ChoiceChip label="Invoice" selected={sale.mode === 'INVOICE'} onPress={() => setMode('INVOICE')} /> : null}
                   </View>
                   <View className="flex-row flex-wrap items-center gap-2">
                     {(['USD', 'LBP'] as const).map((currency) => (
@@ -283,7 +295,7 @@ export function NewSaleScreen() {
                         key={currency}
                         label={currency}
                         selected={sale.currency === currency}
-                        onPress={() => (sale.lines.length || sale.payments.length ? draft.setError('Remove the lines and payments to change the sale currency.') : change({ currency }))}
+                        onPress={() => (sale.lines.length || sale.payments.some((payment) => !payment.auto) ? draft.setError('Remove the lines and payments to change the sale currency.') : change({ currency }))}
                       />
                     ))}
                     <Text className="text-xs text-muted-foreground">
@@ -293,7 +305,7 @@ export function NewSaleScreen() {
                   <Text className="text-xs text-muted-foreground">{`Selling branch: ${branchNames[sellingBranchId] ?? 'none'}`}</Text>
                 </FormBlock>
 
-                <FormBlock title="Customer" hint={sale.mode === 'QUICK' ? 'Walk-in unless you choose' : 'Needed for an invoice'}>
+                <FormBlock title="Customer" hint={sale.mode === 'QUICK' ? 'Cash unless you choose a customer' : 'Needed for an invoice'}>
                   {sale.customerId || sale.customerActionId ? (
                     <View className="flex-row items-center gap-3">
                       <Avatar name={sale.customerName} />
@@ -314,6 +326,7 @@ export function NewSaleScreen() {
                     <Text className="text-xs text-muted-foreground">New customer: the shop PC adds them first, then saves this sale.</Text>
                   ) : null}
                   <View className="flex-row flex-wrap gap-2">
+                    {sale.mode === 'QUICK' ? <ChoiceChip label="Cash" selected={!sale.customerId && !sale.customerActionId} onPress={pressCash} /> : null}
                     <ChoiceChip label={sale.customerId || sale.customerActionId ? 'Change' : 'Choose customer'} selected={false} onPress={() => setPicker('customer')} />
                     {draft.session.can('customers.create') ? <ChoiceChip label="New customer" selected={false} onPress={() => setPicker('create')} /> : null}
                   </View>
@@ -329,7 +342,7 @@ export function NewSaleScreen() {
                             <Text numberOfLines={2} className="font-sans-semibold text-[15px]" style={{ writingDirection: 'auto', textAlign: 'left' }}>
                               {line.name}
                             </Text>
-                            {line.sku ? <Text className="text-xs text-muted-foreground">{line.sku}</Text> : null}
+                            {productCode(line) ? <Text className="text-xs text-muted-foreground">{productCode(line)}</Text> : null}
                           </View>
                           <Pressable
                             accessibilityRole="button"
@@ -481,7 +494,7 @@ export function NewSaleScreen() {
           <View className="gap-3">
             <InfoRows
               rows={[
-                ['Customer', sale.customerName || 'Walk-in'],
+                ['Customer', sale.customerName || 'Cash customer'],
                 ['Branch', branchNames[sellingBranchId]],
                 ['Total', money(total, sale.currency)],
                 ['Paid now', money(paid, sale.currency)],
@@ -630,6 +643,7 @@ function LineField({ label, value, onChange }: { label: string; value: string; o
     <View className="flex-1 gap-1">
       <Text className="text-[11px] text-muted-foreground">{label}</Text>
       <TextInput
+        maxFontSizeMultiplier={FONT_SCALE_CAP}
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}

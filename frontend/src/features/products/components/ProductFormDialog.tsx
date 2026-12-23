@@ -1,12 +1,12 @@
-import React, { FormEvent, useEffect, useMemo, useState } from 'react';
+import React, { FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Button, FormField, Input, Modal, SectionHeader, Select, Textarea } from '../../../components/ui';
+import { Button, FormField, FormSection, Input, Modal, SectionHeader, Select, Textarea } from '../../../components/ui';
 import { useAuth } from '../../../hooks/useAuth';
-import { businessLabels } from '../../../shared/labels/business-labels';
+import { businessLabelsEn as businessLabels } from '../../../shared/labels/english-labels';
 import { productCorrectionSchema, productFormSchema, productPricingModeFormSchema, ProductFormValues } from '../schemas/product.schemas';
 import { LabelBarcodeSource, Product, ProductDuplicateMatch, ProductDuplicateQuery, ProductFeatureHighlight, ProductSpecification, ProductStockInput, UpdateProductInput } from '../types/product.types';
 import { firstUnrenderedProductFieldError, normalizeProductError } from '../utils/product-form-errors';
-import { productLabels } from '../utils/product-labels';
+import { productLabelsEn as productLabels } from '../../../shared/labels/english-labels';
 import { useCheckProductDuplicate, useCreateProduct, useRemoveProductImage, useUpdateProduct, useUpdateProductFeatures, useUpdateProductPricing, useUpdateProductStock, useUploadProductImage } from '../hooks/useProducts';
 import { ProductImageField } from './ProductImageField';
 import { productPricingConfigurationSchema, productPricingPreviewOverridesSchema } from '../../pricing/schemas/pricing.schemas';
@@ -32,6 +32,7 @@ const emptyForm: ProductFormValues = { name: '', model: '', brand: '', barcode: 
 
 export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, product, onClose, onViewDuplicate }) => {
   const { user } = useAuth();
+  const formId = `product-form-${useId()}`;
   const isAdmin = user?.role === 'ADMIN';
   const create = useCreateProduct();
   const updateProduct = useUpdateProduct();
@@ -113,7 +114,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
     setServerError('');
     setNotice('');
     if (duplicateBlocked) {
-      setServerError('Change the barcode already used by another product before saving / غيّر الباركود المستخدم في منتج آخر قبل الحفظ');
+      setServerError('Change the barcode already used by another product before saving');
       return;
     }
     const parsed = productFormSchema.safeParse(form);
@@ -168,7 +169,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
             setOpeningCountProduct({ id: created.id, name: created.name });
           }} />, { duration: 12_000 });
         } else {
-          toast.success('Product created / تم إنشاء المنتج');
+          toast.success('Product created');
         }
         onClose();
       } catch (error) { handleError(error); }
@@ -178,7 +179,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
     const input = changedInput(product, values, specifications, specificationNotes, labelBarcodeSource, pricingCardTemplateId);
     if (isAdmin && categoryId !== (product.categoryId ?? '')) input.categoryId = categoryId || null;
     if (Object.keys(input).length === 0 && !pricingChanged && !stockChanged && !featuresChanged && !imageFile && !savedImageRemoved) {
-      setNotice('No product changes were entered / لم يتم إدخال أي تعديل');
+      setNotice('No product changes were entered');
       return;
     }
     try {
@@ -191,7 +192,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
       } });
       if (imageFile) await uploadImage.mutateAsync({ id: product.id, file: imageFile });
       else if (shouldRemoveStagedProductImage(product, savedImageRemoved)) await removeImage.mutateAsync(product.id);
-      toast.success('Product updated / تم تعديل المنتج');
+      toast.success('Product updated');
       onClose();
     } catch (error) { handleError(error); }
   };
@@ -204,65 +205,80 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
   };
 
   return <>
-    <Modal isOpen={open} onClose={onClose} title={product ? businessLabels.product.editProduct : businessLabels.product.addProduct} maxWidth="max-w-4xl">
-      <form onSubmit={submit} className="space-y-5">
+    <Modal
+      isOpen={open}
+      onClose={onClose}
+      title={product ? businessLabels.product.editProduct : businessLabels.product.addProduct}
+      maxWidth="max-w-6xl"
+      footer={<>
+        <Button variant="secondary" onClick={onClose}>{businessLabels.common.cancel}</Button>
+        <Button type="submit" form={formId} isLoading={pending} disabled={isProductSaveDisabled(pending, duplicateMatches)}>{product ? businessLabels.common.saveChanges : 'Add Product'}</Button>
+      </>}
+    >
+      <form id={formId} onSubmit={submit} className="space-y-4">
         {serverError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{serverError}</p>}
         {notice && <ProductFormNotice>{notice}</ProductFormNotice>}
-
-        <section className="space-y-4">
-          <SectionHeader title="Product identity / هوية المنتج" description="Core catalogue details and notes / بيانات الدليل الأساسية والملاحظات" />
-          <div className="grid gap-4 sm:grid-cols-2">
-          {product && <div className="sm:col-span-2"><span className="text-xs font-medium text-slate-500">SKU</span><div className="mt-1 inline-flex rounded-md bg-slate-100 px-3 py-2 font-mono text-sm font-bold">{product.sku}</div></div>}
-          <ProductTextField label={businessLabels.product.name} value={form.name} onChange={(value) => set('name', value)} error={errors.name} disabled={Boolean(product && !isAdmin)} required />
-          <ProductTextField label={businessLabels.product.model} value={form.model} onChange={(value) => set('model', value)} error={errors.model} disabled={Boolean(product && !isAdmin)} required />
-          <BrandCombobox label={businessLabels.product.brand} value={form.brand} onChange={(value) => set('brand', value)} error={errors.brand} disabled={Boolean(product && !isAdmin)} />
-          <CategoryPicker value={categoryId} onChange={setCategoryId} disabled={Boolean(product && !isAdmin)} />
-          <ProductTextField label={businessLabels.product.barcode} value={form.barcode} onChange={(value) => set('barcode', value)} error={errors.barcode} disabled={Boolean(product && !isAdmin)} dir="ltr" userText={false} feedback={<ProductDuplicateInlineError field="Barcode" matches={duplicateMatches} onView={onViewDuplicate} />} />
-          <FormField label="Label barcode source / مصدر باركود الملصق" error={errors.labelBarcodeSource} hint={<span dir="auto">{labelPrintPreview(labelBarcodeSource, form.barcode, product?.sku)}</span>}>
-            {(field) => <Select {...field} value={labelBarcodeSource} onChange={(event) => setLabelBarcodeSource(event.target.value as LabelBarcodeSource)} disabled={Boolean(product && !isAdmin)}><option value="AUTO">Numeric barcode when available / الباركود الرقمي عند توفره</option><option value="MANUFACTURER">Manufacturer barcode / باركود الشركة</option><option value="SKU">HomeConnect SKU / رمز HomeConnect</option></Select>}
-          </FormField>
-          {isAdmin && <FormField label="Pricing card template / قالب بطاقة السعر" error={errors.pricingCardTemplateId} hint="Overrides category and shop defaults. Leave empty to inherit.">
-            {(field) => <Select {...field} value={pricingCardTemplateId} onChange={(event) => setPricingCardTemplateId(event.target.value)}>
-              <option value="">Inherit category or shop default</option>
-              {(templates.data ?? []).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-            </Select>}
-          </FormField>}
-          <ProductTextField label={businessLabels.product.notes} value={form.notes} onChange={(value) => set('notes', value)} error={errors.notes} textarea className="sm:col-span-2" />
-          </div>
-        </section>
-
-        <section className="space-y-4"><SectionHeader title="Inventory / المخزون" divided /><ProductStockSection value={stock} onChange={setStock} mode={product ? 'edit' : 'create'} />{errors.lowStockThreshold && <p className="text-xs text-red-600">{errors.lowStockThreshold}</p>}</section>
-
-        <section className="space-y-4"><SectionHeader title="Image / الصورة" divided /><ProductImageField
-            product={product}
-            url={form.imageUrl}
-            onUrlChange={(value) => set('imageUrl', value)}
-            file={imageFile}
-            onFileChange={setImageFile}
-            savedImageRemoved={savedImageRemoved}
-            onSavedImageRemovedChange={setSavedImageRemoved}
-            error={errors.imageUrl}
-          /></section>
-
-        <section className="space-y-4"><SectionHeader title="Specifications / المواصفات" divided /><ProductSpecificationsEditor value={specifications} notes={specificationNotes} onChange={setSpecifications} onNotesChange={setSpecificationNotes} /></section>
-
-        {product && <section className="space-y-4"><SectionHeader title="Feature highlights / المميزات المعروضة" description="Icons rendered in the Features block of pricing cards. Up to 8 per product." divided /><ProductFeatureHighlightsEditor value={featureHighlights} onChange={setFeatureHighlights} disabled={!isAdmin} /></section>}
-
-        {product && !isAdmin && <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">Employees may update product notes. Product identity and pricing require an administrator / يمكن للموظف تعديل الملاحظات فقط.</p>}
-
-        {isAdmin && <section className="space-y-4"><SectionHeader title="Pricing / التسعير" divided /><ProductFormPricingPanel value={pricing} onChange={setPricing} manualPrice={form.price} manualDiscount={form.discount} onManualPriceChange={(value) => set('price', value)} onManualDiscountChange={(value) => set('discount', value)} errors={errors} /></section>}
-
-        {isAdmin && product && pricingChanged && <div className="grid gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:grid-cols-2">
-          <p className="text-xs text-amber-800 sm:col-span-2">Pricing changes need a reason / تتطلب تعديلات التسعير سببًا</p>
-          <ProductTextField label={productLabels.reason} value={reason} onChange={setReason} error={errors.reason} textarea required />
-        </div>}
-
         {!duplicateDismissed && duplicateMatches.length > 0 && <ProductDuplicateWarning matches={duplicateMatches} onContinue={() => setDuplicateDismissed(true)} onView={onViewDuplicate} />}
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 pt-4">
-          <Button variant="secondary" onClick={onClose}>{businessLabels.common.cancel}</Button>
-          <Button type="submit" isLoading={pending} disabled={isProductSaveDisabled(pending, duplicateMatches)}>{product ? businessLabels.common.saveChanges : 'Add Product / إضافة منتج'}</Button>
+
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_19rem]">
+          <div className="min-w-0 space-y-4">
+            <FormPanel>
+              <FormSection title="Basic information">
+                <ProductTextField label={businessLabels.product.name} value={form.name} onChange={(value) => set('name', value)} error={errors.name} disabled={Boolean(product && !isAdmin)} required className="sm:col-span-2" />
+                {product && <div><span className="text-sm font-medium text-slate-700">SKU</span><div className="mt-1.5 rounded-lg bg-slate-100 px-3 py-2 font-mono text-sm font-bold">{product.sku}</div></div>}
+                <ProductTextField label={businessLabels.product.model} value={form.model} onChange={(value) => set('model', value)} error={errors.model} disabled={Boolean(product && !isAdmin)} required />
+                <ProductTextField label={businessLabels.product.barcode} value={form.barcode} onChange={(value) => set('barcode', value)} error={errors.barcode} disabled={Boolean(product && !isAdmin)} dir="ltr" userText={false} feedback={<ProductDuplicateInlineError field="Barcode" matches={duplicateMatches} onView={onViewDuplicate} />} />
+                <CategoryPicker allowCreate={isAdmin} value={categoryId} onChange={setCategoryId} disabled={Boolean(product && !isAdmin)} />
+                <BrandCombobox label={businessLabels.product.brand} value={form.brand} onChange={(value) => set('brand', value)} error={errors.brand} disabled={Boolean(product && !isAdmin)} />
+                <ProductTextField label={businessLabels.product.notes} value={form.notes} onChange={(value) => set('notes', value)} error={errors.notes} textarea className="sm:col-span-2" />
+              </FormSection>
+            </FormPanel>
+
+            <FormPanel>
+              <SectionHeader title={isAdmin ? 'Pricing & stock' : 'Stock'} />
+              {isAdmin && <ProductFormPricingPanel value={pricing} onChange={setPricing} manualPrice={form.price} manualDiscount={form.discount} onManualPriceChange={(value) => set('price', value)} onManualDiscountChange={(value) => set('discount', value)} errors={errors} />}
+              {isAdmin && product && pricingChanged && <div className="grid gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <p className="text-xs text-amber-800">Pricing changes need a reason</p>
+                <ProductTextField label={productLabels.reason} value={reason} onChange={setReason} error={errors.reason} textarea required />
+              </div>}
+              <ProductStockSection value={stock} onChange={setStock} mode={product ? 'edit' : 'create'} />
+              {errors.lowStockThreshold && <p className="text-xs text-red-600">{errors.lowStockThreshold}</p>}
+            </FormPanel>
+
+            <FormPanel><SectionHeader title="Specifications" /><ProductSpecificationsEditor value={specifications} notes={specificationNotes} onChange={setSpecifications} onNotesChange={setSpecificationNotes} /></FormPanel>
+
+            {product && <FormPanel><SectionHeader title="Feature highlights" description="Icons rendered in the Features block of pricing cards. Up to 8 per product." /><ProductFeatureHighlightsEditor value={featureHighlights} onChange={setFeatureHighlights} disabled={!isAdmin} /></FormPanel>}
+          </div>
+
+          <div className="min-w-0 space-y-4">
+            <ProductImageField
+                product={product}
+                url={form.imageUrl}
+                onUrlChange={(value) => set('imageUrl', value)}
+                file={imageFile}
+                onFileChange={setImageFile}
+                savedImageRemoved={savedImageRemoved}
+                onSavedImageRemovedChange={setSavedImageRemoved}
+                error={errors.imageUrl}
+              />
+            <FormPanel>
+              <SectionHeader title="Label and pricing card" />
+              <FormField label="Label barcode source" error={errors.labelBarcodeSource} hint={<span dir="auto">{labelPrintPreview(labelBarcodeSource, form.barcode, product?.sku)}</span>}>
+                {(field) => <Select {...field} value={labelBarcodeSource} onChange={(event) => setLabelBarcodeSource(event.target.value as LabelBarcodeSource)} disabled={Boolean(product && !isAdmin)}><option value="AUTO">Numeric barcode when available</option><option value="MANUFACTURER">Manufacturer barcode</option><option value="SKU">HomeConnect SKU</option></Select>}
+              </FormField>
+              {isAdmin && <FormField label="Pricing card template" error={errors.pricingCardTemplateId} hint="Overrides category and shop defaults. Leave empty to inherit.">
+                {(field) => <Select {...field} value={pricingCardTemplateId} onChange={(event) => setPricingCardTemplateId(event.target.value)}>
+                  <option value="">Inherit category or shop default</option>
+                  {(templates.data ?? []).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+                </Select>}
+              </FormField>}
+            </FormPanel>
+          </div>
         </div>
+
+        {product && !isAdmin && <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">Employees may update product notes. Product identity and pricing require an administrator</p>}
+
       </form>
     </Modal>
     <VerifyOpeningCountDialog
@@ -274,9 +290,13 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
   </>;
 };
 
+const FormPanel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <section className="space-y-4 rounded-xl border border-slate-200 p-4">{children}</section>
+);
+
 export const CreatedTrackedProductToast: React.FC<{ onVerify: () => void }> = ({ onVerify }) => <div className="flex flex-wrap items-center gap-3">
-  <span>Product created. Verify the opening count to enable stock actions. / تم إنشاء المنتج. أكّد الجرد الافتتاحي لتفعيل حركات المخزون.</span>
-  <button type="button" onClick={onVerify} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-semibold text-white">Verify opening count now / تأكيد الجرد الافتتاحي الآن</button>
+  <span>Product created. Verify the opening count to enable stock actions.</span>
+  <button type="button" onClick={onVerify} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-semibold text-white">Verify opening count now</button>
 </div>;
 
 export const ProductFormNotice: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -463,12 +483,12 @@ export function renderedProductFields(
 
 function labelPrintPreview(source: LabelBarcodeSource, barcode: string, sku?: string): string {
   const savedBarcode = barcode.trim();
-  if ((source === 'AUTO' || source === 'MANUFACTURER') && savedBarcode) return `Will print: ${savedBarcode} / ستتم الطباعة: ${savedBarcode}`;
+  if ((source === 'AUTO' || source === 'MANUFACTURER') && savedBarcode) return `Will print: ${savedBarcode}: ${savedBarcode}`;
   // A new product without a barcode gets a shop-internal EAN-13 (200…) when it is saved.
-  if (source === 'AUTO' && !savedBarcode && !sku) return 'Will print: a new shop barcode (200…), generated on save / سيتم إنشاء باركود داخلي عند الحفظ';
-  if (source === 'AUTO' && !savedBarcode) return `Will print: ${sku ?? 'SKU'} — no barcode saved / ستتم طباعة رمز المنتج — لا يوجد باركود محفوظ`;
-  if (source === 'MANUFACTURER') return 'Manufacturer barcode required / باركود الشركة مطلوب';
-  return `Will print: ${sku ?? 'SKU'} / ستتم الطباعة: ${sku ?? 'SKU'}`;
+  if (source === 'AUTO' && !savedBarcode && !sku) return 'Will print: a new shop barcode (200…), generated on save';
+  if (source === 'AUTO' && !savedBarcode) return `Will print: ${sku ?? 'SKU'} — no barcode saved`;
+  if (source === 'MANUFACTURER') return 'Manufacturer barcode required';
+  return `Will print: ${sku ?? 'SKU'}: ${sku ?? 'SKU'}`;
 }
 
 function isProductPricingChanged(product: Product, next: ProductPricingConfigurationInput): boolean {

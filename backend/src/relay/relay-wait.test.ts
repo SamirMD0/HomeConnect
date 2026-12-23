@@ -15,7 +15,7 @@ const paired = {
   tokenSha256: hash(deviceSecret), lastSeenAt: new Date(), revokedAt: null, createdAt: new Date(),
 };
 const store = {
-  findDevice: vi.fn(), touchDevice: vi.fn(), touchWorker: vi.fn(), upkeep: vi.fn(), countUsage: vi.fn(),
+  findDevice: vi.fn(), touchDevice: vi.fn(), touchWorker: vi.fn(), installationId: vi.fn(), bindInstallation: vi.fn(), claimInstallation: vi.fn(), upkeep: vi.fn(), countUsage: vi.fn(),
   enqueue: vi.fn(), putBlob: vi.fn(),
 };
 const log = vi.fn();
@@ -64,7 +64,9 @@ describe('PC wake signal (no database while waiting)', () => {
     const second = await request(app).get('/relay/v1/worker-wait?timeoutMs=1000').set('Authorization', workerAuth);
     expect(second.body).toEqual({ actions: false, refresh: false });
     expect(Date.now() - started).toBeGreaterThanOrEqual(900);
-    for (const method of Object.values(store)) expect(method).not.toHaveBeenCalled();
+    // The bound PC id is read once per relay start, then answered from memory.
+    expect(store.installationId).toHaveBeenCalledOnce();
+    for (const method of Object.values(store)) if (method !== store.installationId) expect(method).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();
   });
 

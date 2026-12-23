@@ -232,7 +232,7 @@ export class ProductsService {
       if (products.length === 0) return { targetBrand: input.targetBrand, updatedCount: 0, products: [] };
 
       const actor = await loadActor(user.userId, tx);
-      const updated: Array<{ id: string; sku: string; name: string; brand: string | null }> = [];
+      const updated: Array<ReturnType<typeof toBrandNormalizeProduct>> = [];
       for (const product of products) {
         const beforeBrand = product.brand;
         const result = await ProductsRepository.updateBrand(product.id, input.targetBrand, user.userId, tx);
@@ -963,8 +963,8 @@ export class ProductsService {
   }
 }
 
-function toBrandNormalizeProduct(product: { id: string; sku: string; name: string; brand: string | null }) {
-  return { id: product.id, sku: product.sku, name: product.name, brand: product.brand };
+function toBrandNormalizeProduct(product: { model: string; id: string; sku: string; name: string; brand: string | null }) {
+  return { id: product.id, model: product.model, sku: product.sku, name: product.name, brand: product.brand };
 }
 
 function stockSnapshot(product: Product): Prisma.InputJsonObject {

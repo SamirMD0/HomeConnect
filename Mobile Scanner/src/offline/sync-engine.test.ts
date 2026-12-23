@@ -20,6 +20,8 @@ const profile = ({ deviceId, userId, userName, role, branchIds }: CloudPairing) 
   userId,
   userName,
   role,
+  // Sent by the live-account relay.
+  accountRole: 'ACCOUNTANT',
   branchIds,
 });
 const row = (id: string, rev = '1', data: object = { name: id }): CloudRecord => ({
@@ -181,6 +183,7 @@ describe('offline relay sync with real in-memory SQLite', () => {
       ...pairing,
       role: 'ADMIN',
       branchIds: ['dddddddd-dddd-4ddd-8ddd-dddddddddddd'],
+      accountRole: 'ACCOUNTANT',
     };
     const save = vi.fn(async () => {
       expect(await stateValue(db, 'fullCopyInProgress')).toBe('true');
@@ -435,5 +438,18 @@ describe('full copy reason tag (diagnostics in the relay log)', () => {
     expect(await stateValue(db, 'fullCopyReason')).toBeNull();
     await saveState(db, 'fullCopyInProgress', 'true');
     expect((await run(db, pairing))[0]).toBe('unfinished-0');
+  });
+
+  it('saves a change of account role alone without starting a full copy', async () => {
+    const db = await memoryDb();
+    const changed = vi.fn().mockResolvedValue(undefined);
+    const saved: CloudPairing = { ...pairing, accountRole: 'EMPLOYEE' };
+    await saveState(db, 'cursor', '5');
+    const fetcher = vi.fn(async (url: RequestInfo | URL) =>
+      String(url).endsWith('/me') ? new Response(JSON.stringify(profile(saved))) : page([], '5'));
+    await new SyncEngine(db, saved, { fetch: fetcher, onPairingChanged: changed }).sync();
+    expect(changed).toHaveBeenCalledWith({ ...saved, accountRole: 'ACCOUNTANT' });
+    expect(await stateValue(db, 'fullCopyInProgress')).not.toBe('true');
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes('fullCopy=true'))).toBe(false);
   });
 });

@@ -16,11 +16,11 @@ const paired = { id, userId: otherBranch, userName: 'Owner', role: 'EMPLOYEE', b
   tokenSha256: hash(deviceSecret), lastSeenAt: new Date(), revokedAt: null, createdAt: new Date() };
 const action = { id, type: 'take_payment', branchId, payload: { amount: '19.99' }, createdAt: new Date().toISOString() };
 const store = {
-  findDevice: vi.fn(), touchDevice: vi.fn(), touchWorker: vi.fn(), upkeep: vi.fn(), countUsage: vi.fn(),
+  findDevice: vi.fn(), touchDevice: vi.fn(), touchWorker: vi.fn(), installationId: vi.fn(), bindInstallation: vi.fn(), claimInstallation: vi.fn(), upkeep: vi.fn(), countUsage: vi.fn(),
   writeRecords: vi.fn(), workerState: vi.fn(), claim: vi.fn(), getBlob: vi.fn(), saveResult: vi.fn(),
   registerDevice: vi.fn(), revokeDevice: vi.fn(), deleteDevice: vi.fn(), devices: vi.fn(), usage: vi.fn(), deviceStatus:vi.fn(),
   readRecords: vi.fn(), enqueue: vi.fn(), putBlob: vi.fn(), actionResults: vi.fn(),
-  beginSnapshot: vi.fn(), snapshotPage: vi.fn(), finishSnapshot: vi.fn(),
+  beginSnapshot: vi.fn(), snapshotPage: vi.fn(), finishSnapshot: vi.fn(), replaceUsers: vi.fn(),
 };
 const log = vi.fn();
 const makeApp = (now?: () => number) => createRelayApp({ store: store as unknown as RelayStore,
@@ -33,7 +33,7 @@ describe('isolated relay routes', () => {
     const app = makeApp();
     expect((await request(app).get('/relay/v1/worker/capabilities').set('Authorization', deviceAuth)).status).toBe(401);
     const response = await request(app).get('/relay/v1/worker/capabilities').set('Authorization', workerAuth);
-    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true });
+    expect(response.body).toEqual({ branchStock: true, inventoryCostUsd: true, customerAdvances: true, userRecords: true, costMissingFlag: true, relayUsers: true, relayLogin: false });
     expect(store.touchWorker).not.toHaveBeenCalled();
     expect(store.upkeep).not.toHaveBeenCalled();
   });
@@ -119,6 +119,108 @@ describe('isolated relay routes', () => {
     });
     store.findDevice.mockResolvedValue({ ...paired, revokedAt: new Date() });
     expect((await request(app).get('/relay/v1/device/me').set('Authorization', deviceAuth)).body.error.code).toBe('DEVICE_REVOKED');
+  });
+
+  it('takes the complete account list from the worker only', async () => {
+    const app = makeApp();
+    const admin = { id: branchId, username: 'owner', fullName: 'Owner', role: 'ADMIN', branchIds: [otherBranch], active: true };
+    const clerk = { id: otherBranch, username: 'clerk', fullName: 'Clerk', role: 'ACCOUNTANT', branchIds: [], active: true };
+    store.replaceUsers.mockResolvedValue({ stored: 2 });
+    const send = (users: unknown, authorization = workerAuth) =>
+      request(app).post('/relay/v1/worker/users').set('Authorization', authorization).send({ users });
+    expect((await send([admin, clerk], deviceAuth)).status).toBe(401);
+    expect((await send([admin, clerk])).status).toBe(200);
+    expect(store.replaceUsers).toHaveBeenCalledWith([admin, clerk], undefined);
+    store.replaceUsers.mockClear();
+    for (const users of [[], [clerk], [{ ...admin, active: false }, clerk], [admin, { ...clerk, id: admin.id }], [admin, { ...clerk, username: admin.username }]]) {
+      const response = await send(users);
+      expect(response.status).toBe(400);
+      expect(response.body.error.code).toBe('INVALID_USER_LIST');
+    }
+    for (const users of [[{ ...admin, password: 'x' }], [{ ...admin, role: 'OWNER' }]])
+      expect((await send(users)).body.error.code).toBe('INVALID_INPUT');
+    expect(store.replaceUsers).not.toHaveBeenCalled();
+  });
+
+  it('answers /me with the account role and refuses an inactive account', async () => {
+    const app = makeApp();
+    const me = () => request(app).get('/relay/v1/device/me').set('Authorization', deviceAuth);
+    store.findDevice.mockResolvedValue({ ...paired, accountRole: 'ACCOUNTANT' });
+    expect((await me()).body).toMatchObject({ role: 'EMPLOYEE', accountRole: 'ACCOUNTANT' });
+    store.findDevice.mockResolvedValue({ ...paired, accountInactive: true });
+    const refused = await me();
+    expect(refused.status).toBe(401);
+    expect(refused.body.error.code).toBe('DEVICE_REVOKED');
+  });
+
+  describe('one main PC', () => {
+    const mainPc = '44444444-4444-4444-8444-444444444444', otherPc = '55555555-5555-4555-8555-555555555555';
+    const call = (app: ReturnType<typeof makeApp>, path: string, installation?: string, method: 'get' | 'post' = 'get') => {
+      const pending = request(app)[method]('/relay/v1' + path).set('Authorization', workerAuth);
+      return installation ? pending.set('X-HC-Installation', installation) : pending;
+    };
+    const bindable = () => {
+      let stored: string | null = null;
+      store.installationId.mockImplementation(async () => stored);
+      store.bindInstallation.mockImplementation(async (id: string) => (stored ??= id));
+      store.claimInstallation.mockImplementation(async (id: string) => { stored = id; });
+      store.workerState.mockResolvedValue({ lastPcSeq: '1' });
+    };
+
+    it('lets an older PC work until an installed one binds, then refuses every other on all worker routes', async () => {
+      bindable();
+      const app = makeApp();
+      expect((await call(app, '/worker/state')).status).toBe(200);
+      expect((await call(app, '/worker/state', mainPc)).status).toBe(200);
+      for (const installation of [undefined, otherPc, 'junk']) {
+        for (const path of ['/worker/state', '/worker/capabilities', '/worker-wait?timeoutMs=1000']) {
+          const response = await call(app, path, installation);
+          expect(response.status).toBe(409);
+          expect(response.body.error.code).toBe('NOT_MAIN_PC');
+        }
+        expect((await call(app, '/worker/outbox/claim', installation, 'post').send({})).status).toBe(409);
+      }
+      expect(store.claim).not.toHaveBeenCalled();
+      expect(store.bindInstallation).toHaveBeenCalledOnce();
+    });
+
+    it('binds only one of two PCs that arrive together', async () => {
+      bindable();
+      const app = makeApp();
+      const [first, second] = await Promise.all([call(app, '/worker/state', mainPc), call(app, '/worker/state', otherPc)]);
+      expect([first.status, second.status].sort()).toEqual([200, 409]);
+    });
+
+    it('hands over to the PC that takes over, which needs the secret and an id', async () => {
+      bindable();
+      const app = makeApp();
+      await call(app, '/worker/state', mainPc);
+      expect((await request(app).post('/relay/v1/worker/installation/claim').set('X-HC-Installation', otherPc)).status).toBe(401);
+      expect((await call(app, '/worker/installation/claim', undefined, 'post')).status).toBe(400);
+      expect(store.claimInstallation).not.toHaveBeenCalled();
+      expect((await call(app, '/worker/installation/claim', otherPc, 'post').send({})).status).toBe(200);
+      expect((await call(app, '/worker/state', otherPc)).status).toBe(200);
+      expect((await call(app, '/worker/state', mainPc)).status).toBe(409);
+    });
+
+    it('reads the bound id once, so waiting and capabilities never query the database again', async () => {
+      bindable();
+      const app = makeApp();
+      await call(app, '/worker/capabilities', mainPc);
+      await call(app, '/worker/capabilities', mainPc);
+      // A new relay starts with actions pending, so this answers at once.
+      await call(app, '/worker-wait?timeoutMs=1000', mainPc);
+      expect(store.installationId).toHaveBeenCalledOnce();
+      expect(store.bindInstallation).toHaveBeenCalledOnce();
+    });
+
+    it('rejects a refused PC before the limiter, keeping the main PC\'s allowance', async () => {
+      bindable();
+      const app = makeApp(() => 0);
+      await call(app, '/worker/state', mainPc);
+      for (let i = 0; i < 125; i++) expect((await call(app, '/worker/state', otherPc)).status).toBe(409);
+      expect((await call(app, '/worker/state', mainPc)).status).toBe(200);
+    });
   });
 
   it('validates roles on worker device registration', async () => {
@@ -359,4 +461,14 @@ describe('isolated relay routes', () => {
       expect((await request(makeApp()).get('/relay/v1/device/records?' + query).set('Authorization', deviceAuth)).status).toBe(400);
     }
   );
+});
+
+describe('phone sign-in without a key', () => {
+  it('answers not ready without touching the database, and says so to the PC', async () => {
+    vi.clearAllMocks();
+    const app = makeApp();
+    const response = await request(app).post('/relay/v1/auth/login').send({ username: 'a', password: 'b', deviceName: 'c' });
+    expect([response.status, response.body.error.code]).toEqual([503, 'LOGIN_NOT_READY']);
+    for (const method of Object.values(store)) expect(method).not.toHaveBeenCalled();
+  });
 });

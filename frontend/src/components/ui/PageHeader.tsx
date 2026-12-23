@@ -1,5 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronDown, Download, Plus, Printer } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '../shadcn/popover';
 import { cn } from '../../lib/cn';
+import { Button, buttonClasses } from './Button';
+import { RowMenuList, type RowMenuItem } from './RowMenu';
 import { BilingualLabel, type BilingualText } from './BilingualLabel';
 
 function isBilingual(value: React.ReactNode | BilingualText): value is BilingualText {
@@ -13,6 +18,28 @@ export interface PageHeaderProps {
   actions?: React.ReactNode;
   icon?: React.ReactNode;
   className?: string;
+  /** Adds Print, which prints the page without its controls. */
+  print?: boolean;
+  /** Adds the Export dropdown with these choices. */
+  exports?: RowMenuItem[];
+  /** Adds the primary "Add New" action: a link with `to`, else a button. */
+  addNew?: { label?: string; to?: string; onClick?: () => void };
+}
+
+function ExportMenu({ items }: { items: RowMenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" className={buttonClasses('secondary')}>
+          <Download aria-hidden="true" className="size-4" />Export<ChevronDown aria-hidden="true" className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 border-0 p-0">
+        <RowMenuList items={items} label="Export" onPick={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 /**
@@ -26,6 +53,9 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   actions,
   icon,
   className,
+  print,
+  exports,
+  addNew,
 }) => (
   <div className={cn('flex flex-wrap items-end justify-between gap-4', className)}>
     <div className="flex min-w-0 items-start gap-3">
@@ -38,12 +68,21 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         </span>
       )}
       <div className="min-w-0">
-        <h1 className="text-[1.625rem] font-bold leading-tight tracking-tight text-slate-900">
+        <h1 className="text-xl font-bold leading-tight tracking-tight text-slate-900">
           {isBilingual(title) ? <BilingualLabel label={title} compact /> : title}
         </h1>
         {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
       </div>
     </div>
-    {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+    {(actions || print || exports || addNew) && (
+      <div className="no-print ms-auto flex max-w-full shrink-0 flex-wrap items-center gap-2">
+        {actions}
+        {print && <Button variant="secondary" icon={<Printer />} onClick={() => window.print()}>Print</Button>}
+        {exports && <ExportMenu items={exports} />}
+        {addNew && (addNew.to
+          ? <Link to={addNew.to} onClick={addNew.onClick} className={buttonClasses()}><Plus aria-hidden="true" className="size-4" />{addNew.label ?? 'Add New'}</Link>
+          : <Button icon={<Plus />} onClick={addNew.onClick}>{addNew.label ?? 'Add New'}</Button>)}
+      </div>
+    )}
   </div>
 );

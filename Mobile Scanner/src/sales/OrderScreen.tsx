@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { productCode } from '../lib/product-code';
 import { Redirect, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Alert, ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { ClipboardCheck, FileClock, Receipt, RotateCcw, Trash2, X } from 'lucide-react-native';
@@ -6,7 +7,7 @@ import type { ProductRead } from '@shared/lookup-contracts';
 import { formatMoney } from '@shared/money-format';
 import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
-import { Text } from '../components/ui/text';
+import { Text, FONT_SCALE_CAP } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { DateField } from '../kit/DateField';
 import { useColors } from '../theme/ThemeProvider';
@@ -79,6 +80,7 @@ export function OrderScreen() {
       productId: product.id,
       name: product.name,
       sku: product.sku,
+      model: product.model ?? null,
       quantity: '1',
       unitPrice: product.pricing?.pricingAvailable ? (product.pricing.cashPrice ?? '0.00') : (product.netPrice ?? product.price ?? '0.00'),
       discountAmount: '0.00',
@@ -262,7 +264,7 @@ export function OrderScreen() {
                           <Text numberOfLines={2} className="font-sans-semibold text-[15px]" style={{ writingDirection: 'auto', textAlign: 'left' }}>
                             {line.name}
                           </Text>
-                          {line.sku ? <Text className="text-xs text-muted-foreground">{line.sku}</Text> : null}
+                          {productCode(line) ? <Text className="text-xs text-muted-foreground">{productCode(line)}</Text> : null}
                         </View>
                         <Pressable
                           accessibilityRole="button"
@@ -489,6 +491,7 @@ function LineField({
     <View className={cn('gap-1', wide ? 'flex-[1.4]' : 'flex-1')}>
       <Text className="text-[11px] text-muted-foreground">{label}</Text>
       <TextInput
+        maxFontSizeMultiplier={FONT_SCALE_CAP}
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}

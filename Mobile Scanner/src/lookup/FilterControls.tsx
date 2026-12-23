@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FONT_SCALE_CAP } from '../components/ui/text';
 import { Text, View } from 'react-native';
 import { formatBusinessDate } from '@shared/money-format';
 import type { DateRange } from '@shared/lookup-contracts';
@@ -46,7 +47,7 @@ export function RangeFilter({
             placeholder="YYYY-MM-DD"
           />
           {error && (
-            <Text accessibilityRole="alert" style={readStyles.subtitle}>
+            <Text maxFontSizeMultiplier={FONT_SCALE_CAP} accessibilityRole="alert" style={readStyles.subtitle}>
               {error}
             </Text>
           )}
@@ -119,7 +120,7 @@ export function SelectFilter({
               }}
             />
           ))}
-          {!filtered.length && <Text style={readStyles.subtitle}>No matching options.</Text>}
+          {!filtered.length && <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={readStyles.subtitle}>No matching options.</Text>}
           {limit < filtered.length && (
             <AppButton
               label="More options"

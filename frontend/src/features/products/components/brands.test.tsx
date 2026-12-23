@@ -13,7 +13,7 @@ import {
   filterBrandOptions,
   findBrandNearMatch,
 } from './BrandCombobox';
-import { ProductFilters, productBrandFilterPatch } from './ProductFilters';
+import { ProductFilterFields, productBrandFilterPatch } from './ProductFilters';
 import {
   BrandFixDialog,
   BrandFixPreview,
@@ -41,7 +41,7 @@ const clientWithBrands = (data: ProductBrandSummary[] = brands) => {
 
 const renderCombobox = (value: string, client = clientWithBrands()) => renderToStaticMarkup(
   <QueryClientProvider client={client}>
-    <MemoryRouter><BrandCombobox label="Brand / الماركة" value={value} onChange={() => undefined} defaultOpen /></MemoryRouter>
+    <MemoryRouter><BrandCombobox label="Brand" value={value} onChange={() => undefined} defaultOpen /></MemoryRouter>
   </QueryClientProvider>
 );
 
@@ -103,8 +103,8 @@ describe('product brand UI', () => {
   it('uses an exact brand dropdown patch to filter the catalogue', () => {
     expect(productBrandFilterPatch('Kozano')).toEqual({ brand: 'Kozano', page: 1 });
     expect(productBrandFilterPatch('')).toEqual({ brand: undefined, page: 1 });
-    const html = renderToStaticMarkup(<ProductFilters filters={{}} search="" onSearchChange={() => undefined} onChange={() => undefined} onSearchSubmit={() => undefined} onReset={() => undefined} searchInputRef={{ current: null }} brands={brands} />);
-    expect(html).toContain('All brands / كل الماركات');
+    const html = renderToStaticMarkup(<ProductFilterFields filters={{}} onChange={() => undefined} brands={brands} />);
+    expect(html).toContain('All brands');
     expect(html).toContain('Kozano (20)');
   });
 
@@ -117,7 +117,8 @@ describe('product brand UI', () => {
     expect(html).toContain('3 spellings');
     expect(html).toContain('KOZANO');
     expect(html).toContain('/products?brand=Kozano');
-    expect(html).toContain('Fix spellings / توحيد التهجئة');
+    expect(html).toContain('Actions for Kozano');
+    expect(html).not.toContain('Add brand');
     expect(html).not.toContain('2026-08-21-normalize-product-brands.sql');
     expect(html).not.toContain('Read-only brand spellings');
   });
@@ -127,13 +128,13 @@ describe('product brand UI', () => {
     expect(state.targetBrand).toBe('Kozano');
     expect(canApplyBrandFix(state)).toBe(false);
     const html = renderToStaticMarkup(<QueryClientProvider client={clientWithBrands()}><BrandFixDialog brand={brands[0]} open onClose={() => undefined} /></QueryClientProvider>);
-    expect(html).toContain('Fix brand spellings / توحيد تهجئة الماركة');
+    expect(html).toContain('Fix brand spellings');
     expect(html).toContain('Kozano');
     expect(html).toContain('12 products');
     expect(html).toContain('Preview is required before Apply');
-    expect(html).toContain('Reason / السبب');
-    expect(html).toContain('At least 5 characters / 5 أحرف على الأقل');
-    expect(html).toMatch(/disabled=""[^>]*>Apply \/ تطبيق/);
+    expect(html).toContain('Reason');
+    expect(html).toContain('At least 5 characters');
+    expect(html).toMatch(/disabled=""[^>]*>Apply/);
   });
 
   it('refuses preview and surfaces a reason error when the reason is under five characters', async () => {

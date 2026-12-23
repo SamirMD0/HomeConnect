@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { productCode } from '../../lib/product-code';
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image, Modal, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
@@ -29,7 +30,7 @@ import {
 } from '../../kit';
 import { PriceCardBlock } from '../../cards/CardParts';
 import { ProductExceptionBlock } from '../../exceptions/ExceptionParts';
-import { movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
+import { branchStockSummary, productBranchQuantities, productExtraStock, movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
 import { useFeature } from '../../navigation/useFeature';
 
 /**
@@ -74,9 +75,15 @@ export function ProductDetailScreen() {
       : []),
   ];
   // The branches this user may see, as the phone's copy holds them (staff: their own).
-  const branches = data?.branchQuantities ?? [];
+  const branches = (data && productBranchQuantities(data)) ?? [];
   // Sellable units in the selected branch: a report can never take more.
   const selectedBranchId = session.branch.selected?.id;
+  // In the cloud copy stockQuantity is already the selected branch's figure, so the
+  // title names that branch; the list below it shows every visible branch and the total.
+  const branchNames = Object.fromEntries(session.branch.branches.map((branch) => [branch.id, branch.name]));
+  const branchSummary = branchStockSummary(branches, selectedBranchId, branchNames, data ? productExtraStock(data, session.user?.role === 'ADMIN') : {});
+  const selectedRow = branchSummary?.rows.find((row) => row.selected);
+  const stockTitle = branches.length <= 1 ? 'Stock' : selectedRow ? `Stock · ${selectedRow.name}` : 'Stock · all branches';
   const sellableHere = branches.find((branch) => branch.branchId === selectedBranchId)?.quantity ?? (branches.length === 1 ? branches[0]!.quantity : null);
 
   const pill = data ? stockPill({ stockStatus: stock?.stockStatus ?? data.stockStatus, stockQuantity: stock?.stockQuantity ?? data.stockQuantity, trackStock: stock?.trackStock ?? data.trackStock }) : undefined;
@@ -84,7 +91,7 @@ export function ProductDetailScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: data?.sku ?? 'Product' }} />
+      <Stack.Screen options={{ title: data ? productCode(data) || 'Product' : 'Product' }} />
       <ScrollView
         className="flex-1 bg-background"
         contentContainerClassName="gap-4 px-4 pb-28 pt-4"
@@ -138,7 +145,7 @@ export function ProductDetailScreen() {
 
             <View className="gap-3 rounded-3xl border border-border bg-card p-4">
               <View className="flex-row items-center justify-between">
-                <Text className="font-sans-semibold text-sm text-muted-foreground">{branches.length === 1 ? 'Stock' : 'Stock · all branches'}</Text>
+                <Text className="font-sans-semibold text-sm text-muted-foreground">{stockTitle}</Text>
                 {pill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
               </View>
               {inventory.isError ? (
@@ -146,7 +153,7 @@ export function ProductDetailScreen() {
               ) : stock ? (
                 <>
                   <Text className="font-sans-extrabold text-4xl" style={{ fontVariant: ['tabular-nums'], lineHeight: 44 }}>
-                    {stock.trackStock ? stock.stockQuantity : '—'}
+                    {stock.trackStock ? (branches.length > 1 && selectedRow ? selectedRow.quantity : stock.stockQuantity) : '—'}
                   </Text>
                   {stock.trackStock && gauge ? (
                     <View className="gap-1.5">
@@ -165,12 +172,30 @@ export function ProductDetailScreen() {
                   )}
                   {stock.trackStock && branches.length ? (
                     <View testID="branch-quantities" className="gap-1.5 border-t border-border pt-3">
-                      {branches.map((branch) => (
+                      {(branchSummary?.rows ?? []).map((branch) => (
                         <View key={branch.branchId} className="flex-row items-center justify-between gap-3">
-                          <Text className="min-w-0 flex-1 text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>{branch.name ?? 'Branch'}</Text>
+                          <Text className={cn('min-w-0 flex-1 text-sm', branch.selected && 'font-sans-bold')} style={{ writingDirection: 'auto', textAlign: 'left' }}>{branch.name}</Text>
                           <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branch.quantity}</Text>
                         </View>
                       ))}
+                      {branchSummary && branchSummary.unassigned > 0 ? (
+                        <View className="flex-row items-center justify-between gap-3">
+                          <Text className="min-w-0 flex-1 text-sm text-muted-foreground">Not in a branch</Text>
+                          <Text className="font-sans-semibold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branchSummary.unassigned}</Text>
+                        </View>
+                      ) : null}
+                      {branchSummary && branchSummary.inTransit > 0 ? (
+                        <View className="flex-row items-center justify-between gap-3">
+                          <Text className="min-w-0 flex-1 text-sm text-muted-foreground">In transit</Text>
+                          <Text className="font-sans-semibold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branchSummary.inTransit}</Text>
+                        </View>
+                      ) : null}
+                      {branchSummary && (branches.length > 1 || branchSummary.unassigned > 0) ? (
+                        <View className="flex-row items-center justify-between gap-3 border-t border-border pt-1.5">
+                          <Text className="min-w-0 flex-1 font-sans-semibold text-sm">Total</Text>
+                          <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branchSummary.total}</Text>
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
                 </>
@@ -282,7 +307,7 @@ function ProductHeader({ product, width, onZoom }: { product: ProductRead; width
       <Text accessibilityRole="header" className="font-sans-bold text-xl" style={{ writingDirection: 'auto', textAlign: 'left' }}>
         {product.name}
       </Text>
-      <Text className="text-[13px] text-muted-foreground">{[product.sku, product.model, product.brand].filter(Boolean).join(' · ')}</Text>
+      <Text className="text-[13px] text-muted-foreground">{[productCode(product), product.brand].filter(Boolean).join(' · ')}</Text>
     </View>
   );
   if (!photo.ready) return <View className="flex-row items-center gap-3"><NoPhoto width={64} height={64} className="rounded-2xl" label={product.name} />{title}</View>;

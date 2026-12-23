@@ -5,9 +5,12 @@ import { workerSettingsSchema, saveWorkerSettings, workerStatus, createWorkerSec
 import { requestWorkerCycle } from './worker-control';
 import { AppError } from '../../../lib/errors';
 import { z } from 'zod';
-import { pairDeviceSchema, pairDevice, pairedDevices, pairingOptions, relayUsageEstimate, revokeDevice, deleteDevice } from './worker-devices';
+import { RelayFailure } from './relay-client';
+import { NOT_MAIN_PC_MESSAGE } from './installation-id';
+import { pairDeviceSchema, pairDevice, pairedDevices, pairingOptions, relayUsageEstimate, revokeDevice, deleteDevice, makeMainPc } from './worker-devices';
 
 const safeSettingsError = (error: unknown) => error instanceof AppError ? error :
+  error instanceof RelayFailure && error.code === 'NOT_MAIN_PC' ? new AppError(NOT_MAIN_PC_MESSAGE, 409, error.code) :
   new AppError('Cloud sync settings are unavailable. Please try again.', 503, 'SYNC_SETTINGS_UNAVAILABLE');
 
 export const workerRoutes = Router();
@@ -43,6 +46,9 @@ workerRoutes.put('/', validate(workerSettingsSchema), async (req, res, next) => 
     requestWorkerCycle();
     res.json({ success: true, data });
   } catch (error) { next(safeSettingsError(error)); }
+});
+workerRoutes.post('/make-main', validate(z.object({}).strict()), async (_req, res, next) => {
+  try { res.json({ success: true, data: await makeMainPc() }); } catch (error) { next(safeSettingsError(error)); }
 });
 workerRoutes.post('/run-now', (_req, res) => {
   requestWorkerCycle();

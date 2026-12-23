@@ -4,7 +4,7 @@ import { cn } from '../../../lib/cn';
 import { Skeleton } from '../../../components/ui/Skeleton';
 import { useInventorySummary } from '../../inventory/hooks/useInventory';
 import { ProductFilters as ProductFilterValues, ProductStockFilter } from '../types/product.types';
-import { productLabels } from '../utils/product-labels';
+import { productLabelsEn as productLabels } from '../../../shared/labels/english-labels';
 
 interface ProductStatsProps {
   /** Rows matching the filters currently applied, across all pages. */
@@ -45,7 +45,7 @@ export const ProductStats: React.FC<ProductStatsProps> = ({ totalMatching, filte
   const loading = summary.isLoading;
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="no-print grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Tile
         label={productLabels.showingProducts}
         value={totalMatching}
@@ -87,10 +87,10 @@ export const ProductStats: React.FC<ProductStatsProps> = ({ totalMatching, filte
 type Tone = 'neutral' | 'brand' | 'amber' | 'red';
 
 const ICON_TONES: Record<Tone, string> = {
-  neutral: 'text-slate-400',
-  brand: 'text-brand-600',
-  amber: 'text-amber-500',
-  red: 'text-red-500',
+  neutral: 'bg-slate-100 text-slate-500',
+  brand: 'bg-brand-50 text-brand-700',
+  amber: 'bg-amber-50 text-amber-600',
+  red: 'bg-red-50 text-red-600',
 };
 
 const ACTIVE_TONES: Record<Tone, string> = {
@@ -111,17 +111,17 @@ const Tile: React.FC<{
 }> = ({ label, value, loading, icon, tone, active = false, onClick }) => {
   const body = (
     <>
-      <span className="flex items-center gap-2 text-xs font-medium text-slate-500">
-        <span className={cn('inline-flex shrink-0 [&>svg]:h-4 [&>svg]:w-4', ICON_TONES[tone])} aria-hidden="true">{icon}</span>
-        <span className="min-w-0 truncate">{label}</span>
+      <span className="min-w-0">
+        <span className="block text-sm font-medium text-slate-500">{label}</span>
+        {loading || value === undefined
+          ? <Skeleton className="mt-2 h-7 w-14" />
+          : <span className="mt-1 block text-2xl font-bold tabular-nums text-slate-900">{value}</span>}
       </span>
-      {loading || value === undefined
-        ? <Skeleton className="mt-2 h-7 w-14" />
-        : <span className="mt-1 block text-2xl font-bold tabular-nums text-slate-900">{value}</span>}
+      <span className={cn('grid size-9 shrink-0 place-items-center rounded-lg [&>svg]:size-4', ICON_TONES[tone])} aria-hidden="true">{icon}</span>
     </>
   );
 
-  const shell = 'rounded-xl border bg-white p-4 text-left shadow-sm';
+  const shell = 'flex items-start justify-between gap-3 rounded-xl border bg-white p-4 text-start shadow-sm';
 
   if (!onClick) return <div className={cn(shell, 'border-slate-200')}>{body}</div>;
 

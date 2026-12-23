@@ -1,7 +1,7 @@
 import { PrismaClient } from '.prisma/relay-client';
 
 export { Prisma } from '.prisma/relay-client';
-export type { RelayDevice, RelayOutbox, RelayRecord } from '.prisma/relay-client';
+export type { RelayDevice, RelayOutbox, RelayRecord, RelayUser } from '.prisma/relay-client';
 
 export function createRelayClient() {
   const url = process.env.RELAY_DATABASE_URL;

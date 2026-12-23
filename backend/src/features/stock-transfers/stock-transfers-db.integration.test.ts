@@ -108,4 +108,38 @@ database('stock transfers without money effects', () => {
     expect((await branchStockChecks(db, undefined, [productId])).every(check => check.count === 0)).toBe(true);
   });
 
+  it('filters the list by status and shop business day without ever showing another branch', async () => {
+    const [d, e, f] = [randomUUID(), randomUUID(), randomUUID()];
+    const viewer = { userId: randomUUID(), role: 'EMPLOYEE' };
+    await db.user.create({ data: { id: viewer.userId, username: viewer.userId, password: 'unused', fullName: 'Viewer', role: 'EMPLOYEE' } });
+    await db.branch.createMany({ data: [d, e, f].map((id) => ({ id, code: id, name: `Filter ${id}`, createdById: admin.userId })) });
+    await db.userBranchAccess.create({ data: { userId: viewer.userId, branchId: d, grantedById: admin.userId } });
+    const row = async (from: string, to: string, status: 'DRAFT' | 'CANCELLED', createdAt: string) => {
+      const id = randomUUID();
+      await db.stockTransfer.create({ data: { id, number: `ST-${id}`, idempotencyKey: id, requestFingerprint: id, fromBranchId: from, toBranchId: to, status, createdById: admin.userId, createdAt: new Date(createdAt), ...(status === 'CANCELLED' ? { cancelledAt: new Date(createdAt), cancelledById: admin.userId, cancelReason: 'Not needed' } : {}) } });
+      return id;
+    };
+    // Beirut is UTC+2 in December: 9 December runs from 22:00 UTC on the 8th to 22:00 UTC on the 9th.
+    const before = await row(d, e, 'DRAFT', '2026-12-08T21:59:59.999Z');
+    const first = await row(d, e, 'DRAFT', '2026-12-08T22:00:00.000Z');
+    const last = await row(e, d, 'CANCELLED', '2026-12-09T21:59:59.999Z');
+    const after = await row(d, e, 'DRAFT', '2026-12-09T22:00:00.000Z');
+    const hidden = await row(e, f, 'DRAFT', '2026-12-09T10:00:00.000Z');
+    const transfers = await service();
+    const list = async (filters?: Parameters<typeof transfers.list>[4], page = 1, pageSize = 100) => {
+      const result = await transfers.list(viewer, scope(d), page, pageSize, filters);
+      return { ids: result.items.map((item) => item.id), total: result.total };
+    };
+    expect(await list()).toEqual({ ids: [after, last, first, before], total: 4 });
+    expect(await list({})).toEqual({ ids: [after, last, first, before], total: 4 });
+    expect(await list({ status: 'DRAFT' })).toEqual({ ids: [after, first, before], total: 3 });
+    expect(await list({ dateFrom: '2026-12-09', dateTo: '2026-12-09' })).toEqual({ ids: [last, first], total: 2 });
+    expect(await list({ dateFrom: '2026-12-09' })).toEqual({ ids: [after, last, first], total: 3 });
+    expect(await list({ dateTo: '2026-12-08' })).toEqual({ ids: [before], total: 1 });
+    // The total is the filtered one, not the number on this page.
+    expect(await list({ status: 'DRAFT' }, 2, 2)).toEqual({ ids: [before], total: 3 });
+    expect(await list({ dateFrom: '2026-12-10', dateTo: '2026-12-08' })).toEqual({ ids: [], total: 0 });
+    for (const filters of [{ status: 'DRAFT' as const }, { dateFrom: '2026-12-09', dateTo: '2026-12-09' }]) expect((await list(filters)).ids).not.toContain(hidden);
+  });
+
 });

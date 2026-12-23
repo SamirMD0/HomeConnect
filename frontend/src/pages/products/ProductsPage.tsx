@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleDollarSign, FileUp, LayoutGrid, List, Package, Plus, ScanLine, Tags } from 'lucide-react';
+import { CircleDollarSign, FileSpreadsheet, FileUp, LayoutGrid, List, Package, Plus, ScanLine, Tags } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, buttonClasses } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -7,6 +8,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Pagination } from '../../components/ui/Pagination';
 import { SkeletonTable } from '../../components/ui/Skeleton';
+import { TablePanel } from '../../components/ui/TableToolbar';
 import { ProductArchiveDialog } from '../../features/products/components/ProductArchiveDialog';
 import { ProductBranchTotals } from '../../features/products/components/ProductBranchTotals';
 import { ProductCostFillDialog } from '../../features/products/components/ProductCostFillDialog';
@@ -19,13 +21,14 @@ import { ProductCsvImportDialog } from '../../features/products/components/Produ
 import { ProductGrid, ProductGridSkeleton } from '../../features/products/components/ProductGrid';
 import { ProductRestoreDialog } from '../../features/products/components/ProductRestoreDialog';
 import { ProductStats } from '../../features/products/components/ProductStats';
-import { ProductsTable } from '../../features/products/components/ProductsTable';
+import { ProductsTable, productTableColumns } from '../../features/products/components/ProductsTable';
+import { exportProducts } from '../../features/products/utils/product-export';
 import { useProductBrands, useProducts } from '../../features/products/hooks/useProducts';
 import { useCategories } from '../../features/categories/categories';
 import { Product, ProductBulkMatching, ProductFilterPatch, ProductFilters as ProductFilterValues, ProductSortBy, ProductSortOrder, ProductStockFilter } from '../../features/products/types/product.types';
-import { productLabels } from '../../features/products/utils/product-labels';
+import { productLabelsEn as productLabels } from '../../shared/labels/english-labels';
 import { productSearchParams, productViewSearchParams, resolveProductView } from '../../features/products/utils/product-view';
-import { businessLabels } from '../../shared/labels/business-labels';
+import { businessLabelsEn as businessLabels } from '../../shared/labels/english-labels';
 import { useAuth } from '../../hooks/useAuth';
 import { canCreateProducts } from '../../../../shared/product-permissions';
 import { RecentScansList } from '../../features/scanner/components/RecentScansList';
@@ -37,6 +40,7 @@ import { toRecentScanFromEvent } from '../../features/scanner/utils/scan-events'
 import { shouldRefocusScanInput } from '../../features/scanner/utils/scan-intent';
 
 const SCANNER_MODE_KEY = 'products:scannerMode';
+const HIDDEN_COLUMNS_KEY = 'products:hiddenColumns';
 
 export const ProductsPage: React.FC = () => {
   const { user } = useAuth();
@@ -55,6 +59,8 @@ export const ProductsPage: React.FC = () => {
   const [bulkRequest, setBulkRequest] = useState<ProductBulkActionRequest | null>(null);
   const [bulkDialogKey, setBulkDialogKey] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const exporting = useRef(false);
+  const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns);
   const view = resolveProductView(params, typeof window !== 'undefined' ? window.localStorage.getItem('products:view') : null);
   const [scannerMode, setScannerMode] = useState(() =>
     typeof window !== 'undefined' && window.localStorage.getItem(SCANNER_MODE_KEY) === 'on');
@@ -79,9 +85,24 @@ export const ProductsPage: React.FC = () => {
     pageSize: resolveProductPageSize(params.get('pageSize')),
   }), [params, user?.role]);
   const products = useProducts(filters);
+  // Archiving the only row of the last page leaves the URL past the end, which would
+  // read as an empty catalogue. Only a settled count can say where the end is.
+  const lastPage = products.data && !products.isFetching && !products.isError
+    ? Math.max(1, products.data.pagination.totalPages)
+    : undefined;
+  const pastEnd = lastPage !== undefined && filters.page! > lastPage;
+  useEffect(() => {
+    if (!pastEnd) return;
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('page', String(lastPage));
+      return next;
+    }, { replace: true });
+  }, [pastEnd, lastPage, setParams]);
   const brands = useProductBrands();
   const categories = useCategories();
-  const focusedId = params.get('focus');
+  // `?product=<id>` is the link a notification or activity row carries; the drawer loads the product by id.
+  const focusedId = params.get('focus') ?? params.get('product');
   const focusedSection = params.get('section') === 'stock' ? 'stock' : undefined;
 
   const recentScans = useRecentScans();
@@ -220,6 +241,23 @@ export const ProductsPage: React.FC = () => {
       ? { action, target: { matching, expectedCount: totalMatching }, count: totalMatching }
       : { action, target: { productIds: [...selectedIds] }, count: selectedIds.size });
   };
+  const changeColumns = (hidden: string[]) => {
+    setHiddenColumns(hidden);
+    window.localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify(hidden));
+  };
+  const exportList = async () => {
+    if (exporting.current) return;
+    exporting.current = true;
+    const progress = toast.loading('Preparing export…');
+    try {
+      await exportProducts(filters, canAdmin);
+      toast.success('Export downloaded', { id: progress });
+    } catch {
+      toast.error('Could not export the products. Try again.', { id: progress });
+    } finally {
+      exporting.current = false;
+    }
+  };
   const listProps = {
     products: visible,
     selectedIds,
@@ -235,22 +273,22 @@ export const ProductsPage: React.FC = () => {
 
   return <div className="space-y-5">
     <PageHeader
-      icon={<Package />}
       title={businessLabels.product.products}
-      description="Manage the product catalogue and printable labels / إدارة دليل المنتجات والملصقات."
       actions={<>
-        <Link to="/products/brands" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Brands / الماركات</Link>
+        <Link to="/products/brands" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Brands</Link>
         <Link to="/products/categories" className={buttonClasses('secondary', 'md')}><Tags className="h-4 w-4" />Categories</Link>
         {canAdmin && <Button variant="secondary" icon={<FileUp />} onClick={() => setImportOpen(true)}>Import CSV</Button>}
         {canAdmin && <Button variant="secondary" icon={<CircleDollarSign />} onClick={() => setCostFillOpen(true)}>Fill missing costs</Button>}
-        {canAdd && <Button icon={<Plus />} onClick={() => { setEditingProduct(null); setFormOpen(true); }}>{businessLabels.product.addProduct}</Button>}
       </>}
+      print
+      exports={[{ label: 'Export CSV (Excel)', icon: FileSpreadsheet, onSelect: () => { void exportList(); } }]}
+      addNew={canAdd ? { label: businessLabels.product.addProduct, onClick: () => { setEditingProduct(null); setFormOpen(true); } } : undefined}
     />
 
     <ProductStats totalMatching={products.data?.pagination.totalItems} filters={filters} onFilter={updateFilters} />
     <ProductBranchTotals />
 
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200">
+    <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-200">
       <div className="flex gap-1">
         <StatusTab active={Boolean(filters.isActive)} onClick={() => setStatus('active')}>{productLabels.activeProducts}</StatusTab>
         <StatusTab active={!filters.isActive} onClick={() => setStatus('archived')}>{productLabels.archivedProducts}</StatusTab>
@@ -265,61 +303,70 @@ export const ProductsPage: React.FC = () => {
         >
           {businessLabels.scanner.scannerMode}
         </Button>
-        <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1" role="group" aria-label="Product view / طريقة عرض المنتجات">
-          <ViewTab active={view === 'table'} onClick={() => setView('table')} icon={<List className="h-4 w-4" />}>Table / جدول</ViewTab>
-          <ViewTab active={view === 'grid'} onClick={() => setView('grid')} icon={<LayoutGrid className="h-4 w-4" />}>Grid / شبكة</ViewTab>
+        <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1" role="group" aria-label="Product view">
+          <ViewTab active={view === 'table'} onClick={() => setView('table')} icon={<List className="h-4 w-4" />}>Table</ViewTab>
+          <ViewTab active={view === 'grid'} onClick={() => setView('grid')} icon={<LayoutGrid className="h-4 w-4" />}>Grid</ViewTab>
         </div>
       </div>
     </div>
 
-    <ProductBulkActionsBar
-      selectedIds={[...selectedIds]}
-      visibleIds={visible.map((product) => product.id)}
-      onClear={clearSelection}
-      manage={canAdmin ? {
-        archived: !filters.isActive,
-        totalMatching,
-        allMatching,
-        onSelectAllMatching: () => setAllMatchingKey(matchingKey),
-        onSelectPageOnly: () => { setAllMatchingKey(null); setSelectedIds(new Set(visible.map((product) => product.id))); },
-        onAction: openBulkAction,
-      } : undefined}
-    />
+    <TablePanel
+      toolbar={<ProductFilters
+        categories={categories.data}
+        categoriesLoading={categories.isLoading}
+        filters={filters}
+        search={search}
+        onSearchChange={(value) => { setSearch(value); scanner.clear(); }}
+        onSearchSubmit={submitScan}
+        onReset={resetFilters}
+        searchInputRef={searchInputRef}
+        onChange={updateFilters}
+        brands={brands.data}
+        brandsLoading={brands.isLoading}
+        isFetching={products.isFetching}
+        resultCount={products.data?.pagination.totalItems}
+        showCostFilter={canAdmin}
+        columns={view === 'table' ? { options: productTableColumns(canAdmin), hidden: hiddenColumns, onChange: changeColumns } : undefined}
+        onRefresh={() => { void products.refetch(); }}
+      />}
+      footer={visible.length ? <Pagination
+        currentPage={filters.page ?? 1}
+        totalPages={products.data?.pagination.totalPages ?? 1}
+        onPageChange={(page) => updateFilters({ page })}
+        pageSize={filters.pageSize}
+        onPageSizeChange={(pageSize) => updateFilters({ pageSize, page: 1 })}
+        pageSizeOptions={PRODUCT_PAGE_SIZES}
+      /> : undefined}
+    >
+      <ProductBulkActionsBar
+        selectedIds={[...selectedIds]}
+        visibleIds={visible.map((product) => product.id)}
+        onClear={clearSelection}
+        manage={canAdmin ? {
+          archived: !filters.isActive,
+          totalMatching,
+          allMatching,
+          onSelectAllMatching: () => setAllMatchingKey(matchingKey),
+          onSelectPageOnly: () => { setAllMatchingKey(null); setSelectedIds(new Set(visible.map((product) => product.id))); },
+          onAction: openBulkAction,
+        } : undefined}
+      />
+      <ScanFeedback result={scanner.result} isLooking={scanner.isLooking} isError={scanner.isError} onOpenProduct={focus} />
+      {scannerMode && <RecentScansList scans={recentScans.scans} onOpenProduct={focus} onClear={recentScans.clear} />}
 
-    <ProductFilters
-      categories={categories.data}
-      categoriesLoading={categories.isLoading}
-      filters={filters}
-      search={search}
-      onSearchChange={(value) => { setSearch(value); scanner.clear(); }}
-      onSearchSubmit={submitScan}
-      onReset={resetFilters}
-      searchInputRef={searchInputRef}
-      onChange={updateFilters}
-      brands={brands.data}
-      brandsLoading={brands.isLoading}
-      isFetching={products.isFetching}
-      resultCount={products.data?.pagination.totalItems}
-      showCostFilter={canAdmin}
-    />
-    <ScanFeedback result={scanner.result} isLooking={scanner.isLooking} isError={scanner.isError} onOpenProduct={focus} />
-    {scannerMode && <RecentScansList scans={recentScans.scans} onOpenProduct={focus} onClear={recentScans.clear} />}
-
-    {products.isLoading
-      ? <ProductsLoadingState view={view} />
-      : products.isError
-        ? <ProductsErrorState onRetry={() => products.refetch()} />
-        : visible.length
-          ? <>
-              {view === 'grid' ? <ProductGrid {...listProps} /> : <ProductsTable {...listProps} />}
-              <Card variant="flush"><Pagination currentPage={filters.page ?? 1} totalPages={products.data?.pagination.totalPages ?? 1} onPageChange={(page) => updateFilters({ page })} /></Card>
-            </>
-          : <ProductsEmptyState
-              filtersActive={filtersActive}
-              archived={!filters.isActive}
-              onReset={resetFilters}
-              onAdd={canAdd ? () => { setEditingProduct(null); setFormOpen(true); } : undefined}
-            />}
+      {products.isLoading || pastEnd
+        ? <ProductsLoadingState view={view} />
+        : products.isError
+          ? <ProductsErrorState onRetry={() => products.refetch()} />
+          : visible.length
+            ? view === 'grid' ? <ProductGrid {...listProps} /> : <ProductsTable {...listProps} hiddenColumns={hiddenColumns} />
+            : <ProductsEmptyState
+                filtersActive={filtersActive}
+                archived={!filters.isActive}
+                onReset={resetFilters}
+                onAdd={canAdd ? () => { setEditingProduct(null); setFormOpen(true); } : undefined}
+              />}
+    </TablePanel>
 
     <ProductFormDialog open={formOpen} product={editingProduct} onClose={closeForm} onViewDuplicate={(id) => { closeForm(); focus(id); }} />
     <ProductCsvImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
@@ -394,7 +441,7 @@ export const ProductsEmptyState: React.FC<{
 export const ProductsLoadingState: React.FC<{ view: 'table' | 'grid' }> = ({ view }) => (
   view === 'grid'
     ? <ProductGridSkeleton />
-    : <Card variant="flush" aria-label="Loading products / جارٍ تحميل المنتجات"><SkeletonTable rows={8} columns={6} /></Card>
+    : <Card variant="flush" aria-label="Loading products"><SkeletonTable rows={8} columns={6} /></Card>
 );
 
 export const ProductsErrorState: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
@@ -410,7 +457,7 @@ export const bulkMatchingFilters = (filters: ProductFilterValues): ProductBulkMa
   trackStock: filters.trackStock, stockStatus: filters.stockStatus, costMissing: filters.costMissing,
 });
 
-const PRODUCT_PAGE_SIZES = [25, 50, 100];
+const PRODUCT_PAGE_SIZES = [10, 25, 50, 100];
 
 /** A hand-edited `?pageSize=` must not reach the backend's 100 cap as a 400. */
 export const resolveProductPageSize = (raw: string | null): number => {
@@ -418,8 +465,18 @@ export const resolveProductPageSize = (raw: string | null): number => {
   return PRODUCT_PAGE_SIZES.includes(value) ? value : PRODUCT_PAGE_SIZES[0];
 };
 
+const readHiddenColumns = (): string[] => {
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(HIDDEN_COLUMNS_KEY) ?? '[]');
+    return Array.isArray(saved) ? saved.filter((name): name is string => typeof name === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
 export const productFocusSearchParams = (current: URLSearchParams, id: string | null, section?: 'stock') => {
   const next = new URLSearchParams(current);
+  next.delete('product');
   if (id) next.set('focus', id); else next.delete('focus');
   if (id && section) next.set('section', section); else next.delete('section');
   return next;

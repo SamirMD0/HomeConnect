@@ -40,8 +40,8 @@ export interface StockException {
 }
 export interface StockExceptionEvent { id: string; action: 'REPORTED' | 'STATUS' | 'CLOSED'; fromStatus: string | null; toStatus: string; toStatusLabel: string; note: string | null; byName: string; at: string }
 export interface StockExceptionDetail extends StockException { events: StockExceptionEvent[] }
-export interface StockExceptionSummary { openMissing: number; openMissingUnits: number; overdueMissing: number; oldestMissingAt: string | null; overdueDays: number; openNotSellable: number; openNotSellableUnits: number }
-export interface HeldForProduct { branchId: string; kind: StockExceptionKind; quantity: number; entries: number }
+export interface StockExceptionSummary { heldUnits: number; openMissing: number; openMissingUnits: number; overdueMissing: number; oldestMissingAt: string | null; overdueDays: number; openNotSellable: number; openNotSellableUnits: number }
+export interface HeldForProduct { heldQuantity: number; branchId: string; kind: StockExceptionKind; quantity: number; entries: number }
 export interface SaleCandidate { id: string; orderNumber: string; orderDate: string; total: string; currency: string; customerName: string | null }
 export interface StockExceptionFilters { kind: StockExceptionKind; status?: string; branchId?: string; productId?: string; olderThanDays?: number; page?: number; pageSize?: number }
 export interface ReportStockExceptionInput { productId: string; kind: StockExceptionKind; quantity: number; reason: string; notes?: string | null; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'; idempotencyKey: string }
@@ -73,19 +73,19 @@ export const stockExceptionKeys = {
 };
 
 export const statusLabels: Record<string, string> = {
-  OPEN: 'Open / مفتوح',
-  CLOSED: 'Closed / مغلق',
-  WAITING_REPAIR: 'Waiting for repair / بانتظار التصليح',
-  SENT_TO_SUPPLIER: 'Sent to supplier / أُرسل للمورد',
-  BACK_TO_STOCK: 'Back to stock / عاد للمخزون',
-  WRITTEN_OFF: 'Written off / شُطب',
+  OPEN: 'Open',
+  CLOSED: 'Closed',
+  WAITING_REPAIR: 'Waiting for repair',
+  SENT_TO_SUPPLIER: 'Sent to supplier',
+  BACK_TO_STOCK: 'Back to stock',
+  WRITTEN_OFF: 'Written off',
 };
 export const closeReasonLabels: Record<MissingCloseReason, string> = {
-  FOUND: 'Found / وُجد',
-  SALE: 'It was a sale / كانت عملية بيع',
-  LOST: 'Lost / مفقود',
+  FOUND: 'Found',
+  SALE: 'Sold',
+  LOST: 'Lost',
 };
 export const kindLabels: Record<StockExceptionKind, string> = {
-  MISSING: 'Missing – to check / ناقص – للتحقق',
-  NOT_SELLABLE: 'Not sellable / غير صالح للبيع',
+  MISSING: 'Missing – to check',
+  NOT_SELLABLE: 'Not sellable',
 };

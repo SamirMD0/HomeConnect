@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db } = vi.hoisted(() => ({ db: {
-  productImport: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), findFirst: vi.fn() },
+  productImport: { findMany: vi.fn(), create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), findFirst: vi.fn() },
   productExternalIdentifier: { findMany: vi.fn() },
   product: { findMany: vi.fn() },
   category: { findMany: vi.fn() },
@@ -25,11 +25,34 @@ const draft = (mappings: Record<string, string | null> = {}) => ({
 describe('product CSV import preview', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    db.productImport.findMany.mockResolvedValue([]);
     db.productImport.findFirst.mockResolvedValue(null);
     db.productExternalIdentifier.findMany.mockResolvedValue([]);
     db.product.findMany.mockResolvedValue([]);
     db.category.findMany.mockResolvedValue([]);
     db.stockMovement.findMany.mockResolvedValue([]);
+  });
+
+  it('applies a bulk brand to three rows and rechecks model conflicts without changing codes', async () => {
+    const source = { ...draft(), rows: [1,2,3].map(n => ({ ...row, rowNumber: n, externalCode: 'TV10' + n })) };
+    db.productImport.findUnique.mockResolvedValue(source);
+    db.productImport.update.mockImplementation(async ({ data }) => ({ ...source, ...data }));
+    db.product.findMany.mockResolvedValue([{ id: productId, model: 'NEW300', brand: 'LG', name: 'Screen' }]);
+    const check = (model: string) => ProductImportService.updateDraft(importId, {
+      rowEdits: [1,2,3].map(rowNumber => ({ rowNumber, brand: 'LG', ...(rowNumber === 1 && { model }) })),
+    }, user);
+    const preview = await check('NEW300');
+    expect(preview.rows.map(r => r.brand)).toEqual(['LG','LG','LG']);
+    expect(preview.rows[0]).toMatchObject({ externalCode: 'TV101', original: { model: 'TV101' }, matches: [{ id: productId }] });
+    expect((await check('NEW900')).rows[0].matches).toEqual([]);
+  });
+
+  it('reports optimistic draft conflicts and marks a detected brand restored over a file override', async () => {
+    const source = { ...draft(), brand: 'LG', rows: [{ ...row, brand: 'TCL', edit: { brand: 'TCL' } }] };
+    db.productImport.findUnique.mockResolvedValue(source);
+    db.productImport.update.mockRejectedValueOnce({ code: 'P2025' });
+    await expect(ProductImportService.updateDraft(importId, {}, user)).rejects.toMatchObject({ statusCode: 409, code: 'IMPORT_DRAFT_CHANGED' });
+    expect((await ProductImportService.getDraft(importId, user)).rows[0].editedFields).toContain('brand');
   });
 
   it('keeps per-row brands in an all-brands preview and matches each row against its own brand', async () => {
@@ -77,6 +100,18 @@ describe('product CSV import preview', () => {
     expect(preview.rows).toHaveLength(2);
     expect(preview.rows[0]).toMatchObject({ rowNumber: 1, brand: 'DSP', externalCode: 'T1' });
     expect(preview.rows[1]).toMatchObject({ rowNumber: 2, brand: 'DSP', externalCode: 'D1' });
+    expect(preview.rows[0].original.brand).toBe('TCL');
+  });
+
+  it('checks the top family of a third-level category', async () => {
+    db.productImport.findUnique.mockResolvedValue({ ...draft({ 'type:Hair Dryers': 'dryer' }), rows: [{ ...row, description: 'DSP HAIR DRYER' }] });
+    const category = (name: string, root: string) => ({ id: 'dryer', name: 'Dryers', parentId: 'hair', isActive: true, _count: { children: 0 }, parent: { name, isActive: true, parent: { name: root, isActive: true } } });
+    db.category.findMany.mockResolvedValue([category('Hair', 'Beauty')]);
+    expect((await ProductImportService.getDraft(importId,user)).rows[0].status).toBe('READY');
+    db.category.findMany.mockResolvedValue([category('Beauty', 'Other')]);
+    expect((await ProductImportService.getDraft(importId,user)).rows[0].status).toBe('READY');
+    db.category.findMany.mockResolvedValue([category('Hair', 'Other')]);
+    expect((await ProductImportService.getDraft(importId,user)).rows[0].status).toBe('INVALID');
   });
 
   it('rejects a hair dryer mapped to an air conditioner category in another family', async () => {
@@ -146,6 +181,7 @@ describe('smart matching in the preview', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    db.productImport.findMany.mockResolvedValue([]);
     db.productImport.findFirst.mockResolvedValue(null);
     db.productExternalIdentifier.findMany.mockResolvedValue([]);
     db.category.findMany.mockResolvedValue([]);

@@ -48,8 +48,8 @@ export const ProductBulkActionsBar: React.FC<ProductBulkActionsBarProps> = ({ se
       <div className="min-w-0">
         <p className="text-sm font-semibold text-brand-900">
           {allMatching
-            ? <>All {total} matching products selected / كل المنتجات المطابقة</>
-            : <>{selectedIds.length} selected / محدد</>}
+            ? <>All {total} matching products selected</>
+            : <>{selectedIds.length} selected</>}
           {!allMatching && offPage > 0 && <span className="ml-2 font-normal text-brand-700">including {offPage} from other pages</span>}
         </p>
         {manage && (allMatching
@@ -74,7 +74,7 @@ export const ProductBulkActionsBar: React.FC<ProductBulkActionsBarProps> = ({ se
           onClick={onClear}
           className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
         >
-          <X className="h-4 w-4" /> Clear / مسح
+          <X className="h-4 w-4" /> Clear
         </button>
         {/* Printing works on ticked products only, so it is hidden while "all matching" is on. */}
         {!allMatching && rollout.pricingCardEnabled && (
@@ -90,7 +90,7 @@ export const ProductBulkActionsBar: React.FC<ProductBulkActionsBarProps> = ({ se
             to={`/products/labels?ids=${encodeURIComponent(printable.join(','))}`}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
           >
-            <Printer className="h-4 w-4" /> Print Labels ({printable.length}) / طباعة الملصقات
+            <Printer className="h-4 w-4" /> Print Labels ({printable.length})
           </Link>
         )}
         {manage && (manage.archived
@@ -99,14 +99,14 @@ export const ProductBulkActionsBar: React.FC<ProductBulkActionsBarProps> = ({ se
               onClick={manage.onAction}
               className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
             >
-              <Trash2 className="h-4 w-4" /> Delete selected ({actionCount}) / حذف المحدد
+              <Trash2 className="h-4 w-4" /> Delete selected ({actionCount})
             </button>
           : <button
               type="button"
               onClick={manage.onAction}
               className="inline-flex items-center gap-2 rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
             >
-              <Archive className="h-4 w-4" /> Archive selected ({actionCount}) / أرشفة المحدد
+              <Archive className="h-4 w-4" /> Archive selected ({actionCount})
             </button>)}
       </div>
     </div>

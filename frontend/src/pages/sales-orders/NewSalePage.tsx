@@ -6,6 +6,7 @@ import { canCreateProducts } from '../../../../shared/product-permissions';
 import { Badge, Button, Card, FormField, IconButton, Input, PageHeader, Select } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
 import { useBranchScope } from '../../features/branches/scope/BranchScopeProvider';
+import { CustomerModeButtons } from '../../features/sales-orders/components/CustomerModeButtons';
 import { CustomerPicker } from '../../features/customers/components/CustomerPicker';
 import { ProductPicker } from '../../features/products/components/ProductPicker';
 import { useCreateProduct, useProduct } from '../../features/products/hooks/useProducts';
@@ -14,7 +15,7 @@ import { productSellingPrice } from '../../features/sales-orders/utils/quick-ord
 import { useBusyLock } from '../../features/updates/UpdateBusyContext';
 import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
 import {
-  buildNewSalePayload, dueIn, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate,
+  buildNewSalePayload, dropAutoPayments, dueIn, followCash, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate,
   type PaymentMethod, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
 } from '../../features/sales-orders/new-sale/new-sale-model';
 
@@ -52,7 +53,9 @@ export function NewSalePage() {
   const [newProduct, setNewProduct] = useState<{ name: string; model: string } | null>(null);
   useBusyLock('sales-order-in-progress', Boolean(draft?.lines.length), 'Sale in progress');
 
-  const set = (patch: Partial<SaleDraft>) => setDraft((current) => current ? { ...current, ...patch } : current);
+  // An automatic cash payment follows every change to the lines, the currency or the delivery fee.
+  const set = (patch: Partial<SaleDraft>) => setDraft((current) => current ? followCash({ ...current, ...patch }) : current);
+  const [choosingCustomer, setChoosingCustomer] = useState(false);
   const stockFor = (productId: string | null) => stock.data?.find((row: ProductStock) => row.productId === productId)?.branches;
 
   const addProduct = (product: Product | null) => {
@@ -61,7 +64,7 @@ export function NewSalePage() {
     const existing = draft.lines.find((line) => line.productId === product.id);
     if (existing) { set({ lines: draft.lines.map((line) => line === existing ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line) }); return; }
     const price = priceIn(draft.currency, productSellingPrice(product), product.priceCurrency ?? 'USD', lbpRate);
-    set({ lines: [...draft.lines, { key: key(), productId: product.id, name: product.name, sku: product.sku, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
+    set({ lines: [...draft.lines, { key: key(), productId: product.id, name: product.name, sku: product.sku, model: product.model?.trim() || null, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
   };
 
   useEffect(() => {
@@ -85,7 +88,7 @@ export function NewSalePage() {
     if (changed) set({ lines });
   }, [stock.data, draft?.lines.length, sellingBranchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!draft) return <ModeChooser canInvoice={canInvoice} onChoose={(mode) => setDraft(emptyDraft(mode))} />;
+  if (!draft) return <ModeChooser canInvoice={canInvoice} onChoose={(mode) => setDraft(mode === 'QUICK' ? startCash(emptyDraft(mode), key()) : emptyDraft(mode))} />;
 
   const delivery = draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT' ? draft.deliveryFee : '0';
   const total = saleTotal(draft.lines, delivery);
@@ -94,9 +97,21 @@ export function NewSalePage() {
   const problems = [...(sellingBranchId ? [] : ['Choose the selling branch at the top of the screen.']), ...saleProblems(draft, lbpRate, canInvoice)];
 
   const addPayment = (currency: SaleCurrency = draft.currency, method: PaymentMethod = 'CASH') => {
-    set({ payments: [...draft.payments, { key: key(), method, currency, amount: dueIn(currency, remaining, draft.currency, lbpRate), boxId: '' }] });
+    // A second payment is the cashier's own work: the automatic one stops following the total.
+    set({ payments: [...draft.payments.map((item) => item.auto ? { ...item, auto: false } : item), { key: key(), method, currency, amount: dueIn(currency, remaining, draft.currency, lbpRate), boxId: '' }] });
   };
-  const changePayment = (payment: SalePayment, patch: Partial<SalePayment>) => set({ payments: draft.payments.map((item) => item.key === payment.key ? { ...item, ...patch } : item) });
+  // Typing an amount or changing the method or currency makes the payment the cashier's own for good.
+  const changePayment = (payment: SalePayment, patch: Partial<SalePayment>) => setDraft((current) => current ? followCash({
+    ...current,
+    payments: current.payments.map((item) => item.key === payment.key ? { ...item, ...patch, ...('amount' in patch || 'method' in patch || 'currency' in patch ? { auto: false } : {}) } : item),
+  }) : current);
+  const showPicker = draft.mode === 'INVOICE' || choosingCustomer || Boolean(draft.customerId);
+  const pressCash = () => { setChoosingCustomer(false); setDraft((current) => current ? startCash({ ...current, customerId: null }, key()) : current); };
+  const changeMode = (mode: SaleMode) => setDraft((current) => {
+    if (!current) return current;
+    if (mode === 'QUICK') return startCash({ ...current, mode, salesChannel: 'SHOP_DIRECT', debtDueDate: '' }, key());
+    return followCash(dropAutoPayments({ ...current, mode }));
+  });
 
   const submit = async () => {
     if (problems.length) return;
@@ -115,7 +130,7 @@ export function NewSalePage() {
       description={draft.mode === 'QUICK' ? 'Walk-in, paid now, leaves now.' : 'Named customer: partly paid or a debt, delivery, stock from another place.'}
       icon={draft.mode === 'QUICK' ? <Zap /> : <Receipt />}
       actions={<div className="flex flex-wrap items-center gap-2">
-        <Select aria-label="Sale type" value={draft.mode} onChange={(event) => set({ mode: event.target.value as SaleMode, ...(event.target.value === 'QUICK' ? { salesChannel: 'SHOP_DIRECT', debtDueDate: '' } : {}) })}>
+        <Select aria-label="Sale type" value={draft.mode} onChange={(event) => changeMode(event.target.value as SaleMode)}>
           <option value="QUICK">Quick sale / بيع سريع</option>
           <option value="INVOICE" disabled={!canInvoice}>Invoice / فاتورة{canInvoice ? '' : ' (accountant or admin)'}</option>
         </Select>
@@ -123,7 +138,7 @@ export function NewSalePage() {
           <option value="">Selling branch…</option>
           {scope.branches.filter((branch) => branch.isActive !== false).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </Select>
-        <Select aria-label="Currency" value={draft.currency} disabled={draft.lines.length > 0 || draft.payments.length > 0} title={draft.lines.length ? 'Start a new sale to change the currency' : undefined} onChange={(event) => set({ currency: event.target.value as SaleCurrency })}>
+        <Select aria-label="Currency" value={draft.currency} disabled={draft.lines.length > 0 || draft.payments.some((payment) => !payment.auto)} title={draft.lines.length ? 'Start a new sale to change the currency' : undefined} onChange={(event) => set({ currency: event.target.value as SaleCurrency })}>
           <option value="USD">USD</option><option value="LBP">LBP</option>
         </Select>
         <Badge tone={lbpRate ? 'info' : 'warning'}>{lbpRate ? `Today: 1 USD = ${lbpRate.toLocaleString('en-US')} LBP` : 'No rate for today'}</Badge>
@@ -161,8 +176,9 @@ export function NewSalePage() {
 
       <div className="space-y-4">
         <Card className="space-y-3">
-          <h2 className="text-base font-semibold text-slate-900">Customer / الزبون {draft.mode === 'QUICK' && <span className="text-sm font-normal text-slate-500">(optional)</span>}</h2>
-          <CustomerPicker value={draft.customerId ?? ''} onChange={(id) => set({ customerId: id || null })} />
+          <h2 className="text-base font-semibold text-slate-900">Customer / الزبون</h2>
+          {draft.mode === 'QUICK' && <CustomerModeButtons cash={!showPicker} onCash={pressCash} onChoose={() => setChoosingCustomer(true)} />}
+          {showPicker && <CustomerPicker value={draft.customerId ?? ''} onChange={(id) => set({ customerId: id || null })} />}
           {draft.mode === 'INVOICE' && <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="Sale channel">{(field) => <Select {...field} value={draft.salesChannel} onChange={(event) => set({ salesChannel: event.target.value as SaleDraft['salesChannel'] })}>
               <option value="SHOP_DIRECT">In shop</option><option value="SHOP_DELIVERY">Delivery</option><option value="PHONE_ORDER">Phone order</option>
@@ -183,7 +199,7 @@ export function NewSalePage() {
               <Button size="sm" variant="secondary" icon={<Plus />} disabled={remaining <= 0 || !lbpRate} onClick={() => addPayment(draft.currency === 'USD' ? 'LBP' : 'USD')}>{draft.currency === 'USD' ? 'LBP' : 'USD'}</Button>
             </div>
           </div>
-          {!draft.payments.length && <p className="text-sm text-slate-500">{draft.mode === 'QUICK' ? 'Add how the customer pays. Split it across USD and LBP if needed.' : 'No payment yet: the whole invoice becomes a debt.'}</p>}
+          {!draft.payments.length && <p className="text-sm text-slate-500">{draft.mode === 'QUICK' ? 'Press Cash above, or add a payment. Split it across USD and LBP if needed.' : 'No payment yet: the whole invoice becomes a debt.'}</p>}
           {draft.payments.map((payment) => <PaymentRow key={payment.key} payment={payment} branchId={sellingBranchId}
             onChange={(patch) => changePayment(payment, patch)} onRemove={() => set({ payments: draft.payments.filter((item) => item.key !== payment.key) })} />)}
           <dl className="space-y-1 rounded-lg bg-slate-50 p-3 text-sm">
@@ -228,8 +244,11 @@ function LineRow({ line, mode, currency, sellingBranchId, branches, onChange, on
   const sourceValue = line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER' ? `${line.stockSource}:${line.stockBranchId}` : line.stockSource;
   return <div className="rounded-xl border border-slate-200 p-3">
     <div className="flex flex-wrap items-start gap-3">
-      <div className="min-w-0 flex-1"><p className="truncate font-medium text-slate-900">{line.name}</p>{line.sku && <p className="text-xs text-slate-500">{line.sku}</p>}</div>
-      <div className="flex items-center gap-1">
+      <div className="min-w-0 basis-full">
+        <p className="user-text line-clamp-2 break-words font-medium text-slate-900" dir="auto" title={line.name}>{line.name}</p>
+        {(line.model || line.sku) && <p className="user-text text-xs text-slate-500" dir="auto">{line.model || line.sku}</p>}
+      </div>
+      <div className="ml-auto flex items-center gap-1">
         <IconButton label="One less" icon={<Minus />} size="sm" variant="secondary" disabled={line.quantity <= 1} onClick={() => onChange({ quantity: line.quantity - 1 })} />
         <Input aria-label="Quantity" numeric className="w-14" value={line.quantity} onChange={(event) => onChange({ quantity: Math.min(999, Math.max(1, Number.parseInt(event.target.value || '1', 10) || 1)) })} />
         <IconButton label="One more" icon={<Plus />} size="sm" variant="secondary" disabled={line.quantity >= 999} onClick={() => onChange({ quantity: line.quantity + 1 })} />

@@ -18,6 +18,11 @@ describe('worker push', () => {
     request.mockImplementation(async path => path === '/state' ? { lastPcSeq: '100' } : { completed: false });
   });
   const run = () => pushRecords(state, { request }, Date.now() + 10000, deps as PushDependencies);
+  it('leaves the snapshot alone when this PC is refused', async () => {
+    request.mockImplementation(async () => { throw new RelayFailure(409, 'NOT_MAIN_PC'); });
+    await expect(run()).rejects.toMatchObject({ code: 'NOT_MAIN_PC' });
+    expect(deps.save).not.toHaveBeenCalled();
+  });
   it('replaces customer snapshots when advance support is gained or lost', async () => {
     request.mockImplementation(async path => path === '/capabilities' ? { customerAdvances: true } : path === '/state' ? { lastPcSeq: '5' } : { completed: false });
     await run();

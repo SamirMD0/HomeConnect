@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { FONT_SCALE_CAP } from './ui/text';
 import { StyleSheet, Text, View } from 'react-native';
 import { Pressable } from '../ui/Pressable';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -37,9 +38,9 @@ export function ListRow({
     >
       {leading ?? (icon ? <IconTile icon={icon} size={44} /> : null)}
       <View style={styles.copy}>
-        <Text style={styles.title}>{title}</Text>
-        {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
-        {cloudDisabled && <Text style={styles.subtitle}>{CLOUD_WRITE_NOTE}</Text>}
+        <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.title}>{title}</Text>
+        {subtitle && <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.subtitle}>{subtitle}</Text>}
+        {cloudDisabled && <Text maxFontSizeMultiplier={FONT_SCALE_CAP} style={styles.subtitle}>{CLOUD_WRITE_NOTE}</Text>}
       </View>
       {trailing}
       {onPress && (

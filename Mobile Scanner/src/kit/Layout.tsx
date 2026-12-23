@@ -62,8 +62,8 @@ export function PrimaryButton({
   tone?: 'brand' | 'success' | 'danger';
   variant?: 'solid' | 'outline';
   /**
-   * compact: for buttons inside a screen's content (action grids, pickers). A fixed
-   * 48 dp height at any font size; the label shrinks to one line instead of wrapping
+   * compact: for buttons inside a screen's content (action grids, pickers). At least
+   * 48 dp tall; the label shrinks to one line instead of wrapping
    * (a wrapped label grew the pill to about 105 dp at large font).
    */
   size?: 'regular' | 'compact';
@@ -83,8 +83,8 @@ export function PrimaryButton({
       onPress={onPress}
       className={cn(
         compact
-          ? 'h-12 max-h-12 min-h-12 flex-row items-center justify-center gap-1.5 rounded-2xl px-3'
-          : 'h-14 min-h-14 flex-1 flex-row items-center justify-center gap-2 rounded-full px-5',
+          ? 'min-h-12 flex-row items-center justify-center gap-1.5 rounded-2xl px-3 py-2'
+          : 'min-h-14 flex-1 flex-row items-center justify-center gap-2 rounded-full px-5 py-2',
         solid ? fill : 'border border-border bg-card active:bg-muted',
         (disabled || loading) && 'opacity-50'
       )}
@@ -92,7 +92,7 @@ export function PrimaryButton({
       {loading ? <ActivityIndicator color={fg} /> : Icon ? <Icon size={compact ? 18 : 20} color={fg} /> : null}
       <Text
         className={cn('font-sans-bold', compact ? 'shrink text-sm' : 'text-base', solid ? 'text-primary-foreground' : 'text-foreground')}
-        {...(compact ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7, maxFontSizeMultiplier: 1.3 } : {})}
+        {...(compact ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7 } : {})}
       >
         {label}
       </Text>

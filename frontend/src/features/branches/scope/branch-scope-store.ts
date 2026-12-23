@@ -137,7 +137,8 @@ export function withBranchScope(branchId: string, config: AxiosRequestConfig = {
  * Query roots whose data does not depend on the branch: the product catalogue,
  * stock-independent settings, pricing, backups and system state. Everything
  * else is reset when the scope changes. A key under a global root that names
- * branch-owned data (a product's service-job history) is still reset.
+ * branch-owned data (a product's service-job history, or a product list or
+ * record, which carry the chosen branch's stock) is still reset.
  */
 const GLOBAL_QUERY_ROOTS = new Set([
   'auth',
@@ -166,5 +167,6 @@ const GLOBAL_QUERY_ROOTS = new Set([
 export function isBranchDependentQuery(queryKey: QueryKey): boolean {
   const root = typeof queryKey[0] === 'string' ? queryKey[0] : '';
   if (!GLOBAL_QUERY_ROOTS.has(root)) return true;
+  if (root === 'products' && (queryKey[1] === 'list' || queryKey[1] === 'detail')) return true;
   return queryKey.some((part) => part === 'service-jobs');
 }

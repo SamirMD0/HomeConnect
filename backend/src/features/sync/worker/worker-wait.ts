@@ -3,6 +3,8 @@ import { workerState } from './worker-settings';
 import { decryptWorkerSecret } from './worker-secret';
 import { businessClock, isOpening } from './worker-push';
 import { syncWorker } from './worker-scheduler';
+import { installationHeaders, NOT_MAIN_PC_MESSAGE } from './installation-id';
+import { RelayFailure } from './relay-client';
 
 export interface WakeSignal { actions: boolean; refresh: boolean }
 
@@ -14,11 +16,11 @@ async function askRelay(state: SyncWorkerState, abort: AbortSignal): Promise<Wak
   // Refuse redirects: a relay address must never redirect the credential.
   const response = await fetch(`${state.relayUrl}/relay/v1/worker-wait?timeoutMs=${WAIT_MS}`, {
     redirect: 'error', signal,
-    headers: { Authorization: `Bearer ${decryptWorkerSecret(state.workerSecretEncrypted!)}` },
+    headers: { Authorization: `Bearer ${decryptWorkerSecret(state.workerSecretEncrypted!)}`, ...installationHeaders() },
   });
   if (response.status !== 200) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new Error(`Relay wait failed (${response.status})`);
+    const failure = await response.json().catch(() => ({})) as { error?: { code?: string } };
+    throw new RelayFailure(response.status, failure.error?.code);
   }
   const body = await response.json() as Partial<WakeSignal>;
   return { actions: body.actions === true, refresh: body.refresh === true };
@@ -63,6 +65,8 @@ export class RelayWaitLoop {
     try {
       const state = await this.deps.state();
       if (!state.enabled || !state.relayUrl || !state.workerSecretEncrypted || !state.snapshotDone) return CLOSED_CHECK_MS;
+      // A refused PC leaves the retry to the hourly cycle.
+      if (state.lastError === NOT_MAIN_PC_MESSAGE) return CLOSED_CHECK_MS;
       const start = state.openingStart.toISOString().slice(11, 16), end = state.openingEnd.toISOString().slice(11, 16);
       if (!isOpening(start, end, this.deps.clock())) return CLOSED_CHECK_MS;
       const signal = await this.deps.ask(state, abort);
@@ -70,8 +74,12 @@ export class RelayWaitLoop {
       if (signal.refresh) this.deps.full();
       else if (signal.actions) this.deps.quick();
       return 0;
-    } catch {
+    } catch (error) {
       if (abort.aborted) return 0;
+      if (error instanceof RelayFailure && error.code === 'NOT_MAIN_PC') {
+        this.deps.full(); // The cycle records the refusal for Settings.
+        return CLOSED_CHECK_MS;
+      }
       // Relay asleep, offline or restarting: back off up to 5 minutes.
       this.failures++;
       return Math.min(5 * 60000, 5000 * 2 ** Math.min(this.failures, 6));

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -7,6 +7,7 @@ import { api } from '../services/api';
 import { Lock, User, Loader2, AlertCircle } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BrandArt } from '../components/ui/BrandArt';
+import { CodeSignInForm } from './CodeSignInForm';
 
 const loginSchema = z.object({
   username: z.string().min(1, 'Username is required'),
@@ -23,6 +24,15 @@ export const Login: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [useCode, setUseCode] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+
+  useEffect(() => {
+    api.get('/auth/setup/status').then(
+      (response) => setNeedsSetup(response.data.data.needsSetup),
+      () => undefined,
+    );
+  }, []);
 
   const {
     register,
@@ -64,8 +74,15 @@ export const Login: React.FC = () => {
         <img src="/homeconnects-logo.webp" alt="Home Connects" className="h-16 w-16 object-contain" />
 
         <div className="mx-auto w-full max-w-sm">
-          <h1 className="text-[1.75rem] font-bold tracking-tight text-slate-900">Sign in</h1>
-          <p className="mt-1 text-sm text-slate-600">Welcome back to Home Connects.</p>
+          <h1 className="text-[1.75rem] font-bold tracking-tight text-slate-900">{useCode ? 'Use a code' : 'Sign in'}</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            {useCode ? 'Choose your password with the code you were given.' : 'Welcome back to Home Connects.'}
+          </p>
+
+          {useCode ? (
+            <CodeSignInForm onBack={() => setUseCode(false)} />
+          ) : (
+          <>
 
           <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-5">
             {errorMsg && (
@@ -114,12 +131,21 @@ export const Login: React.FC = () => {
             </button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-slate-600">
-            Need another account?{' '}
-            <Link to="/setup" className="font-semibold text-brand-700 hover:underline">
-              Create account
-            </Link>
+          <p className="mt-6 text-center text-sm">
+            <button type="button" onClick={() => setUseCode(true)} className="font-semibold text-brand-700 hover:underline">
+              First time or forgot your password? Use a code
+            </button>
           </p>
+          {needsSetup && (
+            <p className="mt-3 text-center text-sm text-slate-600">
+              New installation?{' '}
+              <Link to="/setup" className="font-semibold text-brand-700 hover:underline">
+                Create the first account
+              </Link>
+            </p>
+          )}
+          </>
+          )}
         </div>
 
         <p className="text-center text-sm text-slate-500">

@@ -5,7 +5,7 @@ import { productPricingSchema, pricingPresetFormSchema } from '../schemas/pricin
 import { PricingPreset } from '../types/pricing.types';
 import { pricingLabels } from '../utils/pricing-labels';
 import { PricingPreviewCard } from './PricingPreviewCard';
-import { PricingPresetsTable } from './PricingPresetsTable';
+import { presetRowActions, PricingPresetsTable } from './PricingPresetsTable';
 
 const preset: PricingPreset = {
   id:'1',name:'مكيف / AC',productType:'تبريد',expensePercent:'10.000',profitPercent:'7.000',discountBufferPercent:'7.000',
@@ -21,19 +21,23 @@ describe('pricing frontend', () => {
     expect(html).toContain('dir="ltr"');
   });
 
+  const labels = (over: Partial<PricingPreset>, admin = true) =>
+    presetRowActions({ ...preset, isDefault: false, ...over }, { admin, onEdit: () => undefined, onAction: () => undefined })
+      .map((item) => item.label);
+
   it('marks the secret label preset and offers the toggle to admins only', () => {
-    const secret={...preset,isDefault:false,isLabelSecretAllowed:true};
-    const adminHtml=renderToStaticMarkup(<PricingPresetsTable items={[secret,{...preset,id:'2'}]} admin onEdit={()=>undefined} onAction={()=>undefined}/>);
-    expect(adminHtml).toContain('Allowed for staff labels');
-    expect(adminHtml).toContain('Remove from staff label pricing');
-    expect(adminHtml).toContain('Allow for staff label pricing');
-    const staffHtml=renderToStaticMarkup(<PricingPresetsTable items={[secret]} admin={false} onEdit={()=>undefined} onAction={()=>undefined}/>);
-    expect(staffHtml).not.toContain('hidden label price');
+    const html=renderToStaticMarkup(<PricingPresetsTable items={[{...preset,isDefault:false,isLabelSecretAllowed:true}]} admin onEdit={()=>undefined} onAction={()=>undefined}/>);
+    expect(html).toContain('Allowed for staff labels');
+    expect(labels({ isLabelSecretAllowed: true })).toContain('Remove from staff label pricing');
+    expect(labels({})).toContain('Allow for staff label pricing');
+    expect(labels({ isLabelSecretAllowed: true }, false)).toEqual(['Edit']);
   });
 
-  it('hides Archive while a preset sets the hidden label price', () => {
-    const html=renderToStaticMarkup(<PricingPresetsTable items={[{...preset,isDefault:false,isLabelSecretAllowed:true}]} admin onEdit={()=>undefined} onAction={()=>undefined}/>);
-    expect(html).not.toContain('aria-label="Archive"');
+  it('offers the same actions as before for each state of a preset', () => {
+    expect(labels({})).toEqual(['Edit', 'Set default', 'Allow for staff label pricing', 'Archive']);
+    expect(labels({ isDefault: true })).not.toContain('Set default');
+    expect(labels({ isLabelSecretAllowed: true })).not.toContain('Archive');
+    expect(labels({ isActive: false })).toEqual(['Edit', 'Restore']);
   });
 
   it('renders a reason-specific unavailable state', () => {

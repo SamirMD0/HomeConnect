@@ -33,13 +33,13 @@ export const bulkActionCopy = (action: ProductBulkAction, count: number) => {
   const products = `${count} product${count === 1 ? '' : 's'}`;
   return action === 'ARCHIVE'
     ? {
-      title: 'Archive selected products / أرشفة المنتجات المحددة',
+      title: 'Archive selected products',
       question: `Archive ${products}?`,
       detail: 'Archived products stay in history and can be restored. They no longer appear for new sales or repairs.',
       confirm: `Archive ${products}`,
     }
     : {
-      title: 'Delete selected products / حذف المنتجات المحددة',
+      title: 'Delete selected products',
       question: `Delete ${products}?`,
       detail: 'This can’t be undone. Products with sales, stock, purchase, repair or price card history are kept, and you will see which.',
       confirm: `Delete ${products}`,

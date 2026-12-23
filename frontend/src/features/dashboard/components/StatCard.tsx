@@ -2,7 +2,8 @@ import React from 'react';
 
 interface StatCardProps {
   title: string;
-  value: string | number;
+  /** Zero is shown as zero; `null` or `undefined` means the figure was not available. */
+  value: string | number | null | undefined;
   icon: React.ReactNode;
   trend?: {
     value: number;
@@ -32,7 +33,7 @@ export const StatCard: React.FC<StatCardProps> = ({
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm font-medium text-slate-500 mb-1">{title}</p>
-          <h3 className="text-2xl font-bold text-slate-900">{value}</h3>
+          <h3 className={value == null ? 'text-sm font-semibold text-slate-500' : 'text-2xl font-bold tabular-nums text-slate-900'}>{value ?? 'Not available'}</h3>
         </div>
         <div className={`p-3 rounded-lg ${colorClasses[color]}`}>
           {icon}
