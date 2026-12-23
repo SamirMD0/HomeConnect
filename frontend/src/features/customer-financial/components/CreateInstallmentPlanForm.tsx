@@ -126,7 +126,7 @@ export const CreateInstallmentPlanForm: React.FC<CreateInstallmentPlanFormProps>
 
   return (
     <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
-      <button type="button" data-reset-choice onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+      <button type="button" data-discards onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
         <ArrowLeft className="h-4 w-4" />
         Back</button>
 

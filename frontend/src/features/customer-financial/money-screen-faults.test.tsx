@@ -16,6 +16,9 @@ import { ConvertPrepaidDialog } from '../prepaid/components/ConvertPrepaidDialog
 import type { PrepaidPurchase } from '../prepaid/types/prepaid.types';
 import { LogResultDialog } from '../collections/FollowUp';
 import { branchScope, click, dialog, findButton, mount, press, settle, type, waitFor } from '../customers/test-dom';
+import { GuardedModal } from '../../components/ui/GuardedModal';
+import { CreateDebtForm } from './components/CreateDebtForm';
+import { CreateInstallmentPlanForm } from './components/CreateInstallmentPlanForm';
 import { CreatePrepaidPurchaseForm } from './components/CreatePrepaidPurchaseForm';
 import { CustomerFinancialProfile } from './components/CustomerFinancialProfile';
 
@@ -70,6 +73,49 @@ describe('typed work in a money dialog', () => {
     await press('Escape');
     await settle(20);
     expect(dialog('Edit Purchase / تعديل الشراء')).toBeDefined();
+    expect(dialog('Discard what you entered?')).toBeDefined();
+  });
+});
+
+describe('buttons inside a money dialog that would lose typed work', () => {
+  const customer = { id: 'c1', name: 'Rami', phone: '70123456', address: null, notes: null, isActive: true };
+  it.each([
+    ['invoice', CreateDebtForm],
+    ['payment plan', CreateInstallmentPlanForm],
+    ['deposit', CreatePrepaidPurchaseForm],
+  ])('Back asks before dropping a half-typed %s', async (_name, Form) => {
+    const onBack = vi.fn();
+    const onClose = vi.fn();
+    await view.render(<GuardedModal isOpen onClose={onClose} title="New"><Form customer={customer} onBack={onBack} onSuccess={() => {}} /></GuardedModal>);
+    await click('Back');
+    expect(onBack).toHaveBeenCalledTimes(1);
+
+    await type(document.querySelector('form input'), '12');
+    await click('Back');
+    expect(onBack).toHaveBeenCalledTimes(1);
+    await click('Cancel', dialog('Discard what you entered?')!);
+    expect(document.querySelector<HTMLInputElement>('form input')!.value).toBe('12');
+
+    await click('Back');
+    await click('Confirm', dialog('Discard what you entered?')!);
+    expect(onBack).toHaveBeenCalledTimes(2);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('Not contacted clears the pick but still protects a typed note', async () => {
+    const onClose = vi.fn();
+    await view.render(<LogResultDialog customer={{ id: 'c1', name: 'Rami', phone: '70123456', branchId: 'b2' }} outstanding="100.00" overdueAmount="40.00" onSaved={() => {}} onClose={onClose} />);
+    const pick = (label: string) => act(async () => Array.from(document.querySelectorAll('button')).find((element) => element.firstElementChild?.textContent === label)!.click());
+    await pick('Disputed');
+    await pick('Not contacted');
+    await press('Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await type(document.querySelector('details textarea, details input'), 'after the feast');
+    await pick('Disputed');
+    await pick('Not contacted');
+    await press('Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
     expect(dialog('Discard what you entered?')).toBeDefined();
   });
 });

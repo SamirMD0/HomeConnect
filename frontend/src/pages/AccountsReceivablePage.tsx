@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { FollowUpFilters } from '../features/collections/FollowUp';
+import { businessToday, FollowUpFilters } from '../features/collections/FollowUp';
 import { collectionFilters, defaultCollectionFilter, type CollectionFilter } from '../features/collections/collections.api';
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { UserCheck, UserX, Wallet } from 'lucide-react';
 import { buttonClasses } from '../components/ui/Button';
@@ -57,8 +57,6 @@ export const AccountsReceivablePage: React.FC = () => {
   const [params] = useSearchParams();
   const initialFollowUp = params.get('followUp');
   const hasInitial = collectionFilters.some(([key]) => key === initialFollowUp);
-  // A link's ?followUp wins over the filters kept from the last visit, once.
-  const [fromLink, setFromLink] = useState(hasInitial);
   const { user } = useAuth();
   const selection = useContext(BranchScopeContext)?.selection;
   const queryClient = useQueryClient();
@@ -69,16 +67,19 @@ export const AccountsReceivablePage: React.FC = () => {
     scope: { branch: selection?.kind === 'branch' ? selection.branchId : selection?.kind, role: user?.role },
     defaults: { sort: 'standing', direction: 'desc', pageSize: 25 },
   });
-  const saved = list.query.filters;
+  const today = businessToday();
+  // Filters are kept for the shop's day. A new day, or a link's ?followUp, starts clean.
+  const [startingClean, setStartingClean] = useState(hasInitial || list.query.filters.day !== today);
+  const saved: Record<string, string> = startingClean ? {} : list.query.filters;
   const filters: ReceivableFilters = {
-    followUp: (fromLink ? initialFollowUp : saved.followUp || undefined) as CollectionFilter | undefined,
-    search: list.query.search || undefined,
+    followUp: (startingClean && hasInitial ? initialFollowUp : saved.followUp || undefined) as CollectionFilter | undefined,
+    search: (!startingClean && list.query.search) || undefined,
     month: saved.month || undefined,
     tier: (saved.tier ? saved.tier.split(',') : []) as ReceivableTier[],
-    paid: !fromLink && saved.paid === '1',
+    paid: saved.paid === '1',
     onlyWithBalance: saved.onlyWithBalance === '1',
     includeInactive: saved.includeInactive === '1',
-    page: list.query.page,
+    page: startingClean ? 1 : list.query.page,
     limit: list.query.pageSize,
     sortBy: list.query.sort as ReceivableSortBy,
     sortOrder: list.query.direction,
@@ -90,7 +91,7 @@ export const AccountsReceivablePage: React.FC = () => {
   const { data, isLoading, isError, error, isPlaceholderData, refetch } = useReceivables(filters);
 
   // Every change starts again from page one.
-  const setFilters = (next: ReceivableFilters) =>
+  const setFilters = (next: ReceivableFilters, decided = true) =>
     list.update({
       search: next.search ?? '',
       sort: next.sortBy ?? 'standing',
@@ -103,24 +104,30 @@ export const AccountsReceivablePage: React.FC = () => {
         paid: flag(next.paid),
         onlyWithBalance: flag(next.onlyWithBalance),
         includeInactive: flag(next.includeInactive),
-        // The first-visit filter has been chosen; never move the user off their own pick.
-        decided: '1',
+        day: today,
+        // A filter was picked today; never move the user off it.
+        decided: flag(decided),
       },
     });
 
   useEffect(() => {
-    if (!fromLink) return;
-    setFilters(filters);
-    setFromLink(false);
+    if (!startingClean) return;
+    setFilters(filters, hasInitial);
+    setStartingClean(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromLink]);
+  }, [startingClean]);
+
+  // Looked at once per visit, so the list never moves while someone is working in it.
+  const checkedToday = useRef(false);
 
   useEffect(() => {
-    if (!data || fromLink || saved.decided === '1') return;
+    if (!data || startingClean || checkedToday.current) return;
+    checkedToday.current = true;
+    if (saved.decided === '1') return;
     const selected = defaultCollectionFilter(data.followUpCounts?.contactToday ?? 0, filters.followUp);
-    setFilters({ ...filters, followUp: selected ?? filters.followUp });
+    if (selected) setFilters({ ...filters, followUp: selected });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, fromLink, saved.decided]);
+  }, [data, startingClean, saved.decided]);
 
   const { clampPage } = list;
   const totalPages = isPlaceholderData ? undefined : data?.pagination.totalPages;

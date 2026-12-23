@@ -101,7 +101,7 @@ export function LogResultDialog({ customer, overdueAmount, nextDueAmount, outsta
         else { setOutcome(value); if (value === 'CALL_BACK') setDate(today); }
       }}><Bi en={label} ar={OUTCOME_AR[value]} /></button>)}
         {/* Clears an unsaved pick; with nothing picked, an admin's click undoes the last saved result. */}
-        <button type="button" className={`${button} col-span-2 ${outcome === null && !lastResult ? 'border-slate-400 bg-slate-100' : ''}`} disabled={busy || (outcome === null && (!lastResult || !isAdmin))} aria-pressed={outcome === null && !lastResult} data-reset-choice onClick={() => void once(notContacted)()}><Bi en="Not contacted" ar="لم يتم التواصل" />
+        <button type="button" className={`${button} col-span-2 ${outcome === null && !lastResult ? 'border-slate-400 bg-slate-100' : ''}`} disabled={busy || (outcome === null && (!lastResult || !isAdmin))} aria-pressed={outcome === null && !lastResult} data-reset-choice={note || contactedOn !== today || channel !== 'CALL' ? undefined : true} onClick={() => void once(notContacted)()}><Bi en="Not contacted" ar="لم يتم التواصل" />
           {outcome === null && lastResult && <span className="mt-1 block text-xs font-normal text-slate-500">{isAdmin ? `Undo ${lastLabel} · ${formatBusinessDate(lastResult.businessDate.slice(0, 10))}` : `Last: ${lastLabel} · only an admin can undo`}</span>}
         </button>
       </div>
