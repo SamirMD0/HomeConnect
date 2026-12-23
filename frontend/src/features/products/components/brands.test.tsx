@@ -13,7 +13,7 @@ import {
   filterBrandOptions,
   findBrandNearMatch,
 } from './BrandCombobox';
-import { ProductFilters, productBrandFilterPatch } from './ProductFilters';
+import { ProductFilterFields, productBrandFilterPatch } from './ProductFilters';
 import {
   BrandFixDialog,
   BrandFixPreview,
@@ -103,7 +103,7 @@ describe('product brand UI', () => {
   it('uses an exact brand dropdown patch to filter the catalogue', () => {
     expect(productBrandFilterPatch('Kozano')).toEqual({ brand: 'Kozano', page: 1 });
     expect(productBrandFilterPatch('')).toEqual({ brand: undefined, page: 1 });
-    const html = renderToStaticMarkup(<ProductFilters filters={{}} search="" onSearchChange={() => undefined} onChange={() => undefined} onSearchSubmit={() => undefined} onReset={() => undefined} searchInputRef={{ current: null }} brands={brands} />);
+    const html = renderToStaticMarkup(<ProductFilterFields filters={{}} onChange={() => undefined} brands={brands} />);
     expect(html).toContain('All brands');
     expect(html).toContain('Kozano (20)');
   });

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { formatBusinessDate, formatDateTime, formatMoney } from '../../customer-financial/utils/financial-format';
 import { useAuth } from '../../../hooks/useAuth';
 import { portalToBody } from '../../../components/ui/portal';
+import { FactGroup } from '../../../components/ui/Detail';
 import { useDialogFocus } from '../../../hooks/useDialogFocus';
 import { salesOrderCreateUrl } from '../../sales-orders/utils/sales-order-links';
 import { businessLabelsEn as businessLabels } from '../../../shared/labels/english-labels';
@@ -66,7 +67,7 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
 
   return portalToBody(<div className="fixed inset-0 z-40">
     <div ref={overlayRef} onClick={(event) => { if (event.target === overlayRef.current) onClose(); }} className="absolute inset-0 bg-slate-900/40" />
-    <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Product details" className="absolute inset-y-0 end-0 flex w-full max-w-xl flex-col bg-white shadow-2xl focus:outline-none lg:max-w-2xl xl:max-w-3xl">
+    <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Product details" className="absolute inset-2 mx-auto flex max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl focus:outline-none sm:inset-6">
       <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase text-brand-700">Product Details</p>
@@ -94,55 +95,66 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
               : <button type="button" onClick={() => onRestore(item)} className="inline-flex items-center gap-2 rounded-lg border border-brand-200 px-3 py-2 text-sm font-medium text-brand-700"><RotateCcw className="h-4 w-4" /> Restore</button>)}
           </div>
 
-          <ProductImageView
-            productId={item.id}
-            image={item.image}
-            alt={item.name}
-            fit="contain"
-            className="h-96 max-h-[55vh] w-full rounded-lg border border-slate-200 bg-slate-50 p-2"
-            placeholder={<ProductImagePlaceholder className="h-64 w-full rounded-lg border border-dashed border-slate-300" />}
-          />
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="min-w-0 space-y-6">
+              <section id="product-info" className="scroll-mt-16">
+                <FactGroup title="Product Information" facts={[
+                  { label: businessLabels.product.name, value: <Text value={item.name} auto /> },
+                  { label: 'SKU', value: <span className="flex items-center gap-2 font-mono font-bold"><span>{item.sku}</span><button type="button" title="Copy SKU" onClick={() => navigator.clipboard.writeText(item.sku)} className="text-slate-500"><Copy className="h-4 w-4" /></button>{user?.role === 'ADMIN' && <button type="button" onClick={() => setSkuProduct(item)} className="font-sans text-xs font-semibold text-brand-700">Edit</button>}</span> },
+                  { label: businessLabels.product.model, value: <Text value={item.model || 'No model'} auto empty={!item.model} /> },
+                  { label: businessLabels.product.brand, value: <Text value={item.brand || 'No brand'} auto empty={!item.brand} /> },
+                  { label: 'Category', value: <Text value={item.categoryPath || 'Uncategorized'} empty={!item.categoryId} /> },
+                  { label: businessLabels.product.barcode, value: <Text value={item.barcode || 'No barcode'} empty={!item.barcode} /> },
+                  // Both stock settings, read-only. Quantity is an inventory movement, never a form field.
+                  { label: 'Stock tracking', value: item.trackStock ? 'Tracked' : 'Not tracked' },
+                  { label: 'Low-stock threshold', value: item.trackStock && item.lowStockThreshold != null ? String(item.lowStockThreshold) : '—' },
+                  { label: businessLabels.product.price, value: item.price ? formatMoney(item.price) : '—' },
+                  { label: businessLabels.product.discountAmount, value: item.discount ? formatMoney(item.discount) : '—' },
+                  { label: businessLabels.product.netPrice, value: item.netPrice ? formatMoney(item.netPrice) : '—' },
+                ]} />
+              </section>
 
-          <Section id="info" title="Product Information"><dl className="grid gap-4 sm:grid-cols-2">
-            <Value label={businessLabels.product.name} value={item.name} auto />
-            <div><dt className="text-xs font-medium text-slate-500">SKU</dt><dd className="mt-1 flex items-center gap-2 font-mono text-sm font-bold"><span>{item.sku}</span><button type="button" title="Copy SKU" onClick={() => navigator.clipboard.writeText(item.sku)} className="text-slate-500"><Copy className="h-4 w-4" /></button>{user?.role === 'ADMIN' && <button type="button" onClick={() => setSkuProduct(item)} className="font-sans text-xs font-semibold text-brand-700">Edit</button>}</dd></div>
-            <Value label={businessLabels.product.model} value={item.model || 'No model'} auto empty={!item.model} />
-            <Value label={businessLabels.product.brand} value={item.brand || 'No brand'} auto empty={!item.brand} />
-            <Value label="Category" value={item.categoryPath || 'Uncategorized'} empty={!item.categoryId} />
-            <Value label={businessLabels.product.barcode} value={item.barcode || 'No barcode'} empty={!item.barcode} />
-            {/* Both stock settings, read-only. Quantity is an inventory movement, never a form field. */}
-            <Value label="Stock tracking" value={item.trackStock ? 'Tracked' : 'Not tracked'} />
-            <Value label="Low-stock threshold" value={item.trackStock && item.lowStockThreshold != null ? String(item.lowStockThreshold) : '—'} />
-            <Value label={businessLabels.product.price} value={item.price ? formatMoney(item.price) : '—'} />
-            <Value label={businessLabels.product.discountAmount} value={item.discount ? formatMoney(item.discount) : '—'} />
-            <Value label={businessLabels.product.netPrice} value={item.netPrice ? formatMoney(item.netPrice) : '—'} />
-          </dl></Section>
+              {user?.role === 'ADMIN' && <Section id="cost" title="Cost and inventory value"><ProductCostSummary product={item} /></Section>}
+              <Section id="stock" title="Stock"><ProductInventoryPanel productId={item.id} /></Section>
 
-          {user?.role === 'ADMIN' && <Section id="cost" title="Cost and inventory value"><ProductCostSummary product={item} /></Section>}
-          <Section id="stock" title="Stock"><ProductInventoryPanel productId={item.id} /></Section>
+              <Section id="specs" title="Specifications"><ProductSpecificationsView specifications={item.specifications} notes={item.specificationNotes} /></Section>
 
-          <Section id="specs" title="Specifications"><ProductSpecificationsView specifications={item.specifications} notes={item.specificationNotes} /></Section>
+              <Section id="label" title="Label"><ProductLabelPanel product={item} /></Section>
 
-          <Section id="label" title="Label"><ProductLabelPanel product={item} /></Section>
+              <Section id="pricing" title="Pricing"><div className="space-y-4"><PricingPreviewCard preview={pricing.data} loading={pricing.isLoading} showInstallment={item.pricing?.installmentEnabled ?? false} />{user?.role === 'ADMIN' && <ProductPricingSection product={item} />}</div></Section>
 
-          <Section id="pricing" title="Pricing"><div className="space-y-4"><PricingPreviewCard preview={pricing.data} loading={pricing.isLoading} showInstallment={item.pricing?.installmentEnabled ?? false} />{user?.role === 'ADMIN' && <ProductPricingSection product={item} />}</div></Section>
+              <Section id="notes" title={businessLabels.product.notes}><p className="user-text-pre whitespace-pre-wrap text-sm text-slate-700" dir="auto">{item.notes || 'No notes'}</p></Section>
 
-          <Section id="notes" title={businessLabels.product.notes}><p className="user-text-pre whitespace-pre-wrap text-sm text-slate-700" dir="auto">{item.notes || 'No notes'}</p></Section>
+              <Section id="jobs" title={productLabels.relatedJobs}>
+                {jobs.isLoading ? <p className="text-sm text-slate-500">Loading related jobs…</p> : jobs.data?.items.length ? <div className="divide-y divide-slate-100">{jobs.data.items.map((job) => <Link key={job.id} to={`/service/${job.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-brand-700"><span><span className="block font-semibold">{job.jobNumber}</span><span className="block text-xs text-slate-500">{formatBusinessDate(job.serviceCreatedDate)} · {job.customer.name}</span></span><span className="text-xs font-medium">{job.status.replaceAll('_', ' ')}</span></Link>)}</div> : <p className="text-sm text-slate-500">No related service jobs</p>}
+              </Section>
 
-          <Section id="record" title="Record Information"><dl className="grid gap-4 sm:grid-cols-2">
-            <Value label={productLabels.createdBy} value={actor(item.createdBy)} />
-            <Value label="Created" value={formatDateTime(item.createdAt)} />
-            <Value label={productLabels.updatedBy} value={actor(item.updatedBy)} />
-            <Value label="Updated" value={formatDateTime(item.updatedAt)} />
-          </dl></Section>
-
-          <Section id="jobs" title={productLabels.relatedJobs}>
-            {jobs.isLoading ? <p className="text-sm text-slate-500">Loading related jobs…</p> : jobs.data?.items.length ? <div className="divide-y divide-slate-100">{jobs.data.items.map((job) => <Link key={job.id} to={`/service/${job.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-brand-700"><span><span className="block font-semibold">{job.jobNumber}</span><span className="block text-xs text-slate-500">{formatBusinessDate(job.serviceCreatedDate)} · {job.customer.name}</span></span><span className="text-xs font-medium">{job.status.replaceAll('_', ' ')}</span></Link>)}</div> : <p className="text-sm text-slate-500">No related service jobs</p>}
-          </Section>
-
-          {user?.role === 'ADMIN' && <Section id="audit" title={productLabels.auditHistory}>
-            {audit.isLoading ? <p className="text-sm text-slate-500">Loading audit history…</p> : audit.data?.length ? <div className="space-y-4">{audit.data.map((entry) => <div key={entry.id} className="border-l-2 border-slate-200 pl-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{entry.action.replaceAll('_', ' ')}</strong><span className="text-xs text-slate-500">{formatDateTime(entry.changedAt)}</span></div><p className="mt-1 text-slate-600"><span className="font-medium">Reason</span> {entry.reason}</p><p className="mt-1 text-xs text-slate-500">{entry.changedByName} ({entry.changedByUsername})</p><div className="mt-2 space-y-1">{auditChanges(entry.beforeValues, entry.afterValues).map((change) => <p key={change} className="break-words rounded bg-slate-50 px-2 py-1 text-xs">{change}</p>)}</div></div>)}</div> : <p className="text-sm text-slate-500">No audit entries.</p>}
-          </Section>}
+              {user?.role === 'ADMIN' && <Section id="audit" title={productLabels.auditHistory}>
+                {audit.isLoading ? <p className="text-sm text-slate-500">Loading audit history…</p> : audit.data?.length ? <div className="space-y-4">{audit.data.map((entry) => <div key={entry.id} className="border-l-2 border-slate-200 pl-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong>{entry.action.replaceAll('_', ' ')}</strong><span className="text-xs text-slate-500">{formatDateTime(entry.changedAt)}</span></div><p className="mt-1 text-slate-600"><span className="font-medium">Reason</span> {entry.reason}</p><p className="mt-1 text-xs text-slate-500">{entry.changedByName} ({entry.changedByUsername})</p><div className="mt-2 space-y-1">{auditChanges(entry.beforeValues, entry.afterValues).map((change) => <p key={change} className="break-words rounded bg-slate-50 px-2 py-1 text-xs">{change}</p>)}</div></div>)}</div> : <p className="text-sm text-slate-500">No audit entries.</p>}
+              </Section>}
+            </div>
+            {/* Narrow: the picture leads and the record closes. Wide: both sit in the side column. */}
+            <div className="contents lg:block lg:min-w-0 lg:space-y-4">
+              <div className="order-first min-w-0">
+                <ProductImageView
+                  productId={item.id}
+                  image={item.image}
+                  alt={item.name}
+                  fit="contain"
+                  className="h-64 w-full rounded-lg border border-slate-200 bg-slate-50 p-2"
+                  placeholder={<ProductImagePlaceholder className="h-64 w-full rounded-lg border border-dashed border-slate-300" />}
+                />
+              </div>
+              <section id="product-record" className="scroll-mt-16">
+                <FactGroup title="Record Information" facts={[
+                  { label: productLabels.createdBy, value: actor(item.createdBy) },
+                  { label: 'Created', value: formatDateTime(item.createdAt) },
+                  { label: productLabels.updatedBy, value: actor(item.updatedBy) },
+                  { label: 'Updated', value: formatDateTime(item.updatedAt) },
+                ]} />
+              </section>
+            </div>
+          </div>
         </div>}
       </div>
     </aside>
@@ -159,7 +171,7 @@ const sectionLinks: Array<{ id: ProductDetailSection; label: string }> = [
 ];
 const scrollToProductSection = (section: ProductDetailSection) => document.getElementById(`product-${section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 const Section: React.FC<{ id: ProductDetailSection; title: string; children: React.ReactNode }> = ({ id, title, children }) => <section id={`product-${id}`} className="scroll-mt-16 border-t border-slate-200 pt-4"><h3 className="mb-3 text-sm font-semibold uppercase text-slate-700">{title}</h3>{children}</section>;
-const Value: React.FC<{ label: string; value: string; auto?: boolean; empty?: boolean }> = ({ label, value, auto, empty }) => <div><dt className="text-xs font-medium text-slate-500">{label}</dt><dd className={`user-text mt-1 text-sm font-medium ${empty ? 'text-slate-400' : 'text-slate-900'}`} dir={auto ? 'auto' : undefined}>{value}</dd></div>;
+const Text: React.FC<{ value: string; auto?: boolean; empty?: boolean }> = ({ value, auto, empty }) => <span className={empty ? 'text-slate-400' : undefined} dir={auto ? 'auto' : undefined}>{value}</span>;
 const actor = (value?: { fullName: string; username: string } | null) => value ? `${value.fullName} (${value.username})` : '—';
 const auditChanges = (before: Record<string, unknown>, after: Record<string, unknown>) => [...new Set([...Object.keys(before), ...Object.keys(after)])].map((key) => `${key}: ${display(before[key])} → ${display(after[key])}`);
 const display = (value: unknown) => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);

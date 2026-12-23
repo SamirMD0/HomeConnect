@@ -12,7 +12,7 @@ export const ProductBranchTotals: React.FC = () => {
   const { branchId } = useStockBranch();
   if (summary.isError || summary.data?.length === 0) return null;
   return (
-    <section aria-label="Products in each branch" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <section aria-label="Products in each branch" className="no-print rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <h2 className="flex items-center gap-2 text-xs font-medium text-slate-500">
         <Store className="h-4 w-4 text-brand-600" aria-hidden="true" />In stock by branch
       </h2>

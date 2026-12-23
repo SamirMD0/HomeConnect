@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Edit3, Eye, TriangleAlert, Warehouse } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { Product } from '../types/product.types';
 import { ProductIdentity, ProductNotInInventoryChip } from './ProductIdentity';
@@ -20,46 +20,56 @@ interface ProductsTableProps {
   onInventory?: (product: Product) => void;
   onArchive: (product: Product) => void;
   onRestore: (product: Product) => void;
+  /** Column names the user switched off. */
+  hiddenColumns?: string[];
 }
 
+/** The columns the toolbar can switch off; Cost is offered to admins only. */
+export const productTableColumns = (canAdmin: boolean): string[] =>
+  ['Code', 'Stock', 'Cash Price', 'Installment', ...(canAdmin ? ['Cost'] : [])];
+
 export const ProductsTable: React.FC<ProductsTableProps> = ({
-  products, selectedIds, canAdmin, onSelect, onSelectAll, onView, onEdit, onInventory = onView, onArchive, onRestore,
-}) => (
+  products, selectedIds, canAdmin, onSelect, onSelectAll, onView, onEdit, onInventory = onView, onArchive, onRestore, hiddenColumns = [],
+}) => {
+  const shown = (name: string) => !hiddenColumns.includes(name);
+  return (
   <>
-    <div className="hidden overflow-x-auto rounded-lg border border-slate-200 bg-white lg:block">
-      <table className={`w-full table-fixed text-left text-sm text-slate-700 ${canAdmin ? 'min-w-[1010px]' : 'min-w-[930px]'}`}>
+    <div className="data-table-wrap hidden overflow-x-auto lg:block print:block">
+      <table className={`w-full table-fixed text-start text-sm text-slate-700 print:table-auto print:min-w-0 ${canAdmin ? 'min-w-[920px]' : 'min-w-[840px]'}`}>
         <colgroup>
-          <col className="w-10" />
+          <col className="w-10 print:hidden" />
+          {shown('Code') && <col className="w-[104px]" />}
           <col />
-          {canAdmin && <col className="w-20" />}
-          <col className="w-[110px]" />
-          <col className="w-[100px]" />
-          <col className="w-[210px]" />
-          <col className="w-[170px]" />
+          {shown('Stock') && <col className="w-[210px]" />}
+          {shown('Cash Price') && <col className="w-[110px]" />}
+          {shown('Installment') && <col className="w-[104px]" />}
+          {canAdmin && shown('Cost') && <col className="w-20" />}
+          <col className="w-[72px] print:hidden" />
         </colgroup>
-        <thead className="border-b border-slate-200 bg-slate-100 text-slate-700 font-semibold">
+        <thead className="border-b border-slate-200 text-sm font-semibold text-slate-800">
           <tr>
-            <th scope="col" className="px-3 py-2.5">
+            <th scope="col" className="px-3 py-3 print:hidden">
               <SelectAllCheckbox products={products} selectedIds={selectedIds} onSelectAll={onSelectAll} />
             </th>
-            <th scope="col" className="px-3 py-2.5"><ColumnHeading english="Product" /></th>
-            {canAdmin && <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Cost" align="right" /></th>}
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Cash Price" align="right" /></th>
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Installment" align="right" /></th>
-            <th scope="col" className="whitespace-nowrap px-3 py-2.5"><ColumnHeading english="Stock" /></th>
-            <th scope="col" className="sticky right-0 whitespace-nowrap bg-slate-50 px-3 py-2.5"><ColumnHeading english="Actions" align="right" /></th>
+            {shown('Code') && <ColumnHeading label="Code" />}
+            <ColumnHeading label="Product" />
+            {shown('Stock') && <ColumnHeading label="Stock" />}
+            {shown('Cash Price') && <ColumnHeading label="Cash Price" align="end" />}
+            {shown('Installment') && <ColumnHeading label="Installment" align="end" />}
+            {canAdmin && shown('Cost') && <ColumnHeading label="Cost" align="end" />}
+            <th scope="col" className="no-print sticky end-0 bg-white px-3 py-3 text-end">Action</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-slate-200/70">
           {products.map((product) => {
             const selected = selectedIds.has(product.id);
             const rowBg = selected
-              ? 'bg-brand-50/70 group-hover:bg-brand-50'
-              : product.isActive ? 'bg-white group-hover:bg-slate-50' : 'bg-slate-50/70 group-hover:bg-slate-100';
+              ? 'bg-brand-50 group-hover:bg-brand-50'
+              : product.isActive ? 'bg-white group-hover:bg-slate-50' : 'bg-slate-50 group-hover:bg-slate-100';
 
             return (
               <tr key={product.id} className={`group ${rowBg} ${product.isActive ? '' : 'text-slate-500'}`}>
-                <td className="px-3 py-3 align-top">
+                <td className="px-3 py-3 align-top print:hidden">
                   <input
                     type="checkbox"
                     checked={selected}
@@ -69,9 +79,15 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   />
                 </td>
 
+                {shown('Code') && (
+                  <td className="whitespace-nowrap px-3 py-3 align-top">
+                    <bdi dir="ltr" className="text-xs tabular-nums text-slate-500">{product.sku}</bdi>
+                  </td>
+                )}
+
                 <td className="px-3 py-3 align-top">
                   <div className="flex min-w-0 items-start gap-3">
-                    <button type="button" onClick={() => onView(product)} aria-label={`Open ${product.name} details`} title={`Open ${product.name} details`} className="h-10 w-10 shrink-0 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500"><ProductImageView productId={product.id} image={product.image} alt={product.name} className="h-10 w-10 rounded-md border border-slate-200" /></button>
+                    <button type="button" onClick={() => onView(product)} aria-label={`Open ${product.name} details`} title={`Open ${product.name} details`} className="h-10 w-10 shrink-0 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500 print:hidden"><ProductImageView productId={product.id} image={product.image} alt={product.name} className="h-10 w-10 rounded-md border border-slate-200" /></button>
                     <div className="min-w-0 flex-1">
                       <ProductIdentity product={product} onView={() => onView(product)} />
                       {(!product.isActive || product.notInInventory) && <div className="mt-1 flex flex-wrap items-center gap-1.5">{!product.isActive && <ProductStatusBadge isActive={false} />}<ProductNotInInventoryChip product={product} short /></div>}
@@ -79,33 +95,43 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   </div>
                 </td>
 
-                {canAdmin && (
-                  <td className="whitespace-nowrap px-3 py-3 text-right align-top">
+                {shown('Stock') && (
+                  <td className="px-3 py-3 align-top">
+                    <div className="flex flex-col items-start gap-1">
+                      <ProductBalances product={product} lead={<ProductStockBadge status={product.stockStatus} />} />
+                    </div>
+                  </td>
+                )}
+
+                {shown('Cash Price') && (
+                  <td className="whitespace-nowrap px-3 py-3 text-end align-top">
+                    <CashPriceCell product={product} />
+                  </td>
+                )}
+
+                {shown('Installment') && (
+                  <td className="px-3 py-3 text-end align-top">
+                    <InstallmentCell product={product} />
+                  </td>
+                )}
+
+                {canAdmin && shown('Cost') && (
+                  <td className="whitespace-nowrap px-3 py-3 text-end align-top">
                     <Money value={product.pricing?.costPrice ?? undefined} className="text-slate-600" />
                   </td>
                 )}
 
-                <td className="whitespace-nowrap px-3 py-3 text-right align-top">
-                  <CashPriceCell product={product} />
-                </td>
-
-                <td className="px-3 py-3 text-right align-top">
-                  <InstallmentCell product={product} />
-                </td>
-
-                <td className="px-3 py-3 align-top">
-                  <div className="flex flex-col items-start gap-1">
-                    <ProductBalances product={product} lead={<ProductStockBadge status={product.stockStatus} />} />
-                  </div>
-                </td>
-
-                <td className={`sticky right-0 whitespace-nowrap px-3 py-3 align-top ${rowBg}`}>
-                  <div className="flex items-center justify-end gap-1.5">
-                    <IconButton label="View details" onClick={() => onView(product)} primary><Eye className="h-4 w-4" /></IconButton>
-                    <IconButton label="Edit product" onClick={() => onEdit(product)}><Edit3 className="h-4 w-4" /></IconButton>
-                    <IconButton label="Inventory" onClick={() => onInventory(product)}><Warehouse className="h-4 w-4" /></IconButton>
-                    <ProductOverflowMenu product={product} canAdmin={canAdmin} onArchive={() => onArchive(product)} onRestore={() => onRestore(product)} />
-                  </div>
+                <td className={`no-print sticky end-0 px-3 py-2.5 text-end align-top ${rowBg}`}>
+                  <ProductOverflowMenu
+                    compact
+                    product={product}
+                    canAdmin={canAdmin}
+                    onView={() => onView(product)}
+                    onEdit={() => onEdit(product)}
+                    onInventory={() => onInventory(product)}
+                    onArchive={() => onArchive(product)}
+                    onRestore={() => onRestore(product)}
+                  />
                 </td>
               </tr>
             );
@@ -114,7 +140,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
       </table>
     </div>
 
-    <div className="space-y-3 lg:hidden">
+    <div className="space-y-3 lg:hidden print:hidden">
       {products.map((product) => (
         <ProductMobileCard
           key={product.id}
@@ -131,7 +157,8 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
       ))}
     </div>
   </>
-);
+  );
+};
 
 const SelectAllCheckbox: React.FC<{
   products: Product[];
@@ -259,22 +286,6 @@ const Chip: React.FC<{ children: React.ReactNode; tone?: 'slate' | 'blue' | 'amb
   </span>
 );
 
-const IconButton: React.FC<{ label: string; onClick: () => void; children: React.ReactNode; primary?: boolean }> = ({ label, onClick, children, primary }) => (
-  <button
-    type="button"
-    title={label}
-    aria-label={label}
-    onClick={onClick}
-    className={`inline-flex h-9 w-9 items-center justify-center rounded-md border ${
-      primary
-        ? 'border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100'
-        : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900'
-    }`}
-  >
-    {children}
-  </button>
-);
-
-const ColumnHeading: React.FC<{ english: string; align?: 'left' | 'right' }> = ({ english, align = 'left' }) => (
-  <span className={`block text-xs font-semibold text-slate-700 ${align === 'right' ? 'text-right' : 'text-left'}`}>{english}</span>
+const ColumnHeading: React.FC<{ label: string; align?: 'start' | 'end' }> = ({ label, align = 'start' }) => (
+  <th scope="col" className={`whitespace-nowrap px-3 py-3 ${align === 'end' ? 'text-end' : 'text-start'}`}>{label}</th>
 );

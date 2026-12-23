@@ -632,8 +632,8 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                 </div>
               </div>}
               <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[1050px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs text-slate-600"><tr>{['Select','CSV code','Name','Brand','Model','Category','CSV qty',branch?.name ?? 'Branch','Status'].map(h => <th className="p-2" key={h}>{h}</th>)}</tr></thead>
+              <table className="w-full min-w-[1050px] text-start text-sm">
+                <thead className="border-b border-slate-200 text-start text-sm font-semibold text-slate-800"><tr>{['Select','CSV code','Name','Brand','Model','Category','CSV qty',branch?.name ?? 'Branch','Status'].map(h => <th scope="col" className="whitespace-nowrap px-2 py-3 text-start" key={h}>{h}</th>)}</tr></thead>
                 {visible.map(row => {
                   const id = row.rowNumber;
                   const value = values(row);
@@ -684,7 +684,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   );
 };
 
-const ImportSummary: React.FC<{ preview: ProductImportPreview; saved: number; skipped: number }> = ({ preview, saved, skipped }) => {
+export const ImportSummary: React.FC<{ preview: ProductImportPreview; saved: number; skipped: number }> = ({ preview, saved, skipped }) => {
   const extra: Array<[string, number, string]> = [];
   if (preview.counts.costMissing) extra.push(['Cost missing', preview.counts.costMissing, 'text-red-700']);
   if (preview.counts.needsReview) extra.push(['Needs review (file)', preview.counts.needsReview, 'text-amber-700']);
@@ -704,9 +704,9 @@ const ImportSummary: React.FC<{ preview: ProductImportPreview; saved: number; sk
           ['Has an error', preview.counts.invalid, 'text-red-700'],
           ...extra,
         ] as Array<[string, number, string]>).map(([label, value, color]) => (
-          <div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <p className="text-xs text-slate-500">{label}</p>
-            <p className={`text-2xl font-bold ${color}`}>{value}</p>
+          <div key={label} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <p className="text-sm font-medium text-slate-500">{label}</p>
+            <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>{value}</p>
           </div>
         ))}
       </div>

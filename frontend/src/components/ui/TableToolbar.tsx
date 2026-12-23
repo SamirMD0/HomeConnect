@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpDown, Check, ChevronDown, Columns3, Filter, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronDown, Columns3, Filter, Loader2, RefreshCw, Search } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../shadcn/popover';
 import { cn } from '../../lib/cn';
 import { buttonClasses, IconButton } from './Button';
@@ -7,16 +7,26 @@ import { buttonClasses, IconButton } from './Button';
 const control = 'h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40';
 
 export interface TableToolbarProps {
-  search?: { value: string; onChange: (value: string) => void; placeholder?: string };
+  search?: {
+    value: string; onChange: (value: string) => void; placeholder?: string;
+    /** Accessible name; "Search" when left out. */
+    label?: string;
+    /** What Enter does, for a list that takes scanned codes. */
+    onSubmit?: () => void;
+    /** A refetch is in flight. */
+    busy?: boolean;
+  };
+  /** The search input, so a scanner page can return focus to it. */
+  searchRef?: React.Ref<HTMLInputElement>;
   dateRange?: { from: string; to: string; onChange: (from: string, to: string) => void };
   /** Filter fields, shown in a panel under the Filter button; `active` counts applied ones. */
-  filter?: { content: React.ReactNode; active?: number };
+  filter?: { content: React.ReactNode; active?: number; className?: string };
   sort?: { value: string; options: { value: string; label: string }[]; onChange: (value: string) => void };
   columns?: { options: string[]; hidden: string[]; onChange: (hidden: string[]) => void };
   onRefresh?: () => void;
 }
 
-function ToolbarMenu({ label, icon, badge, children }: { label: string; icon: React.ReactNode; badge?: number; children: React.ReactNode }) {
+function ToolbarMenu({ label, icon, badge, className, children }: { label: string; icon: React.ReactNode; badge?: number; className?: string; children: React.ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -26,7 +36,7 @@ function ToolbarMenu({ label, icon, badge, children }: { label: string; icon: Re
           <ChevronDown aria-hidden="true" className="size-3.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-[60vh] w-64 overflow-y-auto p-2">{children}</PopoverContent>
+      <PopoverContent align="end" className={cn('max-h-[60vh] w-64 overflow-y-auto p-2', className)}>{children}</PopoverContent>
     </Popover>
   );
 }
@@ -38,14 +48,17 @@ const option = 'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-start t
  * filter, sort, columns and refresh at the end. A small master list passes only
  * `search` and gets only the search field.
  */
-export const TableToolbar: React.FC<TableToolbarProps> = ({ search, dateRange, filter, sort, columns, onRefresh }) => (
+export const TableToolbar: React.FC<TableToolbarProps> = ({ search, searchRef, dateRange, filter, sort, columns, onRefresh }) => (
   <div className="no-print flex flex-wrap items-center justify-between gap-3">
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       {search && (
-        <label className="relative block w-64 max-w-full">
+        <label className="relative block w-80 max-w-full">
           <Search aria-hidden="true" className="pointer-events-none absolute end-3 top-2.5 size-4 text-slate-500" />
-          <input type="search" aria-label="Search" placeholder={search.placeholder ?? 'Search'} value={search.value}
+          <input type="search" aria-label={search.label ?? 'Search'} placeholder={search.placeholder ?? 'Search'} value={search.value}
+            ref={searchRef}
+            onKeyDown={search.onSubmit && ((event) => { if (event.key === 'Enter') { event.preventDefault(); search.onSubmit!(); } })}
             onChange={(event) => search.onChange(event.target.value)} className={cn(control, 'user-text-input w-full pe-9')} />
+          {search.busy && <Loader2 aria-hidden="true" className="absolute end-9 top-2.5 size-4 animate-spin text-slate-400 motion-reduce:animate-none" />}
         </label>
       )}
       {dateRange && (
@@ -60,7 +73,7 @@ export const TableToolbar: React.FC<TableToolbarProps> = ({ search, dateRange, f
     </div>
     {(filter || sort || columns || onRefresh) && (
       <div className="ms-auto flex flex-wrap items-center gap-2">
-        {filter && <ToolbarMenu label="Filter" badge={filter.active} icon={<Filter aria-hidden="true" className="size-4" />}>{filter.content}</ToolbarMenu>}
+        {filter && <ToolbarMenu label="Filter" badge={filter.active} className={filter.className} icon={<Filter aria-hidden="true" className="size-4" />}>{filter.content}</ToolbarMenu>}
         {sort && (
           <ToolbarMenu label="Sort By" icon={<ArrowUpDown aria-hidden="true" className="size-4" />}>
             {sort.options.map((item) => (

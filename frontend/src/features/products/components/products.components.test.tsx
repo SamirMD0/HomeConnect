@@ -20,7 +20,7 @@ import { ProductPicker } from './ProductPicker';
 import { ProductsTable } from './ProductsTable';
 import { ProductCard } from './ProductCard';
 import { ProductDetailsDrawer } from './ProductDetailsDrawer';
-import { ProductFilters } from './ProductFilters';
+import { ProductFilterFields } from './ProductFilters';
 import { ProductImageBroken } from './ProductImageView';
 import { ProductOverflowMenu, ProductOverflowMenuItems } from './ProductOverflowMenu';
 import { buildProductPricingConfigurationInput, CreatedTrackedProductToast, ProductFormDialog, shouldRemoveStagedProductImage, shouldUpdateProductPricing, toCreateInput } from './ProductFormDialog';
@@ -225,6 +225,24 @@ describe('product management frontend', () => {
     void archive; void restore;
   });
 
+  it('carries the row actions a table has no buttons for, and only when given', () => {
+    const queryClient = new QueryClient();
+    const items = (props: { onView?: () => void; onEdit?: () => void; onInventory?: () => void }) => renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}><MemoryRouter><ProductOverflowMenuItems product={product} canAdmin={false} onArchive={() => undefined} onRestore={() => undefined} {...props} /></MemoryRouter></QueryClientProvider>);
+    const table = items({ onView: () => undefined, onEdit: () => undefined, onInventory: () => undefined });
+    for (const label of ['View details', 'Edit product', 'Inventory']) expect(table).toContain(label);
+    expect(table).not.toContain('Archive');
+    expect(items({})).not.toContain('View details');
+  });
+
+  it('shows cost in the table to admins only and hides the columns chosen', () => {
+    const headings = (canAdmin: boolean, hiddenColumns: string[] = []) => [...renderToStaticMarkup(<MemoryRouter><ProductsTable products={[product]} selectedIds={new Set()} canAdmin={canAdmin} hiddenColumns={hiddenColumns} onSelect={() => undefined} onSelectAll={() => undefined} onView={() => undefined} onEdit={() => undefined} onArchive={() => undefined} onRestore={() => undefined} /></MemoryRouter>)
+      .matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((match) => match[1].replace(/<[^>]*>/g, ''));
+    expect(headings(true)).toEqual(['', 'Code', 'Product', 'Stock', 'Cash Price', 'Installment', 'Cost', 'Action']);
+    expect(headings(false)).toEqual(['', 'Code', 'Product', 'Stock', 'Cash Price', 'Installment', 'Action']);
+    expect(headings(true, ['Code', 'Installment'])).toEqual(['', 'Product', 'Stock', 'Cash Price', 'Cost', 'Action']);
+  });
+
   it('anchors Inventory to Stock and shows stock truth in the drawer header', () => {
     expect(productFocusSearchParams(new URLSearchParams('search=fan&page=2'), product.id, 'stock').toString())
       .toContain(`focus=${product.id}&section=stock`);
@@ -268,7 +286,7 @@ describe('product management frontend', () => {
   });
 
   it('labels the temporary brand text field honestly until CP-RW7', () => {
-    const html = renderToStaticMarkup(<ProductFilters filters={{}} search="" onSearchChange={() => undefined} onChange={() => undefined} onSearchSubmit={() => undefined} onReset={() => undefined} searchInputRef={{ current: null }} />);
+    const html = renderToStaticMarkup(<ProductFilterFields filters={{}} onChange={() => undefined} />);
     expect(html).toContain('Filter by brand');
     expect(html).not.toContain('All Brands');
   });
@@ -286,8 +304,6 @@ describe('product management frontend', () => {
     expect(html).toContain('$450.00');
     expect(html).toContain('Standard AC');
     expect(html).toContain('$453.38');
-    expect(html).toContain('View details');
-    expect(html).toContain('Inventory');
     expect(html).toContain('More actions for مروحة سقف');
     expect(html).not.toContain('Archive product');
   });
@@ -327,7 +343,7 @@ describe('product management frontend', () => {
     expect(html).toContain('$377.82');
     expect(html).toContain('No installment preview');
     expect(html).not.toContain('$453.38');
-    expect(html).toContain('View details');
+    expect(html).toContain('More actions for');
   });
 
   it('renders an external product image URL directly in the table', () => {

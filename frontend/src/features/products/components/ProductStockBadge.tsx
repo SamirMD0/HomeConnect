@@ -13,6 +13,8 @@ const config = {
   IN_STOCK: { label: 'In stock', icon: PackageCheck, style: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
 } as const;
 
+export const stockStatusLabel = (status: ProductStockStatus) => config[status].label;
+
 export const ProductStockBadge: React.FC<{ status: ProductStockStatus }> = ({ status }) => {
   const item = config[status]; const Icon = item.icon;
   return <span className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ring-1 ring-inset ${item.style}`}><Icon className="h-3.5 w-3.5" />{item.label}</span>;
