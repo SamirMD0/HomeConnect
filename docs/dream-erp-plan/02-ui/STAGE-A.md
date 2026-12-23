@@ -40,7 +40,9 @@ _Built 2026-12-23. Left out: separate Category, Brand and Unit columns (category
 
 ## A4 · Inventory · Categories, brands and pricing
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+
+_Built 2026-12-23. Left out: category slug, date range, brand status and price-rule ID (no existing data). The category tree is not paged. Print prints what is on screen, so a paged list prints one page; Export has every match. Brands and Price Rules now open at ten rows. Row actions moved into the ⋮ menu. The staff-label panel sits below the register and still asks for the admin password as before. No backend change, so the named database suites were not run._
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
