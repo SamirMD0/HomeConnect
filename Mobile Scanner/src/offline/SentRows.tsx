@@ -14,7 +14,7 @@ export function SentRows({
   type,
   match,
 }: {
-  type: OutboxRow['type'];
+  type: OutboxRow['type'] | OutboxRow['type'][];
   match: (payload: Record<string, unknown>) => boolean;
 }) {
   const cloud = useSession().mode === 'cloud';

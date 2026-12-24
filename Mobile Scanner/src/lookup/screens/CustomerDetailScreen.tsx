@@ -39,14 +39,15 @@ import {
   tierTone,
 } from '../../customers/customer-model';
 import { openContact } from './CustomersScreen';
+import { DepositList } from '../../deposits/DepositList';
 import { SentRows } from '../../offline/SentRows';
 import { useFeature } from '../../navigation/useFeature';
 
-type Tab = 'activity' | 'plans' | 'info';
+type Tab = 'activity' | 'plans' | 'deposits' | 'info';
 
 /**
  * Customer profile: identity with contact icons, the balance hero with its
- * breakdown, round actions, then Activity / Plans / Info tabs in place.
+ * breakdown, round actions, then Activity / Plans / Deposits / Info tabs in place.
  * Every amount is the PC's own figure.
  */
 export function CustomerDetailScreen() {
@@ -196,6 +197,7 @@ export function CustomerDetailScreen() {
           tabs={[
             { value: 'activity', label: 'Activity' },
             { value: 'plans', label: 'Plans', count: financial.data ? openRows.length : undefined },
+            { value: 'deposits', label: 'Deposits' },
             { value: 'info', label: 'Info' },
           ]}
         />
@@ -267,6 +269,8 @@ export function CustomerDetailScreen() {
             </View>
           )
         ) : null}
+
+        {tab === 'deposits' ? <DepositList customerId={id} /> : null}
 
         {tab === 'info' && data ? (
           <View className="overflow-hidden rounded-2xl border border-border bg-card">

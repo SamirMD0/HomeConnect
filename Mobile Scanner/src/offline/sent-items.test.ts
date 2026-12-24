@@ -34,6 +34,12 @@ describe('sent payments shown before the PC answers', () => {
     expect(items.map((item) => item.label)).toEqual(['Failed – tap to see why', 'Failed – tap to see why']);
   });
 
+  it('takes several action types at once', () => {
+    const items = sentItems([row('a', 'pending', { supplierId: 's1' }), row('b', 'pending', { supplierId: 's1' }, { type: 'deposit.use' }), row('c', 'pending', { supplierId: 's1' }, { type: 'expense.create' })],
+      ['supplier_payment.create', 'deposit.use'], mine, NOW);
+    expect(items.map((item) => item.id).sort()).toEqual(['a', 'b']);
+  });
+
   it('skips other action types, revoked rows and unreadable payloads', () => {
     const items = sentItems([
       row('a', 'pending', { supplierId: 's1' }, { type: 'customer_payment.create' }),
