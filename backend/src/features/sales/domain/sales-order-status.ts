@@ -28,6 +28,11 @@ const STATUS_RANK: Record<SalesOrderFulfillmentStatus, number> = {
   RETURNED: 8,
 };
 
+/** Not delivered and not cancelled: the goods are still owed to the customer. */
+export function isOpenSalesOrderStatus(status: SalesOrderFulfillmentStatus): boolean {
+  return (OPEN_SALES_ORDER_STATUSES as readonly SalesOrderFulfillmentStatus[]).includes(status);
+}
+
 export function isTerminalSalesOrderStatus(status: SalesOrderFulfillmentStatus): boolean {
   return TERMINAL_SALES_ORDER_STATUSES.includes(
     status as (typeof TERMINAL_SALES_ORDER_STATUSES)[number]

@@ -14,11 +14,12 @@ import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
 import { treasuryBaseUsd } from './treasury-money';
 import type { ChequeDetails } from './cheque-validation';
+import { depositOrder, useDepositOnOrder } from './deposits/deposit-links';
 
-const advanceInclude = { applications: true, refunds: true, payment: { include: { cheque: true } } } satisfies Prisma.CustomerAdvanceInclude;
-type LoadedAdvance = Prisma.CustomerAdvanceGetPayload<{ include: typeof advanceInclude }>;
-const remaining = (advance: LoadedAdvance) => new Prisma.Decimal(summarizeAdvances([advance]).held[advance.currency]);
-const uuidFrom = (input: unknown) => { const h = treasuryFingerprint(input); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
+export const advanceInclude = { applications: true, refunds: true, payment: { include: { cheque: true } } } satisfies Prisma.CustomerAdvanceInclude;
+export type LoadedAdvance = Prisma.CustomerAdvanceGetPayload<{ include: typeof advanceInclude }>;
+export const advanceHeld = (advance: LoadedAdvance) => new Prisma.Decimal(summarizeAdvances([advance]).held[advance.currency]);
+export const uuidFrom = (input: unknown) => { const h = treasuryFingerprint(input); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 
 export async function advanceFromPayment(tx: TreasuryTx, payment: Payment, amountInput: Prisma.Decimal) {
   if (amountInput.lte(0)) return null;
@@ -38,7 +39,9 @@ export async function advanceFromPayment(tx: TreasuryTx, payment: Payment, amoun
 }
 
 export interface ReceiveAdvanceCommand { branchId: string; userId: string; customerId: string; amount: string; currency: Currency;
-  businessDate: string; paymentMethod: PaymentMethod; requestId: string; boxId?: string; note?: string; cheque?: ChequeDetails }
+  businessDate: string; paymentMethod: PaymentMethod; requestId: string; boxId?: string; note?: string; cheque?: ChequeDetails;
+  /** An undelivered sale of this customer: the deposit is taken off it at once, or reserved while it is a draft. */
+  salesOrderId?: string }
 export async function recordCustomerAdvance(tx: TreasuryTx, input: ReceiveAdvanceCommand) {
   const actor = await treasuryActor(tx, input.userId, input.branchId), date = parseBusinessDate(input.businessDate);
   staffPaymentDate(actor, date);
@@ -46,27 +49,36 @@ export async function recordCustomerAdvance(tx: TreasuryTx, input: ReceiveAdvanc
   if (!customer) throw new NotFoundError('Active customer in this branch not found');
   const amount = assertPositiveMoney(input.amount, input.currency);
   const fingerprint = treasuryFingerprint({ userId: actor.id, branchId: input.branchId, customerId: customer.id, amount: amount.toFixed(2),
-    currency: input.currency, date, method: input.paymentMethod, boxId: input.boxId ?? null, note: input.note?.trim() || null, cheque: input.cheque ?? null });
+    currency: input.currency, date, method: input.paymentMethod, boxId: input.boxId ?? null, note: input.note?.trim() || null, cheque: input.cheque ?? null,
+    // Only when given, so requests saved before invoice deposits still replay.
+    ...(input.salesOrderId ? { salesOrderId: input.salesOrderId } : {}) });
   const previous = await tx.customerAdvance.findUnique({ where: { requestId: input.requestId } });
   if (previous) {
     if (previous.requestFingerprint !== fingerprint) throw new AppError('This advance request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
     return previous;
   }
+  if (input.salesOrderId) await depositOrder(tx, { salesOrderId: input.salesOrderId, customerId: customer.id, branchId: input.branchId });
   const exchangeRate = await ExchangeRatesService.snapshotFor(input.currency, businessDateToPrisma(date), tx);
   const payment = await tx.payment.create({ data: { branchId: input.branchId, customerId: customer.id, totalAmount: amount, currency: input.currency,
     exchangeRate, baseAmount: treasuryBaseUsd(amount, input.currency, exchangeRate), paymentDate: businessDateToPrisma(date), paymentMethod: input.paymentMethod,
     notes: input.note?.trim() || null, idempotencyKey: `customer-advance:${input.requestId}`, idempotencyFingerprint: fingerprint, createdById: actor.id } });
   await TreasuryService.receivePayment(tx, payment, { boxId: input.boxId, cheque: input.cheque });
-  return tx.customerAdvance.create({ data: { branchId: input.branchId, customerId: customer.id, currency: input.currency, amountReceived: amount,
+  const advance = await tx.customerAdvance.create({ data: { branchId: input.branchId, customerId: customer.id, currency: input.currency, amountReceived: amount,
     exchangeRate, baseUsd: payment.baseAmount, businessDate: payment.paymentDate, paymentId: payment.id, requestId: input.requestId,
     requestFingerprint: fingerprint, note: input.note?.trim() || null, createdById: actor.id } });
+  if (!input.salesOrderId) return advance;
+  await useDepositOnOrder(tx, { advanceId: advance.id, salesOrderId: input.salesOrderId, userId: actor.id,
+    requestId: uuidFrom({ requestId: input.requestId, salesOrderId: input.salesOrderId }) });
+  return tx.customerAdvance.findUniqueOrThrow({ where: { id: advance.id } });
 }
 
 export interface ApplyAdvanceCommand { advanceId: string; customerId: string; branchId: string; userId: string;
   debtId?: string; installmentId?: string; salesOrderId?: string; amount: string; requestId: string }
 type Target = { debtId?: string; installmentId?: string; planId?: string; currency: Currency; rate: Prisma.Decimal; remaining: Prisma.Decimal; cancelled: boolean };
 const obligationInclude = { returnAllocations: true, advanceApplications: true, paymentAllocations: { include: { payment: true } } } as const;
-async function targetsFor(tx: TreasuryTx, input: ApplyAdvanceCommand): Promise<Target[]> {
+type TargetInput = Pick<ApplyAdvanceCommand, 'customerId' | 'branchId' | 'debtId' | 'installmentId' | 'salesOrderId'>;
+export const saleTargets = (tx: TreasuryTx, input: Required<Pick<ApplyAdvanceCommand, 'customerId' | 'branchId' | 'salesOrderId'>>) => targetsFor(tx, input);
+async function targetsFor(tx: TreasuryTx, input: TargetInput): Promise<Target[]> {
   if ([input.debtId, input.installmentId, input.salesOrderId].filter(Boolean).length !== 1) throw new ValidationError('Choose one debt, installment or sale balance');
   let debtId = input.debtId, planId: string | undefined;
   if (input.salesOrderId) {
@@ -117,7 +129,7 @@ export async function applyCustomerAdvance(tx: TreasuryTx, input: ApplyAdvanceCo
   const used = !cross ? amount : advance.currency === 'USD' ? toBaseAmount(amount, Currency.LBP, rate, Prisma.Decimal.ROUND_HALF_UP)
     : fromBaseAmount(amount, Currency.LBP, rate, Prisma.Decimal.ROUND_HALF_UP);
   if (used.lte(0)) throw new ValidationError('The converted advance amount must be positive');
-  if (used.gt(remaining(advance))) throw new AppError('This advance does not hold enough unapplied money', 409, 'ADVANCE_INSUFFICIENT');
+  if (used.gt(advanceHeld(advance))) throw new AppError('This advance does not hold enough unapplied money', 409, 'ADVANCE_INSUFFICIENT');
   const changed = await tx.customerAdvance.updateMany({ where: { id: advance.id, version: advance.version }, data: { version: { increment: 1 } } });
   if (changed.count !== 1) throw treasuryConcurrent();
   let left = amount;
@@ -157,7 +169,7 @@ export async function refundCustomerAdvance(tx: TreasuryTx, input: { advanceId: 
   }
   if (advance.payment?.cheque && advance.payment.cheque.status !== 'CLEARED') throw new ValidationError('The funding cheque must clear before an advance cash refund');
   if (businessDateToPrisma(date) < advance.businessDate) throw new ValidationError('An advance cannot be refunded before its receipt date');
-  if (amount.gt(remaining(advance))) throw new AppError('This advance does not hold enough refundable money', 409, 'ADVANCE_INSUFFICIENT');
+  if (amount.gt(advanceHeld(advance))) throw new AppError('This advance does not hold enough refundable money', 409, 'ADVANCE_INSUFFICIENT');
   const box = await activeBox(tx, input.boxId, input.branchId, advance.currency);
   if (box.kind === 'CUSTODY' && box.ownerUserId !== input.userId) throw new ValidationError('Refund an advance from your own custody or a branch box');
   if (box.kind === 'CHEQUE_WALLET') throw new ValidationError('Cheque wallets move only through cheque actions');
@@ -176,7 +188,7 @@ export async function voidAdvanceApplications(tx: TreasuryTx, paymentId: string,
   const advance = await tx.customerAdvance.findUnique({ where: { paymentId }, include: { ...advanceInclude, applications: { include: { installment: { select: { installmentPlanId: true } } } } } });
   if (!advance) return { debtIds: [], planIds: [] };
   if (advance.refunds.length) throw new ValidationError('An advance receipt with refunds cannot be voided independently');
-  const changed = await tx.customerAdvance.updateMany({ where: { id: advance.id, version: advance.version }, data: { version: { increment: 1 } } });
+  const changed = await tx.customerAdvance.updateMany({ where: { id: advance.id, version: advance.version }, data: { version: { increment: 1 }, salesOrderId: null } });
   if (changed.count !== 1) throw treasuryConcurrent();
   await tx.customerAdvanceApplication.updateMany({ where: { advanceId: advance.id, voidedAt: null }, data: { voidedAt: new Date(), voidedById: userId, voidReason: reason } });
   return { debtIds: [...new Set(advance.applications.flatMap(row => row.debtId ? [row.debtId] : []))],
@@ -190,8 +202,8 @@ export async function customerAdvanceBalances(tx: TreasuryTx, customerId: string
   const advances = await tx.customerAdvance.findMany({ where: { customerId, branchId: customer.branchId }, include: advanceInclude, orderBy: { createdAt: 'desc' } });
   return { ...summarizeAdvances(advances), advances: advances.map(({ payment, ...row }) => ({ ...row,
     payment: payment ? { id: payment.id, paymentMethod: payment.paymentMethod, voidedAt: payment.voidedAt } : null,
-    heldAmount: remaining({ ...row, payment }).toFixed(row.currency === 'USD' ? 2 : 0),
-    canRefund: actor.role === 'ADMIN' && !payment?.voidedAt && (!payment?.cheque || payment.cheque.status === 'CLEARED') && remaining({ ...row, payment }).gt(0) })) };
+    heldAmount: advanceHeld({ ...row, payment }).toFixed(row.currency === 'USD' ? 2 : 0),
+    canRefund: actor.role === 'ADMIN' && !payment?.voidedAt && (!payment?.cheque || payment.cheque.status === 'CLEARED') && advanceHeld({ ...row, payment }).gt(0) })) };
 }
 
 /** Native open balances for the customer's advance picker; no money moves. */
