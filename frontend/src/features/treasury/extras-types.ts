@@ -126,4 +126,6 @@ export interface AdvanceTarget {
   label: string;
   currency: Currency;
   remainingAmount: string;
+  /** The sale a debt or installment belongs to; a sale gives its own id. */
+  salesOrderId: string | null;
 }

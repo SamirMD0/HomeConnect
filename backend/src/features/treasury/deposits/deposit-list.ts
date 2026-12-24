@@ -14,7 +14,8 @@ export interface DepositRow {
   customer: { id: string; name: string; phone: string };
   /** null means "No invoice yet". An old prepaid purchase gives its item name with orderId null. */
   invoice: { orderId: string | null; number: string | null; label: string; delivered: boolean } | null;
-  amount: string; left: string; currency: Currency; date: string; status: DepositStatus; imported: boolean;
+  /** `left` can still be refunded; `free` is the part of it that is on no invoice yet. */
+  amount: string; left: string; free: string; currency: Currency; date: string; status: DepositStatus; imported: boolean;
   /** What cancelling pays back, by currency; the screen asks for one box for each. */
   refund: Partial<Record<Currency, string>>;
   can: { useOnInvoice: boolean; removeFromInvoice: boolean; cancel: boolean; deliver: boolean; convert: boolean };
@@ -123,12 +124,13 @@ function toRow(row: SqlRow, admin: boolean): DepositRow {
     // Money used on a debt with no sale is as final as a delivery.
     : row.otherLabel !== null ? { orderId: null, number: null, label: row.otherLabel, delivered: status === 'USED' || row.usedDelivered.gt(0) } : null;
   const pendingOld = old && status === 'HELD';
+  const free = !old && !row.voided && row.reservedStatus !== 'DRAFT' ? Prisma.Decimal.max(0, refundable.minus(row.usedOpen)) : new Prisma.Decimal(0);
   return {
     kind: row.kind, id: row.id, branchId: row.branchId, customer: { id: row.customerId, name: row.customerName, phone: row.customerPhone }, invoice,
-    amount: moneyToApiString(row.amount, row.currency), left: moneyToApiString(refundable, row.currency), currency: row.currency,
+    amount: moneyToApiString(row.amount, row.currency), left: moneyToApiString(refundable, row.currency), free: moneyToApiString(free, row.currency), currency: row.currency,
     date: prismaDateToBusinessDate(row.date), status, imported: row.imported, refund,
     can: {
-      useOnInvoice: !old && !row.voided && row.reservedStatus !== 'DRAFT' && refundable.minus(row.usedOpen).gt(0),
+      useOnInvoice: free.gt(0),
       removeFromInvoice: admin && !old && !row.voided && (row.reservedOpen || row.usedOpen.gt(0)),
       cancel: admin && !row.chequeWaiting && (old ? pendingOld || status === 'REFUND_NOT_RECORDED' : refundable.gt(0)),
       deliver: admin && pendingOld, convert: admin && pendingOld,

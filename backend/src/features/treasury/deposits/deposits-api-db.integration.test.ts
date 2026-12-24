@@ -78,6 +78,22 @@ describe.runIf(treasuryDbEnabled)('deposits list and actions over HTTP', () => {
     expect(await ids('REFUNDED')).toEqual([refunded.id, bounced.id].sort());
   });
 
+  it('says how much of a deposit is on no invoice yet', async () => {
+    const sale = await f.order('CONFIRMED', '50'), partly = await f.receive('80', { salesOrderId: sale.id }), whole = await f.receive('100');
+    const draft = await f.order('DRAFT', '500'), reserved = await f.receive('60', { salesOrderId: draft.id });
+    expect(await row(partly.id)).toMatchObject({ amount: '80.00', left: '80.00', free: '30.00' });
+    expect(await row(whole.id)).toMatchObject({ free: '100.00' });
+    expect(await row(reserved.id)).toMatchObject({ left: '60.00', free: '0.00', can: { useOnInvoice: false } });
+  });
+
+  it('says which sale an open balance belongs to', async () => {
+    const sale = await f.order('CONFIRMED', '500'), day = new Date('2026-01-05T00:00:00Z');
+    const { debtId } = await f.db.salesOrder.findUniqueOrThrow({ where: { id: sale.id } });
+    const plain = await f.db.debt.create({ data: { branchId: f.branch.id, customerId: f.customerId, description: 'Old debt', originalAmount: '90', baseOriginalAmount: '90', recognitionDate: day, dueDate: day, createdById: f.admin.id } });
+    const targets = (await get(`/customers/${f.customerId}/advance-targets`)).body.data as Array<{ kind: string; id: string; salesOrderId: string | null }>;
+    expect(targets.map(({ kind, id, salesOrderId }) => [kind, id, salesOrderId]).sort()).toEqual([['debt', debtId, sale.id], ['debt', plain.id, null], ['sale', sale.id, sale.id]].sort());
+  });
+
   it('totals every matching deposit, not only the page', async () => {
     for (let i = 0; i < 3; i += 1) await f.receive('100');
     await f.receive('895000', { currency: 'LBP' });

@@ -239,26 +239,28 @@ export async function customerAdvanceTargets(tx: TreasuryTx, customerId: string,
     tx.installmentPlan.findMany({ where: { customerId, branchId: customer.branchId, status: { not: 'CANCELLED' }, cancelledAt: null }, include: { installments: { where: { status: { not: 'CANCELLED' } }, include: credits, orderBy: { installmentNumber: 'asc' } } } }),
     tx.salesOrder.findMany({ where: { customerId, branchId: customer.branchId, fulfillmentStatus: { notIn: ['DRAFT', 'CANCELLED'] } }, select: { id: true, orderNumber: true, debtId: true, installmentPlanId: true, currency: true } }),
   ]);
-  const targets: Array<{ kind: 'debt' | 'installment' | 'sale'; id: string; label: string; currency: Currency; remainingAmount: string }> = [];
+  // One sale is listed as itself and as its debt or plan; `salesOrderId` lets a screen show it once.
+  const targets: Array<{ kind: 'debt' | 'installment' | 'sale'; id: string; label: string; currency: Currency; remainingAmount: string; salesOrderId: string | null }> = [];
+  const saleOfDebt = new Map(sales.map(sale => [sale.debtId, sale.id])), saleOfPlan = new Map(sales.map(sale => [sale.installmentPlanId, sale.id]));
   const debtRemaining = new Map<string, Prisma.Decimal>(), planRemaining = new Map<string, Prisma.Decimal>();
   const allocations = (rows: typeof debts[number]['paymentAllocations']) => rows.map(row => ({ amount: row.amount, isVoided: isPaymentAllocationVoided(row) }));
   for (const debt of debts) {
     const balance = calculateDebtBalance({ originalAmount: debt.originalAmount, allocations: allocations(debt.paymentAllocations), credits: settlementCredits(debt).map(row => ({ amount: row.amount })) });
     debtRemaining.set(debt.id, balance.remainingBalance);
-    if (balance.remainingBalance.gt(0)) targets.push({ kind: 'debt', id: debt.id, label: debt.description, currency: debt.currency, remainingAmount: balance.remainingBalance.toFixed(debt.currency === 'LBP' ? 0 : 2) });
+    if (balance.remainingBalance.gt(0)) targets.push({ kind: 'debt', id: debt.id, label: debt.description, currency: debt.currency, remainingAmount: balance.remainingBalance.toFixed(debt.currency === 'LBP' ? 0 : 2), salesOrderId: saleOfDebt.get(debt.id) ?? null });
   }
   for (const plan of plans) {
     let remaining = new Prisma.Decimal(0);
     for (const installment of plan.installments) {
       const balance = calculateInstallmentBalance({ amountDue: installment.amountDue, allocations: allocations(installment.paymentAllocations), credits: settlementCredits(installment).map(row => ({ amount: row.amount })) });
       remaining = remaining.plus(balance.remainingBalance);
-      if (balance.remainingBalance.gt(0)) targets.push({ kind: 'installment', id: installment.id, label: `${plan.description} · ${installment.installmentNumber}`, currency: plan.currency, remainingAmount: balance.remainingBalance.toFixed(plan.currency === 'LBP' ? 0 : 2) });
+      if (balance.remainingBalance.gt(0)) targets.push({ kind: 'installment', id: installment.id, label: `${plan.description} · ${installment.installmentNumber}`, currency: plan.currency, remainingAmount: balance.remainingBalance.toFixed(plan.currency === 'LBP' ? 0 : 2), salesOrderId: saleOfPlan.get(plan.id) ?? null });
     }
     planRemaining.set(plan.id, remaining);
   }
   for (const sale of sales) {
     const remaining = (sale.debtId ? debtRemaining.get(sale.debtId) : sale.installmentPlanId ? planRemaining.get(sale.installmentPlanId) : undefined) ?? new Prisma.Decimal(0);
-    if (remaining.gt(0)) targets.push({ kind: 'sale', id: sale.id, label: sale.orderNumber, currency: sale.currency, remainingAmount: remaining.toFixed(sale.currency === 'LBP' ? 0 : 2) });
+    if (remaining.gt(0)) targets.push({ kind: 'sale', id: sale.id, label: sale.orderNumber, currency: sale.currency, remainingAmount: remaining.toFixed(sale.currency === 'LBP' ? 0 : 2), salesOrderId: sale.id });
   }
   return targets;
 }
