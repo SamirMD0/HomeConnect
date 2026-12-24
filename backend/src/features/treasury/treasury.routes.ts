@@ -1,12 +1,10 @@
-import { Router, raw, type Request, type RequestHandler } from 'express';
+import { Router, raw, type Request } from 'express';
 import { z } from 'zod';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../lib/errors';
 import { databaseUuidSchema } from '../../validators/database-uuid';
 import { userTextSchema } from '../../validators/user-text';
-import type { BranchScope } from '../branches/branch-scope';
 import { parseBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
-import { runFinancialTransaction } from '../financial/infrastructure/transaction';
-import { treasuryActor, treasuryAdmin, treasuryWriteBranch, type TreasuryTx } from './treasury-policy';
+import { treasuryActor, treasuryAdmin } from './treasury-policy';
 import { badges, boxStatement, dailyCloses, destinations, handovers, listBoxes, shortages, treasuryReadContext, visibleBox, voucherDetail } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
 import { closeDaysMatched } from './treasury-close';
@@ -21,6 +19,8 @@ import { CollectionsService } from '../financial/collections/collections.service
 import { listCurrencyExchanges, recordCurrencyExchange, reverseCurrencyExchange } from './currency-exchanges';
 import { applyCustomerAdvance, customerAdvanceBalances, customerAdvanceTargets, recordCustomerAdvance, refundCustomerAdvance } from './customer-advances';
 import { chequeDetailsSchema } from './cheque-validation';
+import { depositsRoutes } from './deposits/deposits.routes';
+import { endpoint } from './treasury-endpoint';
 
 const uuid = databaseUuidSchema();
 const money = z.string().trim().regex(/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact decimal amount');
@@ -35,28 +35,14 @@ const countSchema = z.object({ countedBalance: money, businessDate, reason: reas
 const adjustmentSchema = z.object({ amount: money, businessDate, requestId: uuid, reason }).strict();
 const settlementSchema = z.object({ businessDate, method: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']), boxId: uuid.optional() }).strict();
 const statementSchema = z.object({ from: date.optional(), to: date.optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).strict();
-type Context = { userId: string; scope: BranchScope; branchId: string };
-function endpoint(operation: (req: Request, tx: TreasuryTx, context: Context) => Promise<unknown>, write = false, status = 200, afterCommit?: (scope: BranchScope) => Promise<unknown>): RequestHandler {
-  return async (req, res, next) => {
-    try {
-      if (!req.user || !req.branchScope) throw new AuthenticationError();
-      const scope = req.branchScope;
-      const branchId = write ? treasuryWriteBranch(scope) : '';
-      const data = await runFinancialTransaction(tx => operation(req, tx, { userId: req.user!.userId, scope, branchId }));
-      if (afterCommit) await afterCommit(scope);
-      res.status(status).json({ success: true, data, meta: { canWrite: scope.mode === 'single' && scope.branchIds.length === 1, businessDate: todayInBusinessTimezone() } });
-    } catch (error) {
-      next(error instanceof z.ZodError ? new ValidationError(`Validation failed: ${error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`) : error);
-    }
-  };
-}
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
 export const treasuryRoutes = Router();
+treasuryRoutes.use('/deposits', depositsRoutes);
 treasuryRoutes.get('/customers/:customerId/advances', endpoint((req, tx, c) => customerAdvanceBalances(tx, id(req, 'customerId'), c.userId, c.scope)));
 treasuryRoutes.get('/customers/:customerId/advance-targets', endpoint((req, tx, c) => customerAdvanceTargets(tx, id(req, 'customerId'), c.userId, c.scope)));
 treasuryRoutes.post('/customers/:customerId/advances', endpoint((req, tx, c) => recordCustomerAdvance(tx, {
   ...z.object({ amount: money, currency: z.enum(['USD', 'LBP']), businessDate, paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
-    requestId: uuid, boxId: uuid.optional(), note: reason.optional(), cheque: chequeDetailsSchema.optional() }).strict().parse(req.body),
+    requestId: uuid, boxId: uuid.optional(), note: reason.optional(), cheque: chequeDetailsSchema.optional(), salesOrderId: uuid.optional() }).strict().parse(req.body),
   branchId: c.branchId, userId: c.userId, customerId: id(req, 'customerId') }), true, 201, scope => CollectionsService.refreshAfterPayment(scope)));
 treasuryRoutes.post('/customers/:customerId/advances/:advanceId/apply', endpoint((req, tx, c) => applyCustomerAdvance(tx, {
   ...z.object({ amount: money, requestId: uuid, debtId: uuid.optional(), installmentId: uuid.optional(), salesOrderId: uuid.optional() }).strict().parse(req.body),

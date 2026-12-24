@@ -5,7 +5,7 @@ import { treasuryDbEnabled } from '../../../test/treasury-fixture';
 import { InstallmentPlansService } from '../../financial/installment-plans/installment-plans.service';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
 import { applyCustomerAdvance } from '../customer-advances';
-import { applyReservedDeposits, releaseDeposits, useDepositOnOrder } from './deposit-links';
+import { applyReservedDeposits, releaseDeposits, putDepositOnOrder } from './deposit-links';
 
 describe.runIf(treasuryDbEnabled)('deposits on undelivered invoices', () => {
   let f: DepositFixture;
@@ -14,7 +14,7 @@ describe.runIf(treasuryDbEnabled)('deposits on undelivered invoices', () => {
   const release = (target: { advanceId: string } | { salesOrderId: string }, userId = f.admin.id) =>
     runFinancialTransaction(tx => releaseDeposits(tx, { ...target, userId, reason: 'Synthetic release' }));
   const use = (advanceId: string, salesOrderId: string, requestId: string = randomUUID()) =>
-    runFinancialTransaction(tx => useDepositOnOrder(tx, { advanceId, salesOrderId, userId: f.employee.id, requestId }));
+    runFinancialTransaction(tx => putDepositOnOrder(tx, { advanceId, salesOrderId, userId: f.employee.id, requestId }));
   const reservedOrder = async (id: string) => (await f.db.customerAdvance.findUniqueOrThrow({ where: { id } })).salesOrderId;
 
   it('takes a $200 deposit off a confirmed $500 invoice at once', async () => {

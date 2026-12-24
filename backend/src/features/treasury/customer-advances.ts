@@ -14,7 +14,7 @@ import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
 import { treasuryBaseUsd } from './treasury-money';
 import type { ChequeDetails } from './cheque-validation';
-import { depositOrder, useDepositOnOrder } from './deposits/deposit-links';
+import { depositOrder, putDepositOnOrder } from './deposits/deposit-links';
 
 export const advanceInclude = { applications: true, refunds: true, payment: { include: { cheque: true } } } satisfies Prisma.CustomerAdvanceInclude;
 export type LoadedAdvance = Prisma.CustomerAdvanceGetPayload<{ include: typeof advanceInclude }>;
@@ -80,7 +80,7 @@ export async function recordCustomerAdvance(tx: TreasuryTx, input: ReceiveAdvanc
     exchangeRate, baseUsd: payment.baseAmount, businessDate: payment.paymentDate, paymentId: payment.id, requestId: input.requestId,
     requestFingerprint: fingerprint, note: input.note?.trim() || null, createdById: actor.id } });
   if (!input.salesOrderId) return advance;
-  await useDepositOnOrder(tx, { advanceId: advance.id, salesOrderId: input.salesOrderId, userId: actor.id,
+  await putDepositOnOrder(tx, { advanceId: advance.id, salesOrderId: input.salesOrderId, userId: actor.id,
     requestId: uuidFrom({ requestId: input.requestId, salesOrderId: input.salesOrderId }) });
   return tx.customerAdvance.findUniqueOrThrow({ where: { id: advance.id } });
 }

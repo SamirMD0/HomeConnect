@@ -12,8 +12,9 @@ import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } fro
 const CHOOSE_INVOICE = 'Choose an undelivered invoice of this customer with a balance / اختر فاتورة غير مسلّمة لهذا الزبون وعليها رصيد';
 export type ReleasedDeposit = { advanceId: string; amount: string; currency: Currency };
 
-/** What a confirmed order still owes on its debt or plan; zero when nothing is linked. */
-async function orderBalance(tx: TreasuryTx, order: SalesOrder) {
+/** What an order still owes: a draft's own balance, or what is left on the debt or plan a confirmed one made. */
+export async function orderBalance(tx: TreasuryTx, order: SalesOrder) {
+  if (order.fulfillmentStatus === 'DRAFT') return order.remainingAmount;
   if (!order.customerId || (!order.debtId && !order.installmentPlanId)) return new Prisma.Decimal(0);
   const targets = await saleTargets(tx, { salesOrderId: order.id, customerId: order.customerId, branchId: order.branchId });
   return targets.filter(target => !target.cancelled && target.remaining.gt(0)).reduce((sum, target) => sum.plus(target.remaining), new Prisma.Decimal(0));
@@ -59,8 +60,7 @@ export async function reservedDepositsUsd(tx: TreasuryTx, salesOrderId: string):
 export async function depositOrder(tx: TreasuryTx, input: { salesOrderId: string; customerId: string; branchId: string }): Promise<SalesOrder> {
   const order = await tx.salesOrder.findFirst({ where: { id: input.salesOrderId, customerId: input.customerId, branchId: input.branchId } });
   if (!order || !isOpenSalesOrderStatus(order.fulfillmentStatus)) throw new ValidationError(CHOOSE_INVOICE);
-  const balance = order.fulfillmentStatus === 'DRAFT' ? order.remainingAmount : await orderBalance(tx, order);
-  if (balance.lte(0)) throw new ValidationError(CHOOSE_INVOICE);
+  if ((await orderBalance(tx, order)).lte(0)) throw new ValidationError(CHOOSE_INVOICE);
   return order;
 }
 
@@ -83,11 +83,15 @@ export async function payNewSaleWithDeposits(tx: TreasuryTx, input: { order: Pic
 }
 
 /** Reserves one deposit for an undelivered order of the same customer and branch; applies it at once unless the order is a draft. */
-export async function useDepositOnOrder(tx: TreasuryTx, input: { advanceId: string; salesOrderId: string; userId: string; requestId: string }): Promise<void> {
+export async function putDepositOnOrder(tx: TreasuryTx, input: { advanceId: string; salesOrderId: string; userId: string; requestId: string }): Promise<void> {
   const advance = await tx.customerAdvance.findUnique({ where: { id: input.advanceId }, include: { ...advanceInclude, salesOrder: true } });
   if (!advance) throw new NotFoundError('Deposit not found');
   await treasuryActor(tx, input.userId, advance.branchId);
-  if (await tx.customerAdvanceApplication.findUnique({ where: { requestId: input.requestId } })) return;
+  const previous = await tx.customerAdvanceApplication.findUnique({ where: { requestId: input.requestId } });
+  if (previous) {
+    if (previous.advanceId !== advance.id) throw new AppError('This request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
+    return;
+  }
   if (advance.salesOrderId === input.salesOrderId && advance.salesOrder?.fulfillmentStatus === 'DRAFT') return;
   assertNotReservedElsewhere(advance.salesOrder, input.salesOrderId);
   if (advance.payment?.voidedAt || advanceHeld(advance).lte(0)) {
