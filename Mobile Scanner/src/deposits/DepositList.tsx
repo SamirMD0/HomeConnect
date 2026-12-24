@@ -37,6 +37,8 @@ export function DepositList({ customerId }: { customerId?: string }) {
     getNextPageParam: ({ pagination }) => (pagination.page < pagination.totalPages ? pagination.page + 1 : undefined),
   });
   const rows = deposits.data?.pages.flatMap((page) => page.items) ?? [];
+  // The open sheet follows the list, so it never shows figures older than the row behind it.
+  const shown = open && (rows.find((row) => row.id === open.id) ?? open);
   const summary = deposits.data?.pages[0]?.summary;
   const held = (currency: 'USD' | 'LBP') => (summary ? formatMoney(summary.held[currency], currency) : undefined);
 
@@ -71,7 +73,7 @@ export function DepositList({ customerId }: { customerId?: string }) {
       {deposits.hasNextPage ? (
         <PrimaryButton size="compact" variant="outline" label="Show more" loading={deposits.isFetchingNextPage} onPress={() => void deposits.fetchNextPage()} />
       ) : null}
-      <DepositSheet row={open} busy={Boolean(open && busy.has(open.id))} onClose={() => setOpen(null)} />
+      <DepositSheet row={shown} busy={Boolean(shown && busy.has(shown.id))} onClose={() => setOpen(null)} />
     </View>
   );
 }

@@ -31,14 +31,16 @@ describe('acting on a deposit', () => {
   });
   it('waits until every box is chosen', () => {
     expect(rowRequest('cancel', mixed, { boxes: { USD: 'b1' } })).toBeNull();
-    expect(rowRequest('cancel', mixed, { boxes: { USD: 'b1', LBP: 'b2' } })).toEqual({ type: 'deposit.cancel_old', payload: { customerId: 'c', prepaidId: 'p1', boxIds: { USD: 'b1', LBP: 'b2' } }, summary: 'Deposit refund · Ahmad Khalil' });
-    expect(rowRequest('cancel', { ...mixed, refund: {} }, { boxes: {} })?.payload).toEqual({ customerId: 'c', prepaidId: 'p1', boxIds: {} });
-    expect(rowRequest('cancel', row, { boxes: { USD: 'b1' } })).toEqual({ type: 'deposit.cancel', payload: { customerId: 'c', depositId: 'd1', boxId: 'b1' }, summary: 'Deposit refund · Ahmad Khalil' });
+    expect(rowRequest('cancel', mixed, { boxes: { USD: 'b1', LBP: 'b2' } })).toEqual({ type: 'deposit.cancel_old', payload: { customerId: 'c', prepaidId: 'p1', boxIds: { USD: 'b1', LBP: 'b2' }, refund: { LBP: '900000', USD: '50.00' } }, summary: 'Deposit refund · Ahmad Khalil' });
+    expect(rowRequest('cancel', { ...mixed, refund: {} }, { boxes: {} })?.payload).toEqual({ customerId: 'c', prepaidId: 'p1', boxIds: {}, refund: {} });
+    expect(rowRequest('cancel', row, { boxes: { USD: 'b1' } })).toEqual({ type: 'deposit.cancel', payload: { customerId: 'c', depositId: 'd1', boxId: 'b1', refund: '200.00' }, summary: 'Deposit refund · Ahmad Khalil' });
   });
   it('waits until an invoice is chosen', () => {
     expect(rowRequest('use', row, {})).toBeNull();
     expect(rowRequest('use', row, { invoiceId: 'o2' })).toEqual({ type: 'deposit.use', payload: { customerId: 'c', depositId: 'd1', salesOrderId: 'o2' }, summary: 'Deposit on invoice · Ahmad Khalil' });
-    expect(rowRequest('remove', row, {})).toEqual({ type: 'deposit.release', payload: { customerId: 'c', depositId: 'd1' }, summary: 'Deposit removed from invoice · Ahmad Khalil' });
+    expect(rowRequest('remove', row, {})).toEqual({ type: 'deposit.release', payload: { customerId: 'c', depositId: 'd1', salesOrderId: 'o' }, summary: 'Deposit removed from invoice · Ahmad Khalil' });
+    // The line may name a delivered invoice while the money sits on another: then no invoice is named.
+    expect(rowRequest('remove', { ...row, invoice: { ...row.invoice!, delivered: true } }, {})?.payload).toEqual({ customerId: 'c', depositId: 'd1' });
   });
 });
 

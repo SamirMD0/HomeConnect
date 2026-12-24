@@ -161,6 +161,26 @@ describe.runIf(treasuryDbEnabled)('deposits list and actions over HTTP', () => {
     expect((await post(`/deposits/${(await f.receive('10')).id}/use`, use, f.employee)).body.error.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
+  it('removes a deposit only from the invoice named, and a repeat is harmless', async () => {
+    const first = await f.order('CONFIRMED', '500'), second = await f.order('CONFIRMED', '500'), deposit = await f.receive('200', { salesOrderId: first.id });
+    expect((await post(`/deposits/${deposit.id}/release`, { salesOrderId: second.id })).body.error.code).toBe('DEPOSIT_CHANGED');
+    expect(await f.owed(first)).toBe('300.00');
+    for (const released of [1, 0]) {
+      const res = await post(`/deposits/${deposit.id}/release`, { salesOrderId: first.id });
+      expect([res.status, res.body.data.released.length]).toEqual([200, released]);
+    }
+    expect(await f.owed(first)).toBe('500.00');
+  });
+
+  it('refunds over HTTP only the amount the screen showed', async () => {
+    const deposit = await f.receive('200'), { prepaid } = await oldPrepaid('70'), body = { boxId: f.cashUsd.id, requestId: randomUUID() };
+    expect((await post(`/deposits/${deposit.id}/cancel`, { ...body, refund: '150.00' })).body.error.code).toBe('DEPOSIT_CHANGED');
+    expect((await post(`/deposits/${deposit.id}/cancel`, { ...body, refund: (await row(deposit.id)).refund.USD })).status).toBe(200);
+    const old = { boxIds: { USD: f.cashUsd.id }, requestId: randomUUID() };
+    expect((await post(`/deposits/old/${prepaid.id}/cancel`, { ...old, refund: { USD: '60.00' } })).body.error.code).toBe('DEPOSIT_CHANGED');
+    expect((await post(`/deposits/old/${prepaid.id}/cancel`, { ...old, refund: { USD: '70.00' } })).status).toBe(200);
+  });
+
   it('hides another branch', async () => {
     const deposit = await f.receive('100');
     expect((await list('status=ALL', f.admin, f.foreignBranch.id)).items).toEqual([]);

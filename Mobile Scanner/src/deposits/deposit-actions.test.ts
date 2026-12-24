@@ -36,7 +36,7 @@ describe('saving a deposit action', () => {
   });
   it.each([
     ['deposit.use', { customerId: 'c', depositId: 'd', salesOrderId: 'o' }, '/treasury/deposits/d/use', { salesOrderId: 'o', requestId: create.key }],
-    ['deposit.release', { customerId: 'c', depositId: 'd' }, '/treasury/deposits/d/release', {}],
+    ['deposit.release', { customerId: 'c', depositId: 'd', salesOrderId: 'o' }, '/treasury/deposits/d/release', { salesOrderId: 'o' }],
     ['deposit.cancel', { customerId: 'c', depositId: 'd', boxId: 'b' }, '/treasury/deposits/d/cancel', { boxId: 'b', requestId: create.key }],
     ['deposit.cancel_old', { customerId: 'c', prepaidId: 'p', boxIds: { USD: 'b' } }, '/treasury/deposits/old/p/cancel', { boxIds: { USD: 'b' }, requestId: create.key }],
   ] as const)('posts %s to the PC', async (type, payload, path, body) => {

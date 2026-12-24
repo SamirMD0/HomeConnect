@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DepositRow } from '@shared/deposits';
 import { depositAmounts, followCash, type SaleDeposit } from '@shared/new-sale-model';
 import { usableDeposits } from '../deposits/deposit-model';
-import { buildPhoneSalePayload, emptySale, withCustomer, type PhoneSale } from './new-sale-phone';
+import { buildPhoneSalePayload, currentDeposits, emptySale, lostDeposits, withCustomer, type PhoneSale } from './new-sale-phone';
 
 const rate = 90000, key = 'key';
 const d200: SaleDeposit = { advanceId: 'd1', currency: 'USD', free: '200.00' };
@@ -50,4 +50,22 @@ describe('deposits a sale may use', () => {
     expect(usableDeposits(not, context)).toEqual([]);
   });
   it('leaves out a deposit already in a waiting action', () => expect(usableDeposits([row], { ...context, busy: new Set(['d1']) })).toEqual([]));
+});
+
+describe('a chosen deposit that changes before the sale is saved', () => {
+  const row = { id: 'd1', free: '120.00', currency: 'USD' } as DepositRow;
+  it('follows what is left of it, and so does the cash', () => {
+    const next = currentDeposits(withDeposit, [row]);
+    expect(next.deposits).toEqual([{ ...d200, free: '120.00' }]);
+    expect(followCash(next, rate).payments[0]!.amount).toBe('380.00');
+    expect(currentDeposits(next, [row])).toBe(next);
+  });
+  it('stops the sale while a chosen deposit is gone, but not when deposits could not be loaded', () => {
+    expect(currentDeposits(withDeposit, [])).toBe(withDeposit);
+    expect(lostDeposits(withDeposit, [])).toEqual([d200]);
+    expect(lostDeposits(withDeposit, [row])).toEqual([]);
+    expect(lostDeposits(withDeposit, undefined)).toEqual([]);
+    expect(currentDeposits(withDeposit, undefined)).toBe(withDeposit);
+    expect(lostDeposits(sale, [])).toEqual([]);
+  });
 });

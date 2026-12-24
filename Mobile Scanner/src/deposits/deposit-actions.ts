@@ -14,7 +14,7 @@ function pcRequest({ type, key: requestId, payload }: DepositAction): { path: st
   switch (type) {
     case 'deposit.create': return { path: `/treasury/customers/${customerId}/advances`, body: { businessDate: localDate(), ...body, requestId } };
     case 'deposit.use': return { path: `${deposit}/use`, body: { ...body, requestId } };
-    case 'deposit.release': return { path: `${deposit}/release`, body: {} };
+    case 'deposit.release': return { path: `${deposit}/release`, body };
     case 'deposit.cancel': return { path: `${deposit}/cancel`, body: { ...body, requestId } };
     case 'deposit.cancel_old': return { path: `/treasury/deposits/old/${prepaidId}/cancel`, body: { ...body, requestId } };
   }

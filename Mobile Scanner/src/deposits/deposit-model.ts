@@ -27,17 +27,17 @@ export function refundText(row: DepositRow): { label: string; amount: string; cu
   return currencies.map((currency) => ({ label: currencies.length > 1 ? `Give back ${currency}` : 'Give back', amount: formatMoney(row.refund[currency]!, currency), currency }));
 }
 
-/** The action a sheet sends, or null while something is still to be chosen. */
+/** The action a sheet sends, or null while something is still to be chosen. It names the amount and invoice shown, so the PC can refuse when they changed. */
 export function rowRequest(action: 'use' | 'remove' | 'cancel', row: DepositRow, chosen: { invoiceId?: string; boxes?: Partial<Record<Currency, string>> }) {
   const customerId = row.customer.id, about = (what: string) => `${what} · ${row.customer.name}`;
   if (action === 'use')
     return chosen.invoiceId ? { type: 'deposit.use' as const, payload: { customerId, depositId: row.id, salesOrderId: chosen.invoiceId }, summary: about('Deposit on invoice') } : null;
-  if (action === 'remove') return { type: 'deposit.release' as const, payload: { customerId, depositId: row.id }, summary: about('Deposit removed from invoice') };
+  if (action === 'remove') return { type: 'deposit.release' as const, payload: { customerId, depositId: row.id, ...(row.invoice?.orderId && !row.invoice.delivered ? { salesOrderId: row.invoice.orderId } : {}) }, summary: about('Deposit removed from invoice') };
   const boxes = chosen.boxes ?? {};
   if (refundText(row).some(({ currency }) => !boxes[currency])) return null;
   return row.kind === 'OLD_PREPAID'
-    ? { type: 'deposit.cancel_old' as const, payload: { customerId, prepaidId: row.id, boxIds: boxes }, summary: about('Deposit refund') }
-    : { type: 'deposit.cancel' as const, payload: { customerId, depositId: row.id, boxId: boxes[row.currency]! }, summary: about('Deposit refund') };
+    ? { type: 'deposit.cancel_old' as const, payload: { customerId, prepaidId: row.id, boxIds: boxes, refund: row.refund }, summary: about('Deposit refund') }
+    : { type: 'deposit.cancel' as const, payload: { customerId, depositId: row.id, boxId: boxes[row.currency]!, refund: row.refund[row.currency]! }, summary: about('Deposit refund') };
 }
 
 /**

@@ -74,8 +74,8 @@ it('refunds with only a box to choose', async () => {
   expect(shown().querySelectorAll('input, textarea')).toHaveLength(0);
   await type(select('Pay USD from'), 'tyre-cash');
   await submit();
-  expect(sent()).toMatchObject({ url: '/treasury/deposits/d1/cancel', data: { boxId: 'tyre-cash', requestId: expect.any(String) } });
-  expect(Object.keys(sent().data).sort()).toEqual(['boxId', 'requestId']);
+  expect(sent()).toMatchObject({ url: '/treasury/deposits/d1/cancel', data: { boxId: 'tyre-cash', refund: '200.00', requestId: expect.any(String) } });
+  expect(Object.keys(sent().data).sort()).toEqual(['boxId', 'refund', 'requestId']);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -95,7 +95,7 @@ it('asks for a box for each currency of an old deposit', async () => {
   await type(select('Pay LBP from'), 'tyre-lbp');
   expect(button.disabled).toBe(false);
   await submit();
-  expect(sent()).toMatchObject({ url: '/treasury/deposits/old/p1/cancel', data: { boxIds: { USD: 'tyre-cash', LBP: 'tyre-lbp' } } });
+  expect(sent()).toMatchObject({ url: '/treasury/deposits/old/p1/cancel', data: { boxIds: { USD: 'tyre-cash', LBP: 'tyre-lbp' }, refund: { USD: '100.00', LBP: '895000' } } });
 });
 
 it('cancels an old deposit on which nothing was paid without a box', async () => {
@@ -162,7 +162,7 @@ it('takes a deposit off its invoice after one confirmation', async () => {
   await open('remove', { free: '0.00', invoice: { orderId: 'o1', number: 'SO-104', label: 'Fridge', delivered: false } });
   expect(text()).toContain("The $200.00 goes back to the customer's account. No cash moves.");
   await submit();
-  expect(sent()).toMatchObject({ url: '/treasury/deposits/d1/release', data: {} });
+  expect(sent()).toMatchObject({ url: '/treasury/deposits/d1/release', data: { salesOrderId: 'o1' } });
 });
 
 it('names only the part that is on the invoice', async () => {

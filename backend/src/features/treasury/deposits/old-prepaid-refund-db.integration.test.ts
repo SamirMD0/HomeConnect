@@ -35,7 +35,7 @@ describe.runIf(treasuryDbEnabled)('cancel and refund an old prepaid purchase', (
     }
     return { prepaid, debt };
   }
-  const cancel = (prepaidId: string, extra: { requestId?: string; boxIds?: Partial<Record<Currency, string>>; userId?: string } = {}) => runFinancialTransaction(tx =>
+  const cancel = (prepaidId: string, extra: { requestId?: string; boxIds?: Partial<Record<Currency, string>>; userId?: string; refund?: Partial<Record<Currency, string>> } = {}) => runFinancialTransaction(tx =>
     cancelOldPrepaid(tx, { prepaidId, branchId: f.branch.id, userId: f.admin.id, boxIds: { USD: f.cashUsd.id, LBP: f.cashLbp.id }, requestId: randomUUID(), ...extra }));
   const box = async (id: string) => (await f.db.cashBox.findUniqueOrThrow({ where: { id } })).balance.toFixed(2);
   const debtRow = (id: string) => f.db.debt.findUniqueOrThrow({ where: { id }, include: { paymentAllocations: true } });
@@ -51,6 +51,14 @@ describe.runIf(treasuryDbEnabled)('cancel and refund an old prepaid purchase', (
     expect(row.paymentAllocations.every(allocation => allocation.voidedAt && allocation.voidedById === f.admin.id)).toBe(true);
     expect(await linked(prepaid.id)).toHaveLength(2);
     expect(await f.heldUnused()).toBe('0.00');
+  });
+
+  it('refuses to pay an amount other than the one shown, and moves nothing', async () => {
+    const { prepaid, debt } = await old([{ amount: '100' }, { amount: '10', currency: 'LBP', received: '895000' }]);
+    const before = [await box(f.cashUsd.id), await box(f.cashLbp.id)];
+    for (const refund of [{ USD: '100.00' }, { USD: '90.00', LBP: '895000' }]) await expect(cancel(prepaid.id, { refund })).rejects.toMatchObject({ code: 'DEPOSIT_CHANGED' });
+    expect([await box(f.cashUsd.id), await box(f.cashLbp.id), (await debtRow(debt.id)).status]).toEqual([...before, 'UNPAID']);
+    expect((await cancel(prepaid.id, { refund: { USD: '100.00', LBP: '895000' } })).refunded).toEqual({ USD: '100.00', LBP: '895000' });
   });
 
   it('records the refund of one cancelled earlier', async () => {

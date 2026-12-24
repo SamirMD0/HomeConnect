@@ -87,9 +87,10 @@ const chequeReceive = z.discriminatedUnion('target', [
 const depositCreate = z.object({ customerId: id, amount: money, currency: z.enum(['USD', 'LBP']), paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'OTHER']),
   boxId: id.optional(), salesOrderId: id.optional(), note: text(1000).optional(), businessDate: day.optional() }).strict();
 const depositUse = z.object({ customerId: id, depositId: id, salesOrderId: id }).strict();
-const depositRelease = z.object({ customerId: id, depositId: id }).strict();
-const depositCancel = z.object({ customerId: id, depositId: id, boxId: id }).strict();
-const depositCancelOld = z.object({ customerId: id, prepaidId: id, boxIds: z.object({ USD: id.optional(), LBP: id.optional() }).strict() }).strict();
+// `salesOrderId` and `refund` are what the phone showed; the PC refuses when they no longer hold.
+const depositRelease = z.object({ customerId: id, depositId: id, salesOrderId: id.optional() }).strict();
+const depositCancel = z.object({ customerId: id, depositId: id, boxId: id, refund: money.optional() }).strict();
+const depositCancelOld = z.object({ customerId: id, prepaidId: id, boxIds: z.object({ USD: id.optional(), LBP: id.optional() }).strict(), refund: z.object({ USD: money.optional(), LBP: money.optional() }).strict().optional() }).strict();
 /** A follow-up: one side's photo of a cheque taken earlier, by the cheque.receive action id. */
 const chequePhoto = z.object({ chequeActionId: id, side: z.enum(['front', 'back']) }).strict();
 const chequeDeposit = z.object({ chequeId: id, bankBoxId: id }).strict();
@@ -305,15 +306,17 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       const { depositId, salesOrderId } = depositUse.parse(action.payload);
       return { path: `/treasury/deposits/${depositId}/use`, body: { salesOrderId, requestId: action.id } };
     }
-    case 'deposit.release':
-      return { path: `/treasury/deposits/${depositRelease.parse(action.payload).depositId}/release`, body: {} };
+    case 'deposit.release': {
+      const { depositId, salesOrderId } = depositRelease.parse(action.payload);
+      return { path: `/treasury/deposits/${depositId}/release`, body: salesOrderId ? { salesOrderId } : {} };
+    }
     case 'deposit.cancel': {
-      const { depositId, boxId } = depositCancel.parse(action.payload);
-      return { path: `/treasury/deposits/${depositId}/cancel`, body: { boxId, requestId: action.id } };
+      const { depositId, boxId, refund } = depositCancel.parse(action.payload);
+      return { path: `/treasury/deposits/${depositId}/cancel`, body: { boxId, ...(refund ? { refund } : {}), requestId: action.id } };
     }
     case 'deposit.cancel_old': {
-      const { prepaidId, boxIds } = depositCancelOld.parse(action.payload);
-      return { path: `/treasury/deposits/old/${prepaidId}/cancel`, body: { boxIds, requestId: action.id } };
+      const { prepaidId, boxIds, refund } = depositCancelOld.parse(action.payload);
+      return { path: `/treasury/deposits/old/${prepaidId}/cancel`, body: { boxIds, ...(refund ? { refund } : {}), requestId: action.id } };
     }
     case 'cheque.receive': {
       const input = chequeReceive.parse(action.payload);

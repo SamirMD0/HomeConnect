@@ -183,7 +183,7 @@ function RemoveDeposit({ row, onClose }: WindowProps) {
   return (
     <GuardedModal isOpen title="Remove from invoice / إزالة من الفاتورة" busy={save.saving} onClose={onClose}>
       <RecordBranchLine branchId={row.branchId} />
-      <form className="space-y-4" onSubmit={save.submit(() => ({ path: `deposits/${row.id}/release`, body: {} }))}>
+      <form className="space-y-4" onSubmit={save.submit(() => ({ path: `deposits/${row.id}/release`, body: row.invoice?.orderId && !row.invoice.delivered ? { salesOrderId: row.invoice.orderId } : {} }))}>
         <Facts rows={who(row)} />
         <p className="text-sm leading-6 text-slate-700">
           The {formatMoney(onInvoice, row.currency)} goes back to the customer&apos;s account. No cash moves. / يعود المبلغ إلى حساب الزبون. لا يتحرك أي نقد.
@@ -209,8 +209,8 @@ function CancelDeposit({ row, onClose }: WindowProps) {
   const submit = save.submit(() => {
     if (!ready) return null;
     return row.kind === 'OLD_PREPAID'
-      ? { path: `deposits/old/${row.id}/cancel`, body: { boxIds: chosen, requestId: save.requestId } }
-      : { path: `deposits/${row.id}/cancel`, body: { boxId: chosen[row.currency], requestId: save.requestId } };
+      ? { path: `deposits/old/${row.id}/cancel`, body: { boxIds: chosen, refund: row.refund, requestId: save.requestId } }
+      : { path: `deposits/${row.id}/cancel`, body: { boxId: chosen[row.currency], refund: row.refund[row.currency], requestId: save.requestId } };
   });
 
   return (

@@ -67,6 +67,8 @@ function Sheet({ row, visible, busy, onClose }: { row: DepositRow; visible: bool
       close();
     } catch (failure) {
       setError((failure as Error).message);
+      // The PC may have refused because the deposit changed: show it as it is now.
+      if (!cloud) void queries.invalidateQueries({ queryKey: queryKeys.scope(scope) });
     } finally {
       setSaving(false);
     }

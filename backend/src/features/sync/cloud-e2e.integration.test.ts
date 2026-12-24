@@ -1488,7 +1488,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       const opened = await balance();
       const deposit = await pc.customerAdvance.findFirstOrThrow({ where: { customerId: buyer.id } });
       const refund = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Deposit refund', type: 'deposit.cancel',
-        payload: { customerId: buyer.id, depositId: deposit.id, boxId: till.id } });
+        payload: { customerId: buyer.id, depositId: deposit.id, boxId: till.id, refund: '200.00' } });
       await settle(phone, refund);
       expect(await balance()).toBe(opened - 200);
       expect(Number(orderLeft(await data(phone, 'sales_order', order.id)))).toBe(500);

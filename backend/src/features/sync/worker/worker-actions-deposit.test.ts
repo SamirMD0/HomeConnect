@@ -70,6 +70,9 @@ describe('deposits sent from a phone', () => {
   it.each([
     ['deposit.use', { customerId, depositId, salesOrderId }, `/treasury/deposits/${depositId}/use`, { salesOrderId, requestId: actionId }],
     ['deposit.release', { customerId, depositId }, `/treasury/deposits/${depositId}/release`, {}],
+    ['deposit.release', { customerId, depositId, salesOrderId }, `/treasury/deposits/${depositId}/release`, { salesOrderId }],
+    ['deposit.cancel', { customerId, depositId, boxId, refund: '200.00' }, `/treasury/deposits/${depositId}/cancel`, { boxId, refund: '200.00', requestId: actionId }],
+    ['deposit.cancel_old', { customerId, prepaidId: depositId, boxIds: { USD: boxId }, refund: { USD: '100.00' } }, `/treasury/deposits/old/${depositId}/cancel`, { boxIds: { USD: boxId }, refund: { USD: '100.00' }, requestId: actionId }],
     ['deposit.cancel', { customerId, depositId, boxId }, `/treasury/deposits/${depositId}/cancel`, { boxId, requestId: actionId }],
     ['deposit.cancel_old', { customerId, prepaidId: depositId, boxIds: { USD: boxId, LBP: lbpBoxId } }, `/treasury/deposits/old/${depositId}/cancel`, { boxIds: { USD: boxId, LBP: lbpBoxId }, requestId: actionId }],
   ])('sends %s to its PC route', async (type, payload, path, body) => {

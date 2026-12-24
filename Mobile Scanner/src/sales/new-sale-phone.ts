@@ -4,6 +4,7 @@
  * page (shared/new-sale-model). The PC checks everything again when the
  * outbox delivers the sale, with the user's real role.
  */
+import type { DepositRow } from '@shared/deposits';
 import type { ProductRead } from '@shared/lookup-contracts';
 import {
   buildNewSalePayload,
@@ -12,6 +13,7 @@ import {
   type BranchStock,
   type PaymentMethod,
   type SaleCurrency,
+  type SaleDeposit,
   type SaleDraft,
   type SaleLine,
 } from '@shared/new-sale-model';
@@ -121,6 +123,18 @@ export function withCustomer(sale: PhoneSale, customer: SaleCustomer | null): Ph
   const same = Boolean(next.customerId) && next.customerId === sale.customerId;
   return { ...sale, ...next, ...(sale.deposits && !same ? { deposits: [] } : {}) };
 }
+type UsableDeposit = Pick<DepositRow, 'id' | 'free'>;
+
+/** The chosen deposits with what is left of each now. `usable` is undefined until deposits are loaded. The same sale when nothing changed. */
+export function currentDeposits<T extends Pick<PhoneSale, 'deposits'>>(sale: T, usable: UsableDeposit[] | undefined): T {
+  const free = (id: string) => usable?.find((row) => row.id === id)?.free;
+  if (!sale.deposits?.some((deposit) => (free(deposit.advanceId) ?? deposit.free) !== deposit.free)) return sale;
+  return { ...sale, deposits: sale.deposits.map((deposit) => ({ ...deposit, free: free(deposit.advanceId) ?? deposit.free })) };
+}
+
+/** Chosen deposits that can no longer be used. None are known to be lost while deposits are not loaded. */
+export const lostDeposits = (sale: Pick<PhoneSale, 'deposits'>, usable: UsableDeposit[] | undefined): SaleDeposit[] =>
+  usable ? (sale.deposits ?? []).filter((deposit) => !usable.some((row) => row.id === deposit.advanceId)) : [];
 export type PhoneSalePayload = ReturnType<typeof buildNewSalePayload> & { customerActionId?: string };
 
 /** A queued quick-added customer counts as chosen (the PC applies it before the sale). */

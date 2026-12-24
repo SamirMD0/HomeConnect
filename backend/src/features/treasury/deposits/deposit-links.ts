@@ -148,10 +148,20 @@ export async function depositsToRelease(tx: TreasuryTx, target: DepositTarget): 
   return released(await openUses(tx, target));
 }
 
-/** Voids uses on undelivered orders and clears the reservation. Give an order or a deposit. */
-export async function releaseDeposits(tx: TreasuryTx, input: { userId: string; reason: string } & DepositTarget): Promise<ReleasedDeposit[]> {
+/** The deposit moved to another invoice since the person looked. One already off every invoice passes: the removal was a repeat. */
+async function assertStillOn(tx: TreasuryTx, rows: Awaited<ReturnType<typeof openUses>>, salesOrderId: string) {
+  if (!rows.length) return;
+  const order = await tx.salesOrder.findUnique({ where: { id: salesOrderId } });
+  const on = order && rows.some(({ advance, uses, reserved }) => (reserved && advance.salesOrderId === order.id)
+    || uses.some(use => use.debtId ? use.debtId === order.debtId : use.installment?.installmentPlanId === order.installmentPlanId));
+  if (!on) throw new AppError('This deposit is on another invoice now. Nothing was changed. / أصبح هذا العربون على فاتورة أخرى. لم يتغيّر شيء.', 409, 'DEPOSIT_CHANGED');
+}
+
+/** Voids uses on undelivered orders and clears the reservation. Give an order or a deposit; `shownOn` is the invoice the person saw the deposit on. */
+export async function releaseDeposits(tx: TreasuryTx, input: { userId: string; reason: string; shownOn?: string } & DepositTarget): Promise<ReleasedDeposit[]> {
   await treasuryAdmin(tx, input.userId, 'RELEASE_DEPOSIT', 'advanceId' in input ? input.advanceId : input.salesOrderId);
   const rows = await openUses(tx, 'advanceId' in input ? { advanceId: input.advanceId } : { salesOrderId: input.salesOrderId });
+  if (input.shownOn) await assertStillOn(tx, rows, input.shownOn);
   for (const { advance, uses, reserved } of rows) {
     const changed = await tx.customerAdvance.updateMany({ where: { id: advance.id, version: advance.version },
       data: { version: { increment: 1 }, ...(reserved ? { salesOrderId: null } : {}) } });
