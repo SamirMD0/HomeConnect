@@ -8,8 +8,7 @@ import {
   chipQuery,
   customerRow,
   debtActivity,
-  depositHeld,
-  advanceHeldText,
+  depositHeldText,
   dueSoon,
   hubChips,
   monthsBack,
@@ -107,12 +106,16 @@ const summary: CustomerFinancialRead['summary'] = {
 };
 
 describe('profile', () => {
-  it('shows advances as their own native figures without changing the amount owed', () => {
-    const data = { ...summary, advanceHeld: { USD: '30.00', LBP: '900000' }, advanceHeldUsd: '40.00' };
-    expect(advanceHeldText(data)).toBe('$30.00 · 900,000 LBP');
-    expect(profileChips(data).some(chip => chip.label.startsWith('Advance held '))).toBe(true);
-    expect(data.totalOutstanding).toBe('1250');
-    expect(advanceHeldText(summary)).toBeUndefined();
+  it('shows one deposit figure: what the customer has held, new deposits and old ones together', () => {
+    const data = { ...summary, advanceHeld: { USD: '30.00', LBP: '900000' }, advanceHeldUsd: '40.00' }; // new $30, old $300
+    const labels = profileChips(data, { USD: '330.00', LBP: '900000' }).map(chip => chip.label);
+    expect(labels.filter(label => label.startsWith('Deposit'))).toEqual(['Deposit $330.00 · 900,000 LBP']);
+    expect(labels.join()).not.toMatch(/Advance|Prepaid/);
+    expect(depositHeldText(data, { USD: '0.00', LBP: '0' })).toBeUndefined();
+  });
+  it('shows both figures an older PC sends, still as one deposit', () => {
+    const data = { ...summary, advanceHeld: { USD: '30.00', LBP: '0' }, advanceHeldUsd: '30.00' };
+    expect(profileChips(data).map(chip => chip.label).filter(label => label.startsWith('Deposit'))).toEqual(['Deposit $30.00 + $300.00']);
   });
   it('shows at most 3 chips: late, next due, deposit', () => {
     expect(profileChips(summary).map((chip) => chip.label)).toEqual(['Late $400.00', 'Next 30 Nov $150.00', 'Deposit $300.00']);
@@ -124,8 +127,8 @@ describe('profile', () => {
     ]);
   });
   it('reads deposits without their sign and ignores zero', () => {
-    expect(depositHeld(summary)).toBe('300');
-    expect(depositHeld({ ...summary, totalPrepaidAdminDebt: '0.00' })).toBeUndefined();
+    expect(depositHeldText(summary)).toBe('$300.00');
+    expect(depositHeldText({ ...summary, totalPrepaidAdminDebt: '0.00' })).toBeUndefined();
   });
 });
 

@@ -28,8 +28,7 @@ import {
 } from '../../kit';
 import {
   debtActivity,
-  depositHeld,
-  advanceHeldText,
+  depositHeldText,
   monthsBack,
   profileChips,
   shortDate,
@@ -40,6 +39,7 @@ import {
 } from '../../customers/customer-model';
 import { openContact } from './CustomersScreen';
 import { addDepositRoute } from '../../deposits/deposit-model';
+import { listDeposits } from '../../deposits/deposit-reads';
 import { DepositList } from '../../deposits/DepositList';
 import { SentRows } from '../../offline/SentRows';
 import { useFeature } from '../../navigation/useFeature';
@@ -105,7 +105,9 @@ export function CustomerDetailScreen() {
   const [showPaid, setShowPaid] = useState(false);
   const targetIds = new Set([...(financial.data?.debts ?? []).map((debt) => debt.id), ...(financial.data?.installmentPlans ?? []).map((plan) => plan.id)]);
   const colors = useColors();
-  const deposit = totals ? depositHeld(totals) : undefined;
+  // The same figure as the Deposits tab. An older PC does not send it: `held` stays undefined.
+  const deposits = useQuery({ queryKey: key('deposits', { status: 'HELD', customerId: id, held: true }), queryFn: () => listDeposits(client, { status: 'HELD', customerId: id, page: 1 }), retry: false });
+  const held = session.mode === 'cloud' && !data?.deposits ? undefined : deposits.data?.summary.held;
   const activity =
     statement.data && !statement.isError
       ? statementActivity(statement.data)
@@ -175,7 +177,7 @@ export function CustomerDetailScreen() {
                   { key: 'plans', label: 'Plans', value: totals.installmentPlanOutstanding, tone: 'warning', display: formatMoney(totals.installmentPlanOutstanding) },
                 ]}
               />
-              <HeroChips chips={profileChips(totals)} />
+              <HeroChips chips={profileChips(totals, held)} />
             </>
           ) : null}
         </MoneyHero>
@@ -275,8 +277,7 @@ export function CustomerDetailScreen() {
               ['Notes', data.notes],
               ['Paid so far', totals ? formatMoney(totals.totalPaid) : undefined],
               ['Total invoiced', totals?.totalObligated !== undefined ? formatMoney(totals.totalObligated) : undefined],
-              ['Deposits held', deposit ? formatMoney(deposit) : undefined],
-              ['Advance held', totals ? advanceHeldText(totals) : undefined],
+              ['Deposit', totals ? depositHeldText(totals, held) : undefined],
               ['Last payment', totals?.lastPaymentDate ? shortDate(totals.lastPaymentDate) : undefined],
             ]
               .filter((row): row is [string, string] => Boolean(row[1]))

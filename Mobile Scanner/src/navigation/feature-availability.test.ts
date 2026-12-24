@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { featureAvailable, unavailableMessage, type GatedFeature } from './feature-availability';
 
 const cloudOnly: GatedFeature[] = ['repairs', 'customerPayment'];
-const wifiOnly: GatedFeature[] = ['receive', 'adjust', 'supplierInvoice', 'prepaidNew', 'statement', 'prepaidList', 'supplierPurchases'];
+const wifiOnly: GatedFeature[] = ['receive', 'adjust', 'supplierInvoice', 'statement', 'prepaidList', 'supplierPurchases'];
 
 describe('one rule for the Home grid and the screens', () => {
   it('shows cloud-only features only when paired with the cloud', () => {

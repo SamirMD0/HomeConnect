@@ -14,9 +14,9 @@ export type GatedFeature =
   | 'deposits'
   /** Stock count: admin only on the PC, and a direct PC write (shop Wi-Fi). */
   | 'count'
-  /** Receive goods, adjust stock, supplier invoice, new prepaid: direct PC writes (shop Wi-Fi). */
-  | 'receive' | 'adjust' | 'supplierInvoice' | 'prepaidNew'
-  /** Statements, prepaid list and supplier purchases: read on the PC (shop Wi-Fi). */
+  /** Receive goods, adjust stock, supplier invoice: direct PC writes (shop Wi-Fi). */
+  | 'receive' | 'adjust' | 'supplierInvoice'
+  /** Statements, old prepaid purchases and supplier purchases: read on the PC (shop Wi-Fi). */
   | 'statement' | 'prepaidList' | 'supplierPurchases';
 
 const CLOUD_ONLY = new Set<GatedFeature>(['repairs', 'customerPayment']);

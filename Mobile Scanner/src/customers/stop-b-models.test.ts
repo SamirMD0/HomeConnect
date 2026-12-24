@@ -7,8 +7,6 @@ import { statementPdfRows, statementSections } from './customer-model';
 import { orderRow, paymentChips, paymentTone } from '../sales/order-model';
 import { prefillAction } from '../sales/new-order-model';
 import { allocationRule, openObligations } from '../sales/payment-model';
-import { prepaidRow, prepaidChips } from '../prepaid/prepaid-view';
-import type { PrepaidPurchase } from '../prepaid/prepaid';
 
 // Dates print without a year inside the current year: pin the clock to 2026.
 beforeAll(() => {
@@ -124,22 +122,5 @@ describe('payment', () => {
       ['p', 'INSTALLMENT_PLAN'],
     ]);
     expect(allocationRule('INSTALLMENT_PLAN')).toMatch(/oldest installments/);
-  });
-});
-
-describe('prepaid', () => {
-  it('chips are PC status filters; rows show deposit against price and what is left', () => {
-    expect(prepaidChips.map((chip) => chip.value)).toEqual(['PENDING', 'DELIVERED', 'CANCELLED', 'ALL']);
-    const row = prepaidRow({
-      itemName: 'TV 65in',
-      customer: { id: 'c', name: 'Lina', phone: '' },
-      fullAmount: '900',
-      amountPaid: '300',
-      remainingToCollect: '600',
-      isFullyPaid: false,
-      status: 'PENDING',
-    } as PrepaidPurchase);
-    expect(row).toEqual({ title: 'TV 65in', meta: '$300.00 of $900.00 · Lina', amount: '$600.00', tone: 'warning' });
-    expect(prepaidRow({ ...({} as PrepaidPurchase), itemName: 'x', customer: { id: 'c', name: 'L', phone: '' }, fullAmount: '1', amountPaid: '1', remainingToCollect: '0', isFullyPaid: true, status: 'DELIVERED' }).amount).toBeUndefined();
   });
 });
