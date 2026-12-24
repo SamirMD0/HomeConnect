@@ -47,6 +47,7 @@ export function SalesOrderCancelDialog({ orderId, branchId, onClose, onOpenRetur
       : !data ? <SkeletonText lines={4} /> : <div className="space-y-4">
         <StockSection preview={data} />
         <FinancialSection preview={data} cancelLinked={cancelLinked} setCancelLinked={setCancelLinked} />
+        <DepositsSection preview={data} />
         {data.blockers.length > 0 && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
           <p className="font-semibold">This sale cannot be cancelled / لا يمكن إلغاء هذا البيع</p>
           <ul className="mt-1 list-disc ps-5">{data.blockers.map((blocker) => <li key={blocker}><Bilingual text={blocker} /></li>)}</ul>
@@ -72,6 +73,13 @@ export function StockSection({ preview }: { preview: SalesOrderCancelPreview }) 
       <li key={line.fulfillmentId} className="flex justify-between gap-4"><span className="user-text" dir="auto">{line.productName}</span><span className="tabular-nums">+{line.quantity}</span></li>)}
     </ul>
   </div>;
+}
+
+function DepositsSection({ preview }: { preview: SalesOrderCancelPreview }) {
+  if (!preview.canCancel || !preview.depositsToRelease?.length) return null;
+  return <ul className="space-y-2 text-sm text-slate-700">{preview.depositsToRelease.map((deposit) => <li key={deposit.advanceId}>
+    <Bilingual text={`The ${formatMoney(deposit.amount, deposit.currency)} deposit goes back to the customer's account, ready for another invoice or a refund. / يعود العربون إلى حساب الزبون، لفاتورة أخرى أو لرد المبلغ.`} />
+  </li>)}</ul>;
 }
 
 export function FinancialSection({ preview, cancelLinked, setCancelLinked }: { preview: SalesOrderCancelPreview; cancelLinked: boolean; setCancelLinked: (value: boolean) => void }) {

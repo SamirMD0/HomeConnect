@@ -15,17 +15,19 @@ import { SalesOrderDetailsPage } from '../../pages/sales-orders/SalesOrderDetail
 import { branchScope, mount, settle, waitFor } from '../customers/test-dom';
 import { CustomerSalesOrdersSection } from './components/CustomerSalesOrdersSection';
 import { testOrder } from './sales-order.test-fixture';
+import type { SalesOrder } from './types/sales-orders.types';
 
 let view: ReturnType<typeof mount>;
 const business = { shopName: 'Home Connect', address: 'Tyre', phone: '07 000 000', email: 'shop@example.com', taxNumber: null, logoUrl: null };
+let order: SalesOrder = testOrder;
 const get = async (url: string) => {
   if (url === '/business-settings') return { data: { data: business } };
   if (url === '/customers/c1/sales-orders') return { data: { data: [testOrder], meta: { pagination: { page: 1, pageSize: 5, totalItems: 1, totalPages: 1 } } } };
   if (url.endsWith('/audit')) return { data: { data: [] } };
-  return { data: { data: testOrder } };
+  return { data: { data: order } };
 };
 
-beforeEach(() => { view = mount(); api.get.mockImplementation(get); });
+beforeEach(() => { order = testOrder; view = mount(); api.get.mockImplementation(get); });
 afterEach(() => { view.unmount(); vi.clearAllMocks(); });
 
 const text = () => document.body.textContent ?? '';
@@ -74,5 +76,35 @@ describe('the invoice', () => {
     await settle(20);
     expect(text()).not.toContain('SO-2026-0007');
     expect(text()).toContain('Invoice unavailable');
+  });
+});
+
+describe('an order part paid by a deposit', () => {
+  /** A $500 order, nothing paid at the counter. */
+  const sold = (depositsApplied: string, balanceAfterDeposits: string): SalesOrder =>
+    ({ ...testOrder, totalAmount: '500.00', paidAmount: '0.00', remainingAmount: '500.00', depositsApplied, balanceAfterDeposits });
+  const invoiceTotals = () => Object.fromEntries(Array.from(document.querySelectorAll('.document-totals > div')).map((row) =>
+    [row.querySelector('dt span span')!.textContent!.trim(), row.querySelector('dd')!.textContent!.trim()]));
+
+  it('prints the deposit and what is left after it', async () => {
+    order = sold('200.00', '300.00');
+    await showInvoice();
+    expect(invoiceTotals()).toMatchObject({ Paid: '$0.00', Deposit: '$200.00', Remaining: '$300.00' });
+    expect(Object.keys(invoiceTotals()).slice(-3)).toEqual(['Paid', 'Deposit', 'Remaining']);
+    expect(text()).toContain('العربون');
+  });
+
+  it('prints no deposit line when none was used', async () => {
+    order = sold('0.00', '500.00');
+    await showInvoice();
+    expect(invoiceTotals()).not.toHaveProperty('Deposit');
+    expect(invoiceTotals()).toMatchObject({ Remaining: '$500.00' });
+  });
+
+  it('shows the same figures on the order page', async () => {
+    order = sold('200.00', '300.00');
+    await show('/sales-orders/o1', '/sales-orders/:id', <SalesOrderDetailsPage />);
+    expect(text()).toContain('Deposit$200.00');
+    expect(text()).toContain('Remaining$300.00');
   });
 });

@@ -30,6 +30,7 @@ const labels = {
   totalVat: { en: 'Total VAT', ar: 'إجمالي الضريبة' },
   total: { en: 'Total incl. VAT', ar: 'الإجمالي شامل الضريبة' },
   paid: { en: 'Paid', ar: 'المدفوع' },
+  deposit: { en: 'Deposit', ar: 'العربون' },
   remaining: { en: 'Remaining', ar: 'المتبقي' },
   dueDate: { en: 'Debt due date', ar: 'تاريخ استحقاق الدين' },
   notes: { en: 'Notes', ar: 'ملاحظات' },
@@ -64,7 +65,8 @@ export function invoiceTotalsFromOrder(order: SalesOrder) {
     vatAmount: order.vatAmount,
     totalAmount: order.totalAmount,
     paidAmount: order.paidAmount,
-    remainingAmount: order.remainingAmount,
+    // What the customer still owes on paper: the deposit is already taken off.
+    remainingAmount: order.balanceAfterDeposits ?? order.remainingAmount,
   };
 }
 
@@ -158,6 +160,7 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
           </>}
           <MoneyFact strong label={hasVat ? labels.total : plain.total} field="totalAmount" value={totals.totalAmount} order={order} />
           <MoneyFact label={labels.paid} field="paidAmount" value={totals.paidAmount} order={order} />
+          {Number(order.depositsApplied ?? 0) > 0 && <MoneyFact label={labels.deposit} field="depositsApplied" value={order.depositsApplied!} order={order} />}
           <MoneyFact strong label={labels.remaining} field="remainingAmount" value={totals.remainingAmount} order={order} />
         </dl>
       </div>
