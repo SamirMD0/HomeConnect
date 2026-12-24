@@ -1,8 +1,9 @@
 import type { PrepaidPurchaseStatus } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
+import type { DepositStatus } from '../../../../../shared/deposits';
 
 /** Worked out from uses, refunds and delivery each time; never stored, so reversing a delivery corrects it. */
-export type DepositStatus = 'HELD' | 'PARTLY_USED' | 'USED' | 'REFUNDED' | 'VOIDED' | 'REFUND_NOT_RECORDED';
+export type { DepositStatus };
 
 /** usedDelivered: used on a delivered invoice, or on a debt or plan with no sale. */
 export function depositStatus(input: { received: Decimal; usedDelivered: Decimal; refunded: Decimal; voided: boolean }): { status: DepositStatus; refundable: Decimal } {

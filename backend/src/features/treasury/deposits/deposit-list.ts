@@ -1,4 +1,5 @@
-import { Currency, Prisma, type PrepaidPurchaseStatus, type SalesOrderFulfillmentStatus } from '@prisma/client';
+import { Currency, Prisma, type PrepaidPurchaseStatus } from '@prisma/client';
+import type { CustomerDeposits, DepositInvoice, DepositPage, DepositRow } from '../../../../../shared/deposits';
 import { NotFoundError } from '../../../lib/errors';
 import type { BranchScope } from '../../branches/branch-scope';
 import { prismaDateToBusinessDate } from '../../financial/domain/business-date';
@@ -7,31 +8,21 @@ import { OPEN_SALES_ORDER_STATUSES } from '../../sales/domain/sales-order-status
 import type { TreasuryTx } from '../treasury-policy';
 import { treasuryReadContext } from '../treasury-reads';
 import { orderBalance } from './deposit-links';
-import { depositStatus, oldPrepaidStatus, type DepositStatus } from './deposit-status';
+import { depositStatus, oldPrepaidStatus } from './deposit-status';
 
-export interface DepositRow {
-  kind: 'DEPOSIT' | 'OLD_PREPAID'; id: string; branchId: string;
-  customer: { id: string; name: string; phone: string };
-  /** null means "No invoice yet". An old prepaid purchase gives its item name with orderId null. */
-  invoice: { orderId: string | null; number: string | null; label: string; delivered: boolean } | null;
-  /** `left` can still be refunded; `free` is the part of it that is on no invoice yet. */
-  amount: string; left: string; free: string; currency: Currency; date: string; status: DepositStatus; imported: boolean;
-  /** What cancelling pays back, by currency; the screen asks for one box for each. */
-  refund: Partial<Record<Currency, string>>;
-  can: { useOnInvoice: boolean; removeFromInvoice: boolean; cancel: boolean; deliver: boolean; convert: boolean };
-}
-export interface DepositPage { items: DepositRow[]; summary: { held: { USD: string; LBP: string }; count: number };
-  pagination: { page: number; pageSize: number; total: number; totalPages: number } }
+export type { DepositInvoice, DepositPage, DepositRow };
 export interface DepositQuery { status: 'HELD' | 'USED' | 'REFUNDED' | 'ALL'; search?: string; customerId?: string; page: number; pageSize: number }
-export interface DepositInvoice { id: string; number: string; label: string; currency: Currency; balance: string; status: SalesOrderFulfillmentStatus }
 
 const openStatus = (column: Prisma.Sql) => Prisma.sql`${column}::text IN (${Prisma.join([...OPEN_SALES_ORDER_STATUSES])})`;
+
+const ofCustomer = (column: Prisma.Sql, customerId?: string) => customerId ? Prisma.sql`AND ${column} = ${customerId}::uuid` : Prisma.empty;
 
 /**
  * Every deposit of the permitted branches: customer advances, then the old prepaid purchases
  * that no advance has replaced yet. `bucket` is the page's filter; it follows depositStatus.
+ * One customer's are looked up directly: the phones ask for every customer in turn.
  */
-const depositRows = (branchIds: string[]) => Prisma.sql`
+const depositRows = (branchIds: string[], customerId?: string) => Prisma.sql`
   WITH advance_rows AS (
     SELECT 'DEPOSIT' AS kind, a.id, a."branchId", a."customerId", a.currency::text AS currency, a."businessDate" AS date, a."createdAt",
       a."amountReceived" AS amount, COALESCE(u.total, 0) - COALESCE(u.open, 0) AS "usedDelivered", COALESCE(u.open, 0) AS "usedOpen", COALESCE(r.total, 0) AS refunded,
@@ -66,7 +57,7 @@ const depositRows = (branchIds: string[]) => Prisma.sql`
       WHERE x."advanceId" = a.id AND x."voidedAt" IS NULL
       ORDER BY x."appliedAt" DESC, x.id DESC LIMIT 1
     ) newest ON true
-    WHERE a."branchId"::text IN (${Prisma.join(branchIds)})
+    WHERE a."branchId"::text IN (${Prisma.join(branchIds)}) ${ofCustomer(Prisma.sql`a."customerId"`, customerId)}
   ), prepaid_rows AS (
     SELECT 'OLD_PREPAID' AS kind, pp.id, d."branchId", d."customerId", d.currency::text AS currency, d."recognitionDate" AS date, d."createdAt",
       COALESCE(paid.total, 0) AS amount, CASE WHEN pp.status::text = 'DELIVERED' THEN COALESCE(paid.total, 0) ELSE 0 END AS "usedDelivered", 0::numeric AS "usedOpen", 0::numeric AS refunded,
@@ -85,7 +76,7 @@ const depositRows = (branchIds: string[]) => Prisma.sql`
       -- Once handed over, the deposit's own receipts live on the invoice made for the rest.
       WHERE x."voidedAt" IS NULL AND p."voidedAt" IS NULL AND (x."debtId" = d.id OR (x."debtId" = pp."remainderDebtId" AND x."createdAt" <= pp."receiptsMovedAt"))
     ) paid ON true
-    WHERE d."branchId"::text IN (${Prisma.join(branchIds)}) AND NOT EXISTS (SELECT 1 FROM customer_advances a WHERE a."prepaidPurchaseId" = pp.id)
+    WHERE d."branchId"::text IN (${Prisma.join(branchIds)}) ${ofCustomer(Prisma.sql`d."customerId"`, customerId)} AND NOT EXISTS (SELECT 1 FROM customer_advances a WHERE a."prepaidPurchaseId" = pp.id)
   ), all_rows AS (
     SELECT x.*, c.name AS "customerName", c.phone AS "customerPhone", o."orderNumber", o."fulfillmentStatus"::text AS "orderStatus",
       item.name AS "itemName", COALESCE(item.count, 0)::int AS "itemCount",
@@ -169,7 +160,11 @@ export async function depositInvoices(tx: TreasuryTx, userId: string, scope: Bra
   const { branchIds } = await treasuryReadContext(tx, userId, scope);
   const customer = await tx.customer.findFirst({ where: { id: customerId, branchId: { in: branchIds }, deletedAt: null } });
   if (!customer) throw new NotFoundError('Customer in these branches not found');
-  const orders = await tx.salesOrder.findMany({ where: { customerId, branchId: customer.branchId, fulfillmentStatus: { in: [...OPEN_SALES_ORDER_STATUSES] } },
+  return openInvoices(tx, { id: customerId, branchId: customer.branchId });
+}
+
+async function openInvoices(tx: TreasuryTx, customer: { id: string; branchId: string }): Promise<DepositInvoice[]> {
+  const orders = await tx.salesOrder.findMany({ where: { customerId: customer.id, branchId: customer.branchId, fulfillmentStatus: { in: [...OPEN_SALES_ORDER_STATUSES] } },
     include: { items: { select: { productNameSnapshot: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } }, orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }] });
   const invoices: DepositInvoice[] = [];
   for (const { items, ...order } of orders) {
@@ -178,4 +173,15 @@ export async function depositInvoices(tx: TreasuryTx, userId: string, scope: Bra
       balance: moneyToApiString(balance, order.currency), status: order.fulfillmentStatus });
   }
   return invoices;
+}
+
+/** Finished deposits kept per customer on a phone; every held one is kept. */
+const RECENT_FINISHED = 50;
+
+/** One customer's deposits and undelivered invoices for the phones. No user: `can` is an admin's, and the phone narrows it. */
+export async function customerDeposits(tx: TreasuryTx, customer: { id: string; branchId: string }): Promise<CustomerDeposits> {
+  const rows = await tx.$queryRaw<SqlRow[]>`${depositRows([customer.branchId], customer.id)} SELECT * FROM (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY bucket = 'HELD' ORDER BY date DESC, "createdAt" DESC, id DESC) AS place FROM all_rows) ranked
+    WHERE bucket = 'HELD' OR place <= ${RECENT_FINISHED} ORDER BY date DESC, "createdAt" DESC, id DESC`;
+  return { rows: rows.map(row => toRow(row, true)), invoices: await openInvoices(tx, customer) };
 }

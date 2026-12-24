@@ -8,13 +8,14 @@ const mocks = vi.hoisted(() => ({
     product: { findUniqueOrThrow: vi.fn() }, stockTransferLine: { aggregate: vi.fn() },
     branch: { findFirst: vi.fn() }, user: { findUnique: vi.fn() },
   },
-  inventory: vi.fn(), financialSummary: vi.fn(), product: vi.fn(), customer: vi.fn(), order: vi.fn(), supplier: vi.fn(), purchases: vi.fn(), transactions: vi.fn(),
+  inventory: vi.fn(), financialSummary: vi.fn(), deposits: vi.fn(), product: vi.fn(), customer: vi.fn(), order: vi.fn(), supplier: vi.fn(), purchases: vi.fn(), transactions: vi.fn(),
   bill: vi.fn(), category: vi.fn(), guard: vi.fn(), document: vi.fn(), activity: vi.fn(), notification: vi.fn(),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: mocks.db }));
 vi.mock('../service/products/products.service', () => ({ ProductsService: { getCatalogRecord: mocks.product } }));
 vi.mock('./card-status', () => ({ loadCardStatus: vi.fn().mockResolvedValue({ status: 'NEVER_PRINTED' }) }));
 vi.mock('../../services/customers.service', () => ({ CustomersService: { getCustomerWithFinancial: mocks.customer } }));
+vi.mock('../treasury/deposits/deposit-list', () => ({ customerDeposits: mocks.deposits }));
 vi.mock('../sales/sales-orders/sales-orders.service', () => ({ SalesOrdersService: { get: mocks.order } }));
 vi.mock('../suppliers/suppliers/suppliers.service', () => ({ SuppliersService: { get: mocks.supplier } }));
 vi.mock('../suppliers/purchases/supplier-purchases.service', () => ({ SupplierPurchasesService: { listForSupplier: mocks.purchases } }));

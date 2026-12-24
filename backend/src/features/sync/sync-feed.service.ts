@@ -8,6 +8,7 @@ import { branchSelect } from '../branches/branches.repository';
 import { assertRecordInScope } from '../branches/parent-branch';
 import { CategoriesService } from '../categories/categories.service';
 import { documentBranch } from '../documents/document-branch';
+import { customerDeposits } from '../treasury/deposits/deposit-list';
 import { ProductsService } from '../service/products/products.service';
 import { SalesOrdersService } from '../sales/sales-orders/sales-orders.service';
 import { SuppliersService } from '../suppliers/suppliers/suppliers.service';
@@ -67,7 +68,7 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
     }
     case 'customer': {
       const customer = await CustomersService.getCustomerWithFinancial(id, scope);
-      return { ...customer, financialSummary: await CustomerFinancialSummaryService.getCustomerFinancialSummary(id, customerFinancialSummaryQuerySchema.parse({
+      return { ...customer, deposits: await customerDeposits(prisma, customer), financialSummary: await CustomerFinancialSummaryService.getCustomerFinancialSummary(id, customerFinancialSummaryQuerySchema.parse({
         includeCancelled: 'false', includePayments: 'false', debtLimit: 100, planLimit: 100,
       })) };
     }
