@@ -92,9 +92,10 @@ describe.runIf(treasuryDbEnabled)('paying a New sale with a held deposit', () =>
     expect(await f.owed(await checkout(invoice('200'), f.accountant))).toBe('300.00');
   });
 
-  it('refuses a deposit above what it holds', async () => {
+  // 400, not 409: the phone locks a sale after a 409 because it may have been saved.
+  it('refuses a deposit above what it holds, as a sale that was not saved', async () => {
     const deposit = await f.receive('50');
-    await expect(checkout(request('100', { deposits: [{ advanceId: deposit.id, amount: '60' }], payments: [cash('40')] }))).rejects.toMatchObject({ code: 'ADVANCE_INSUFFICIENT' });
+    await expect(checkout(request('100', { deposits: [{ advanceId: deposit.id, amount: '60' }], payments: [cash('40')] }))).rejects.toMatchObject({ statusCode: 400, code: 'DEPOSIT_CHANGED' });
     expect(await sales()).toBe(0);
   });
 
@@ -103,7 +104,7 @@ describe.runIf(treasuryDbEnabled)('paying a New sale with a held deposit', () =>
     const reserved = await f.receive('100', { salesOrderId: draft.id });
     await expect(checkout(request('100', { deposits: [{ advanceId: reserved.id, amount: '100' }] }))).rejects.toThrow(/reserved/i);
     const other = await f.receive('100', { customerId: await f.customer('Someone else') });
-    await expect(checkout(request('100', { deposits: [{ advanceId: other.id, amount: '100' }] }))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(checkout(request('100', { deposits: [{ advanceId: other.id, amount: '100' }] }))).rejects.toMatchObject({ statusCode: 400, code: 'DEPOSIT_CHANGED' });
   });
 
   it('replays the same request without using the deposit twice', async () => {

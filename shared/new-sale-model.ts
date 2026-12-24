@@ -135,6 +135,15 @@ export function depositAmounts(draft: SaleDraft, lbpRate: number): { advanceId: 
 export const depositTotal = (draft: SaleDraft, lbpRate: number): number =>
   depositAmounts(draft, lbpRate).reduce((sum, deposit) => sum + deposit.cents, 0);
 
+type UsableDeposit = { id: string; free: string };
+
+/** The chosen deposits with what is left of each now. `usable` is undefined until deposits are loaded. The same sale when nothing changed. */
+export function currentDeposits<T extends Pick<SaleDraft, 'deposits'>>(sale: T, usable: UsableDeposit[] | undefined): T {
+  const free = (id: string) => usable?.find((row) => row.id === id)?.free;
+  if (!sale.deposits?.some((deposit) => (free(deposit.advanceId) ?? deposit.free) !== deposit.free)) return sale;
+  return { ...sale, deposits: sale.deposits.map((deposit) => ({ ...deposit, free: free(deposit.advanceId) ?? deposit.free })) };
+}
+
 /** An automatic payment has nothing to take when deposits pay the whole sale: it is neither shown nor sent. */
 export const isEmptyAuto = (draft: SaleDraft, payment: SalePayment): boolean =>
   Boolean(payment.auto && draft.deposits?.length && cents(payment.amount) === 0);

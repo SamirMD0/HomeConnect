@@ -85,6 +85,19 @@ it('takes the deposit off again', async () => {
   expect(await sent()).not.toHaveProperty('deposits');
 });
 
+it('takes what is left of the deposit after the PC refused the sale, and still says why', async () => {
+  await start();
+  await press(USE);
+  api.post.mockImplementationOnce(async () => {
+    rows = [depositRow({ customer: rami, amount: '100.00', left: '60.00', free: '60.00', can: usable })];
+    throw { response: { status: 400, data: { error: { code: 'DEPOSIT_CHANGED', message: 'A chosen deposit changed' } } } };
+  });
+  await sent();
+  await waitFor(() => expect(field('Amount in USD')!.value).toBe('240.00'));
+  expect(document.body.textContent).toContain('A chosen deposit changed');
+  expect(await sent()).toMatchObject({ deposits: [{ advanceId: 'd1', amount: '60.00' }], payments: [{ amount: '240.00' }] });
+});
+
 it('shows no empty payment when the deposit pays it all', async () => {
   rows = [depositRow({ customer: rami, free: '500.00', left: '500.00', can: usable })];
   await start();

@@ -34,6 +34,8 @@ export function useCheckout() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: newSaleApi.checkout,
+    // A refused sale may have shown a deposit or a box as it was: show them as they are now.
+    onError: () => { void client.invalidateQueries({ queryKey: ['treasury'] }); },
     onSuccess: () => Promise.all([
       salesOrderKeys.all, ['financial-ledger'], ['customers'], ['treasury'], ['receivables'], ['reports'], ['dashboard'], ['debts'],
       ['customer-activity'], ['inventory'], ['products'], ['notifications'], ['new-sale'], ['stock-transfers'],

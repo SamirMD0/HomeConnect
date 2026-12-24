@@ -125,13 +125,6 @@ export function withCustomer(sale: PhoneSale, customer: SaleCustomer | null): Ph
 }
 type UsableDeposit = Pick<DepositRow, 'id' | 'free'>;
 
-/** The chosen deposits with what is left of each now. `usable` is undefined until deposits are loaded. The same sale when nothing changed. */
-export function currentDeposits<T extends Pick<PhoneSale, 'deposits'>>(sale: T, usable: UsableDeposit[] | undefined): T {
-  const free = (id: string) => usable?.find((row) => row.id === id)?.free;
-  if (!sale.deposits?.some((deposit) => (free(deposit.advanceId) ?? deposit.free) !== deposit.free)) return sale;
-  return { ...sale, deposits: sale.deposits.map((deposit) => ({ ...deposit, free: free(deposit.advanceId) ?? deposit.free })) };
-}
-
 /** Chosen deposits that can no longer be used. None are known to be lost while deposits are not loaded. */
 export const lostDeposits = (sale: Pick<PhoneSale, 'deposits'>, usable: UsableDeposit[] | undefined): SaleDeposit[] =>
   usable ? (sale.deposits ?? []).filter((deposit) => !usable.some((row) => row.id === deposit.advanceId)) : [];

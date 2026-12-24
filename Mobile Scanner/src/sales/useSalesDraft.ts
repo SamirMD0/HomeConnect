@@ -53,8 +53,11 @@ export function useSalesDraft<F, P>(kind: 'order' | 'payment' | 'sale', customer
     onError: (failure) => {
       setError(failure.message);
       // A validation response is a definite rejection, unlike a timeout or 409.
-      if (failure instanceof HcApiError && [400, 422].includes(failure.status ?? 0))
+      if (failure instanceof HcApiError && [400, 422].includes(failure.status ?? 0)) {
         void store?.editRejected().catch((err: Error) => setError(err.message));
+        // What the form showed may have changed on the PC.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.scope(lookup.scope) });
+      }
     },
   });
   const edit = (form: F) => {

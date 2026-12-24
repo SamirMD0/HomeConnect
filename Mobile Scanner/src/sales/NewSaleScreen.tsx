@@ -14,6 +14,7 @@ import {
   depositTotal,
   dropAutoPayments,
   isEmptyAuto,
+  currentDeposits,
   followCash,
   priceIn,
   saleTotal,
@@ -45,7 +46,6 @@ import { channelLabels } from './new-order-model';
 import { orderLeft } from './order-model';
 import {
   buildPhoneSalePayload,
-  currentDeposits,
   defaultBox,
   lostDeposits,
   phoneSaleProblems,
@@ -179,12 +179,13 @@ export function NewSaleScreen() {
   }, [wantedCustomer, Boolean(sale)]);
 
   useEffect(() => {
-    // What a chosen deposit pays changes when some of it is used elsewhere, or with today's rate.
+    // What a chosen deposit pays changes when some of it is used elsewhere, or with today's rate. A sale the PC refused opens again with what is left now.
     if (!sale?.deposits?.length || draft.record?.phase !== 'editing') return;
     const next = followCash(currentDeposits(sale, available.rows), data.lbpRate);
-    if (next !== sale) draft.edit(next);
+    // Saved without draft.edit, which would clear why the PC refused the sale.
+    if (next !== sale) void draft.store?.edit(next).catch((failure: Error) => draft.setError(failure.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.lbpRate, Boolean(sale), available.rows?.map((row) => `${row.id}:${row.free}`).join()]);
+  }, [data.lbpRate, Boolean(sale), draft.record?.phase, available.rows?.map((row) => `${row.id}:${row.free}`).join()]);
 
   if (!draft.session.can('orders.create')) return <Redirect href="/(tabs)/sell" />;
 

@@ -1,8 +1,9 @@
+import { useEffect } from 'react';
 import { HandCoins } from 'lucide-react';
 import { Button } from '../../../components/ui';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { useDeposits } from '../../deposits/useDeposits';
-import { MAX_SALE_DEPOSITS, type SaleDeposit } from './new-sale-model';
+import { currentDeposits, MAX_SALE_DEPOSITS, type SaleDeposit } from './new-sale-model';
 
 /**
  * The customer's deposits that can pay this sale. One is used only when asked.
@@ -20,6 +21,12 @@ export function SaleDeposits({ customerId, branchId, used, onChange }: {
     && row.kind === 'DEPOSIT' && row.can.useOnInvoice && Number(row.free) > 0);
   // A chosen deposit that left the list must still be removable.
   const gone = data ? used.filter((deposit) => !rows.some((row) => row.id === deposit.advanceId)) : [];
+  // What a chosen deposit pays changes when some of it is used elsewhere.
+  const current = currentDeposits({ deposits: used }, rows).deposits;
+  useEffect(() => {
+    if (current !== used) onChange(current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current.map((deposit) => `${deposit.advanceId}:${deposit.free}`).join()]);
   if (!rows.length && !gone.length && !isError) return null;
 
   const remove = (id: string) => onChange(used.filter((deposit) => deposit.advanceId !== id));

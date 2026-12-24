@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DepositRow } from '@shared/deposits';
-import { depositAmounts, followCash, type SaleDeposit } from '@shared/new-sale-model';
+import { currentDeposits, depositAmounts, followCash, type SaleDeposit } from '@shared/new-sale-model';
 import { usableDeposits } from '../deposits/deposit-model';
-import { buildPhoneSalePayload, currentDeposits, emptySale, lostDeposits, withCustomer, type PhoneSale } from './new-sale-phone';
+import { buildPhoneSalePayload, emptySale, lostDeposits, withCustomer, type PhoneSale } from './new-sale-phone';
 
 const rate = 90000, key = 'key';
 const d200: SaleDeposit = { advanceId: 'd1', currency: 'USD', free: '200.00' };

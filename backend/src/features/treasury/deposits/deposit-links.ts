@@ -10,6 +10,8 @@ import { advanceHeld, advanceInclude, applyCustomerAdvance, saleTargets, uuidFro
 import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from '../treasury-policy';
 
 const CHOOSE_INVOICE = 'Choose an undelivered invoice of this customer with a balance / اختر فاتورة غير مسلّمة لهذا الزبون وعليها رصيد';
+/** 400, not 409: the whole sale is rolled back, and the phone locks a sale after a 409 because it may have been saved. */
+const saleDepositChanged = () => new AppError('A deposit chosen for this sale changed, so the sale was not saved. Check the amounts, then save again. / تغيّر عربون مختار لهذا البيع فلم يُحفظ البيع. راجع المبالغ ثم احفظ من جديد.', 400, 'DEPOSIT_CHANGED');
 export type ReleasedDeposit = { advanceId: string; amount: string; currency: Currency };
 
 /** What an order still owes: a draft's own balance, or what is left on the debt or plan a confirmed one made. */
@@ -82,10 +84,12 @@ export function assertNotReservedElsewhere(reservedFor: Pick<SalesOrder, 'id' | 
 export async function payNewSaleWithDeposits(tx: TreasuryTx, input: { order: Pick<SalesOrder, 'id' | 'branchId' | 'customerId'>; deposits: Array<{ advanceId: string; amount: string }>; userId: string; saleKey: string }): Promise<void> {
   for (const deposit of input.deposits) {
     const advance = await tx.customerAdvance.findFirst({ where: { id: deposit.advanceId, customerId: input.order.customerId!, branchId: input.order.branchId }, include: { salesOrder: true } });
-    if (!advance) throw new NotFoundError('Deposit of this customer in this branch not found');
+    if (!advance) throw saleDepositChanged();
     assertNotReservedElsewhere(advance.salesOrder, input.order.id);
     await applyCustomerAdvance(tx, { advanceId: advance.id, customerId: advance.customerId, branchId: advance.branchId, userId: input.userId, salesOrderId: input.order.id,
-      amount: deposit.amount, requestId: uuidFrom({ newSale: input.saleKey, advanceId: advance.id }) });
+      amount: deposit.amount, requestId: uuidFrom({ newSale: input.saleKey, advanceId: advance.id }) }).catch((error: unknown) => {
+      throw error instanceof AppError && error.code === 'ADVANCE_INSUFFICIENT' ? saleDepositChanged() : error;
+    });
   }
 }
 
