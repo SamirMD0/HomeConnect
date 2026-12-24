@@ -5,14 +5,15 @@ import { PrepaidBillHistory } from './PrepaidBillHistory';
 import { PrepaidStatusBadge } from './PrepaidStatusBadge';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
-import { Banknote, Pencil, Trash2 } from 'lucide-react';
+import { Banknote, Pencil, Undo2 } from 'lucide-react';
 
 interface PrepaidDetailsDialogProps {
   item: PrepaidPurchase;
   canMutate: boolean;
   onEdit: () => void;
   onRecordPayment: () => void;
-  onCancel: () => void;
+  /** Undoing a delivery; offered on a delivered record. */
+  onRevertDelivery?: () => void;
   onOpenInvoice?: (debtId: string) => void;
 }
 
@@ -28,7 +29,7 @@ export const PrepaidDetailsDialog: React.FC<PrepaidDetailsDialogProps> = ({
   canMutate,
   onEdit,
   onRecordPayment,
-  onCancel,
+  onRevertDelivery,
   onOpenInvoice,
 }) => (
   <div>
@@ -140,13 +141,17 @@ export const PrepaidDetailsDialog: React.FC<PrepaidDetailsDialogProps> = ({
             {englishLabel(businessLabels.prepaid.recordPayment)}
           </button>
         )}
+      </div>
+    )}
+    {canMutate && item.status === 'DELIVERED' && onRevertDelivery && (
+      <div className="mt-5 border-t border-slate-200 pt-4">
         <button
           type="button"
-          onClick={onCancel}
-          className="inline-flex items-center gap-2 rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+          onClick={onRevertDelivery}
+          className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
         >
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
-          {englishLabel(businessLabels.prepaid.cancelPurchase)}
+          <Undo2 className="h-4 w-4" aria-hidden="true" />
+          {englishLabel(businessLabels.prepaid.revertDelivery)}
         </button>
       </div>
     )}

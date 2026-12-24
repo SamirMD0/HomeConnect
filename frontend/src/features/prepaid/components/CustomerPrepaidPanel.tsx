@@ -132,7 +132,6 @@ export const CustomerPrepaidPanel: React.FC<CustomerPrepaidPanelProps> = ({
             canMutate={false}
             onEdit={() => undefined}
             onRecordPayment={() => undefined}
-            onCancel={() => undefined}
             onOpenInvoice={onOpenInvoice ? (debtId) => {
               setDetailsTarget(null);
               onOpenInvoice(debtId);

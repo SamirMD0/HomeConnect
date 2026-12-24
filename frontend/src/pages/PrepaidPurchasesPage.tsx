@@ -225,7 +225,6 @@ export const PrepaidPurchasesPage: React.FC = () => {
             canMutate={canMutate}
             onEdit={() => openFromDetails(detailsTarget, setEditTarget)}
             onRecordPayment={() => openFromDetails(detailsTarget, setPaymentTarget)}
-            onCancel={() => openFromDetails(detailsTarget, setCancelTarget)}
           />
           </>
         )}

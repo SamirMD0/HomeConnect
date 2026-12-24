@@ -118,7 +118,7 @@ describe('deposit to invoice workflow', () => {
     expect(history).toContain('View invoice');
     const details = renderToStaticMarkup(
       <MemoryRouter>
-        <PrepaidDetailsDialog item={item} canMutate={false} onEdit={noop} onRecordPayment={noop} onCancel={noop} />
+        <PrepaidDetailsDialog item={item} canMutate={false} onEdit={noop} onRecordPayment={noop} />
       </MemoryRouter>
     );
     expect(details).toContain('/customers/c2?tab=debts&amp;invoice=invoice-1');
