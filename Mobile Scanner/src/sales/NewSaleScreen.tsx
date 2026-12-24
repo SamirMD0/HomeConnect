@@ -40,6 +40,7 @@ import { ProductPicker } from './ProductPicker';
 import { useSalesDraft } from './useSalesDraft';
 import { QuickCustomerForm } from '../customers/QuickCustomerForm';
 import { channelLabels } from './new-order-model';
+import { orderLeft } from './order-model';
 import {
   buildPhoneSalePayload,
   defaultBox,
@@ -238,7 +239,7 @@ export function NewSaleScreen() {
                 <HeroChips
                   chips={[
                     { label: `Paid ${formatMoney(result.order.paidAmount, result.order.currency)}`, tone: 'success' },
-                    ...(Number(result.order.remainingAmount) > 0 ? [{ label: `Left ${formatMoney(result.order.remainingAmount, result.order.currency)}`, tone: 'warning' as const }] : []),
+                    ...(Number(orderLeft(result.order)) > 0 ? [{ label: `Left ${formatMoney(orderLeft(result.order), result.order.currency)}`, tone: 'warning' as const }] : []),
                   ]}
                 />
               </MoneyHero>

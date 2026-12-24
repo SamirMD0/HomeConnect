@@ -23,7 +23,7 @@ import {
   displayDate,
 } from '../../kit';
 import { canStartReturn, type ReturnableOrder } from '../../returns/return-model';
-import { fulfillmentTone, humanStatus, lineDetail, paymentTone } from '../../sales/order-model';
+import { fulfillmentTone, humanStatus, lineDetail, orderLeft, orderPaymentStatus, paymentTone } from '../../sales/order-model';
 
 /**
  * One sales order: who, when and status on top, the total as the hero,
@@ -37,7 +37,7 @@ export function OrderDetailScreen() {
     colors = useColors();
   const order = useQuery({ queryKey: key('sales-order', { id }), queryFn: () => getSalesOrder(client, id), enabled: session.can('sell') });
   const data = order.data;
-  const owing = data ? Number(data.remainingAmount) > 0 : false;
+  const owing = data ? Number(orderLeft(data)) > 0 : false;
   const payments = (data as { counterPayments?: { id: string; voidedAt: string | null }[] } | undefined)?.counterPayments?.filter((payment) => !payment.voidedAt).length;
   const branch = session.branch.branches.find((b) => b.id === data?.branchId)?.name ?? session.branch.selected?.name;
   const canReturn = session.mode === 'cloud' && data ? canStartReturn(data as unknown as ReturnableOrder) : false;
@@ -77,7 +77,7 @@ export function OrderDetailScreen() {
                   <Text className="text-[13px] text-muted-foreground">{[displayDate(data.orderDate), branch].filter(Boolean).join(' · ')}</Text>
                   <View className="flex-row flex-wrap gap-1.5">
                     <StatusPill label={humanStatus(data.fulfillmentStatus)} tone={fulfillmentTone(data.fulfillmentStatus)} />
-                    <StatusPill label={humanStatus(data.paymentStatus)} tone={paymentTone(data.paymentStatus)} />
+                    <StatusPill label={humanStatus(orderPaymentStatus(data))} tone={paymentTone(orderPaymentStatus(data))} />
                   </View>
                 </View>
               </Pressable>
@@ -86,7 +86,7 @@ export function OrderDetailScreen() {
                 <HeroChips
                   chips={[
                     { label: `Paid ${formatMoney(data.paidAmount, data.currency)}`, tone: 'success' },
-                    ...(owing ? [{ label: `Left ${formatMoney(data.remainingAmount, data.currency)}`, tone: 'danger' as const }] : []),
+                    ...(owing ? [{ label: `Left ${formatMoney(orderLeft(data), data.currency)}`, tone: 'danger' as const }] : []),
                     ...(payments ? [{ label: payments === 1 ? '1 payment' : `${payments} payments` }] : []),
                   ]}
                 />
@@ -116,7 +116,8 @@ export function OrderDetailScreen() {
               <InfoRows
                 rows={[
                   ['Paid', formatMoney(data.paidAmount, data.currency)],
-                  ['Left to pay', formatMoney(data.remainingAmount, data.currency)],
+                  ['Deposit used', Number(data.depositsApplied ?? 0) > 0 ? formatMoney(data.depositsApplied!, data.currency) : null],
+                  ['Left to pay', formatMoney(orderLeft(data), data.currency)],
                   ['Settlement', humanStatus(data.settlement)],
                 ]}
               />

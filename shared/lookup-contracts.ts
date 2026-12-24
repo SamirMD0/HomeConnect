@@ -244,6 +244,9 @@ export interface SalesOrderRead {
   totalAmount: string;
   paidAmount: string;
   remainingAmount: string;
+  /** Deposits used on this order, and what is left after them. An older PC sends neither. */
+  depositsApplied?: string;
+  balanceAfterDeposits?: string;
   subtotalExVat: string;
   vatAmount: string;
   deliveryFeeIncVat: string;

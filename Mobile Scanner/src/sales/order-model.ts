@@ -47,14 +47,23 @@ export function fulfillmentTone(status: string): KitTone {
   return 'warning';
 }
 
+/** What is left to pay, after any deposit used on the order. */
+export const orderLeft = (order: Pick<SalesOrderRead, 'remainingAmount' | 'balanceAfterDeposits'>) => order.balanceAfterDeposits ?? order.remainingAmount;
+/** The saved status counts only money taken at the counter; a deposit used on the order is added here, as on the PC. */
+export function orderPaymentStatus(order: Pick<SalesOrderRead, 'paymentStatus' | 'depositsApplied' | 'balanceAfterDeposits'>) {
+  if (Number(order.depositsApplied ?? 0) <= 0) return order.paymentStatus;
+  return Number(order.balanceAfterDeposits) > 0 ? 'PARTIALLY_PAID' : 'PAID';
+}
+
 /** List row: "SO-1042 · Rami Haddad", "28 Nov · Delivered", total, payment pill. */
 export function orderRow(order: SalesOrderRead) {
+  const payment = orderPaymentStatus(order);
   return {
     name: `${order.orderNumber} · ${order.customer?.name ?? 'Walk-in'}`,
     meta: `${shortDate(order.orderDate)} · ${humanStatus(order.fulfillmentStatus)}`,
     amount: formatMoney(order.totalAmount, order.currency),
     amountTone: undefined as KitTone | undefined,
-    pill: { label: humanStatus(order.paymentStatus), tone: paymentTone(order.paymentStatus) },
+    pill: { label: humanStatus(payment), tone: paymentTone(payment) },
   };
 }
 
