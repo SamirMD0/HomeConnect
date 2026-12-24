@@ -109,9 +109,10 @@ function Totals({ summary }: { summary: DepositPage['summary'] }) {
           <dd className="mt-1 text-xl font-bold tabular-nums text-slate-900">{summary.count}</dd>
         </div>
       </dl>
-      <p className="text-xs leading-5 text-slate-600">
-        Total held is money that could still be refunded, including deposits on invoices not delivered yet. The accounts show only money not yet on a confirmed invoice. / المحتفظ به هو ما يمكن رده، ومنه العربون على فواتير لم تُسلّم. الحسابات تعرض فقط ما لم يدخل فاتورة مؤكدة.
-      </p>
+      <div className="text-xs leading-5 text-slate-600">
+        <p>Total held is money that could still be refunded, including deposits on invoices not delivered yet. The accounts show only money not yet on a confirmed invoice.</p>
+        <p dir="rtl">المحتفظ به هو ما يمكن رده، ومنه العربون على فواتير لم تُسلّم. الحسابات تعرض فقط ما لم يدخل فاتورة مؤكدة.</p>
+      </div>
     </div>
   );
 }

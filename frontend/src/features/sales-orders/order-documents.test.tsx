@@ -101,6 +101,14 @@ describe('an order part paid by a deposit', () => {
     expect(invoiceTotals()).toMatchObject({ Remaining: '$500.00' });
   });
 
+  it('is not called unpaid on the invoice or the order page', async () => {
+    order = sold('500.00', '0.00');
+    await showInvoice();
+    expect(text()).not.toContain('Unpaid');
+    await show('/sales-orders/o1', '/sales-orders/:id', <SalesOrderDetailsPage />);
+    expect(text()).not.toContain('Unpaid');
+  });
+
   it('shows the same figures on the order page', async () => {
     order = sold('200.00', '300.00');
     await show('/sales-orders/o1', '/sales-orders/:id', <SalesOrderDetailsPage />);

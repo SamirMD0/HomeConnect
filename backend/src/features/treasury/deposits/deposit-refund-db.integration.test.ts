@@ -64,7 +64,7 @@ describe.runIf(treasuryDbEnabled)('cancel and refund a deposit', () => {
   it('keeps the deposit on its invoice when the box is short', async () => {
     const sale = await f.order('CONFIRMED', '900');
     const deposit = await f.receive('600', { salesOrderId: sale.id });
-    await expect(cancel(deposit.id)).rejects.toThrow();
+    await expect(cancel(deposit.id)).rejects.toThrow('This box does not hold enough money for the refund. Choose another box.');
     expect(await f.owed(sale)).toBe('300.00');
     expect(await box()).toBe('500.00');
   });

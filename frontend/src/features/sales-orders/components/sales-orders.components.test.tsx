@@ -76,6 +76,13 @@ describe('sales order presentation components', () => {
     expect(shouldShowSalesOrderSettlement(order)).toBe(false);
   });
 
+  it('counts a deposit when it says how much of an order is paid', () => {
+    const order = { paymentStatus: 'UNPAID', settlement: 'DEBT', debt: null } as const;
+    expect(salesOrderDisplayPaymentStatus({ ...order, depositsApplied: '100.00', balanceAfterDeposits: '0.00' })).toBe('PAID');
+    expect(salesOrderDisplayPaymentStatus({ ...order, depositsApplied: '60.00', balanceAfterDeposits: '40.00' })).toBe('PARTIALLY_PAID');
+    expect(salesOrderDisplayPaymentStatus({ ...order, depositsApplied: '0.00', balanceAfterDeposits: '100.00' })).toBe('UNPAID');
+  });
+
   it('starts the creation wizard with payment and does not show a discount input', () => {
     const queryClient = new QueryClient();
     const wizard = renderToStaticMarkup(<QueryClientProvider client={queryClient}><CreateSalesOrderDialog isOpen onClose={() => undefined} /></QueryClientProvider>);

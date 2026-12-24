@@ -2,6 +2,7 @@ import { BilingualLabel } from '../../../components/ui';
 import { formatBusinessDate } from '../../customer-financial/utils/financial-format';
 import type { SalesOrder, SalesOrderPaymentStatus } from '../../sales-orders/types/sales-orders.types';
 import { FULFILLMENT_STATUS_LABELS } from '../../sales-orders/utils/sales-order-labels';
+import { salesOrderDisplayPaymentStatus } from '../../sales-orders/utils/sales-order-status';
 import type { BusinessSettings } from '../types/document.types';
 import { DocumentMoney } from './DocumentMoney';
 import { DocumentBranchLine } from './DocumentBranchLine';
@@ -117,7 +118,7 @@ export function SalesInvoiceDocument({ order, business }: { order: SalesOrder; b
         </div>
         <dl className="document-facts">
           <Fact label={labels.orderStatus}><BilingualLabel compact label={{ en: statusEn, ar: statusAr }} /></Fact>
-          <Fact label={labels.paymentStatus}><BilingualLabel compact label={paymentLabels[order.paymentStatus]} /></Fact>
+          <Fact label={labels.paymentStatus}><BilingualLabel compact label={paymentLabels[salesOrderDisplayPaymentStatus(order)]} /></Fact>
           {dueDate && <Fact label={labels.dueDate}><span dir="ltr">{formatBusinessDate(dueDate)}</span></Fact>}
         </dl>
       </section>

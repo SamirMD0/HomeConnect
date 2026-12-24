@@ -9,7 +9,7 @@ import { splitPaymentAmounts } from '../financial/domain/currency-allocation';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
 import { PaymentsService } from '../financial/payments/payments.service';
 import { activeBox, treasuryFingerprint } from './treasury-posting';
-import { staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
+import { DEPOSIT_REFUND_CASH_MESSAGE, staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
 import { treasuryBaseUsd } from './treasury-money';
@@ -202,7 +202,7 @@ export async function refundCustomerAdvance(tx: TreasuryTx, input: { advanceId: 
   const rate = await ExchangeRatesService.snapshotFor(advance.currency, businessDateToPrisma(date), tx);
   await TreasuryService.pay(tx, { branchId: input.branchId, userId: input.userId, sourceType: 'CUSTOMER_ADVANCE_REFUND', sourceId: refund.id,
     amount, currency: advance.currency, exchangeRate: rate, businessDate: date, boxId: box.id,
-    method: box.kind === 'BANK' ? 'BANK_TRANSFER' : advance.currency === 'USD' ? 'CASH_USD' : 'CASH_LBP', reason, requireCashOnHand: true });
+    method: box.kind === 'BANK' ? 'BANK_TRANSFER' : advance.currency === 'USD' ? 'CASH_USD' : 'CASH_LBP', reason, requireCashOnHand: true, cashFailureMessage: DEPOSIT_REFUND_CASH_MESSAGE });
   return refund;
 }
 
