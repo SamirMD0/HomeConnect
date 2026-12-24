@@ -876,6 +876,8 @@ model PrepaidPurchase {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  advances CustomerAdvance[]
+
   @@index([status])
   @@index([deliveredAt])
   @@index([productId])
@@ -1900,6 +1902,8 @@ model SalesOrder {
   returnRequests     SalesReturnRequest[]
   sourcedDebts       Debt[]                       @relation("DebtSourceSalesOrder")
   sourcedPlans       InstallmentPlan[]            @relation("InstallmentPlanSourceSalesOrder")
+
+  deposits CustomerAdvance[]
 
   @@unique([id, branchId])
   @@index([customerId])
@@ -3015,9 +3019,17 @@ model CustomerAdvance {
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
   createdAt DateTime @default(now())
   version Int @default(0)
+  /// Reserved for this undelivered sale; its uses are the application rows.
+  salesOrderId String? @db.Uuid
+  salesOrder SalesOrder? @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
+  /// The old prepaid purchase this money was taken from when it was refunded.
+  prepaidPurchaseId String? @db.Uuid
+  prepaidPurchase PrepaidPurchase? @relation(fields: [prepaidPurchaseId], references: [id], onDelete: Restrict)
   applications CustomerAdvanceApplication[]
   refunds CustomerAdvanceRefund[]
   @@index([customerId, branchId])
+  @@index([salesOrderId])
+  @@index([prepaidPurchaseId])
   @@map("customer_advances")
 }
 
