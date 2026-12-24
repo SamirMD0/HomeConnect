@@ -19,6 +19,9 @@ describe('one rule for the Home grid and the screens', () => {
       expect(unavailableMessage(feature, 'cloud')).toBe('Available on the shop Wi-Fi.');
     }
   });
+  it('shows deposits to everyone, on the shop Wi-Fi and away', () => {
+    for (const mode of ['cloud', 'lan']) for (const role of ['ADMIN', 'EMPLOYEE', 'ACCOUNTANT']) expect(featureAvailable('deposits', { mode, role })).toBe(true);
+  });
   it('keeps stock count for admins on the shop Wi-Fi', () => {
     expect(featureAvailable('count', { mode: 'lan', role: 'ADMIN' })).toBe(true);
     expect(featureAvailable('count', { mode: 'lan', role: 'EMPLOYEE' })).toBe(false);

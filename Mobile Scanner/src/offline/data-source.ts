@@ -1,4 +1,5 @@
 import { deviceStockProjection, selectedBranchProduct } from '@shared/branch-stock-projection';
+import type { CustomerDeposits, DepositPage, DepositRow, DepositStatus } from '@shared/deposits';
 import type { LocalDb, SqlValue } from './local-db';
 import { normalizeScanCode } from '@shared/scan-code';
 import { matchesSearch } from '@shared/search-fold';
@@ -15,6 +16,22 @@ const decimalCompare = (left: string, right: string) => {
     y = bf.padEnd(size, '0');
   return x === y ? 0 : x < y ? -1 : 1;
 };
+
+/** The PC's filters: a deposit is held while any of it can still be used or given back. */
+const DEPOSIT_BUCKET: Record<DepositStatus, string> = {
+  HELD: 'HELD', PARTLY_USED: 'HELD', REFUND_NOT_RECORDED: 'HELD', USED: 'USED', REFUNDED: 'REFUNDED', VOIDED: 'REFUNDED',
+};
+const hundredths = (value: string) => {
+  const [whole = '0', part = ''] = value.split('.');
+  return BigInt(whole + part.padEnd(2, '0').slice(0, 2));
+};
+/** What is held, as the PC counts it: an old purchase cancelled without a recorded refund may already be paid back. */
+function depositsHeld(rows: DepositRow[]): DepositPage['summary'] {
+  const held = rows.filter((row) => DEPOSIT_BUCKET[row.status] === 'HELD' && row.status !== 'REFUND_NOT_RECORDED');
+  const total = (currency: 'USD' | 'LBP') => held.reduce((sum, row) => sum + hundredths(row.refund[currency] ?? '0'), 0n);
+  const usd = total('USD').toString().padStart(3, '0');
+  return { held: { USD: `${usd.slice(0, -2)}.${usd.slice(-2)}`, LBP: (total('LBP') / 100n).toString() }, count: held.length };
+}
 
 /** Existing API paths/shapes, backed solely by PC-owned JSON in SQLite. */
 export class CloudDataSource {
@@ -157,6 +174,22 @@ export class CloudDataSource {
       const data = await detail('product', q.get('productId') ?? '');
       if (!data.inventory) throw unavailable();
       return data.inventory.recentMovements.slice((page - 1) * limit, page * limit);
+    }
+    if (path === '/treasury/deposits/invoices') {
+      const data = (await detail('customer', q.get('customerId') ?? '')) as { deposits?: CustomerDeposits };
+      return data.deposits?.invoices ?? [];
+    }
+    if (path === '/treasury/deposits') {
+      // Only customers with deposits are parsed; every sync repeats this read.
+      const id = q.get('customerId'), status = q.get('status') ?? 'HELD';
+      const customers: { deposits: CustomerDeposits }[] = await query('customer',
+        `json_extract(data,'$.deposits.rows[0]') IS NOT NULL${id ? ' AND id=?' : ''}`, id ? [id] : []);
+      const matching = customers.flatMap((item) => item.deposits.rows)
+        .filter(({ customer: who, invoice }) => matchesSearch(search, { name: who.name, phone: who.phone, code: invoice && [invoice.number, invoice.label].filter(Boolean).join(' ') }))
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const items = status === 'ALL' ? matching : matching.filter((row) => DEPOSIT_BUCKET[row.status] === status);
+      return { items: items.slice((page - 1) * limit, page * limit), summary: depositsHeld(matching),
+        pagination: { page, pageSize: limit, total: items.length, totalPages: Math.ceil(items.length / limit) } } satisfies DepositPage;
     }
     const customer = /^\/customers\/([^/]+)(\/financial-summary)?$/.exec(path);
     if (customer) {
