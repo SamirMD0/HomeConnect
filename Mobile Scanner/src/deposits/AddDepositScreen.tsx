@@ -18,7 +18,7 @@ import { OutboxStatus } from '../offline/OutboxStatus';
 import { queryKeys } from '../query/keys';
 import { useColors } from '../theme/ThemeProvider';
 import { saveDeposit } from './deposit-actions';
-import { DepositInvoiceChips } from './DepositInvoiceChips';
+import { DepositInvoiceChoice } from './DepositInvoiceChoice';
 import { depositPayload, extraText, receiptBoxes, type DepositForm, type DepositMethod } from './deposit-model';
 import { depositInvoices } from './deposit-reads';
 import { useBranchBoxes } from './useBranchBoxes';
@@ -114,7 +114,7 @@ export function AddDepositScreen() {
             {boxes.isError ? <InlineError message={boxes.error.message} onRetry={() => void boxes.refetch()} /> : null}
             {admin && boxes.data && form.method !== 'CASH' && !choices.length ? <Text className="text-sm text-red-700">{`No open ${form.currency} box in this branch.`}</Text> : null}
             {admin ? <View className="flex-row"><DateField testID="deposit-date" label="Date" value={form.date} onChange={(date) => change({ date })} /></View> : null}
-            <DepositInvoiceChips invoices={invoices.data ?? []} value={form.invoiceId} onChange={(invoiceId) => change({ invoiceId })} />
+            <DepositInvoiceChoice optional invoices={invoices.data ?? []} value={form.invoiceId} onChange={(invoiceId) => change({ invoiceId })} />
             {invoices.isError ? <InlineError message="Invoices not loaded" onRetry={() => void invoices.refetch()} /> : null}
             {extra ? <Text className="text-sm text-muted-foreground">{extra}</Text> : null}
             <AppInput label="Note" maxLength={1000} value={form.note} onChangeText={(note) => change({ note })} />

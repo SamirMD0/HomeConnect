@@ -21,7 +21,7 @@ import { ChoiceChips } from '../funds/FundsParts';
 import { PartialQueueError } from '../funds/funds-actions';
 import { CURRENCIES, nextSubmission, type Currency, type Submission } from '../funds/funds-model';
 import { prepareExpensePhoto } from '../funds/expense-photo';
-import { DepositInvoiceChips } from '../deposits/DepositInvoiceChips';
+import { DepositInvoiceChoice } from '../deposits/DepositInvoiceChoice';
 import { depositInvoices } from '../deposits/deposit-reads';
 import { queueChequeReceive } from './cheque-actions';
 import { buildChequeReceivePayload, chequeTargetParam, type ChequeSide, type ChequeTarget, type TakeChequeForm } from './cheque-model';
@@ -152,7 +152,7 @@ function TakeCheque({ id, client, lookupKey, initialTarget }: {
           ) : (
             <ChoiceChips label="Pays" options={choices} value={targetKey(form.target)} onChange={chooseTarget} />
           )}
-          {kept ? <DepositInvoiceChips invoices={invoices.data ?? []} value={kept.salesOrderId ?? null}
+          {kept ? <DepositInvoiceChoice optional invoices={invoices.data ?? []} value={kept.salesOrderId ?? null}
             onChange={(salesOrderId) => setForm((current) => ({ ...current, target: { target: 'ADVANCE', ...(salesOrderId ? { salesOrderId } : {}) } }))} /> : null}
           {kept && invoices.isError ? <InlineError message="Invoices not loaded" onRetry={() => void invoices.refetch()} /> : null}
           <AppInput label="Drawer" placeholder={name} value={form.drawer} onChangeText={set('drawer')} />

@@ -13,9 +13,11 @@ const TONE: Record<SentState, KitTone> = { sent: 'brand', received: 'success', f
 export function SentRows({
   type,
   match,
+  stacked,
 }: {
   type: OutboxRow['type'] | OutboxRow['type'][];
   match: (payload: Record<string, unknown>) => boolean;
+  stacked?: boolean;
 }) {
   const cloud = useSession().mode === 'cloud';
   const outbox = useOutbox(false, cloud);
@@ -29,6 +31,7 @@ export function SentRows({
           key={item.id}
           testID={`sent-${item.id}`}
           icon={Send}
+          stacked={stacked}
           name={item.summary}
           meta={new Date(item.at).toLocaleString()}
           amount={item.amount ? formatMoney(item.amount, item.currency === 'LBP' ? 'LBP' : 'USD') : undefined}

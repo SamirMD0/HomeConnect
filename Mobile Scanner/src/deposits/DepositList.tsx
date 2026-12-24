@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
+import { PiggyBank } from 'lucide-react-native';
 import type { DepositFilter, DepositRow } from '@shared/deposits';
 import { formatMoney } from '@shared/money-format';
 import { SearchBar } from '../components/SearchBar';
@@ -51,7 +52,7 @@ export function DepositList({ customerId }: { customerId?: string }) {
           <StatusChips<DepositFilter> chips={FILTERS} value={filter} onChange={setFilter} />
         </>
       )}
-      <SentRows type={ACTIONS} match={(payload) => !customerId || payload.customerId === customerId} />
+      <SentRows stacked type={ACTIONS} match={(payload) => !customerId || payload.customerId === customerId} />
       {deposits.isError && !rows.length ? (
         <InlineError message={deposits.error.message || 'Deposits not loaded'} onRetry={() => void deposits.refetch()} />
       ) : deposits.isPending ? (
@@ -62,7 +63,7 @@ export function DepositList({ customerId }: { customerId?: string }) {
         <RowGroup>
           {rows.map((row) => {
             const view = depositView(row);
-            return <EntityRow key={row.id} testID={`deposit-${row.id}`} name={customerId ? view.line : view.name} meta={customerId ? undefined : view.line}
+            return <EntityRow stacked icon={customerId ? PiggyBank : undefined} key={row.id} testID={`deposit-${row.id}`} name={customerId ? view.line : view.name} meta={customerId ? undefined : view.line}
               amount={view.amount} pill={view.pill} onPress={() => setOpen(row)} />;
           })}
         </RowGroup>

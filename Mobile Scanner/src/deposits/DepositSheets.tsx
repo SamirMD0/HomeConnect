@@ -2,17 +2,18 @@ import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { View } from 'react-native';
-import { depositInvoiceText, invoiceText, type DepositRow } from '@shared/deposits';
+import { depositInvoiceText, type DepositRow } from '@shared/deposits';
 import { formatMoney } from '@shared/money-format';
 import { Text } from '../components/ui/text';
 import { ChoiceChips } from '../funds/FundsParts';
 import { nextSubmission, type Currency, type Submission } from '../funds/funds-model';
-import { BottomSheet, displayDate, InfoRows, InlineError, PrimaryButton, SHEET_CLOSE_MS } from '../kit';
+import { BottomSheet, displayDate, InfoRows, InlineError, NAME_STYLE, PrimaryButton, SHEET_CLOSE_MS } from '../kit';
 import { useLookup } from '../lookup/useLookup';
 import { queryKeys } from '../query/keys';
 import { saveDeposit } from './deposit-actions';
 import { depositView, refundBoxes, refundText, rowActions, rowRequest, type DepositRowAction } from './deposit-model';
 import { depositInvoices } from './deposit-reads';
+import { DepositInvoiceChoice } from './DepositInvoiceChoice';
 import { useBranchBoxes } from './useBranchBoxes';
 
 type Step = 'view' | 'use' | 'remove' | 'cancel';
@@ -72,7 +73,6 @@ function Sheet({ row, visible, busy, onClose }: { row: DepositRow; visible: bool
   };
 
   const view = depositView(row), refunds = refundText(row);
-  const who: [string, string][] = [['Customer', row.customer.name], ['Invoice', depositInvoiceText(row)]];
   const onInvoice = (Number(row.left) - Number(row.free)).toFixed(2);
   return (
     <BottomSheet
@@ -85,9 +85,13 @@ function Sheet({ row, visible, busy, onClose }: { row: DepositRow; visible: bool
     >
       <View className="gap-4">
         {error ? <InlineError message={error} /> : null}
+        <View className="gap-0.5">
+          <Text className="font-sans-semibold text-base" style={NAME_STYLE}>{row.customer.name}</Text>
+          {step === 'use' ? null : <Text className="text-sm text-muted-foreground">{depositInvoiceText(row)}</Text>}
+        </View>
         {step === 'view' ? (
           <>
-            <InfoRows rows={[...who, ['Phone', row.customer.phone], ['Deposit', formatMoney(row.amount, row.currency)], ['Left', formatMoney(row.left, row.currency)], ['Date', displayDate(row.date)], ['Status', view.pill.label]]} />
+            <InfoRows rows={[['Phone', row.customer.phone], ['Deposit', formatMoney(row.amount, row.currency)], ['Left', formatMoney(row.left, row.currency)], ['Date', displayDate(row.date)], ['Status', view.pill.label]]} />
             {busy ? <Text className="text-sm text-muted-foreground">Waiting for the shop PC</Text> : null}
             <View className="gap-2">
               {rowActions(row, { admin, cloud, busy }).map((action) => (
@@ -98,17 +102,17 @@ function Sheet({ row, visible, busy, onClose }: { row: DepositRow; visible: bool
         ) : null}
         {step === 'use' ? (
           <>
-            <InfoRows rows={[who[0]!, ['Available', formatMoney(row.free, row.currency)]]} />
+            <InfoRows rows={[['Available', formatMoney(row.free, row.currency)]]} />
             {invoices.isError ? <InlineError message={invoices.error.message} onRetry={() => void invoices.refetch()} />
               : !invoices.data ? <Text className="text-sm text-muted-foreground">Loading…</Text>
               : invoices.data.length === 0 ? <Text className="text-sm text-muted-foreground">No open invoice. The deposit stays on the account.</Text>
-              : <ChoiceChips label="Invoice" options={invoices.data.map((item) => ({ value: item.id, label: `${invoiceText(item)} · ${formatMoney(item.balance, item.currency)} left` }))} value={invoiceId} onChange={setInvoiceId} />}
+              : <DepositInvoiceChoice invoices={invoices.data} value={invoiceId} onChange={(id) => setInvoiceId(id ?? undefined)} />}
           </>
         ) : null}
-        {step === 'remove' ? <InfoRows rows={[...who, ['Back to account', formatMoney(onInvoice, row.currency)]]} /> : null}
+        {step === 'remove' ? <InfoRows rows={[['Back to account', formatMoney(onInvoice, row.currency)]]} /> : null}
         {step === 'cancel' ? (
           <>
-            <InfoRows rows={[...who, ...refunds.map((item): [string, string] => [item.label, item.amount])]} />
+            {refunds.length ? <InfoRows rows={refunds.map((item): [string, string] => [item.label, item.amount])} /> : null}
             {row.imported ? <Warning>If the old system still shows this credit, the next import brings it back.</Warning> : null}
             {late ? <Warning>Record this only if the money was not already recorded as returned.</Warning> : null}
             {refunds.length === 0 ? <Text className="text-sm text-muted-foreground">Nothing was paid, so no money moves.</Text> : null}

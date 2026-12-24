@@ -7,7 +7,7 @@ import { Text } from '../components/ui/text';
 import { PrimaryButton } from '../kit';
 import { useLookup } from '../lookup/useLookup';
 import { useOutbox } from '../offline/useOutbox';
-import { busyDeposits, usableDeposits } from './deposit-model';
+import { busyDeposits, depositOffer, usableDeposits } from './deposit-model';
 import { listDeposits } from './deposit-reads';
 
 /**
@@ -30,7 +30,7 @@ export function SaleDeposits({ customerId, branchId, used, onChange }: {
       {rows.map((row) => {
         const inUse = used.some((deposit) => deposit.advanceId === row.id);
         return (
-          <Line key={row.id} text={`${row.customer.name} has a ${formatMoney(row.free, row.currency)} deposit`}>
+          <Line key={row.id} text={depositOffer(row)}>
             {inUse
               ? <PrimaryButton testID={`sale-deposit-remove-${row.id}`} size="compact" variant="outline" label="Remove" onPress={() => remove(row.id)} />
               : <PrimaryButton testID={`sale-deposit-use-${row.id}`} size="compact" label="Use it" disabled={used.length >= MAX_SALE_DEPOSITS}
@@ -54,7 +54,7 @@ export function SaleDeposits({ customerId, branchId, used, onChange }: {
 
 const Line = ({ text, children }: { text: string; children: ReactNode }) => (
   <View className="gap-2 rounded-xl border border-border bg-muted p-3">
-    <Text className="text-sm" style={{ writingDirection: 'auto' }}>{text}</Text>
+    <Text className="text-sm" style={{ writingDirection: 'ltr' }}>{text}</Text>
     {children}
   </View>
 );

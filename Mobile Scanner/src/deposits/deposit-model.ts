@@ -114,3 +114,7 @@ export function depositPayload(form: DepositForm, admin: boolean) {
     ...(note ? { note } : {}), ...(admin && form.date ? { businessDate: form.date } : {}),
   };
 }
+
+/** "Ahmad has a $100.00 deposit". The name is isolated, so an Arabic one cannot reorder the sentence. */
+export const depositOffer = (row: { customer: { name: string }; free: string; currency: Currency }): string =>
+  `\u2068${row.customer.name}\u2069 has a ${formatMoney(row.free, row.currency)} deposit`;

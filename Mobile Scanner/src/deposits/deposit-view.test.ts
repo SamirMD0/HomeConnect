@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DepositRow } from '@shared/deposits';
-import { depositView, refundText, rowRequest } from './deposit-model';
+import { depositOffer, depositView, refundText, rowRequest } from './deposit-model';
 
 const year = new Date().getFullYear();
 const row = { kind: 'DEPOSIT', id: 'd1', branchId: 'a', customer: { id: 'c', name: 'Ahmad Khalil', phone: '12345678' }, invoice: { orderId: 'o', number: 'SO-1042', label: 'Fridge +1', delivered: false },
@@ -40,4 +40,10 @@ describe('acting on a deposit', () => {
     expect(rowRequest('use', row, { invoiceId: 'o2' })).toEqual({ type: 'deposit.use', payload: { customerId: 'c', depositId: 'd1', salesOrderId: 'o2' }, summary: 'Deposit on invoice · Ahmad Khalil' });
     expect(rowRequest('remove', row, {})).toEqual({ type: 'deposit.release', payload: { customerId: 'c', depositId: 'd1' }, summary: 'Deposit removed from invoice · Ahmad Khalil' });
   });
+});
+
+it('keeps an Arabic name from reordering the offer in New sale', () => {
+  const offer = depositOffer({ customer: { name: 'أحمد' }, free: '100.00', currency: 'USD' });
+  // First strong isolate … pop isolate: the name keeps its own direction, the sentence keeps its order.
+  expect(offer).toBe('\u2068أحمد\u2069 has a $100.00 deposit');
 });
