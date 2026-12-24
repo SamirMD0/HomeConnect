@@ -232,13 +232,6 @@ export interface CreateDebtRequest extends importCreditLimitOverride {
   notes?: string | null;
 }
 
-export interface CreatePrepaidPurchaseRequest {
-  itemName: string;
-  paymentAmount: string;
-  fullAmount: string;
-  notes?: string | null;
-}
-
 export interface RecordDebtPaymentRequest {
   cheque?: import('../../treasury/extras-types').ChequeDetails;
   keepExtraAsAdvance?: boolean;

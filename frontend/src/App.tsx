@@ -45,8 +45,8 @@ const LedgerPage = lazy(() =>
 const AccountsReceivablePage = lazy(() =>
   import('./pages/AccountsReceivablePage').then((m) => ({ default: m.AccountsReceivablePage }))
 );
-const PrepaidPurchasesPage = lazy(() =>
-  import('./pages/PrepaidPurchasesPage').then((m) => ({ default: m.PrepaidPurchasesPage }))
+const DepositsPage = lazy(() =>
+  import('./pages/DepositsPage').then((m) => ({ default: m.DepositsPage }))
 );
 const ReportsPage = lazy(() =>
   import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
@@ -290,7 +290,7 @@ const App: React.FC = () => {
                     <Route path="customers/:id/statement" element={<CustomerStatementPage />} />
                     <Route path="ledger" element={<LedgerPage />} />
                     <Route path="receivables" element={<AccountsReceivablePage />} />
-                    <Route path="prepaid" element={<PrepaidPurchasesPage />} />
+                    <Route path="prepaid" element={<DepositsPage />} />
                     <Route path="service" element={<ServiceJobsPage />} />
                     <Route path="service/:id" element={<ServiceJobDetailsPage />} />
                     <Route path="sales-orders" element={<SalesOrdersPage />} />

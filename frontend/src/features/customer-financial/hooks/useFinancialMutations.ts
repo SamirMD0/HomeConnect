@@ -5,7 +5,6 @@ import {
   CancelFinancialRecordRequest,
   CreateDebtRequest,
   CreateInstallmentPlanRequest,
-  CreatePrepaidPurchaseRequest,
   RecordDebtPaymentRequest,
   ReallocatePaymentRequest,
   RecordInstallmentPlanPaymentRequest,
@@ -26,8 +25,8 @@ export const customerFinancialSummaryMutationQueryKey = (customerId: string) =>
 
 export const salesOrdersMutationQueryKey = ['sales-orders'] as const;
 
-// Prepaid purchases are debts, so a debt-side write (a new prepaid purchase, an
-// extra bill, a void) leaves the prepaid section showing stale totals.
+// Prepaid purchases are debts, so a debt-side write (an extra bill,
+// a void) leaves the prepaid section showing stale totals.
 const invalidateCustomerSurfaces = (queryClient: ReturnType<typeof useQueryClient>, customerId: string) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['treasury'] }),
@@ -49,22 +48,6 @@ export const useCreateDebt = (customerId: string) => {
     onSuccess: async () => {
       await invalidateCustomerSurfaces(queryClient, customerId);
       toast.success('Debt created successfully');
-    },
-    onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
-    },
-  });
-};
-
-export const useCreatePrepaidPurchase = (customerId: string) => {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (data: CreatePrepaidPurchaseRequest) =>
-      financialMutationsApi.createPrepaidPurchase(customerId, data),
-    onSuccess: async () => {
-      await invalidateCustomerSurfaces(queryClient, customerId);
-      toast.success('Prepaid purchase created successfully');
     },
     onError: (error) => {
       toast.error(normalizeFinancialError(error).message);

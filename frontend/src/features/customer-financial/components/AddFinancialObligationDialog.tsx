@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { FinancialSummaryCustomer } from '../types/customer-financial.types';
 import { CreateDebtForm } from './CreateDebtForm';
 import { CreateInstallmentPlanForm } from './CreateInstallmentPlanForm';
-import { CreatePrepaidPurchaseForm } from './CreatePrepaidPurchaseForm';
 import {
   FinancialObligationType,
   FinancialObligationTypeStep,
@@ -33,16 +32,6 @@ export const AddFinancialObligationDialog: React.FC<AddFinancialObligationDialog
   if (selectedType === 'installment-plan') {
     return (
       <CreateInstallmentPlanForm
-        customer={customer}
-        onBack={() => setSelectedType(null)}
-        onSuccess={onSuccess}
-      />
-    );
-  }
-
-  if (selectedType === 'prepaid-purchase') {
-    return (
-      <CreatePrepaidPurchaseForm
         customer={customer}
         onBack={() => setSelectedType(null)}
         onSuccess={onSuccess}

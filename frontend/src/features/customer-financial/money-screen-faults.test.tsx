@@ -4,14 +4,15 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { api, auth } = vi.hoisted(() => ({
-  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
+  api: { get: vi.fn(), post: vi.fn(), request: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
   auth: { user: { id: 'u1', username: 'admin', fullName: 'Admin', role: 'ADMIN' } },
 }));
 vi.mock('../../services/api', () => ({ api }));
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => auth }));
 
-import { PrepaidPurchasesPage } from '../../pages/PrepaidPurchasesPage';
+import { DepositsPage } from '../../pages/DepositsPage';
 import { getRecordBranch } from '../branches/scope/branch-scope-store';
+import { depositPage, depositRow, noActions } from '../deposits/deposit-test-data';
 import { ConvertPrepaidDialog } from '../prepaid/components/ConvertPrepaidDialog';
 import type { PrepaidPurchase } from '../prepaid/types/prepaid.types';
 import { LogResultDialog } from '../collections/FollowUp';
@@ -19,7 +20,6 @@ import { branchScope, click, dialog, findButton, mount, press, settle, type, wai
 import { GuardedModal } from '../../components/ui/GuardedModal';
 import { CreateDebtForm } from './components/CreateDebtForm';
 import { CreateInstallmentPlanForm } from './components/CreateInstallmentPlanForm';
-import { CreatePrepaidPurchaseForm } from './components/CreatePrepaidPurchaseForm';
 import { CustomerFinancialProfile } from './components/CustomerFinancialProfile';
 
 const item: PrepaidPurchase = {
@@ -30,11 +30,11 @@ const item: PrepaidPurchase = {
   createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
 };
 
-const list = {
-  items: [item],
-  summary: { totalAdminDebt: '-150.00', totalFullAmount: '400.00', totalRemainingToCollect: '250.00', pendingCount: 1, deliveredCount: 0, cancelledCount: 0, customerCount: 1, basis: 'all' },
-  pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
-};
+const box = { id: 'tyre-cash', name: 'Tyre cash', kind: 'BRANCH_CASH', currency: 'USD', branchId: 'b2', ownerUserId: null, isActive: true };
+const list = depositPage([depositRow({
+  kind: 'OLD_PREPAID', id: 'p1', branchId: 'b2', customer: item.customer, amount: '150.00', left: '150.00', free: '0.00', refund: { USD: '150.00' },
+  invoice: { orderId: null, number: null, label: 'Air conditioner', delivered: false }, can: { ...noActions, cancel: true },
+})]);
 
 let view: ReturnType<typeof mount>;
 const submitTwice = () => act(async () => {
@@ -45,30 +45,39 @@ const submitTwice = () => act(async () => {
 
 beforeEach(() => {
   view = mount();
-  api.get.mockImplementation(async (url: string) => ({ data: { data: url.includes('collections') ? { followUps: [], promises: [] } : list } }));
+  api.get.mockImplementation(async (url: string) => {
+    if (url.includes('collections')) return { data: { data: { followUps: [], promises: [] } } };
+    if (url === '/treasury/deposits') return { data: { data: list } };
+    if (url === '/treasury/boxes') return { data: { data: [box] } };
+    return { data: { data: item } };
+  });
 });
 afterEach(() => { view.unmount(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 
 const openPage = async (scope = branchScope('all')) => {
-  await view.render(<MemoryRouter><PrepaidPurchasesPage /></MemoryRouter>, scope);
+  await view.render(<MemoryRouter><DepositsPage /></MemoryRouter>, scope);
   await waitFor(() => expect(document.body.textContent).toContain('Air conditioner'));
 };
 const rowAction = async (label: string) => {
-  await click('Actions for Air conditioner');
+  await click('Actions for the deposit of Rami', document.querySelector('table')!);
   await settle();
   await click(label);
-  await settle();
+  await settle(20);
 };
 
 describe('typed work in a money dialog', () => {
   it('asks before Escape throws it away, and closes at once when nothing was typed', async () => {
     await openPage();
-    await rowAction('Edit Purchase');
+    await rowAction('View');
+    await click('Edit Purchase');
+    await settle();
     expect(dialog('Edit Purchase / تعديل الشراء')).toBeDefined();
     await press('Escape');
     await waitFor(() => expect(dialog('Edit Purchase / تعديل الشراء')).toBeUndefined());
 
-    await rowAction('Edit Purchase');
+    await rowAction('View');
+    await click('Edit Purchase');
+    await settle();
     await type(document.querySelector('[role="dialog"] input'), 'Air conditioner 2');
     await press('Escape');
     await settle(20);
@@ -82,7 +91,6 @@ describe('buttons inside a money dialog that would lose typed work', () => {
   it.each([
     ['invoice', CreateDebtForm],
     ['payment plan', CreateInstallmentPlanForm],
-    ['deposit', CreatePrepaidPurchaseForm],
   ])('Back asks before dropping a half-typed %s', async (_name, Form) => {
     const onBack = vi.fn();
     const onClose = vi.fn();
@@ -123,27 +131,18 @@ describe('buttons inside a money dialog that would lose typed work', () => {
 describe('cancelling a deposit under All branches', () => {
   it("sends the write with the record's own branch", async () => {
     let sentBranch: string | null = 'not sent';
-    api.post.mockImplementation(async () => { sentBranch = getRecordBranch(); return { data: { data: {} } }; });
+    api.request.mockImplementation(async () => { sentBranch = getRecordBranch(); return { data: { data: {} } }; });
     await openPage();
-    await rowAction('Cancel Purchase');
-    await act(async () => dialog('Cancel Purchase / إلغاء الشراء')!.querySelector('form')!.requestSubmit());
-    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    await rowAction('Cancel and refund');
+    const window = dialog('Cancel and refund / إلغاء ورد المبلغ')!;
+    await type(window.querySelector('select'), 'tyre-cash');
+    await act(async () => window.querySelector('form')!.requestSubmit());
+    await waitFor(() => expect(api.request).toHaveBeenCalled());
     expect(sentBranch).toBe('b2');
   });
 });
 
 describe('a fast double click saves once', () => {
-  it('when recording a new deposit', async () => {
-    api.post.mockReturnValue(new Promise(() => undefined));
-    await view.render(<CreatePrepaidPurchaseForm customer={{ id: 'c1', name: 'Rami', phone: '70123456', address: null, notes: null, isActive: true }} onBack={() => {}} onSuccess={() => {}} />);
-    await type(document.querySelector('input[name="itemName"]'), 'Fan');
-    await type(document.querySelector('input[name="fullAmount"]'), '100.00');
-    await type(document.querySelector('input[name="paymentAmount"]'), '20.00');
-    await submitTwice();
-    await settle(20);
-    expect(api.post).toHaveBeenCalledTimes(1);
-  });
-
   it('when converting a deposit', async () => {
     api.post.mockReturnValue(new Promise(() => undefined));
     await view.render(<ConvertPrepaidDialog item={item} onSuccess={() => {}} />);
@@ -177,8 +176,8 @@ describe('a refresh lost to the connection', () => {
 describe('under All branches', () => {
   it('names the branch a deposit belongs to on its row and in its money dialog', async () => {
     await openPage();
-    await rowAction('Cancel Purchase');
-    expect(dialog('Cancel Purchase / إلغاء الشراء')!.textContent).toContain('فرع صور');
+    await rowAction('Cancel and refund');
+    expect(dialog('Cancel and refund / إلغاء ورد المبلغ')!.textContent).toContain('فرع صور');
     expect(document.querySelector('article')!.textContent).toContain('فرع صور');
   });
 });

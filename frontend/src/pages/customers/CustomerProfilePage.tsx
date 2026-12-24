@@ -14,8 +14,9 @@ import { CustomerServiceJobsSection } from '../../features/service/components/Cu
 import { CustomerSalesOrdersSection } from '../../features/sales-orders/components/CustomerSalesOrdersSection';
 import { businessLabels, englishLabel } from '../../shared/labels/business-labels';
 import { useAuth } from '../../hooks/useAuth';
-import { isFinancialAdmin } from '../../features/customer-financial/utils/financial-auth';
+import { canRecordCustomerPayment, isFinancialAdmin } from '../../features/customer-financial/utils/financial-auth';
 import { AddFinancialObligationDialog } from '../../features/customer-financial/components/AddFinancialObligationDialog';
+import { AddDepositButton } from '../../features/deposits/AddDepositButton';
 import { GlobalReceivePaymentDialog } from '../../features/financial-ledger/components/GlobalReceivePaymentDialog';
 import { CustomerCommunicationSection } from '../../features/customer-communication/components/CustomerCommunicationSection';
 import { BranchBadge, useRecordBranch, RecordBranchLine } from '../../features/branches/scope/branch-ui';
@@ -177,6 +178,7 @@ export const CustomerProfilePage: React.FC = () => {
                 <button type="button" onClick={() => setFinancialAction('add')} className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 transition-colors hover:border-indigo-600 hover:bg-indigo-600 hover:text-white">New payment plan</button>
               </>
             )}
+            {canRecordCustomerPayment(user?.role) && <AddDepositButton customer={customer} branchId={customer.branchId} variant="secondary" />}
             <button type="button" onClick={() => setSearchParams({ tab: 'legacy' })} className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 transition-colors hover:border-amber-500 hover:bg-amber-500 hover:text-white">{englishLabel(businessLabels.customer.viewLedger)}</button>
           </div>
         </div>

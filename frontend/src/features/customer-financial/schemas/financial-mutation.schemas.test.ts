@@ -3,7 +3,6 @@ import {
   cancelFinancialRecordSchema,
   createDebtSchema,
   createInstallmentPlanSchema,
-  createPrepaidPurchaseSchema,
   debtPaymentSchema,
   installmentPlanPaymentSchema,
   updateDebtSchema,
@@ -32,11 +31,6 @@ describe('customer profile mutations without password confirmation', () => {
   it.each([
     ['add debt', createDebtSchema, debt],
     ['add installment plan', createInstallmentPlanSchema, { ...plan, frequency: 'MONTHLY' }],
-    [
-      'add prepaid purchase',
-      createPrepaidPurchaseSchema,
-      { itemName: 'Appliance', paymentAmount: '25.00', fullAmount: '100.00' },
-    ],
     ['record debt payment', debtPaymentSchema('100.00'), payment],
     ['record installment payment', installmentPlanPaymentSchema('100.00'), payment],
     [

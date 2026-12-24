@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { CustomerAdvancesPanel } from '../../treasury/CustomerAdvancesPanel';
 import { Link } from 'react-router-dom';
 import { CustomerStatementPanel } from '../../documents/components/CustomerStatementPanel';
 import { GuardedModal } from '../../../components/ui/GuardedModal';
@@ -34,7 +33,9 @@ import { RecordDebtPaymentDialog } from './RecordDebtPaymentDialog';
 import { RecordPlanPaymentDialog } from './RecordPlanPaymentDialog';
 import { VoidPaymentDialog } from './VoidPaymentDialog';
 import { EditPaymentDialog } from './EditPaymentDialog';
-import { CustomerPrepaidPanel } from '../../prepaid/components/CustomerPrepaidPanel';
+import { AddDepositButton } from '../../deposits/AddDepositButton';
+import { DepositList } from '../../deposits/DepositList';
+import { formatMoney } from '../utils/financial-format';
 import { useCustomerActivity } from '../../customers/hooks/useCustomers';
 import { CustomerActivityTimeline } from '../../../pages/customers/components/CustomerActivityTimeline';
 import { CustomerAttentionPanel } from '../../../pages/customers/components/CustomerAttentionPanel';
@@ -182,11 +183,6 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
       </div>
 
       <FinancialSummaryCards summary={data.summary} />
-      <CustomerAdvancesPanel
-        customerId={customerId}
-        storeCreditHeld={data.summary.storeCreditHeld}
-        branchId={branchId}
-      />
       <CustomerAttentionPanel data={data} />
       {data.summary.month && <CustomerMonthStatusCard month={data.summary.month} />}
 
@@ -476,13 +472,18 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
 
   if (activeTab === 'prepaid') {
     return (
-      <CustomerPrepaidPanel
-        branchId={branchId}
-        customer={data.customer}
-        canMutate={canMutate}
-        onOpenInvoice={onOpenDebt}
-        onOpenPlan={onOpenPlan}
-      />
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-600">
+            Store credit from returns / رصيد من المرتجعات:{' '}
+            <span className="font-semibold tabular-nums text-slate-900">
+              {formatMoney(data.summary.storeCreditHeld?.USD ?? '0.00', 'USD')} · {formatMoney(data.summary.storeCreditHeld?.LBP ?? '0', 'LBP')}
+            </span>
+          </p>
+          {canRecord && <AddDepositButton customer={data.customer} branchId={branchId} />}
+        </div>
+        <DepositList customerId={customerId} />
+      </div>
     );
   }
 

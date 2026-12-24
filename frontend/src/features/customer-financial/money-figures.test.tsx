@@ -14,8 +14,9 @@ vi.mock('../../services/api', () => ({ api }));
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => auth }));
 
 import { AccountsReceivablePage } from '../../pages/AccountsReceivablePage';
-import { PrepaidPurchasesPage } from '../../pages/PrepaidPurchasesPage';
+import { DepositsPage } from '../../pages/DepositsPage';
 import { FollowUpSection } from '../collections/FollowUp';
+import { depositPage, depositRow } from '../deposits/deposit-test-data';
 import { branchScope, mount, settle, waitFor } from '../customers/test-dom';
 import { CustomerFinancialProfile } from './components/CustomerFinancialProfile';
 import { InstallmentPlanDetails } from './components/InstallmentPlanDetails';
@@ -28,8 +29,11 @@ const receivable = (i: number, tier: string, outstanding: string, overdue: strin
 const receivables = { businessDate: day, followUpCounts: { contactToday: 2 }, tierCounts: { NO_ACTIVITY: 0, CURRENT: 1, WATCH: 1, LATE: 1, SEVERE: 0, CRITICAL: 0 }, paidCount: 4,
   summary: { collectedMonth: '2026-12', collectedAmount: '1450.00', collectedCustomers: 6, dueNext30Amount: '620.00', dueNext30Customers: 3, over90Amount: '90.00', over90Customers: 1, customerCount: 9, customersWithBalance: 3, customersOverdue: 2, atRiskCount: 1, totalOutstanding: '2310.50', totalOverdue: '410.00' },
   items: [receivable(0, 'LATE', '1250.00', '320.00'), receivable(1, 'WATCH', '860.50', '90.00'), receivable(2, 'CURRENT', '200.00', '0.00')], pagination: { page: 1, limit: 25, totalPages: 3, total: 61 } };
-const deposit = (i: number, extra?: object) => ({ id: 'p' + i, branchId: people[i][2], debtId: 'd' + i, customer: customer(i), itemName: ['Air conditioner 18000 BTU', 'غسالة ١٠ كيلو', 'Water heater'][i], fullAmount: '400.00', amountPaid: '150.00', adminDebt: '-150.00', remainingToCollect: '250.00', dueDate: '2027-01-15', isFullyPaid: false, status: 'PENDING', notes: null, deliveredAt: null, deliveryNotes: null, deliveredBy: null, remainderDebtId: null, remainderInstallmentPlanId: null, createdBy: user, payments: [], paymentCount: 1, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', ...extra });
-const prepaid = { items: [deposit(0), deposit(1), deposit(2)], summary: { totalAdminDebt: '-450.00', totalFullAmount: '1200.00', totalRemainingToCollect: '750.00', pendingCount: 3, deliveredCount: 1, cancelledCount: 0, customerCount: 3, basis: 'all' }, pagination: { page: 1, pageSize: 25, total: 3, totalPages: 1 } };
+const deposits = depositPage([
+  depositRow({ id: 'p0', branchId: 'b1', amount: '150.00', left: '150.00', date: '2026-12-01' }),
+  depositRow({ id: 'p1', branchId: 'b2', status: 'PARTLY_USED', amount: '80.00', left: '60.00', date: '2026-12-05' }),
+  depositRow({ id: 'p2', branchId: 'b1', currency: 'LBP', amount: '450000', left: '450000', date: '2026-12-05' }),
+]);
 const debt = { id: 'debt-1', kind: 'STANDARD', description: 'Television 55 inch', originalAmount: '600.00', totalPaid: '200.00', remainingBalance: '400.00', adminDebt: '0.00', dueDate: '2026-12-10', status: 'PARTIALLY_PAID', calculatedStatus: 'OVERDUE', storedStatus: 'PARTIALLY_PAID', notes: null, createdAt: '2026-07-24T09:00:00.000Z', updatedAt: '2026-07-24T09:00:00.000Z', createdBy: user, cancellation: null };
 const plan = { id: 'plan-1', description: 'ثلاجة كبيرة', totalAmount: '600.00', totalPaid: '150.00', remainingBalance: '450.00', startDate: '2026-08-01', installmentCount: 6, frequency: 'MONTHLY', completedInstallmentCount: 1, overdueInstallmentCount: 1, nextDueDate: '2026-12-01', status: 'OVERDUE', calculatedStatus: 'OVERDUE', storedStatus: 'ACTIVE', notes: null, createdAt: '2026-07-24T09:00:00.000Z', updatedAt: '2026-07-24T09:00:00.000Z', createdBy: user, cancellation: null, scheduleSummary: { totalInstallments: 6, completedInstallments: 1, remainingInstallments: 5, nextInstallment: null } };
 const payment = { id: 'pay-1', totalAmount: '150.00', currency: 'USD', paymentDate: '2026-11-15', paymentMethod: 'CASH', reference: 'R-102', notes: null, idempotencyKey: null, createdAt: '2026-11-15T10:00:00.000Z', createdBy: user, voidedAt: null, voidReason: null, voidedBy: null, allocations: [{ id: 'a1', targetType: 'DEBT', debtId: 'debt-1', installmentId: null, planId: null, description: 'Television 55 inch', amount: '150.00', createdAt: '2026-11-15T10:00:00.000Z' }] };
@@ -46,7 +50,7 @@ const answer = (url: string) => {
   if (url.includes('collections')) return collections;
   if (url.includes('financial-summary')) return summary(0);
   if (url.startsWith('/receivables')) return receivables;
-  if (url.startsWith('/prepaid')) return prepaid;
+  if (url === '/treasury/deposits') return deposits;
   if (url.startsWith('/installment-plans')) return planDetail;
   throw new Error('not needed here: ' + url);
 };
@@ -80,8 +84,11 @@ describe('the figures on the money screens', () => {
   });
 
   it('deposits', async () => {
-    await show(<PrepaidPurchasesPage />, 'Rami Haddad');
-    expect(figures()).toMatchInlineSnapshot(`"$150.00  $250.00  $400.00  $750.00  -$150.00  -$450.00  01/12/2026"`);
+    await show(<DepositsPage />, 'Rami Haddad');
+    // Held totals from the server, then each deposit, what is left of the used one, and its date.
+    expect(figures()).toBe('$150.00  $300.00  $60.00  $80.00  01/12/2026  05/12/2026');
+    expect(document.body.textContent).toContain('895,000 LBP');
+    expect(document.body.textContent).toContain('450,000 LBP');
   });
 
   const openSection = async (section: string) => {

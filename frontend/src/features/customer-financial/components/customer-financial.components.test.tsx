@@ -13,8 +13,8 @@ import { InstallmentPlansList } from './InstallmentPlansList';
 import { NextDueCard } from './NextDueCard';
 import { OverdueItemsList } from './OverdueItemsList';
 import { RecentPaymentsList } from './RecentPaymentsList';
-import { createPrepaidPurchaseSchema } from '../schemas/financial-mutation.schemas';
 import { negativeMoneyInput, subtractMoneyInput } from '../utils/money-input';
+import { MemoryRouter } from 'react-router-dom';
 import { CancelDebtDialog } from './CancelDebtDialog';
 import { CancelInstallmentPlanDialog } from './CancelInstallmentPlanDialog';
 import { EditDebtDialog } from './EditDebtDialog';
@@ -594,7 +594,23 @@ describe('customer financial profile components', () => {
     expect(html).not.toContain('Delete debt');
   });
 
-  it('shows prepaid cancellation for admins even when the prepaid bill has payments', () => {
+  it('sends a paid deposit to the Deposits page instead of cancelling it here', () => {
+    const cancel = (totalPaid: string) => renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}><MemoryRouter>
+        <CancelDebtDialog
+          customerId="customer-1"
+          debt={{ id: 'prepaid-1', kind: 'PREPAID_PURCHASE', description: 'Reserved AC', originalAmount: '400.00', totalPaid, remainingBalance: '300.00', dueDate: '2026-12-30', status: 'PARTIALLY_PAID' }}
+          onSuccess={() => undefined}
+        />
+      </MemoryRouter></QueryClientProvider>
+    );
+    expect(cancel('100.00')).toContain('Cancel and refund this deposit from the Deposits page.');
+    expect(cancel('100.00')).toContain('href="/prepaid"');
+    expect(cancel('100.00')).not.toContain('type="submit"');
+    expect(cancel('0.00')).toContain('type="submit"');
+  });
+
+  it('offers the cancel button on a paid prepaid record, which leads to the Deposits page', () => {
     debtDetailHookMock.mockReturnValue({
       data: {
         ...summary.debts[0],
@@ -780,24 +796,15 @@ describe('customer financial profile components', () => {
     expect(html).toContain('70123456');
     expect(html).toContain('Single debt');
     expect(html).toContain('Installment Plan');
-    expect(html).toContain('Prepaid Purchase');
-    expect(html).toContain('Single debt');
-    expect(html).toContain('Installment Plan');
-    expect(html).toContain('Prepaid Purchase');
+    expect(html).not.toContain('Prepaid Purchase');
     expect(html).toContain('dir="auto"');
     expect(html).not.toContain('customerName');
   });
 
-  it('calculates prepaid remaining balance in cents and rejects overpayment', () => {
+  it('calculates a remaining balance in cents and rejects overpayment', () => {
     expect(subtractMoneyInput('400.00', '100.00')).toBe('300.00');
     expect(negativeMoneyInput('300.00')).toBe('-300.00');
     expect(negativeMoneyInput('0.00')).toBe('0.00');
     expect(subtractMoneyInput('400.00', '400.01')).toBeNull();
-    expect(() => createPrepaidPurchaseSchema.parse({
-      itemName: 'AC',
-      paymentAmount: '400.01',
-      fullAmount: '400.00',
-      notes: '',
-    })).toThrow('Payment cannot exceed the full amount');
   });
 });
