@@ -3,9 +3,9 @@ import { AlertTriangle } from 'lucide-react';
 import { OverdueFinancialItem } from '../types/customer-financial.types';
 import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { itemTypeLabels } from '../utils/financial-labels';
-import { FinancialEmptyState } from './FinancialEmptyState';
+import { FinancialEmptyState } from './FinancialEmptyState';
 import { englishLabel } from '../../../shared/labels/business-labels';
-import { Table } from '../../../components/ui/Table';
+import { Table, titleColumn } from '../../../components/ui';
 
 interface OverdueItemsListProps {
   items: OverdueFinancialItem[];
@@ -40,11 +40,9 @@ export const OverdueItemsList: React.FC<OverdueItemsListProps> = ({ items, onOpe
               <span className="font-medium text-red-700">{englishLabel(itemTypeLabels[item.type])}</span>
             </>
           ) },
-          { header: 'Description', accessor: (item) => (
-            <>
-              <span className="user-text text-slate-900" dir="auto">{item.description}</span>
-            </>
-          ) },
+          titleColumn<OverdueFinancialItem>({ header: 'Description', text: (item) => item.description, name: (item) => (
+            <span className="user-text text-slate-900" dir="auto">{item.description}</span>
+          ) }),
           { header: 'Due date', accessor: (item) => (
             <>
               {formatBusinessDate(item.dueDate)}

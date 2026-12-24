@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { TriangleAlert } from 'lucide-react';
+import { isLongTitle } from '../../../components/ui';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { Product } from '../types/product.types';
 import { ProductIdentity, ProductNotInInventoryChip } from './ProductIdentity';
@@ -32,6 +33,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
   products, selectedIds, canAdmin, onSelect, onSelectAll, onView, onEdit, onInventory = onView, onArchive, onRestore, hiddenColumns = [],
 }) => {
   const shown = (name: string) => !hiddenColumns.includes(name);
+  const dataColumns = 1 + productTableColumns(canAdmin).filter(shown).length;
   return (
   <>
     <div className="data-table-wrap hidden overflow-x-auto lg:block print:block">
@@ -60,16 +62,16 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
             <th scope="col" className="no-print sticky end-0 bg-white px-3 py-3 text-end">Action</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-200/70">
           {products.map((product) => {
             const selected = selectedIds.has(product.id);
             const rowBg = selected
               ? 'bg-brand-50 group-hover:bg-brand-50'
               : product.isActive ? 'bg-white group-hover:bg-slate-50' : 'bg-slate-50 group-hover:bg-slate-100';
 
-            return (
-              <tr key={product.id} className={`group ${rowBg} ${product.isActive ? '' : 'text-slate-500'}`}>
-                <td className="px-3 py-3 align-top print:hidden">
+            // A long name takes the full width; the figures sit on the line under it.
+            const long = isLongTitle(product.name);
+            const selectCell = (
+                <td rowSpan={long ? 2 : undefined} className="px-3 py-3 align-top print:hidden">
                   <input
                     type="checkbox"
                     checked={selected}
@@ -78,6 +80,36 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                     className="mt-1 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
                 </td>
+            );
+            const actionCell = (
+                <td rowSpan={long ? 2 : undefined} className={`no-print sticky end-0 px-3 py-2.5 text-end align-top ${rowBg}`}>
+                  <ProductOverflowMenu
+                    compact
+                    product={product}
+                    canAdmin={canAdmin}
+                    onView={() => onView(product)}
+                    onEdit={() => onEdit(product)}
+                    onInventory={() => onInventory(product)}
+                    onArchive={() => onArchive(product)}
+                    onRestore={() => onRestore(product)}
+                  />
+                </td>
+            );
+            const muted = product.isActive ? '' : 'text-slate-500';
+
+            return (
+              <tbody key={product.id} className={`group border-b border-slate-200/70 last:border-0 ${rowBg} ${muted}`}>
+              {long && (
+                <tr className="print:break-after-avoid">
+                  {selectCell}
+                  <td colSpan={dataColumns} className="px-3 pt-3">
+                    <button type="button" onClick={() => onView(product)} dir="auto" className="user-text block max-w-full break-words text-start font-semibold leading-snug text-slate-900 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50">{product.name}</button>
+                  </td>
+                  {actionCell}
+                </tr>
+              )}
+              <tr>
+                {!long && selectCell}
 
                 {shown('Code') && (
                   <td className="whitespace-nowrap px-3 py-3 align-top">
@@ -89,7 +121,7 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   <div className="flex min-w-0 items-start gap-3">
                     <button type="button" onClick={() => onView(product)} aria-label={`Open ${product.name} details`} title={`Open ${product.name} details`} className="h-10 w-10 shrink-0 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500 print:hidden"><ProductImageView productId={product.id} image={product.image} alt={product.name} className="h-10 w-10 rounded-md border border-slate-200" /></button>
                     <div className="min-w-0 flex-1">
-                      <ProductIdentity product={product} onView={() => onView(product)} />
+                      <ProductIdentity product={product} onView={() => onView(product)} nameAbove={long} />
                       {(!product.isActive || product.notInInventory) && <div className="mt-1 flex flex-wrap items-center gap-1.5">{!product.isActive && <ProductStatusBadge isActive={false} />}<ProductNotInInventoryChip product={product} short /></div>}
                     </div>
                   </div>
@@ -121,22 +153,11 @@ export const ProductsTable: React.FC<ProductsTableProps> = ({
                   </td>
                 )}
 
-                <td className={`no-print sticky end-0 px-3 py-2.5 text-end align-top ${rowBg}`}>
-                  <ProductOverflowMenu
-                    compact
-                    product={product}
-                    canAdmin={canAdmin}
-                    onView={() => onView(product)}
-                    onEdit={() => onEdit(product)}
-                    onInventory={() => onInventory(product)}
-                    onArchive={() => onArchive(product)}
-                    onRestore={() => onRestore(product)}
-                  />
-                </td>
+                {!long && actionCell}
               </tr>
+              </tbody>
             );
           })}
-        </tbody>
       </table>
     </div>
 

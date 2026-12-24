@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, PackageCheck, Warehouse } from 'lucide-react';
 import {
-  Badge, Button, Card, FormField, FormSection, Input, PageHeader, Pagination, Select, Table, TablePanel, TableToolbar, Textarea,
+  Badge, Button, Card, FormField, FormSection, Input, PageHeader, Pagination, Select, Table, titleColumn, TablePanel, TableToolbar, Textarea,
   buttonClasses, downloadCsv, toCsv, useListQuery, type Column, type ExportColumn,
 } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
@@ -76,14 +76,16 @@ export function PlaceStockPage() {
     setSaved(false); mutation.mutate({ productId, quantity: Number(quantity), reason: reason.trim(), idempotencyKey: request.current.key });
   };
   const columns: Column<UnassignedProduct>[] = [
-    {
+    titleColumn({
       header: 'Product',
-      accessor: (row) => <div className="min-w-[10rem]">
-        <strong className="user-text block text-slate-900" dir="auto">{row.name}</strong>
+      wrap: 'min-w-[10rem]',
+      text: (row) => row.name,
+      name: (row) => <strong className="user-text block text-slate-900" dir="auto">{row.name}</strong>,
+      note: (row) => <>
         <span className="font-mono text-xs text-slate-500">{displayModel(row)}</span>
         {row.id === productId && <Badge tone="brand" className="ms-2">Selected</Badge>}
-      </div>,
-    },
+      </>,
+    }),
     { header: 'SKU', accessor: 'sku', code: true },
     { header: 'Unassigned', align: 'end', accessor: (row) => <span className="font-bold">{row.stock.unassigned}</span> },
   ];

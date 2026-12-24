@@ -48,6 +48,7 @@ export { BalanceBadge } from './BalanceBadge';
 export { Pagination } from './Pagination';
 export { Table } from './Table';
 export type { Column } from './Table';
+export { isLongTitle, titleColumn } from './title-column';
 export { TableToolbar, TablePanel } from './TableToolbar';
 export type { TableToolbarProps } from './TableToolbar';
 export { useListQuery, DEFAULT_PAGE_SIZE } from './useListQuery';

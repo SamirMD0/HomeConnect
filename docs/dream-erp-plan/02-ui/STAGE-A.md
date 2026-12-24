@@ -6,6 +6,8 @@ A1–A28 change the desktop app only. Complete each area in order, then restyle 
 
 **For each desktop session** capture the current screen with fixed data, then apply A2 to every listed route and embedded view. Keep the same requests, identifiers, amounts, decisions, side effects and permissions. No new write model or business logic. If a value cannot be displayed from existing reads, document the missing field and add only that read projection. Run the changed screen tests, relevant named suites on an isolated DB, typecheck and changed-file lint. Finish with the acceptance check before opening the next session. **Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run only targeted tests before each merge, and start the next area from the merged code.
 
+**Long names** · Owner rule: never squeeze a long name into a narrow column that wraps into many lines. Use `titleColumn` from `components/ui` in every `Table`; a name over 32 characters gets its own full-width line with the figures under it, still one row. Added to the A3–A10 lists on 2026-12-24.
+
 **Phone and sync** · Keep existing phone behavior unchanged throughout Stage A. Preserve every phone endpoint, gateway rule, sync contract and role’s visibility. Whenever a shared backend path is touched, run the affected phone tests and `mobile-api-gateway.test.ts` alongside the targeted backend checks. Expo links identify the files for A29–A30 under [Mobile Scanner/app](../../../Mobile%20Scanner/app). Parenthesized directories are navigator groups and index is the parent path.
 
 ## A1 routing safeguards

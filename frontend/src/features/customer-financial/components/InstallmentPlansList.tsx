@@ -7,7 +7,7 @@ import {
 } from '../utils/financial-auth';
 import { FinancialEmptyState } from './FinancialEmptyState';
 import { FinancialStatusBadge } from './FinancialStatusBadge';
-import { Table } from '../../../components/ui/Table';
+import { Table, titleColumn } from '../../../components/ui';
 
 interface InstallmentPlansListProps {
   plans: InstallmentPlanSummaryItem[];
@@ -44,9 +44,10 @@ export const InstallmentPlansList: React.FC<InstallmentPlansListProps> = ({
         data={plans}
         keyExtractor={(plan) => plan.id}
         columns={[
-          { header: 'Plan', accessor: (plan) => (
+          titleColumn<InstallmentPlanSummaryItem>({ header: 'Plan', text: (plan) => plan.description, name: (plan) => (
+            <p className="user-text font-medium text-slate-900" dir="auto">{plan.description}</p>
+          ), note: (plan) => (
             <>
-              <p className="user-text font-medium text-slate-900" dir="auto">{plan.description}</p>
                   <p className="mt-1 text-xs text-slate-500">
                     Created {formatDateTime(plan.createdAt)}
                   </p>
@@ -54,7 +55,7 @@ export const InstallmentPlansList: React.FC<InstallmentPlansListProps> = ({
                     <p className="user-text mt-1 text-xs text-slate-500" dir="auto">Cancelled: {plan.cancellation.reason || 'No reason recorded'}</p>
                   )}
             </>
-          ) },
+          ) }),
           { header: 'Total', align: 'end', accessor: (plan) => (
             <>
               {formatMoney(plan.totalAmount)}

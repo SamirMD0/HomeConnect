@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Eye, FileSpreadsheet, FileUp, Plus, Printer, Users, X } from 'lucide-react';
 import {
-  Badge, Button, EmptyState, PageHeader, Pagination, Table, TablePanel, TableToolbar,
+  Badge, Button, EmptyState, PageHeader, Pagination, Table, titleColumn, TablePanel, TableToolbar,
   downloadCsv, fetchAllRows, toCsv, useListQuery, usePrintAll, type Column, type ExportColumn,
 } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
@@ -141,20 +141,18 @@ export const CustomersListPage: React.FC = () => {
     );
   };
 
-  const nameCell = (customer: Customer) => (
-    <div className="flex flex-col items-start">
-      <span className="inline-flex items-center gap-1.5">
-        <span className="user-text font-semibold text-slate-900" dir="auto">{customer.name}</span>
-        {sameName(customer)}
-      </span>
-      {customer.matchedInNotesOnly && <span className="text-[11px] text-slate-500">Matched in notes</span>}
-    </div>
+  const nameLine = (customer: Customer) => (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="user-text font-semibold text-slate-900" dir="auto">{customer.name}</span>
+      {sameName(customer)}
+    </span>
   );
+  const nameNote = (customer: Customer) => customer.matchedInNotesOnly && <span className="text-[11px] text-slate-500">Matched in notes</span>;
   const phone = (customer: Customer) => <bdi dir="ltr" className="whitespace-nowrap">{formatCustomerPhone(customer.phone)}</bdi>;
   const status = (customer: Customer) => <Badge tone={customer.isActive ? 'success' : 'neutral'}>{statusText(customer)}</Badge>;
 
   const columns: Column<Customer>[] = [
-    { header: 'Customer', accessor: nameCell },
+    titleColumn({ header: 'Customer', wrap: 'flex flex-col items-start', text: (customer) => customer.name, name: nameLine, note: nameNote }),
     ...(showBranch
       ? [{ header: BRANCH_COLUMN_LABEL, accessor: (customer: Customer) => <BranchBadge branchId={customer.branchId} /> }]
       : []),

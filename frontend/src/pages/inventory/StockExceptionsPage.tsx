@@ -9,7 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
-  Badge, Button, Card, FormField, IconButton, Modal, PageHeader, Pagination, Select, Table, TablePanel, Textarea, buttonClasses,
+  Badge, Button, Card, FormField, IconButton, Modal, PageHeader, Pagination, Select, Table, titleColumn, TablePanel, Textarea, buttonClasses,
   downloadCsv, fetchAllRows, toCsv, type Column, type ExportColumn,
 } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
@@ -115,7 +115,7 @@ export function StockExceptionsPage() {
     }
   };
   const columns: Column<StockException>[] = [
-    { header: 'Product', accessor: (row) => <div className="min-w-[9rem]"><bdi className="font-semibold text-slate-900">{row.product.name}</bdi>{row.product.model && <span className="block text-xs text-slate-500" dir="ltr">{row.product.model}</span>}</div> },
+    titleColumn({ header: 'Product', wrap: 'min-w-[9rem]', text: (row) => row.product.name, name: (row) => <bdi className="font-semibold text-slate-900">{row.product.name}</bdi>, note: (row) => row.product.model && <span className="block text-xs text-slate-500" dir="ltr">{row.product.model}</span> }),
     { header: 'Branch', accessor: (row) => <bdi>{row.branchName}</bdi> },
     { header: 'Units', align: 'end', accessor: (row) => <div className={`font-semibold ${row.kind === 'MISSING' ? 'text-red-700' : ''}`}>{row.quantity}{heldValue(row) && <span className="block text-xs font-normal text-slate-500">{formatUsdCost(heldValue(row)!)}</span>}</div> },
     { header: 'Reason', accessor: (row) => <bdi dir="auto" className="line-clamp-2 max-w-[16rem]">{row.reason}</bdi> },

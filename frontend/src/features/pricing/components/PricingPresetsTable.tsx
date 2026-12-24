@@ -2,7 +2,7 @@ import React from 'react';
 import { Archive, Edit3, KeyRound, RotateCcw, Star } from 'lucide-react';
 import { Badge } from '../../../components/ui/Badge';
 import type { RowMenuItem } from '../../../components/ui/RowMenu';
-import { Table, type Column } from '../../../components/ui/Table';
+import { Table, titleColumn, type Column } from '../../../components/ui';
 import { PricingPreset, PricingPresetAction } from '../types/pricing.types';
 
 interface Handlers {
@@ -27,17 +27,18 @@ export function presetRowActions(preset: PricingPreset, { admin, onEdit, onActio
 const percent = (value: string) => <bdi dir="ltr" className="tabular-nums">{value}%</bdi>;
 
 const columns: Column<PricingPreset>[] = [
-  {
+  titleColumn({
     header: 'Name',
-    className: 'min-w-48',
-    accessor: (preset) => (
+    wrap: 'min-w-40',
+    text: (preset) => preset.name,
+    name: (preset) => (
       <div className="flex flex-wrap items-center gap-2">
         <span dir="auto" className="user-text font-semibold text-slate-900">{preset.name}</span>
         {preset.isDefault && <Badge tone="warning">Default</Badge>}
         {preset.isLabelSecretAllowed && <Badge tone="info">Allowed for staff labels / مسموح لرمز الموظف</Badge>}
       </div>
     ),
-  },
+  }),
   { header: 'Product Type', accessor: (preset) => <span dir="auto" className="user-text">{preset.productType ?? '—'}</span> },
   { header: 'Expenses', accessor: (preset) => percent(preset.expensePercent) },
   { header: 'Profit', accessor: (preset) => percent(preset.profitPercent) },

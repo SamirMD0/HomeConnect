@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast';
 import { ArrowLeft, ArrowRightLeft, Ban, Check, Eye, FileSpreadsheet, PackageCheck, Plus, Send, Trash2, X } from 'lucide-react';
 import {
-  Badge, Button, Card, DetailHeader, FactGroup, FormField, FormSection, IconButton, Input, Modal, PageHeader, Pagination, Select, Table,
+  Badge, Button, Card, DetailHeader, FactGroup, FormField, FormSection, IconButton, Input, Modal, PageHeader, Pagination, Select, Table, titleColumn,
   TablePanel, TableToolbar, Textarea, buttonClasses, downloadCsv, fetchAllRows, formatDisplayDate, toCsv, useListQuery,
   type Column, type ExportColumn,
 } from '../../components/ui';
@@ -78,7 +78,7 @@ export function StockTransfersPage() {
 
   const columns: Column<StockTransfer>[] = [
     { header: 'Number', accessor: (row) => <Link to={`${listPath}/${row.id}`} onClick={(event) => event.stopPropagation()} className="whitespace-nowrap font-semibold text-brand-700 hover:underline" dir="ltr">{row.number}</Link> },
-    { header: 'Product', accessor: (row) => <div className="min-w-[9rem]"><bdi className="font-semibold text-slate-900">{row.items[0]?.product.name}</bdi>{row.items.length > 1 && <span className="block text-xs text-slate-500"><bdi>+{row.items.length - 1} more</bdi></span>}</div> },
+    titleColumn({ header: 'Product', wrap: 'min-w-[9rem]', text: (row) => row.items[0]?.product.name, name: (row) => <bdi className="font-semibold text-slate-900">{row.items[0]?.product.name}</bdi>, note: (row) => row.items.length > 1 && <span className="block text-xs text-slate-500"><bdi>+{row.items.length - 1} more</bdi></span> }),
     { header: 'From', accessor: (row) => <bdi>{row.fromBranch.name}</bdi> },
     { header: 'To', accessor: (row) => <bdi>{row.toBranch.name}</bdi> },
     { header: 'Units', align: 'end', accessor: (row) => <span className="font-semibold">{sentUnits(row)}</span> },
@@ -250,7 +250,7 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
   const canCancel = scope.canWrite && (row.status === 'DRAFT' && source || row.status === 'SENT' && user?.role === 'ADMIN');
   const history = [ ['Created', row.createdAt, row.createdBy], ['Sent', row.sentAt, row.sentBy], ['Received', row.receivedAt, row.receivedBy], ['Cancelled', row.cancelledAt, row.cancelledBy] ] as const;
   const columns: Column<TransferLine>[] = [
-    { header: 'Product', accessor: line => <div className="min-w-[9rem]"><bdi className="font-semibold text-slate-900">{line.product.name}</bdi><span className="block text-xs text-slate-500" dir="ltr">{displayModel(line.product)}</span></div> },
+    titleColumn({ header: 'Product', wrap: 'min-w-[9rem]', text: line => line.product.name, name: line => <bdi className="font-semibold text-slate-900">{line.product.name}</bdi>, note: line => <span className="block text-xs text-slate-500" dir="ltr">{displayModel(line.product)}</span> }),
     { header: 'SKU', accessor: line => line.product.sku, code: true },
     { header: 'Sent', align: 'end', accessor: line => line.quantity },
     { header: 'Received', align: 'end', accessor: line => receiving ? <Input aria-label={`Received: ${line.product.name}`} type="number" className="ms-auto min-w-20 max-w-28" min={0} max={line.quantity} step={1} value={counts[line.id] ?? ''} onChange={e => setCounts(values => ({ ...values, [line.id]: e.target.value }))} /> : line.receivedQuantity ?? '—' },

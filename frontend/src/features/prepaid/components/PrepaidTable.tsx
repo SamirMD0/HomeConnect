@@ -3,7 +3,7 @@ import { PrepaidPurchase } from '../types/prepaid.types';
 import { PrepaidStatusBadge } from './PrepaidStatusBadge';
 import { PrepaidMobileCard } from './PrepaidMobileCard';
 import { buildPrepaidMenuItems } from './PrepaidRowActions';
-import { Table } from '../../../components/ui/Table';
+import { Table, titleColumn } from '../../../components/ui';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { BranchRowLabel } from '../../branches/scope/branch-ui';
 
@@ -84,7 +84,7 @@ export const PrepaidTable: React.FC<PrepaidTableProps> = ({
               </>
             ),
           },
-          { header: 'Item', className: 'min-w-44', accessor: (item) => <p className="user-text" dir="auto">{item.itemName}</p> },
+          titleColumn<PrepaidPurchase>({ header: 'Item', wrap: 'min-w-36', text: (item) => item.itemName, name: (item) => <p className="user-text" dir="auto">{item.itemName}</p> }),
           { header: 'Full price', align: 'end', className: 'hidden xl:table-cell', accessor: (item) => formatMoney(item.fullAmount) },
           { header: 'Paid', align: 'end', accessor: (item) => formatMoney(item.amountPaid) },
           { header: 'We owe', align: 'end', accessor: (item) => <PrepaidAmountOwed value={item.adminDebt} /> },

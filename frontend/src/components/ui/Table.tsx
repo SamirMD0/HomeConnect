@@ -10,6 +10,12 @@ export interface Column<T> {
   align?: 'start' | 'end';
   /** IDs, SKUs and references: muted and kept left to right inside Arabic text. */
   code?: boolean;
+  /** Set by `titleColumn`: a long name takes the full width, above the other columns. */
+  longTitle?: {
+    applies: (item: T) => boolean;
+    name: (item: T) => React.ReactNode;
+    note?: (item: T) => React.ReactNode;
+  };
 }
 
 interface TableProps<T> {
@@ -34,6 +40,7 @@ export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, 
     return <>{emptyState}</>;
   }
   const shown = hiddenColumns ? columns.filter((col) => !hiddenColumns.includes(col.header)) : columns;
+  const titleCol = shown.find((col) => col.longTitle);
   const cellClass = (col: Column<T>) => cn('px-4', col.align === 'end' && 'text-end tabular-nums', col.className);
 
   return (
@@ -52,20 +59,23 @@ export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, 
         <tbody className="divide-y divide-slate-200/70">
           {data.map((item) => {
             const key = keyExtractor(item);
-            return (
+            const title = titleCol?.longTitle?.applies(item) ? titleCol.longTitle : undefined;
+            const hover = onRowClick && 'cursor-pointer hover:bg-brand-50/60 focus-visible:bg-brand-50';
+            const row = (
               <tr
                 key={key}
                 onClick={() => onRowClick?.(item)}
-                tabIndex={onRowClick ? 0 : undefined}
+                tabIndex={onRowClick && !title ? 0 : undefined}
                 onKeyDown={onRowClick && ((event) => {
                   if (event.key === 'Enter' && event.target === event.currentTarget) onRowClick(item);
                 })}
-                className={cn('group h-12 transition-colors', onRowClick && 'cursor-pointer hover:bg-brand-50/60 focus-visible:bg-brand-50')}
+                className={cn('group transition-colors', title ? 'align-top' : 'h-12', hover, title && onRowClick && '[tr:hover+&]:bg-brand-50/60')}
               >
                 {shown.map((col, idx) => {
-                  const value = typeof col.accessor === 'function' ? col.accessor(item) : (item[col.accessor] as React.ReactNode);
+                  const value = title && col === titleCol ? title.note?.(item)
+                    : typeof col.accessor === 'function' ? col.accessor(item) : (item[col.accessor] as React.ReactNode);
                   return (
-                    <td key={idx} className={cn('py-2', cellClass(col))}>
+                    <td key={idx} className={cn(title ? 'pb-2 pt-0.5' : 'py-2', cellClass(col))}>
                       {col.code ? <bdi dir="ltr" className="whitespace-nowrap text-slate-500">{value}</bdi> : value}
                     </td>
                   );
@@ -76,6 +86,23 @@ export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, 
                   </td>
                 )}
               </tr>
+            );
+            if (!title) return row;
+            return (
+              <React.Fragment key={key}>
+                <tr
+                  onClick={() => onRowClick?.(item)}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  onKeyDown={onRowClick && ((event) => {
+                    if (event.key === 'Enter' && event.target === event.currentTarget) onRowClick(item);
+                  })}
+                  className={cn('border-b-0 transition-colors print:break-after-avoid', hover, onRowClick && '[&:has(+tr:hover)]:bg-brand-50/60')}
+                >
+                  {/* max-w-0: the name follows the table's width and never widens a column. */}
+                  <td colSpan={shown.length + (rowActions ? 1 : 0)} className="max-w-0 px-4 pt-2"><div className="w-fit max-w-full">{title.name(item)}</div></td>
+                </tr>
+                {row}
+              </React.Fragment>
             );
           })}
         </tbody>

@@ -4,7 +4,7 @@ import { formatBusinessDate, formatDateTime, formatMoney } from '../utils/financ
 import { canCancelDebt, canRecordDebtPayment } from '../utils/financial-auth';
 import { FinancialEmptyState } from './FinancialEmptyState';
 import { FinancialStatusBadge } from './FinancialStatusBadge';
-import { Table } from '../../../components/ui/Table';
+import { Table, titleColumn } from '../../../components/ui';
 
 interface CustomerDebtsListProps {
   debts: DebtSummaryItem[];
@@ -42,9 +42,10 @@ export const CustomerDebtsList: React.FC<CustomerDebtsListProps> = ({
         data={debts}
         keyExtractor={(debt) => debt.id}
         columns={[
-          { header: 'Invoice', accessor: (debt) => (
+          titleColumn<DebtSummaryItem>({ header: 'Invoice', text: (debt) => debt.description, name: (debt) => (
+            <p className="user-text font-medium text-slate-900" dir="auto">{debt.description}</p>
+          ), note: (debt) => (
             <>
-              <p className="user-text font-medium text-slate-900" dir="auto">{debt.description}</p>
                   {debt.kind === 'PREPAID_PURCHASE' && (
                     <span className="mt-1 inline-flex rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700 ring-1 ring-brand-600/20">
                       Deposit</span>
@@ -53,7 +54,7 @@ export const CustomerDebtsList: React.FC<CustomerDebtsListProps> = ({
                     <p className="user-text mt-1 text-xs text-slate-500" dir="auto">Cancelled: {debt.cancellation.reason || 'No reason recorded'}</p>
                   )}
             </>
-          ) },
+          ) }),
           { header: 'Amount', align: 'end', accessor: (debt) => (
             <>
               {formatMoney(debt.originalAmount)}

@@ -3,7 +3,7 @@ import { Ban, FileCheck2, PencilLine, ReceiptText, ShieldCheck } from 'lucide-re
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { SupplierBills } from '../../../suppliers/components/SupplierBills';
-import { Badge, Button, DetailHeader, FactGroup, Table, TablePanel, buttonClasses, type Column } from '../../../../components/ui';
+import { Badge, Button, DetailHeader, FactGroup, Table, titleColumn, TablePanel, buttonClasses, type Column } from '../../../../components/ui';
 import type { SupplierTransactionPrefill } from '../../../suppliers/components/SupplierTransactionFormDialog';
 import type { SupplierReceiving, SupplierReceivingItem } from '../types/supplier-receiving.types';
 import { StockScopeNote, useStockBranch } from '../../components/BranchStock';
@@ -110,7 +110,7 @@ export const SupplierReceivingDetailPage: React.FC = () => {
  */
 const reversed = (item: SupplierReceivingItem) => (item.status ?? 'ACTIVE') === 'REVERSED';
 const itemColumns: Column<SupplierReceivingItem>[] = [
-  { header: 'Product / المنتج', accessor: (item) => <span className="user-text font-semibold text-slate-900" dir="auto">{item.product.name}</span> },
+  titleColumn({ header: 'Product / المنتج', text: (item) => item.product.name, name: (item) => <span className="user-text font-semibold text-slate-900" dir="auto">{item.product.name}</span> }),
   { header: 'Model', accessor: (item) => <span className="font-mono text-xs">{displayModel(item.product)}</span>, code: true },
   { header: 'Quantity / الكمية', accessor: (item) => <span className="font-bold">+{item.quantity}</span>, align: 'end' },
   { header: 'Stock change / تغير المخزون', align: 'end', accessor: (item) => <>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Archive, ArchiveRestore, Eye, Pencil } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Table, type Column } from '../../../components/ui/Table';
+import { Table, titleColumn, type Column } from '../../../components/ui';
 import { NativeBalances } from '../../treasury/NativeBalances';
 import { Supplier } from '../types/supplier.types';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
@@ -22,9 +22,10 @@ export const SupplierTable: React.FC<{
   const navigate = useNavigate();
   const open = (s: Supplier) => navigate(`/suppliers/${s.id}`);
   const columns: Column<Supplier>[] = [
-    {
+    titleColumn({
       header: 'Supplier / المورّد',
-      accessor: (s) => (
+      text: (s) => s.name,
+      name: (s) => (
         <Link
           to={`/suppliers/${s.id}`}
           onClick={(event) => event.stopPropagation()}
@@ -34,7 +35,7 @@ export const SupplierTable: React.FC<{
           {s.name}
         </Link>
       ),
-    },
+    }),
     ...(showBranch
       ? [{ header: BRANCH_COLUMN_LABEL, accessor: (s: Supplier) => <BranchBadge branchId={s.branchId} /> }]
       : []),
