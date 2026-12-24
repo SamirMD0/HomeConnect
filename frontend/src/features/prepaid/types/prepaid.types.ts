@@ -1,7 +1,4 @@
 export type PrepaidStatus = 'PENDING' | 'DELIVERED' | 'CANCELLED';
-export type PrepaidStatusFilter = 'ALL' | PrepaidStatus;
-export type PrepaidSortBy = 'createdAt' | 'customerName' | 'adminDebt';
-export type PrepaidSortOrder = 'asc' | 'desc';
 
 export interface PrepaidCustomer {
   id: string;
@@ -62,51 +59,9 @@ export interface PrepaidPurchase {
   updatedAt: string;
 }
 
-export interface PrepaidSummary {
-  totalAdminDebt: string;
-  totalFullAmount: string;
-  totalRemainingToCollect: string;
-  pendingCount: number;
-  deliveredCount: number;
-  cancelledCount: number;
-  customerCount: number;
-  basis: 'filtered';
-}
-
-export interface PrepaidPagination {
-  page: number;
-  pageSize: number;
-  total: number;
-  totalPages: number;
-}
-
-export interface PrepaidListData {
-  summary: PrepaidSummary;
-  items: PrepaidPurchase[];
-  pagination: PrepaidPagination;
-}
-
-export interface PrepaidListResponse {
-  success: boolean;
-  data: PrepaidListData;
-}
-
 export interface PrepaidDetailResponse {
   success: boolean;
   data: PrepaidPurchase;
-}
-
-export interface PrepaidFilters {
-  status?: PrepaidStatusFilter;
-  customerId?: string;
-  search?: string;
-  dateFrom?: string;
-  dateTo?: string;
-  fullyPaidOnly?: boolean;
-  sortBy?: PrepaidSortBy;
-  sortOrder?: PrepaidSortOrder;
-  page?: number;
-  pageSize?: number;
 }
 
 export interface DeliverPrepaidPayload {

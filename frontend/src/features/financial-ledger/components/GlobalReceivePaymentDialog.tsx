@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Button } from '../../../components/ui/Button';
 import { Customer } from '../../customers/api/customers.api';
 import { RecordDebtPaymentDialog } from '../../customer-financial/components/RecordDebtPaymentDialog';
 import { RecordPlanPaymentDialog } from '../../customer-financial/components/RecordPlanPaymentDialog';
@@ -14,6 +15,8 @@ import {
   canRecordInstallmentPlanPayment,
 } from '../../customer-financial/utils/financial-auth';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
+import { branchIdOf, useRecordBranch } from '../../branches/scope/branch-ui';
+import { AddDepositForm } from '../../deposits/AddDepositForm';
 import { CustomerPicker } from '../../customers/components/CustomerPicker';
 
 /** Only these fields are needed to record a payment for a known customer. */
@@ -28,6 +31,7 @@ interface GlobalReceivePaymentDialogProps {
 type SelectedTarget =
   | { type: 'DEBT'; debt: DebtSummaryItem }
   | { type: 'INSTALLMENT_PLAN'; plan: InstallmentPlanSummaryItem }
+  | { type: 'DEPOSIT' }
   | null;
 
 export const GlobalReceivePaymentDialog: React.FC<GlobalReceivePaymentDialogProps> = ({
@@ -38,6 +42,9 @@ export const GlobalReceivePaymentDialog: React.FC<GlobalReceivePaymentDialogProp
     initialCustomer
   );
   const [selectedTarget, setSelectedTarget] = useState<SelectedTarget>(null);
+
+  // Under All branches the money goes to the customer's own branch.
+  useRecordBranch(branchIdOf(selectedCustomer));
 
   if (!selectedCustomer) {
     return <CustomerPicker selectedCustomer={null} onSelect={setSelectedCustomer} />;
@@ -63,12 +70,17 @@ export const GlobalReceivePaymentDialog: React.FC<GlobalReceivePaymentDialogProp
     );
   }
 
+  if (selectedTarget?.type === 'DEPOSIT') {
+    return <AddDepositForm customer={selectedCustomer} onSuccess={onSuccess} />;
+  }
+
   return (
     <EligibleObligationPicker
       customer={selectedCustomer}
       onChangeCustomer={() => setSelectedCustomer(null)}
       onSelectDebt={(debt) => setSelectedTarget({ type: 'DEBT', debt })}
       onSelectPlan={(plan) => setSelectedTarget({ type: 'INSTALLMENT_PLAN', plan })}
+      onTakeDeposit={() => setSelectedTarget({ type: 'DEPOSIT' })}
     />
   );
 };
@@ -78,6 +90,7 @@ interface EligibleObligationPickerProps {
   onChangeCustomer: () => void;
   onSelectDebt: (debt: DebtSummaryItem) => void;
   onSelectPlan: (plan: InstallmentPlanSummaryItem) => void;
+  onTakeDeposit: () => void;
 }
 
 const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
@@ -85,6 +98,7 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
   onChangeCustomer,
   onSelectDebt,
   onSelectPlan,
+  onTakeDeposit,
 }) => {
   const { data, isLoading, isError, refetch } = useCustomerFinancialSummary(customer.id, {
     includeCancelled: false,
@@ -119,7 +133,7 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Customer</p>
         <p className="user-text mt-1 font-semibold text-slate-900" dir="auto">{customer.name}</p>
         <p className="text-sm text-slate-600">{customer.phone}</p>
-        <button type="button" onClick={onChangeCustomer} className="mt-2 text-sm font-medium text-brand-700">
+        <button type="button" data-reset-choice onClick={onChangeCustomer} className="mt-2 text-sm font-medium text-brand-700">
           Change customer
         </button>
       </div>
@@ -134,7 +148,7 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
             <button
               key={debt.id}
               type="button"
-              onClick={() => onSelectDebt(debt)}
+              data-choice onClick={() => onSelectDebt(debt)}
               className="block w-full rounded-lg border border-slate-200 bg-white p-3 text-left hover:bg-brand-50"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -150,7 +164,7 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
             <button
               key={plan.id}
               type="button"
-              onClick={() => onSelectPlan(plan)}
+              data-choice onClick={() => onSelectPlan(plan)}
               className="block w-full rounded-lg border border-slate-200 bg-white p-3 text-left hover:bg-brand-50"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -164,6 +178,10 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
           ))}
         </div>
       )}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+        <p className="text-sm text-slate-600">Paying before getting the goods? / يدفع قبل استلام البضاعة؟</p>
+        <Button variant="secondary" data-choice onClick={onTakeDeposit}>Take a deposit / قبض عربون</Button>
+      </div>
     </div>
   );
 };

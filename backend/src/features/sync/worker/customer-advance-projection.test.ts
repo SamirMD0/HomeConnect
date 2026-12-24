@@ -18,6 +18,12 @@ describe('customer advance relay capability', () => {
     expect(projected.records[1].data.balance).toBe('0.00');
     expect(body.records[0].data).toHaveProperty('financialSummary.advances');
   });
+  it('sends a customer\'s deposits and invoices unchanged', () => {
+    const deposits = { rows: [{ kind: 'DEPOSIT', id: 'd', amount: '200.00', left: '200.00', free: '0.00', refund: { USD: '200.00' }, invoice: { orderId: 'o', number: 'SO-1' }, can: { cancel: true } }],
+      invoices: [{ id: 'o', number: 'SO-1', balance: '300.00' }] };
+    const projected = projectCustomerAdvances({ records: [{ entity: 'customer', data: { id: 'c', deposits } }] }, true) as any;
+    expect(projected.records[0].data.deposits).toEqual(deposits);
+  });
   it('sends only held native and USD customer figures after explicit support', () => {
     const projected = projectCustomerAdvances(body, true) as any;
     expect(projected.records[0].data.financialSummary.summary).toEqual({ totalOutstanding: '70.00', advanceHeld: { USD: '30.00', LBP: '0' }, advanceHeldUsd: '30.00' });

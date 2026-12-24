@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { Badge, Modal } from '../../../components/ui';
-import { Table, type Column } from '../../../components/ui/Table';
+import { Table, titleColumn, type Column } from '../../../components/ui';
 import { SupplierBills } from './SupplierBills';
 import { Link } from 'react-router-dom';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
@@ -63,19 +63,21 @@ export const SupplierTransactionTable: React.FC<Props> = ({
     ...(register === 'all'
       ? [{ header: 'Type', accessor: (row: SupplierTransaction) => englishLabel(supplierTransactionTypeLabels[row.type]) }]
       : []),
-    {
+    titleColumn({
       header: 'Description',
-      accessor: (row) => (
-        <div className="min-w-[10rem] max-w-xs">
-          <p className="user-text whitespace-pre-line font-medium" dir="auto">{row.description}</p>
+      wrap: 'min-w-[10rem] max-w-xs',
+      text: (row) => row.description,
+      name: (row) => <p className="user-text whitespace-pre-line font-medium" dir="auto">{row.description}</p>,
+      note: (row) => (
+        <>
           {row.reference && (
             <p className="user-text text-xs text-slate-500" dir="auto">Ref: {row.reference}</p>
           )}
           {row.supplierReceiving && <ReceivingLink transaction={row} />}
           <BillsLink transaction={row} />
-        </div>
+        </>
       ),
-    },
+    }),
     ...(register === 'bills'
       ? [
           {

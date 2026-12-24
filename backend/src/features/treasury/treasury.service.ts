@@ -24,6 +24,7 @@ export interface TreasuryPayment extends TreasuryMovement {
   method: SupplierPaymentMethod;
   boxId?: string;
   requireCashOnHand?: boolean;
+  cashFailureMessage?: string;
   currentDateIfClosed?: boolean;
 }
 

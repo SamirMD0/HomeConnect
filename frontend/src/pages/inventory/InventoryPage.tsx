@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRightLeft, ClipboardCheck, Eye, FileSpreadsheet, Hi
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  Card, Button, PageHeader, Pagination, Table, TablePanel, TableToolbar, buttonClasses,
+  Card, Button, PageHeader, Pagination, Table, titleColumn, TablePanel, TableToolbar, buttonClasses,
   downloadCsv, fetchAllRows, toCsv, useListQuery, type Column, type ExportColumn,
 } from '../../components/ui';
 import { ProductStockBadge, stockStatusLabel } from '../../features/products/components/ProductStockBadge';
@@ -124,13 +124,13 @@ export const InventoryPage: React.FC = () => {
   }));
 
   const columns: Column<Product>[] = [
-    {
+    titleColumn({
       header: 'Product',
-      accessor: (item) => <div className="min-w-[12rem]">
-        <strong className="user-text block text-slate-900" dir="auto">{item.name}</strong>
-        <span className="font-mono text-xs text-slate-500">{displayModel(item)}{item.barcode ? ` · ${item.barcode}` : ''}</span>
-      </div>,
-    },
+      wrap: 'min-w-[12rem]',
+      text: (item) => item.name,
+      name: (item) => <strong className="user-text block text-slate-900" dir="auto">{item.name}</strong>,
+      note: (item) => <span className="font-mono text-xs text-slate-500">{displayModel(item)}{item.barcode ? ` · ${item.barcode}` : ''}</span>,
+    }),
     { header: 'SKU', accessor: 'sku', code: true },
     { header: `Quantity · ${branchView}`, align: 'end', accessor: (item) => <span className="text-base font-bold">{stockLevel(item) ?? '-'}</span> },
     { header: 'Status', accessor: (item) => <ProductStockBadge status={item.stockStatus} /> },

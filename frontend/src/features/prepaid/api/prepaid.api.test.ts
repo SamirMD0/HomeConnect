@@ -16,23 +16,6 @@ describe('prepaidApi', () => {
     apiMock.post.mockResolvedValue({ data: { data: { id: 'p1' } } });
   });
 
-  it('lists from /prepaid-purchases with normalized params', async () => {
-    await prepaidApi.listPrepaidPurchases({ status: 'DELIVERED', page: 2 });
-
-    expect(apiMock.get).toHaveBeenCalledWith(
-      '/prepaid-purchases',
-      expect.objectContaining({
-        params: expect.objectContaining({ status: 'DELIVERED', page: 2, pageSize: 25 }),
-      })
-    );
-  });
-
-  it('does not read prepaid records from the ledger endpoint', async () => {
-    await prepaidApi.listPrepaidPurchases();
-
-    expect(apiMock.get).not.toHaveBeenCalledWith('/financial-ledger', expect.anything());
-  });
-
   it('posts the deliver action', async () => {
     await prepaidApi.deliver('p1', { remainderDueDate: '2026-08-30', deliveryNotes: null });
 

@@ -4,6 +4,7 @@
  * page (shared/new-sale-model). The PC checks everything again when the
  * outbox delivers the sale, with the user's real role.
  */
+import type { DepositRow } from '@shared/deposits';
 import type { ProductRead } from '@shared/lookup-contracts';
 import {
   buildNewSalePayload,
@@ -12,6 +13,7 @@ import {
   type BranchStock,
   type PaymentMethod,
   type SaleCurrency,
+  type SaleDeposit,
   type SaleDraft,
   type SaleLine,
 } from '@shared/new-sale-model';
@@ -113,6 +115,19 @@ export interface PhoneSale extends SaleDraft {
   /** Stock per place for each product, as the phone held it when the line was added. */
   stock?: Record<string, BranchStock[]>;
 }
+export type SaleCustomer = Pick<PhoneSale, 'customerId' | 'customerName'> & { customerActionId?: string | null };
+
+/** The sale with another customer, or none. A deposit belongs to its customer, so it goes when they change. */
+export function withCustomer(sale: PhoneSale, customer: SaleCustomer | null): PhoneSale {
+  const next = { customerId: customer?.customerId ?? null, customerActionId: customer?.customerActionId ?? null, customerName: customer?.customerName ?? '' };
+  const same = Boolean(next.customerId) && next.customerId === sale.customerId;
+  return { ...sale, ...next, ...(sale.deposits && !same ? { deposits: [] } : {}) };
+}
+type UsableDeposit = Pick<DepositRow, 'id' | 'free'>;
+
+/** Chosen deposits that can no longer be used. None are known to be lost while deposits are not loaded. */
+export const lostDeposits = (sale: Pick<PhoneSale, 'deposits'>, usable: UsableDeposit[] | undefined): SaleDeposit[] =>
+  usable ? (sale.deposits ?? []).filter((deposit) => !usable.some((row) => row.id === deposit.advanceId)) : [];
 export type PhoneSalePayload = ReturnType<typeof buildNewSalePayload> & { customerActionId?: string };
 
 /** A queued quick-added customer counts as chosen (the PC applies it before the sale). */

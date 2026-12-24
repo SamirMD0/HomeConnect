@@ -13,22 +13,22 @@ import { productLabels } from '../utils/product-labels';
  * ("the Kozano one"), and burying it mid-sentence in 11px grey made it the
  * least legible field on a page that filters by it.
  */
-export const ProductIdentity: React.FC<{ product: Product; onView: () => void }> = ({ product, onView }) => (
+export const ProductIdentity: React.FC<{ product: Product; onView: () => void; /** The name is shown on its own line above. */ nameAbove?: boolean }> = ({ product, onView, nameAbove }) => (
   <span className="min-w-0 flex-1">
-    {product.brand && (
+    {product.brand && !nameAbove && (
       <span className="user-text block truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500" dir="auto">
         {product.brand}
       </span>
     )}
-    <button
+    {!nameAbove && <button
       type="button"
       onClick={onView}
       className="user-text block max-w-full break-words text-left font-semibold leading-snug text-slate-900 line-clamp-2 hover:text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50"
       dir="auto"
     >
       {product.name}
-    </button>
-    <span className="user-text mt-0.5 block truncate text-xs text-slate-600" dir="auto">{displayModel(product)}</span>
+    </button>}
+    <span className="user-text mt-0.5 block truncate text-xs text-slate-600" dir="auto">{nameAbove && product.brand && <><span className="font-semibold uppercase tracking-wide text-slate-500">{product.brand}</span> · </>}{displayModel(product)}</span>
     {product.categoryPath && <span className="mt-0.5 block truncate text-xs text-slate-500" title={product.categoryPath}>{product.categoryPath}</span>}
     {product.barcode && <span className="block truncate font-mono text-xs text-slate-500">{product.barcode}</span>}
   </span>

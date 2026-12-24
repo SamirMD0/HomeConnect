@@ -7,6 +7,7 @@ import { DebtDetail, DebtSummaryItem } from '../types/customer-financial.types';
 import { normalizeFinancialError } from '../utils/financial-form-errors';
 import { formatMoney } from '../utils/financial-format';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface EditDebtDialogProps {
   customerId: string;
@@ -19,6 +20,7 @@ export const EditDebtDialog: React.FC<EditDebtDialogProps> = ({
   debt,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const updateDebt = useUpdateDebt(customerId, debt.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -66,7 +68,7 @@ export const EditDebtDialog: React.FC<EditDebtDialogProps> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
         <p className="user-text font-semibold text-slate-900" dir="auto">{debt.description}</p>
         <p className="mt-1">

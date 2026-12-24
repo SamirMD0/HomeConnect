@@ -61,6 +61,16 @@ describe('PaymentReceiptDocument', () => {
     expect(html).not.toContain('VOID / ملغاة');
   });
 
+  it('prints the deposit used on the sale, and no deposit line without one', () => {
+    const html = (depositsApplied?: string) => renderToStaticMarkup(<PaymentReceiptDocument business={business} receipt={{
+      ...receipt, allocations: [], remainingBalances: [], sourceSalesOrder: { id: 'sale-1', orderNumber: 'SO-2026-1000' },
+      sourceSnapshot: { totalAmount: '300.00', remainingAmount: '0.00', ...(depositsApplied && { depositsApplied }) },
+    }} />);
+    expect(html('100.00')).toContain('data-api-value="100.00"');
+    expect(html('100.00')).toContain('Deposit used');
+    expect(html()).not.toContain('Deposit used');
+  });
+
   it('matches the bilingual receipt snapshot and prints split API allocations', () => {
     const html = renderToStaticMarkup(<PaymentReceiptDocument receipt={receipt} business={business} />);
     expect(html).toMatchSnapshot();

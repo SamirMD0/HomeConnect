@@ -1,6 +1,6 @@
 import { AuthContext } from '../../context/AuthContext';
 import {
-  Badge, FormDialog, FormField, FormSection, Input, PageHeader, Pagination, Table, TablePanel, TableToolbar,
+  Badge, FormDialog, FormField, FormSection, Input, PageHeader, Pagination, Table, titleColumn, TablePanel, TableToolbar,
   buttonClasses, downloadCsv, sortRows, toCsv, useListQuery,
   type Column, type ExportColumn, type RowMenuItem,
 } from '../../components/ui';
@@ -57,7 +57,7 @@ export const BrandsPage: React.FC = () => {
   list.clampPage(brands.data ? totalPages : undefined);
 
   const columns: Column<ProductBrandSummary>[] = [
-    { header: 'Brand / الماركة', accessor: (brand) => <Link dir="auto" className="font-semibold text-slate-900 hover:text-brand-700 hover:underline" to={productsOfBrand(brand)}>{brand.canonical}</Link> },
+    titleColumn({ header: 'Brand / الماركة', text: (brand) => brand.canonical, name: (brand) => <Link dir="auto" className="font-semibold text-slate-900 hover:text-brand-700 hover:underline" to={productsOfBrand(brand)}>{brand.canonical}</Link> }),
     { header: 'Products / المنتجات', accessor: 'productCount', className: 'tabular-nums' },
     { header: 'Spellings / التهجئات', accessor: (brand) => <Badge tone={brand.spellings.length > 1 ? 'warning' : 'neutral'}><bdi dir="ltr">{brand.spellings.length} {brand.spellings.length === 1 ? 'spelling' : 'spellings'}</bdi></Badge> },
     { header: 'Variants / الأشكال', accessor: (brand) => brand.spellings.length > 1 ? <span dir="auto">{brand.spellings.join(' · ')}</span> : <span className="text-slate-400">—</span>, className: 'text-slate-600' },

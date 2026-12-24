@@ -4,11 +4,11 @@ import { useRouter } from 'expo-router';
 import { Alert, FlatList, Linking, RefreshControl, View } from 'react-native';
 import {
   BarChart3,
-  Clock,
   FileText,
   MessageCircle,
   MoreHorizontal,
   Phone,
+  PiggyBank,
   Receipt,
   ShoppingCart,
   Wallet,
@@ -90,7 +90,7 @@ export function CustomersScreen({ onSelect }: { onSelect?: (id: string, name: st
       ? [{ label: 'New order', icon: ShoppingCart, onPress: () => router.push('/(tabs)/sell/new-order') }]
       : []),
     { label: 'Orders', icon: Receipt, onPress: () => router.push('/(tabs)/sell/orders') },
-    ...(available('prepaidList') ? [{ label: 'Prepaid', icon: Clock, onPress: () => router.push('/(tabs)/sell/prepaid') }] : []),
+    ...(available('deposits') ? [{ label: 'Deposits', icon: PiggyBank, onPress: () => router.push('/(tabs)/sell/deposits') }] : []),
     { label: 'Receivables', icon: Users, onPress: () => router.push('/(tabs)/sell/receivables') },
     ...(session.can('reports.read')
       ? (['receivables-aging', 'customers-not-paid', 'customers-paid', 'customer-debts'] as const).map((id) => ({

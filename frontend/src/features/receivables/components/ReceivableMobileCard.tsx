@@ -19,6 +19,7 @@ import {
 import { BillsPaidMeter } from './BillsPaidMeter';
 import { ReceivableExpandedPanel } from './ReceivableExpandedPanel';
 import { StandingChip } from './StandingChip';
+import { BranchRowLabel } from '../../branches/scope/branch-ui';
 
 interface ReceivableMobileCardProps {
   item: ReceivableItem;
@@ -57,6 +58,7 @@ export const ReceivableMobileCard: React.FC<ReceivableMobileCardProps> = ({
             {item.customer.phone}
             {!item.customer.isActive && ' · inactive'}
           </p>
+          <BranchRowLabel branchId={item.branchId} />
         </div>
         <StandingChip tier={item.tier} reason={item.tierReason} fullyPaid={fullyPaid} />
       </div>

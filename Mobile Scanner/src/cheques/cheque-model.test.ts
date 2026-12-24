@@ -65,7 +65,11 @@ describe('taking a cheque', () => {
       cheque: { number: '123', bankName: 'Bank', partyName: 'Rami', issueDate: today, dueDate: '2027-02-01' },
     });
   });
-  it('keeps it as credit, and never issues after the due date', () => {
+  it('keeps the invoice when a deposit is paid by cheque', () => {
+    expect(buildChequeReceivePayload(form({ target: { target: 'ADVANCE', salesOrderId: 'order' } }), context)).toMatchObject({ target: 'ADVANCE', salesOrderId: 'order' });
+    expect(buildChequeReceivePayload(form({ target: { target: 'ADVANCE' } }), context)).not.toHaveProperty('salesOrderId');
+  });
+  it('keeps it as a deposit, and never issues after the due date', () => {
     const payload = buildChequeReceivePayload(form({ target: { target: 'ADVANCE' }, dueDate: '2027-01-02', drawer: 'Company', note: ' n ' }), context);
     expect(payload).toMatchObject({ target: 'ADVANCE', note: 'n', cheque: { partyName: 'Company', issueDate: '2027-01-02', dueDate: '2027-01-02' } });
     expect(payload).not.toHaveProperty('targetId');

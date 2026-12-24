@@ -11,6 +11,7 @@ import { normalizeFinancialError } from '../utils/financial-form-errors';
 import { formatMoney } from '../utils/financial-format';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { PlanPaymentTarget } from './RecordPlanPaymentDialog';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface CancelInstallmentPlanDialogProps {
   customerId: string;
@@ -23,6 +24,7 @@ export const CancelInstallmentPlanDialog: React.FC<CancelInstallmentPlanDialogPr
   plan,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const cancelPlan = useCancelInstallmentPlan(customerId, plan.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -50,7 +52,7 @@ export const CancelInstallmentPlanDialog: React.FC<CancelInstallmentPlanDialogPr
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <div className="mb-2 flex items-center gap-2 font-semibold">
           <AlertTriangle className="h-4 w-4" />

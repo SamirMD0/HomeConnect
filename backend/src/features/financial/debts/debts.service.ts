@@ -237,9 +237,11 @@ export class DebtsService {
     input: CreateDebtInput,
     user: AuthenticatedUser,
     tx?: FinancialTransactionClient,
-    originalExchangeRate?: string
+    originalExchangeRate?: string,
+    /** Deposits about to settle part of this debt, in USD: they do not count towards the credit limit. */
+    depositBaseUsd: Decimal = ZERO_MONEY
   ): Promise<DebtView> {
-    if (!tx) return runFinancialTransaction((client) => this.createDebt(customerId, input, user, client, originalExchangeRate));
+    if (!tx) return runFinancialTransaction((client) => this.createDebt(customerId, input, user, client, originalExchangeRate, depositBaseUsd));
     const customer = tx
       ? await DebtsRepository.findActiveCustomerById(customerId, tx)
       : await DebtsRepository.findActiveCustomerById(customerId);
@@ -276,7 +278,8 @@ export class DebtsService {
       notes: input.notes ?? null,
       createdById: user.userId,
     };
-    const decision = await CreditLimitService.check(tx, customer, data.baseOriginalAmount, input, user);
+    const newBaseDebt = data.baseOriginalAmount.minus(depositBaseUsd);
+    const decision = newBaseDebt.greaterThan(0) ? await CreditLimitService.check(tx, customer, newBaseDebt, input, user) : null;
     const debt = await DebtsRepository.createDebt(data, tx);
     await CreditLimitService.audit(tx, customerId, debt.id, decision, user);
 
@@ -596,10 +599,13 @@ export class DebtsService {
 
       const balance = this.calculateBalance(debt);
 
+      if (debt.kind === DebtKind.PREPAID_PURCHASE && balance.totalPaid.greaterThan(ZERO_MONEY)) {
+        throw new ValidationError('Use Cancel and refund on the Deposits page / استخدم الإلغاء والاسترداد في صفحة العربون');
+      }
+
       assertCanCancelDebt({
         status: debt.status,
         hasPayments: balance.totalPaid.greaterThan(ZERO_MONEY),
-        allowPaidOrPaymentCancellation: debt.kind === DebtKind.PREPAID_PURCHASE,
         reason: input.reason,
         cancelledById: user.userId,
       });

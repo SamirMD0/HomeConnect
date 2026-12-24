@@ -3,22 +3,11 @@ import {
   ConvertPrepaidPayload,
   DeliverPrepaidPayload,
   PrepaidDetailResponse,
-  PrepaidFilters,
-  PrepaidListData,
-  PrepaidListResponse,
   PrepaidPurchase,
   RevertPrepaidDeliveryPayload,
 } from '../types/prepaid.types';
-import { buildPrepaidParams } from '../utils/prepaid-query';
 
 export const prepaidApi = {
-  listPrepaidPurchases: async (filters: PrepaidFilters = {}): Promise<PrepaidListData> => {
-    const response = await api.get<PrepaidListResponse>('/prepaid-purchases', {
-      params: buildPrepaidParams(filters),
-    });
-    return response.data.data;
-  },
-
   getPrepaidPurchase: async (id: string): Promise<PrepaidPurchase> => {
     const response = await api.get<PrepaidDetailResponse>(`/prepaid-purchases/${id}`);
     return response.data.data;

@@ -54,6 +54,8 @@ export interface SalesOrder extends DocumentBranchData {
   deliveryFee: string; deliveryTaxTreatment: DeliveryTaxTreatment; deliveryTaxRateSnapshot: string;
   deliveryTaxCodeSnapshot: string | null; deliveryFeeExVat: string; deliveryVatAmount: string; deliveryFeeIncVat: string;
   vatAmount: string; totalAmount: string; paidAmount: string; remainingAmount: string;
+  /** Customer deposits used on this sale, and what is left after them. `remainingAmount` stays what was left at the counter. */
+  depositsApplied?: string; balanceAfterDeposits?: string;
   baseSubtotal: string; baseDeliveryFee: string; baseTotalAmount: string; basePaidAmount: string; baseRemainingAmount: string;
   deliveryAddressSnapshot: string | null; deliveryNotes: string | null; notes: string | null;
   debtId: string | null; debt: { id: string; status: string; originalAmount: string; dueDate: string } | null;
@@ -175,4 +177,6 @@ export interface SalesOrderCancelPreview {
     alreadyCancelled: boolean;
     moneyReceived: boolean;
   };
+  /** Deposits the cancel takes off this sale; they stay on the customer's account. */
+  depositsToRelease?: Array<{ advanceId: string; amount: string; currency: Currency }>;
 }

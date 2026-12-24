@@ -41,6 +41,7 @@ import {
   displayDate,
 } from '../kit';
 import { channelLabels, deliveryTaxLabels, prefillAction, reviewLine } from './new-order-model';
+import { orderLeft } from './order-model';
 
 /**
  * New sales order: one block per question (customer, items, sale, payment,
@@ -172,7 +173,7 @@ export function OrderScreen() {
                 <HeroChips
                   chips={[
                     { label: `Paid ${formatMoney(result.order.paidAmount, result.order.currency)}`, tone: 'success' },
-                    ...(Number(result.order.remainingAmount) > 0 ? [{ label: `Left ${formatMoney(result.order.remainingAmount, result.order.currency)}`, tone: 'warning' as const }] : []),
+                    ...(Number(orderLeft(result.order)) > 0 ? [{ label: `Left ${formatMoney(orderLeft(result.order), result.order.currency)}`, tone: 'warning' as const }] : []),
                     { label: `VAT ${formatMoney(result.order.vatAmount, result.order.currency)}` },
                   ]}
                 />

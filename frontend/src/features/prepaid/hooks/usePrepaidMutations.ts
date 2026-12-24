@@ -17,6 +17,7 @@ const useInvalidatePrepaidCaches = () => {
   return async (item: { customer: { id: string } }) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: prepaidQueryKeyPrefix }),
+      queryClient.invalidateQueries({ queryKey: ['treasury'] }),
       queryClient.invalidateQueries({ queryKey: financialLedgerQueryKeyPrefix }),
       queryClient.invalidateQueries({ queryKey: receivablesQueryKeyPrefix }),
       // Covers ['customers', customerId, 'financial-summary'] by prefix.

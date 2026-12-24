@@ -22,7 +22,8 @@ export type QuickAction = {
 
 /**
  * The one list row: avatar, name, one status-driven meta line, amount and a
- * pill on the right. Exactly two lines. Long-press opens quick actions.
+ * pill on the right. Exactly two lines, unless `stacked` gives long names the
+ * full width with the figures under them. Long-press opens quick actions.
  */
 export function EntityRow({
   name,
@@ -35,6 +36,7 @@ export function EntityRow({
   actions,
   testID,
   icon: LeadIcon,
+  stacked = false,
 }: {
   /** Shows an icon tile instead of the letter avatar (orders, documents). */
   icon?: LucideIcon;
@@ -50,9 +52,26 @@ export function EntityRow({
   onPress?: () => void;
   actions?: QuickAction[];
   testID?: string;
+  /** Name and meta in full across the row, amount and pill on the line below. */
+  stacked?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const hasActions = Boolean(actions?.length);
+  const figures =
+    amount !== undefined || pill ? (
+      <View className={stacked ? 'mt-1 flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1' : 'max-w-[46%] shrink-0 items-end gap-1'}>
+        {amount !== undefined ? (
+          <Text
+            numberOfLines={stacked ? undefined : 1}
+            className={cn('font-sans-bold text-[15px]', amountTone ? toneClasses[amountTone].text : 'text-foreground')}
+            style={{ fontVariant: ['tabular-nums'] }}
+          >
+            {amount}
+          </Text>
+        ) : null}
+        {pill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
+      </View>
+    ) : null;
   return (
     <>
       <Pressable
@@ -67,29 +86,17 @@ export function EntityRow({
       >
         {LeadIcon ? <IconTile icon={LeadIcon} ring={ring} /> : <Avatar name={name} ring={ring} />}
         <View className="min-w-0 flex-1 gap-0.5">
-          <Text numberOfLines={1} className="font-sans-semibold text-[15px]" style={NAME_STYLE}>
+          <Text numberOfLines={stacked ? undefined : 1} className="font-sans-semibold text-[15px]" style={NAME_STYLE}>
             {name}
           </Text>
           {meta ? (
-            <Text numberOfLines={1} className="text-[13px] text-muted-foreground">
+            <Text numberOfLines={stacked ? undefined : 1} className="text-[13px] text-muted-foreground">
               {meta}
             </Text>
           ) : null}
+          {stacked ? figures : null}
         </View>
-        {amount !== undefined || pill ? (
-          <View className="max-w-[46%] shrink-0 items-end gap-1">
-            {amount !== undefined ? (
-              <Text
-                numberOfLines={1}
-                className={cn('font-sans-bold text-[15px]', amountTone ? toneClasses[amountTone].text : 'text-foreground')}
-                style={{ fontVariant: ['tabular-nums'] }}
-              >
-                {amount}
-              </Text>
-            ) : null}
-            {pill ? <StatusPill label={pill.label} tone={pill.tone} /> : null}
-          </View>
-        ) : null}
+        {stacked ? null : figures}
       </Pressable>
       {hasActions ? (
         <QuickActionSheet visible={open} onClose={() => setOpen(false)} title={name} actions={actions!} />

@@ -10,6 +10,7 @@ import { InstallmentPlanDetail } from '../types/customer-financial.types';
 import { normalizeFinancialError } from '../utils/financial-form-errors';
 import { formatMoney } from '../utils/financial-format';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface EditInstallmentPlanDialogProps {
   customerId: string;
@@ -22,6 +23,7 @@ export const EditInstallmentPlanDialog: React.FC<EditInstallmentPlanDialogProps>
   plan,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const updatePlan = useUpdateInstallmentPlan(customerId, plan.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -79,7 +81,7 @@ export const EditInstallmentPlanDialog: React.FC<EditInstallmentPlanDialogProps>
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
         <p className="user-text font-semibold text-slate-900" dir="auto">{plan.description}</p>
         <p className="mt-1">

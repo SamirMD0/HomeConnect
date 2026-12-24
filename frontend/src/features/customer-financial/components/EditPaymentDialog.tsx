@@ -13,6 +13,7 @@ import { canonicalMoneyInput } from '../utils/money-input';
 import { paymentMethodLabels } from '../utils/financial-labels';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface EditPaymentDialogProps {
   customerId: string;
@@ -36,6 +37,7 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
   sourceScreen,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const correctPayment = useCorrectPayment(customerId, payment.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const {
@@ -87,7 +89,7 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       {serverError && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
           {serverError}

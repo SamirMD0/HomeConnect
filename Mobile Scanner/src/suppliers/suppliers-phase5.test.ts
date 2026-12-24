@@ -4,11 +4,8 @@ import { setSelectedBranch } from '../branches/branch-selection';
 import { canDeleteBill, countUnlinkedBills, deleteBill, linkablePurchases, linkAfterPurchase, linkBill, listRecentPayments, listUnlinkedBills } from './bills-inbox';
 import {
   buildConvertPayload,
-  buildCreatePayload,
   buildDeliverPayload,
-  createPrepaid,
   deliverPrepaid,
-  listPrepaid,
   type PrepaidPurchase,
 } from '../prepaid/prepaid';
 
@@ -93,15 +90,6 @@ describe('bills inbox', () => {
 describe('prepaid purchases', () => {
   const pending = { status: 'PENDING' as const, isFullyPaid: false };
 
-  it('builds the create payload the desktop sends and blocks overpayment', () => {
-    expect(buildCreatePayload({ itemName: ' Fridge ', fullAmount: '1,200', paymentAmount: '200.5', notes: ' ' })).toEqual({
-      itemName: 'Fridge', fullAmount: '1200.00', paymentAmount: '200.50', notes: null,
-    });
-    expect(() => buildCreatePayload({ itemName: 'x', fullAmount: '100', paymentAmount: '150', notes: '' })).toThrow(/exceed/);
-    expect(() => buildCreatePayload({ itemName: ' ', fullAmount: '100', paymentAmount: '10', notes: '' })).toThrow(/item name/);
-    expect(() => buildCreatePayload({ itemName: 'x', fullAmount: '100', paymentAmount: '0', notes: '' })).toThrow(/greater than zero/);
-  });
-
   it('requires a remainder due date only when money is still owed', () => {
     expect(() => buildDeliverPayload(pending, { remainderDueDate: '', deliveryNotes: '' })).toThrow(/due date/);
     expect(buildDeliverPayload(pending, { remainderDueDate: '2026-12-01', deliveryNotes: ' van ' })).toEqual({
@@ -126,16 +114,9 @@ describe('prepaid purchases', () => {
   });
 
   it('uses the desktop prepaid routes, with the item branch on actions', async () => {
-    fetchMock.mockResolvedValue(ok({ items: [], summary: {}, pagination: { page: 1, totalPages: 1 } }));
-    await listPrepaid(client, { status: 'PENDING', search: 'fridge', customerId: 'c1', page: 2 });
-    expect(fetchMock.mock.calls[0]![0]).toBe(
-      'http://shop-pc:3011/api/v1/prepaid-purchases?status=PENDING&search=fridge&customerId=c1&page=2&pageSize=25'
-    );
-    await createPrepaid(client, 'c1', { itemName: 'Fridge', fullAmount: '1200.00', paymentAmount: '200.00', notes: null });
-    expect(fetchMock.mock.calls[1]![0]).toBe('http://shop-pc:3011/api/v1/customers/c1/prepaid-purchases');
     const item = { id: 'p1', branchId: 'branch-b' } as PrepaidPurchase;
     await deliverPrepaid(client, item, { remainderDueDate: null, deliveryNotes: null });
-    const [url, init] = fetchMock.mock.calls[2]!;
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe('http://shop-pc:3011/api/v1/prepaid-purchases/p1/deliver');
     expect(init.headers['X-Branch-Scope']).toBe('branch-b');
   });

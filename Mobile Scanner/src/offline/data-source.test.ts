@@ -40,6 +40,47 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(() => { throw Error('A cloud screen must never fetch PC data'); }));
 });
 afterEach(() => { setCloudMode(false); configureCloudReader(null); setSelectedBranch(null); vi.unstubAllGlobals(); });
+describe('deposits saved on the phone', () => {
+  const deposit = (id: string, extra: object = {}) => ({ kind: 'DEPOSIT', id, branchId: 'a', customer: { id: 'customer', name: 'Mira', phone: '12345678' }, invoice: null, amount: '200.00', left: '200.00', free: '200.00',
+    currency: 'USD', date: '2026-12-01', status: 'HELD', imported: false, refund: { USD: '200.00' }, can: {}, ...extra });
+  const invoice = { id: 'order', number: 'SO-1', label: 'Fridge', currency: 'USD', balance: '300.00', status: 'CONFIRMED' };
+  const send = (data: any) => applyRecords(db, 'records', [{ entity: 'customer', id: data.id, branchId: data.branchId, rev: '2', op: 'upsert', data }]);
+  const list = (query: string) => source.read(`https://relay.example/api/v1/treasury/deposits?${query}`);
+  const ids = async (query: string) => (await list(query)).items.map((item: { id: string }) => item.id);
+  beforeEach(async () => {
+    await send({ ...customer, deposits: { invoices: [invoice], rows: [
+      deposit('lbp', { currency: 'LBP', amount: '900000', refund: { LBP: '900000' }, date: '2026-12-20' }),
+      deposit('used', { status: 'USED', amount: '50.00', refund: {}, date: '2026-12-10', invoice: { orderId: 'order', number: 'SO-1', label: 'Fridge', delivered: true } }),
+      deposit('usd'), deposit('unrecorded', { status: 'REFUND_NOT_RECORDED', kind: 'OLD_PREPAID', refund: { USD: '70.00' }, date: '2026-11-01' }), deposit('void', { status: 'VOIDED', refund: {}, date: '2026-10-01' })] } });
+    await send({ id: 'secret', branchId: 'b', name: 'Other branch', phone: '12345678', deposits: { rows: [deposit('other', { branchId: 'b' })], invoices: [] } });
+  });
+  it('lists held deposits, newest first, with the total held', async () => {
+    const page = await list('status=HELD&page=1&pageSize=25');
+    expect(page.items.map((item: { id: string }) => item.id)).toEqual(['lbp', 'usd', 'unrecorded']);
+    expect(page.summary).toEqual({ held: { USD: '200.00', LBP: '900000' }, count: 2 });
+    expect(page.pagination).toEqual({ page: 1, pageSize: 25, total: 3, totalPages: 1 });
+  });
+  it('filters like the PC and pages', async () => {
+    expect([await ids('status=USED'), await ids('status=REFUNDED'), await ids('status=ALL')]).toEqual([['used'], ['void'], ['lbp', 'used', 'usd', 'unrecorded', 'void']]);
+    expect(await ids('status=ALL&page=2&pageSize=2')).toEqual(['usd', 'unrecorded']);
+  });
+  it('finds a deposit by customer, phone, invoice or item', async () => {
+    for (const search of ['mira', '12345678']) expect(await ids(`status=ALL&search=${search}`)).toHaveLength(5);
+    for (const search of ['SO-1', 'fridge']) expect(await ids(`status=ALL&search=${search}`)).toEqual(['used']);
+    expect(await ids('status=ALL&search=zzz')).toEqual([]);
+  });
+  it('reads one customer and their undelivered invoices', async () => {
+    expect(await ids('status=ALL&customerId=customer')).toHaveLength(5);
+    expect(await ids('status=ALL&customerId=nobody')).toEqual([]);
+    expect(await source.read('https://relay.example/api/v1/treasury/deposits/invoices?customerId=customer')).toEqual([invoice]);
+  });
+  it('reads as empty when an older PC sent no deposits', async () => {
+    await send(customer);
+    const page = await list('status=HELD');
+    expect([page.items, page.summary]).toEqual([[], { held: { USD: '0.00', LBP: '0' }, count: 0 }]);
+    expect(await source.read('https://relay.example/api/v1/treasury/deposits/invoices?customerId=customer')).toEqual([]);
+  });
+});
 describe('existing screen APIs backed by phone SQLite', () => {
   it('new phone reads legacy product list, search, scan and sale lookup without branch quantities', async () => {
     const { branchQuantities, ...legacy } = product;

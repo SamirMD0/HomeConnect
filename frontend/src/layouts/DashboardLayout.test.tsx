@@ -5,10 +5,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardLayout } from './DashboardLayout';
 import { readPreferences } from './ShellMenus';
+import { setLeaveGuard } from '../lib/leave-guard';
 import { findActiveItem } from './navigation';
 
 const user = vi.hoisted(() => ({ id: 'one', role: 'EMPLOYEE', fullName: 'Shop Staff' }));
-vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user }) }));
+const logout = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user, logout }) }));
 vi.mock('../features/branches/scope/BranchScopeProvider', () => ({
   BranchScopeProvider: ({ children }: { children: React.ReactNode }) => children,
   useBranchScope: () => ({ ready: true }),
@@ -95,5 +97,18 @@ describe('Desktop shell', () => {
     click('Collapse navigation');
     expect(host.querySelector('aside')).toBeNull();
     expect(readPreferences('homeconnect.shell.one').mode).toBe('full');
+  });
+
+  it('asks the page with unsaved work before signing out', async () => {
+    let leave: (() => void) | undefined;
+    const clear = setLeaveGuard((next) => { leave = next; });
+    mount();
+    click('Sign out');
+    expect(logout).not.toHaveBeenCalled();
+    await act(async () => leave!());
+    expect(logout).toHaveBeenCalledTimes(1);
+    clear();
+    await act(async () => click('Sign out'));
+    expect(logout).toHaveBeenCalledTimes(2);
   });
 });

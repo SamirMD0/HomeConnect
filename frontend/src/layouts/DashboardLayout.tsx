@@ -6,6 +6,7 @@ import { Sidebar } from './Sidebar';
 import { PageJump } from './PageJump';
 import { Menu } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { leaveSafely } from '../lib/leave-guard';
 import { readPreferences, type SetShell } from './ShellMenus';
 import { UserAvatar, LockedMail, ShellActions } from './TopBarActions';
 import { NotificationBell } from '../features/notifications/NotificationBell';
@@ -71,10 +72,9 @@ const DashboardShell: React.FC = () => {
     setDrawer(false);
   }, [location.pathname, location.search, narrow]);
 
-  const handleLogout = async () => {
-    await logout();
-    navigate('/login');
-  };
+  const handleLogout = () => leaveSafely(() => {
+    void logout().then(() => navigate('/login'));
+  });
 
   return (
     <div dir={rtl ? 'rtl' : 'ltr'} onKeyDown={event => {

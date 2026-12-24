@@ -49,6 +49,7 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sal
   'stock_movement.create', 'stock_receiving.create', 'supplier_purchase.create', 'prepaid.create',
   'supplier_bill.link', 'supplier_bill.delete', 'supplier_bill.replace',
   'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject', 'expense.create', 'expense.photo',
+  'deposit.create', 'deposit.use', 'deposit.release', 'deposit.cancel', 'deposit.cancel_old',
   'cheque.receive', 'cheque.photo', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
   'service_job.create', 'service_job.status', 'service_job.update', 'service_job.cancel', 'service_job.reopen', 'service_job.photo',
   'warranty.lookup',
@@ -80,8 +81,16 @@ const chequeReceive = z.discriminatedUnion('target', [
   z.object({ target: z.enum(['DEBT', 'INSTALLMENT_PLAN']), targetId: id, customerId: id, amount: money, currency: z.enum(['USD', 'LBP']),
     cheque: chequeDetails, note: text(1000).optional() }).strict(),
   z.object({ target: z.literal('ADVANCE'), customerId: id, amount: money, currency: z.enum(['USD', 'LBP']),
-    cheque: chequeDetails, note: text(1000).optional() }).strict(),
+    cheque: chequeDetails, note: text(1000).optional(), salesOrderId: id.optional() }).strict(),
 ]);
+// Deposits. customerId names the customer for the bell; only a new deposit's route needs it.
+const depositCreate = z.object({ customerId: id, amount: money, currency: z.enum(['USD', 'LBP']), paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'OTHER']),
+  boxId: id.optional(), salesOrderId: id.optional(), note: text(1000).optional(), businessDate: day.optional() }).strict();
+const depositUse = z.object({ customerId: id, depositId: id, salesOrderId: id }).strict();
+// `salesOrderId` and `refund` are what the phone showed; the PC refuses when they no longer hold.
+const depositRelease = z.object({ customerId: id, depositId: id, salesOrderId: id.optional() }).strict();
+const depositCancel = z.object({ customerId: id, depositId: id, boxId: id, refund: money.optional() }).strict();
+const depositCancelOld = z.object({ customerId: id, prepaidId: id, boxIds: z.object({ USD: id.optional(), LBP: id.optional() }).strict(), refund: z.object({ USD: money.optional(), LBP: money.optional() }).strict().optional() }).strict();
 /** A follow-up: one side's photo of a cheque taken earlier, by the cheque.receive action id. */
 const chequePhoto = z.object({ chequeActionId: id, side: z.enum(['front', 'back']) }).strict();
 const chequeDeposit = z.object({ chequeId: id, bankBoxId: id }).strict();
@@ -240,7 +249,7 @@ type PcRequest = {
   salesReturn?: { move: 'approve' | 'reject' | 'reviewed' | 'reverse'; id: string };
 };
 /** Money moves that carry the day the staff recorded them, not the day the PC applies them. */
-const DATED_ACTIONS = new Set(['treasury_handover.create', 'expense.create', 'cheque.receive', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
+const DATED_ACTIONS = new Set(['deposit.create', 'treasury_handover.create', 'expense.create', 'cheque.receive', 'cheque.deposit', 'cheque.clear', 'cheque.bounce',
   'service_job.create', 'service_job.status']);
 /** The business day the phone recorded the action on; today if unknown, and never a future day. */
 export function recordedBusinessDate(action: Pick<ClaimedAction, 'createdAt'>, today = todayInBusinessTimezone()) {
@@ -250,7 +259,7 @@ export function recordedBusinessDate(action: Pick<ClaimedAction, 'createdAt'>, t
   return day > today ? today : day;
 }
 /** Customer payments: the PC refuses staff payments dated other than today. */
-const STAFF_TODAY_ACTIONS = new Set(['cheque.receive', 'customer_payment.create']);
+const STAFF_TODAY_ACTIONS = new Set(['deposit.create', 'cheque.receive', 'customer_payment.create']);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * The business date the worker sends. A staff payment that syncs the next
@@ -263,6 +272,10 @@ export function actionBusinessDate(action: Pick<ClaimedAction, 'type' | 'created
   if (action.type === 'customer_payment.create') {
     const chosen = (action.payload as { paymentDate?: unknown } | null)?.paymentDate;
     return typeof chosen === 'string' && DAY.test(chosen) ? chosen : undefined;
+  }
+  if (action.type === 'deposit.create') {
+    const chosen = (action.payload as { businessDate?: unknown } | null)?.businessDate;
+    if (typeof chosen === 'string' && DAY.test(chosen)) return chosen;
   }
   return DATED_ACTIONS.has(action.type) ? recordedBusinessDate(action, today) : undefined;
 }
@@ -285,12 +298,33 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       expensePhoto.parse(action.payload);
       return { path: `/treasury/expenses/${id.parse(parentResult?.id)}/photo`, bill: { upload: false }, body: undefined };
     }
+    case 'deposit.create': {
+      const { customerId, ...deposit } = depositCreate.parse(action.payload);
+      return { path: `/treasury/customers/${customerId}/advances`, body: { ...deposit, businessDate: businessDate ?? todayInBusinessTimezone(), requestId: action.id } };
+    }
+    case 'deposit.use': {
+      const { depositId, salesOrderId } = depositUse.parse(action.payload);
+      return { path: `/treasury/deposits/${depositId}/use`, body: { salesOrderId, requestId: action.id } };
+    }
+    case 'deposit.release': {
+      const { depositId, salesOrderId } = depositRelease.parse(action.payload);
+      return { path: `/treasury/deposits/${depositId}/release`, body: salesOrderId ? { salesOrderId } : {} };
+    }
+    case 'deposit.cancel': {
+      const { depositId, boxId, refund } = depositCancel.parse(action.payload);
+      return { path: `/treasury/deposits/${depositId}/cancel`, body: { boxId, ...(refund ? { refund } : {}), requestId: action.id } };
+    }
+    case 'deposit.cancel_old': {
+      const { prepaidId, boxIds, refund } = depositCancelOld.parse(action.payload);
+      return { path: `/treasury/deposits/old/${prepaidId}/cancel`, body: { boxIds, ...(refund ? { refund } : {}), requestId: action.id } };
+    }
     case 'cheque.receive': {
       const input = chequeReceive.parse(action.payload);
       const date = businessDate ?? todayInBusinessTimezone();
       if (input.target === 'ADVANCE') {
         return { path: `/treasury/customers/${input.customerId}/advances`, body: { amount: input.amount, currency: input.currency,
-          businessDate: date, paymentMethod: 'CHECK', cheque: input.cheque, ...(input.note ? { note: input.note } : {}), requestId: action.id } };
+          businessDate: date, paymentMethod: 'CHECK', cheque: input.cheque, ...(input.note ? { note: input.note } : {}),
+          ...(input.salesOrderId ? { salesOrderId: input.salesOrderId } : {}), requestId: action.id } };
       }
       return { path: `/${input.target === 'DEBT' ? 'debts' : 'installment-plans'}/${input.targetId}/payments`, body: { amount: input.amount,
         currency: input.currency, paymentDate: date, paymentMethod: 'CHECK', cheque: input.cheque, ...(input.note ? { notes: input.note } : {}),
@@ -643,7 +677,9 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
   };
   try {
     await send();
-    if (businessDate && businessDate !== today && response!.status === 409 && data?.error?.code === 'TREASURY_DATE_CLOSED') {
+    // A repeat of a deposit that was moved to today no longer matches its own day: ask for today's.
+    const movedDeposit = data?.error?.code === 'IDEMPOTENCY_CONFLICT' && request.path.endsWith('/advances');
+    if (businessDate && businessDate !== today && response!.status === 409 && (movedDeposit || data?.error?.code === 'TREASURY_DATE_CLOSED')) {
       // That day is closed now: post on today, as the PC itself does for a late confirm.
       request = actionRequest(action, parentResult, today);
       body = JSON.stringify(request.body);

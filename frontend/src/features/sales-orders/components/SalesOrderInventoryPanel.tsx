@@ -1,8 +1,11 @@
-import axios from 'axios';
 import { PackageMinus, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Badge, Button, Card, CardHeader, FormField, Modal, Textarea } from '../../../components/ui';
+import { Badge, Button, Card, CardHeader, FormField, Textarea } from '../../../components/ui';
+import { GuardedModal } from '../../../components/ui/GuardedModal';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
+import { RecordBranchLine } from '../../branches/scope/branch-ui';
+import { CHECK_ORDER, saveError } from '../utils/sales-errors';
 import { useDeductSalesOrderStock, useRestoreSalesOrderStock } from '../hooks/useSalesOrders';
 import type { SalesOrder, SalesOrderInventoryState } from '../types/sales-orders.types';
 
@@ -39,6 +42,7 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
   const [serverError, setServerError] = useState<string | null>(null);
   const deduct = useDeductSalesOrderStock(order.id);
   const restore = useRestoreSalesOrderStock(order.id);
+  const once = useSingleSubmit();
 
   useEffect(() => {
     setSelectedItemIds((current) => current.filter((id) => eligibleItems.some((item) => item.id === id)));
@@ -57,7 +61,7 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
     setServerError(null);
   };
 
-  const submit = async () => {
+  const submit = once(async () => {
     setServerError(null);
     try {
       const result = dialog === 'deduct'
@@ -68,9 +72,9 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
       setSelectedFulfillmentIds([]);
       close();
     } catch (error) {
-      setServerError(errorMessage(error));
+      setServerError(saveError(error, CHECK_ORDER, 'Stock action failed / فشلت حركة المخزون'));
     }
-  };
+  });
 
   const toggle = (itemId: string) => setSelectedItemIds((current) =>
     current.includes(itemId) ? current.filter((id) => id !== itemId) : [...current, itemId]
@@ -84,7 +88,8 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
   return <Card>
     <CardHeader
       title="Inventory fulfillment / حركة المخزون"
-      action={<div className="flex flex-wrap gap-2">
+    />
+    <div className="mb-3 flex flex-wrap justify-end gap-2 empty:hidden">
         {eligibleItems.length > 0 && <Button
           size="sm"
           icon={<PackageMinus />}
@@ -98,8 +103,8 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
           disabled={selectedFulfillmentIds.length === 0}
           onClick={() => setDialog('restore')}
         >Restore Stock / إرجاع إلى المخزون</Button>}
-      </div>}
-    />
+    </div>
+    <p className="mb-3 text-xs text-slate-500"><span className="block">Only Deduct Stock moves stock. Marking an order Delivered does not.</span><span dir="rtl" className="block">يُخرَج المخزون فقط عبر «إخراج من المخزون»، وليس عند تعليم الطلب كمُسلَّم.</span></p>
     <div className="space-y-2">
       {order.items.map((item) => {
         const state = item.inventory?.state ?? 'ORDER_NOT_ELIGIBLE';
@@ -123,29 +128,23 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
             />
             <span className="min-w-0"><span className="user-text block font-medium" dir="auto">{item.productNameSnapshot}</span><span className="text-xs text-slate-500">{item.quantity} unit(s) · {item.product?.stockQuantity ?? '—'} in stock</span></span>
           </label>
-          <Badge tone={status.tone}>{statusLabel}</Badge>
+          <Badge tone={status.tone} className="whitespace-normal">{statusLabel}</Badge>
         </div>;
       })}
     </div>
     {activeFulfillments.length > 0 && <p className="mt-3 text-sm text-amber-700">Stock has already been deducted for one or more lines. Restore it before editing, removing, cancelling, or returning. / تم إخراج المخزون لسطر واحد أو أكثر. أعد المخزون قبل التعديل أو الحذف أو الإلغاء أو الإرجاع.</p>}
 
-    <Modal
-      isOpen={dialog === 'deduct'}
-      onClose={close}
-      title="Deduct Stock / إخراج من المخزون"
-      footer={<><Button variant="secondary" onClick={close}>Cancel</Button><Button isLoading={deduct.isPending} disabled={selectedItemIds.length === 0} onClick={submit}>Confirm</Button></>}
-    >
+    <GuardedModal isOpen={dialog === 'deduct'} onClose={close} busy={deduct.isPending} title="Deduct Stock / إخراج من المخزون">
+      <RecordBranchLine branchId={order.branchId} />
       <SalesOrderStockActionFields action="deduct" note={note} reason={reason} serverError={serverError} onNote={setNote} onReason={setReason} />
-    </Modal>
+      <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={deduct.isPending} disabled={selectedItemIds.length === 0} onClick={submit}>Confirm</Button></div>
+    </GuardedModal>
 
-    <Modal
-      isOpen={dialog === 'restore'}
-      onClose={close}
-      title="Restore Stock / إرجاع إلى المخزون"
-      footer={<><Button variant="secondary" onClick={close}>Cancel</Button><Button isLoading={restore.isPending} disabled={!reason.trim() || selectedFulfillmentIds.length === 0} onClick={submit}>Confirm</Button></>}
-    >
+    <GuardedModal isOpen={dialog === 'restore'} onClose={close} busy={restore.isPending} title="Restore Stock / إرجاع إلى المخزون">
+      <RecordBranchLine branchId={order.branchId} />
       <SalesOrderStockActionFields action="restore" note={note} reason={reason} serverError={serverError} onNote={setNote} onReason={setReason} />
-    </Modal>
+      <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={restore.isPending} disabled={!reason.trim() || selectedFulfillmentIds.length === 0} onClick={submit}>Confirm</Button></div>
+    </GuardedModal>
   </Card>;
 }
 
@@ -163,10 +162,4 @@ export function SalesOrderStockActionFields(props: {
     {props.action === 'restore' && <p className="text-xs text-slate-500">Administrator action. No account password is required. / إجراء للمسؤول ولا يتطلب كلمة مرور الحساب.</p>}
     {props.serverError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{props.serverError}</p>}
   </div>;
-}
-
-function errorMessage(error: unknown): string {
-  return axios.isAxiosError(error)
-    ? error.response?.data?.error?.message ?? 'Stock action failed / فشلت حركة المخزون'
-    : 'Stock action failed / فشلت حركة المخزون';
 }

@@ -68,7 +68,7 @@ const CatalogProductPicker: React.FC<CatalogProductPickerProps> = (props) => {
     <ProductSearchInput value={search.query} onChange={search.setQuery} isLoading={search.products.isFetching} resultCount={products.length} english={props.english} />
     {selected && <Card dense className="flex items-center justify-between gap-3 border-brand-200 bg-brand-50">
       <ProductSummary product={selected} english={props.english} />
-      <Button type="button" variant="ghost" size="sm" icon={<X />} onClick={() => choose(null)}>{t('Clear / مسح')}</Button>
+      <Button type="button" variant="ghost" size="sm" icon={<X />} onClick={() => choose(null)} data-choice>{t('Clear / مسح')}</Button>
     </Card>}
     {needsHydration && hydration.isLoading && <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">{t('Loading selected product… / جارٍ تحميل المنتج المحدد…')}</p>}
     {needsHydration && hydration.isError && <div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -168,6 +168,7 @@ const ProductResult: React.FC<{
   onSelect: (product: Product) => void;
 }> = ({ product, reason, selected, onSelect }) => <button
   type="button"
+  data-choice
   disabled={Boolean(reason)}
   onClick={() => onSelect(product)}
   className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:bg-brand-50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"

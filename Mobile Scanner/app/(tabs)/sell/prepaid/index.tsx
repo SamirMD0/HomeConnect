@@ -1,3 +1,3 @@
-import { PrepaidListScreen } from '../../../../src/prepaid/PrepaidListScreen';
-import { FeatureGate } from '../../../../src/navigation/FeatureGate';
-export default function Screen() { return <FeatureGate feature="prepaidList" title="Prepaid"><PrepaidListScreen /></FeatureGate>; }
+import { Redirect } from 'expo-router';
+/** Prepaid purchases are deposits now; an old link opens the Deposits list. */
+export default function Screen() { return <Redirect href="/(tabs)/sell/deposits" />; }

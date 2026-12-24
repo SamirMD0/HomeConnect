@@ -372,6 +372,16 @@ describe('permissions and receipt document', () => {
     expect(html).not.toMatch(/(?:src|href)=/);
     expect(html).not.toContain('Authorization');
   });
+  it('prints the deposit used on the sale, and no line when there was none', () => {
+    const sale = {
+      ...syntheticReceipt,
+      sourceSalesOrder: { id: 'qa-order', orderNumber: 'SO-1' },
+      sourceSnapshot: { totalAmount: '500.00', depositsApplied: '200.00', remainingAmount: '0.00' },
+    } as unknown as typeof syntheticReceipt;
+    expect(paymentReceiptHtml(sale, syntheticBusiness)).toContain('<span>Deposit used</span><strong>$200.00</strong>');
+    const without = { ...sale, sourceSnapshot: { totalAmount: '500.00', remainingAmount: '0.00' } } as unknown as typeof syntheticReceipt;
+    expect(paymentReceiptHtml(without, syntheticBusiness)).not.toContain('Deposit used');
+  });
   it('marks voided receipts and preserves large USD and LBP values without Number conversion', () => {
     const html = paymentReceiptHtml(
       {

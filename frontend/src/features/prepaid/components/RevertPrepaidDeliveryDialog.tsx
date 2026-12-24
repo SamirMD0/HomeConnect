@@ -7,6 +7,7 @@ import { useRevertPrepaidDelivery } from '../hooks/usePrepaidMutations';
 import { normalizeFinancialError } from '../../customer-financial/utils/financial-form-errors';
 import { businessLabels } from '../../../shared/labels/business-labels';
 import { TextField, SubmitButton, inputClass } from '../../customer-financial/components/CreateDebtForm';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 const revertSchema = z.object({
   reason: z.string().trim().min(5, 'Reason must be at least 5 characters'),
@@ -23,6 +24,7 @@ export const RevertPrepaidDeliveryDialog: React.FC<RevertPrepaidDeliveryDialogPr
   item,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const [serverError, setServerError] = useState<string | null>(null);
   const revert = useRevertPrepaidDelivery(item.id);
 
@@ -53,7 +55,7 @@ export const RevertPrepaidDeliveryDialog: React.FC<RevertPrepaidDeliveryDialogPr
   });
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4">
+    <form onSubmit={once(onSubmit)} className="space-y-4">
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
         <p className="user-text font-semibold" dir="auto">
           {item.itemName}

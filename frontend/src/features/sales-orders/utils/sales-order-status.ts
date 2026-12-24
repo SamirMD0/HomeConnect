@@ -17,10 +17,13 @@ export const NEXT_FULFILLMENT_STATUS: Partial<Record<SalesOrderFulfillmentStatus
   READY_FOR_DELIVERY: 'OUT_FOR_DELIVERY', OUT_FOR_DELIVERY: 'DELIVERED',
 };
 
-type SalesOrderPaymentView = Pick<SalesOrder, 'paymentStatus' | 'settlement' | 'debt'>;
+type SalesOrderPaymentView = Pick<SalesOrder, 'paymentStatus' | 'settlement' | 'debt' | 'depositsApplied' | 'balanceAfterDeposits'>;
 
+/** The saved status counts only money taken at the counter, so a deposit used on the order is added here. */
 export function salesOrderDisplayPaymentStatus(order: SalesOrderPaymentView): SalesOrderPaymentStatus {
-  return isPaidSalesOrderDebt(order) ? 'PAID' : order.paymentStatus;
+  if (isPaidSalesOrderDebt(order)) return 'PAID';
+  if (Number(order.depositsApplied ?? 0) > 0) return Number(order.balanceAfterDeposits) > 0 ? 'PARTIALLY_PAID' : 'PAID';
+  return order.paymentStatus;
 }
 
 export function shouldShowSalesOrderSettlement(order: SalesOrderPaymentView): boolean {

@@ -1,3 +1,4 @@
+import { applyReservedDeposits, assertNoReservedDeposits, depositsToRelease, releaseDeposits, reservedDepositsUsd, type ReleasedDeposit } from '../../treasury/deposits/deposit-links';
 import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -76,6 +77,8 @@ export interface SaleCheckoutHook {
   fingerprintInput: unknown;
   /** Quick sale: a walk-in paid in full needs no customer, whatever the role. */
   walkIn: boolean;
+  /** Held deposits this sale uses, in the sale currency: the debt is made for them too, then `record` settles it. */
+  depositTotal: string;
   /** Runs once the engine has the totals, before any debt or customer rule. */
   checkTotals(remainingAmount: string): void;
   record(tx: Prisma.TransactionClient, order: SalesOrderRecord, fingerprint: string): Promise<{ paymentIds: string[]; stockPlan: Prisma.InputJsonValue }>;
@@ -151,7 +154,8 @@ export class SalesOrdersService {
           const paymentStatus = deriveSalesOrderPaymentStatus(totals.paidAmount, totals.totalAmount);
           checkout?.checkTotals(totals.remainingAmount);
           validateCustomerRequirement(input.customerId, totals.remainingAmount, user.role === Role.ADMIN || Boolean(checkout?.walkIn));
-          validateCreateDebtTerms(input, totals.remainingAmount);
+          const depositTotal = parseMoney(checkout?.depositTotal ?? '0', currency);
+          validateCreateDebtTerms(input, moneyToApiString(parseMoney(totals.remainingAmount, currency).minus(depositTotal), currency));
           const orderNumber = await SalesOrdersRepository.nextOrderNumber(Number(input.orderDate.slice(0, 4)), tx);
           const created = await SalesOrdersRepository.create({
             orderNumber,
@@ -186,11 +190,12 @@ export class SalesOrdersService {
 
           const finalOrder = compareMoney(totals.remainingAmount, '0.00') > 0 && input.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT
             ? await this.createAndLinkDebt(created, {
-                dueDate: input.debtDueDate!,
+                // Without a due date the deposits cover it all, so it is settled today.
+                dueDate: input.debtDueDate ?? input.orderDate,
                 description: `Sales order ${created.orderNumber}`,
                 notes: null,
                 ...creditOverrideInput(input),
-              }, user, context, tx)
+              }, user, context, tx, base(depositTotal))
             : created;
 
           if (checkout) {
@@ -306,6 +311,7 @@ export class SalesOrdersService {
         }
       }
       const customerId = input.customerId === undefined ? existing.customerId : input.customerId;
+      if (customerId !== existing.customerId) await assertNoReservedDeposits(tx, id);
       const channel = input.salesChannel ?? existing.salesChannel;
       const orderDate = input.orderDate ?? prismaDateToBusinessDate(existing.orderDate);
       const deliveryDate = input.deliveryDate === undefined ? dateString(existing.deliveryDate) : input.deliveryDate;
@@ -468,6 +474,11 @@ export class SalesOrdersService {
         beforeValues: { fulfillmentStatus: existing.fulfillmentStatus },
         afterValues: { fulfillmentStatus: input.status },
       }, user, context, tx);
+      // Confirming starts the debt, so a reserved deposit comes off it now.
+      if (existing.fulfillmentStatus === SalesOrderFulfillmentStatus.DRAFT) {
+        const applied = await applyReservedDeposits(tx, { salesOrderId: id, userId: user.userId });
+        if (applied.gt(0)) return serializeSalesOrder(await requiredOrder(id, tx));
+      }
       return serializeSalesOrder(updated);
     });
   }
@@ -535,8 +546,9 @@ export class SalesOrdersService {
   /**
    * Admin-only cancel of an open order. In one transaction it puts back every
    * active stock deduction and, when the admin chose to, cancels the linked
-   * debt or installment plan. Money already received is never unwound here:
-   * the cancel is refused and the admin must post a sales return instead.
+   * debt or installment plan. Deposits go back to the customer's account as held
+   * money. Any other money received is never unwound here: the cancel is refused
+   * and the admin must post a sales return instead.
    */
   static async cancel(id: string, input: CancelSalesOrderInput, user: SalesMutationUser, context: SalesRequestContext) {
     assertSalesAdmin(user);
@@ -559,6 +571,10 @@ export class SalesOrdersService {
         action: 'CANCEL_SALES_ORDER', recordType: 'SALES_ORDER', recordId: id, ipAddress: context.ipAddress, domainLabel: 'sales order changes',
       }, tx);
 
+      // Before the debt is cancelled, so its status is worked out without them.
+      const releasedDeposits = assessment.depositsToRelease.length
+        ? await releaseDeposits(tx, { salesOrderId: id, userId: user.userId, reason: `Cancelled with sales order ${existing.orderNumber}` })
+        : [];
       const now = new Date();
       let cancelledFinancial: { type: 'DEBT' | 'INSTALLMENT_PLAN'; id: string } | null = null;
       if (assessment.decisionRequired && assessment.linkedFinancial) {
@@ -614,6 +630,7 @@ export class SalesOrdersService {
         afterValues: {
           fulfillmentStatus: SalesOrderFulfillmentStatus.CANCELLED,
           cancelledFinancial,
+          ...(releasedDeposits.length ? { releasedDeposits } : {}),
           restoredStock: restoredStock.map((line) => ({ fulfillmentId: line.fulfillmentId, productId: line.productId, quantity: line.quantity, reversalMovementId: line.reversalMovementId })),
         } as Prisma.InputJsonObject,
       }, user, context, tx);
@@ -683,7 +700,8 @@ export class SalesOrdersService {
     });
   }
 
-  private static async createAndLinkDebt(existing: SalesOrderRecord, input: CreateSalesOrderDebtInput, user: SalesMutationUser, context: SalesRequestContext, tx: Prisma.TransactionClient) {
+  /** `depositBaseUsd`: deposits the caller settles this debt with; by default those reserved for the order. */
+  private static async createAndLinkDebt(existing: SalesOrderRecord, input: CreateSalesOrderDebtInput, user: SalesMutationUser, context: SalesRequestContext, tx: Prisma.TransactionClient, depositBaseUsd?: Prisma.Decimal) {
     assertCanConvert(existing);
     assertDateNotBefore(input.dueDate, prismaDateToBusinessDate(existing.orderDate), 'Debt due date cannot be before order date');
     const debt = await DebtsService.createDebt(requiredCustomerId(existing), {
@@ -693,7 +711,7 @@ export class SalesOrdersService {
       dueDate: input.dueDate,
       notes: input.notes ?? null,
       ...creditOverrideInput(input),
-    }, user, tx, existing.exchangeRate.toFixed(6));
+    }, user, tx, existing.exchangeRate.toFixed(6), depositBaseUsd ?? await reservedDepositsUsd(tx, existing.id));
     await tx.debt.update({ where: { id: debt.id }, data: { sourceSalesOrderId: existing.id } });
     const updated = await SalesOrdersRepository.update(existing.id, {
       debtId: debt.id,
@@ -854,6 +872,8 @@ type CancelAssessment = {
   blockers: string[];
   activeCounterReceipts: number;
   stockToRestore: Array<{ fulfillmentId: string; itemId: string; productName: string; quantity: number }>;
+  /** Deposits a cancel gives back to the customer's account as held money. */
+  depositsToRelease: ReleasedDeposit[];
   linkedFinancial: null | {
     type: 'DEBT' | 'INSTALLMENT_PLAN';
     id: string;
@@ -868,7 +888,8 @@ type CancelAssessment = {
 /**
  * Reads everything an admin cancel depends on. A linked debt or plan with any
  * active payment allocation, return credit or store-credit application, or an
- * active counter receipt on the order, means money was received.
+ * active counter receipt on the order, means money was received. A deposit does
+ * not block: it is still the customer's money until the goods are delivered.
  */
 async function assessCancellation(order: SalesOrderRecord, tx: Prisma.TransactionClient): Promise<CancelAssessment> {
   const blockers: string[] = [];
@@ -880,7 +901,7 @@ async function assessCancellation(order: SalesOrderRecord, tx: Prisma.Transactio
   if (order.debtId) {
     const debt = await SalesOrdersRepository.findDebtMoneyState(order.debtId, tx);
     if (debt) {
-      const moneyReceived = debt._count.paymentAllocations + debt._count.returnAllocations + debt._count.creditApplications + (debt._count.advanceApplications ?? 0) > 0;
+      const moneyReceived = debt._count.paymentAllocations + debt._count.returnAllocations + debt._count.creditApplications > 0;
       linkedFinancial = {
         type: 'DEBT', id: debt.id, amount: moneyToApiString(debt.originalAmount, debt.currency), currency: debt.currency,
         status: debt.status, alreadyCancelled: debt.status === DebtStatus.CANCELLED, moneyReceived,
@@ -890,7 +911,7 @@ async function assessCancellation(order: SalesOrderRecord, tx: Prisma.Transactio
     const plan = await SalesOrdersRepository.findPlanMoneyState(order.installmentPlanId, tx);
     if (plan) {
       const moneyReceived = plan.installments.some((installment) =>
-        installment._count.paymentAllocations + installment._count.returnAllocations + installment._count.creditApplications + (installment._count.advanceApplications ?? 0) > 0);
+        installment._count.paymentAllocations + installment._count.returnAllocations + installment._count.creditApplications > 0);
       linkedFinancial = {
         type: 'INSTALLMENT_PLAN', id: plan.id, amount: moneyToApiString(plan.totalAmount, plan.currency), currency: plan.currency,
         status: plan.status, alreadyCancelled: plan.status === InstallmentPlanStatus.CANCELLED, moneyReceived,
@@ -906,6 +927,7 @@ async function assessCancellation(order: SalesOrderRecord, tx: Prisma.Transactio
     decisionRequired: Boolean(linkedFinancial && !linkedFinancial.alreadyCancelled),
     blockers,
     activeCounterReceipts,
+    depositsToRelease: await depositsToRelease(tx, { salesOrderId: order.id }),
     stockToRestore: fulfillments.map((fulfillment) => ({
       fulfillmentId: fulfillment.id,
       itemId: fulfillment.salesOrderItemId,
@@ -1339,8 +1361,15 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
   const itemsVatAmount = sumMoney(order.items.map((item) => item.vatAmount ?? ZERO_MONEY));
   const vatAmount = sumMoney([itemsVatAmount, order.deliveryVatAmount]);
   const subtotalExVat = sumMoney([order.itemsSubtotal, order.deliveryFeeExVat ?? ZERO_MONEY]);
+  // The saved paid and remaining amounts are the counter payment only; deposits come off the debt or plan.
+  const { advanceApplications: onDebt = [], ...debt } = order.debt ?? {};
+  const { installments = [], ...installmentPlan } = order.installmentPlan ?? {};
+  const depositsApplied = [...onDebt, ...installments.flatMap((row) => row.advanceApplications)]
+    .reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));
   return {
     ...order,
+    depositsApplied: moneyToApiString(depositsApplied, order.currency),
+    balanceAfterDeposits: moneyToApiString(Prisma.Decimal.max(0, new Prisma.Decimal(order.remainingAmount).minus(depositsApplied)), order.currency),
     orderDate: prismaDateToBusinessDate(order.orderDate),
     deliveryDate: dateString(order.deliveryDate),
     deliveredAt: dateString(order.deliveredAt),
@@ -1384,12 +1413,12 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
       };
     }),
     debt: order.debt ? {
-      ...order.debt,
+      ...debt,
       originalAmount: moneyToApiString(order.debt.originalAmount, order.currency),
       dueDate: prismaDateToBusinessDate(order.debt.dueDate),
     } : null,
     installmentPlan: order.installmentPlan ? {
-      ...order.installmentPlan,
+      ...installmentPlan,
       totalAmount: moneyToApiString(order.installmentPlan.totalAmount, order.currency),
       startDate: prismaDateToBusinessDate(order.installmentPlan.startDate),
     } : null,

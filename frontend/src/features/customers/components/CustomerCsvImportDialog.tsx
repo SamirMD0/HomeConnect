@@ -1428,6 +1428,15 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useRecordBranch(preview?.branchId);
+  const [stopping, setStopping] = useState(false);
+  // The final step was sent but no answer came back: it may have been imported.
+  const [unanswered, setUnanswered] = useState(false);
+  const close = () => {
+    if (busy) return;
+    // Once imported, or before a file is chosen, there is nothing to lose.
+    if (!result && (file || preview)) setStopping(true);
+    else onClose();
+  };
   // Resolve-step choices stay local until Continue; save them quietly so the total
   // balance at the top always reflects what will be committed.
   const choices = preview
@@ -1510,13 +1519,19 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
           })
         );
       if (step === 5 && preview) {
+        setUnanswered(false);
         setResult(
-          await customerImportsApi.commit(
-            preview.id,
-            preview.rows.map((row) => row.decision),
-            preview.planned.dueDateRequired ? dueDate : undefined,
-            missingChoices(preview)
-          )
+          await customerImportsApi
+            .commit(
+              preview.id,
+              preview.rows.map((row) => row.decision),
+              preview.planned.dueDateRequired ? dueDate : undefined,
+              missingChoices(preview)
+            )
+            .catch((caught) => {
+              if (!(caught as { response?: unknown }).response) setUnanswered(true);
+              throw caught;
+            })
         );
         void queryClient.invalidateQueries({
           predicate: (query) => isBranchDependentQuery(query.queryKey),
@@ -1528,9 +1543,7 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
     <>
       <Modal
         isOpen
-        onClose={() => {
-          if (!busy) onClose();
-        }}
+        onClose={close}
         title="Import customers from CSV"
         maxWidth="max-w-none sm:w-[70vw] sm:min-w-[40rem]"
       >
@@ -1608,6 +1621,18 @@ function CustomerImportSession({ onClose }: { onClose: () => void }) {
           }}
         />
       </Modal>
+      {stopping && (
+        <ConfirmPopup
+          title={unanswered ? 'Close without an answer?' : 'Stop this import?'}
+          message={
+            unanswered
+              ? 'The connection dropped during the import, so it may have gone through. Cancel goes back, where pressing Commit import again is safe: it never imports twice. If you Confirm and close, check the customer list before importing this file again.'
+              : 'Your review of this file will be lost. Nothing has been imported. Confirm closes this window; Cancel goes back to it.'
+          }
+          onCancel={() => setStopping(false)}
+          onConfirm={onClose}
+        />
+      )}
       {pendingMove && (
         <ConfirmPopup
           title="Change branch?"

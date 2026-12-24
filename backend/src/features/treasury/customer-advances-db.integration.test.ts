@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { treasuryDbEnabled, treasuryFixture, type TreasuryFixture } from '../../test/treasury-fixture';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { todayInBusinessTimezone } from '../financial/domain/business-date';
@@ -36,6 +36,19 @@ describe.runIf(treasuryDbEnabled)('customer advances without duplicate money mov
       { includeCancelled: false, includePayments: true, paymentLimit: 10, debtLimit: 10, planLimit: 10 });
     expect([summary.summary.totalOutstanding, summary.summary.advanceHeld.USD, summary.summary.storeCreditHeld.USD]).toEqual(['0.00', '50.00', '0.00']);
     await expect(runFinancialTransaction(tx => recordCustomerAdvance(tx, { ...input, amount: '51' }))).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+  });
+
+  it("answers a staff repeat on the next day with the first deposit", async () => {
+    const input = { branchId: f.branch.id, userId: f.employee.id, customerId, amount: '50', currency: 'USD' as const, paymentMethod: 'CASH' as const, requestId: randomUUID() };
+    const save = (extra: { amount?: string } = {}) => runFinancialTransaction(tx => recordCustomerAdvance(tx, { ...input, businessDate: today(), ...extra }));
+    const first = await save(), firstDay = today();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 86400000 });
+    try {
+      expect(today()).not.toBe(firstDay);
+      expect((await save()).id).toBe(first.id);
+      await expect(save({ amount: '51' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    } finally { vi.useRealTimers(); }
+    expect(await f.db.customerAdvance.count({ where: { customerId } })).toBe(1);
   });
 
   it('splits $100 against $70 into a settled debt and a $30 advance with one $100 voucher, then applies it without a new voucher', async () => {

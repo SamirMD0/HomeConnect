@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FileSpreadsheet, FolderPlus, Package, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import {
-  Badge, Button, FormDialog, FormField, FormSection, Input, Modal, PageHeader, Select, Table, TablePanel, TableToolbar,
+  Badge, Button, FormDialog, FormField, FormSection, Input, Modal, PageHeader, Select, Table, titleColumn, TablePanel, TableToolbar,
   buttonClasses, downloadCsv, toCsv, type Column, type ExportColumn, type RowMenuItem,
 } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
@@ -80,9 +80,10 @@ export function CategoriesPage() {
     return !row.isActive ? 'Inactive' : inactiveParent ? 'Inactive parent' : 'Active';
   };
   const columns: Column<Category>[] = [
-    {
+    titleColumn({
       header: 'Family / category',
-      accessor: row => <div className="flex items-center" style={{ paddingInlineStart: 24 * (row.level - 1) }}>
+      text: row => row.name,
+      name: row => <div className="flex items-center" style={{ paddingInlineStart: 24 * (row.level - 1) }}>
         {row.childCount > 0 ? <button type="button" aria-label={'Toggle ' + row.name} className="me-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-600 hover:bg-slate-100" aria-expanded={expanded.has(row.id) || Boolean(wanted)} onClick={() => {
           const next = new Set(expanded);
           if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
@@ -90,7 +91,7 @@ export function CategoriesPage() {
         }}>{expanded.has(row.id) || wanted ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}</button> : <span className="me-2 inline-block w-6 shrink-0" />}
         <Link title={row.path} dir="auto" className="font-semibold text-slate-900 hover:text-brand-700 hover:underline" to={`/products?categoryId=${encodeURIComponent(row.id)}`}>{row.name}</Link>
       </div>,
-    },
+    }),
     { header: 'Level', accessor: row => `${row.level} · ${levelName(row)}`, className: 'whitespace-nowrap text-slate-500' },
     { header: 'Direct', accessor: 'productCount', className: 'tabular-nums' },
     { header: 'Total', accessor: total, className: 'font-semibold tabular-nums' },

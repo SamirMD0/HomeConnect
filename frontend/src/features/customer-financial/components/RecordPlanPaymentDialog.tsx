@@ -21,6 +21,7 @@ import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { FinancialStatusBadge } from './FinancialStatusBadge';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
 import { paymentMethodLabels } from '../utils/financial-labels';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface RecordPlanPaymentDialogProps {
   customerId: string;
@@ -50,6 +51,7 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
   plan,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const { user } = useAuth();
   const staffDate = !isFinancialAdmin(user?.role);
   const idempotencyKeyRef = useRef(createClientIdempotencyKey('plan-payment'));
@@ -109,7 +111,7 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
       <PlanPaymentContext plan={plan} />
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
         Payments are applied to the oldest unpaid installment first.

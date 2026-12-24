@@ -1448,6 +1448,53 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       expect((await data(staffPhone, 'product', cardProducts[2]!.id)).cardStatus.status).toBe('CURRENT');
       expect(staffPhone.engine.getStatus().error).toBeNull();
     });
+    scenario('4h deposits: staff take one for an undelivered invoice from the phone, the admin refunds it from the phone', async () => {
+      const orderLeft = (saved: any) => saved.balanceAfterDeposits ?? saved.remainingAmount; // what the phone's order screens show
+      const settle = async (device: any, action: any) => {
+        await device.sync();
+        await cycle();
+        await cycle();
+        await device.sync();
+        const done = (await device.rows()).find((r: any) => r.id === action.id);
+        expect(done.local_status, JSON.stringify({ type: done.type, result: done.result })).toBe('applied');
+      };
+      const data = async (device: any, entity: string, id: string) => JSON.parse((await row(device, entity, id)).data);
+      const buyer = await pc.customer.create({ data: { branchId, name: 'Deposit customer', phone: '71000222', createdBy: userId } });
+      const order = await pcRequest('/sales-orders/new-sale', {
+        idempotencyKey: randomUUID(), mode: 'INVOICE', currency: 'USD', customerId: buyer.id, orderDate: date, debtDueDate: date,
+        salesChannel: 'SHOP_DELIVERY', deliveryFee: '0', items: [{ productId: null, manualProductName: 'Fridge', quantity: 1, unitPrice: '500.00', stockSource: 'HERE', stockBranchId: null }], payments: [],
+      });
+      await cycle();
+      await staffPhone.sync();
+      const before = (await data(staffPhone, 'customer', buyer.id)).deposits;
+      expect(before).toMatchObject({ rows: [], invoices: [{ id: order.id, balance: '500.00' }] });
+
+      const taken = await staffPhone.queue({ branchId, submissionKey: randomUUID(), summary: 'Deposit', type: 'deposit.create',
+        payload: { customerId: buyer.id, amount: '200.00', currency: 'USD', paymentMethod: 'CASH', salesOrderId: order.id } });
+      await settle(staffPhone, taken);
+      await phone.sync();
+      for (const device of [staffPhone, phone]) {
+        expect(Number(orderLeft(await data(device, 'sales_order', order.id)))).toBe(300);
+        expect((await data(device, 'customer', buyer.id)).deposits.rows).toMatchObject([{ amount: '200.00', left: '200.00', free: '0.00', status: 'HELD', invoice: { orderId: order.id } }]);
+      }
+
+      // The admin pays it back from the shop's own box: it drops by exactly that much, once.
+      const till = await pc.cashBox.create({ data: { branchId, name: 'E2E deposit till', kind: 'BRANCH_CASH', currency: 'USD' } });
+      await pcRequest(`/treasury/boxes/${till.id}/open`, { countedBalance: '500.00', businessDate: date });
+      const balance = async () => {
+        const [moved] = await pc.$queryRaw<{ total: string }[]>`SELECT (COALESCE(SUM(CASE WHEN "toBoxId"=${till.id}::uuid THEN amount ELSE 0 END),0) - COALESCE(SUM(CASE WHEN "fromBoxId"=${till.id}::uuid THEN amount ELSE 0 END),0))::text AS total FROM treasury_vouchers`;
+        return Number(moved!.total);
+      };
+      const opened = await balance();
+      const deposit = await pc.customerAdvance.findFirstOrThrow({ where: { customerId: buyer.id } });
+      const refund = await phone.queue({ branchId, submissionKey: randomUUID(), summary: 'Deposit refund', type: 'deposit.cancel',
+        payload: { customerId: buyer.id, depositId: deposit.id, boxId: till.id, refund: '200.00' } });
+      await settle(phone, refund);
+      expect(await balance()).toBe(opened - 200);
+      expect(Number(orderLeft(await data(phone, 'sales_order', order.id)))).toBe(500);
+      expect((await data(phone, 'customer', buyer.id)).deposits.rows).toMatchObject([{ amount: '200.00', status: 'REFUNDED' }]);
+      expect(phone.engine.getStatus().error).toBeNull();
+    });
     scenario('5 staff visibility and role downgrade deletes', async () => {
       expect(
         staffWire.filter(

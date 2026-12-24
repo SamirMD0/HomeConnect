@@ -11,7 +11,10 @@ import {
   dueIn,
   money,
   paidTotal,
+  depositTotal,
   dropAutoPayments,
+  isEmptyAuto,
+  currentDeposits,
   followCash,
   priceIn,
   saleTotal,
@@ -40,16 +43,21 @@ import { ProductPicker } from './ProductPicker';
 import { useSalesDraft } from './useSalesDraft';
 import { QuickCustomerForm } from '../customers/QuickCustomerForm';
 import { channelLabels } from './new-order-model';
+import { orderLeft } from './order-model';
 import {
   buildPhoneSalePayload,
   defaultBox,
+  lostDeposits,
   phoneSaleProblems,
+  withCustomer,
   productStock,
   sourceLabel,
   sourceOptions,
   type PhoneSale,
   type PhoneSalePayload,
+  type SaleCustomer,
 } from './new-sale-phone';
+import { SaleDeposits, useSaleDeposits } from '../deposits/SaleDeposits';
 import { useNewSaleData, usePaymentBoxes } from './useNewSaleData';
 import {
   Avatar,
@@ -100,8 +108,14 @@ export function NewSaleScreen() {
     [draft.session.branch.branches]
   ) as Record<string, string>;
   const sellingBranchId = data.branchId;
+  const available = useSaleDeposits(sale?.customerId ?? null, sellingBranchId);
+  const depositProblems = (value: PhoneSale) => (lostDeposits(value, available.rows).length ? ['Remove the deposit that can no longer be used.'] : []);
   const change = (patch: Partial<PhoneSale>) => {
-    if (sale) draft.edit(followCash({ ...sale, ...patch }));
+    if (sale) draft.edit(followCash({ ...sale, ...patch }, data.lbpRate));
+  };
+  const chooseCustomer = (customer: SaleCustomer | null) => {
+    const current = draft.store?.current.form ?? sale;
+    if (current) draft.edit(followCash(withCustomer(current, customer), data.lbpRate));
   };
 
   const addProduct = async (product: ProductRead, eventKey?: string) => {
@@ -113,7 +127,7 @@ export function NewSaleScreen() {
     const stock = productStock(product, branchNames);
     if (existing >= 0) {
       const lines = current.lines.map((line, index) => (index === existing ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line));
-      await draft.store.edit(followCash({ ...current, lines, stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }));
+      await draft.store.edit(followCash({ ...current, lines, stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }, data.lbpRate));
       setPicker(null);
       return;
     }
@@ -131,7 +145,7 @@ export function NewSaleScreen() {
       unitPrice: priceIn(current.currency, price, (product.priceCurrency ?? 'USD') as SaleCurrency, data.lbpRate),
       ...source,
     };
-    await draft.store.edit(followCash({ ...current, lines: [...current.lines, line], stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }));
+    await draft.store.edit(followCash({ ...current, lines: [...current.lines, line], stock: { ...current.stock, [product.id]: stock }, lastScanKey: eventKey ?? current.lastScanKey }, data.lbpRate));
     setPicker(null);
   };
 
@@ -164,12 +178,22 @@ export function NewSaleScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedCustomer, Boolean(sale)]);
 
+  useEffect(() => {
+    // What a chosen deposit pays changes when some of it is used elsewhere, or with today's rate. A sale the PC refused opens again with what is left now.
+    if (!sale?.deposits?.length || draft.record?.phase !== 'editing') return;
+    const next = followCash(currentDeposits(sale, available.rows), data.lbpRate);
+    // Saved without draft.edit, which would clear why the PC refused the sale.
+    if (next !== sale) void draft.store?.edit(next).catch((failure: Error) => draft.setError(failure.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.lbpRate, Boolean(sale), draft.record?.phase, available.rows?.map((row) => `${row.id}:${row.free}`).join()]);
+
   if (!draft.session.can('orders.create')) return <Redirect href="/(tabs)/sell" />;
 
   const total = sale ? saleTotal(sale.lines, sale.mode === 'INVOICE' && sale.salesChannel !== 'SHOP_DIRECT' ? sale.deliveryFee : '0') : 0;
   const paid = sale ? paidTotal(sale.payments, sale.currency, data.lbpRate) : 0;
-  const remaining = total - paid;
-  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(sale, data.lbpRate, data.canInvoice, sale.stock ?? {}, sellingBranchId)] : [];
+  const fromDeposits = sale ? depositTotal(sale, data.lbpRate) : 0;
+  const remaining = total - paid - fromDeposits;
+  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(sale, data.lbpRate, data.canInvoice, sale.stock ?? {}, sellingBranchId), ...(locked ? [] : depositProblems(sale))] : [];
   const editLine = (index: number, patch: Partial<SaleLine>) =>
     sale && change({ lines: sale.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
   const editPayment = (index: number, patch: Partial<SalePayment>) =>
@@ -185,12 +209,11 @@ export function NewSaleScreen() {
     const lines = mode === 'QUICK' ? sale.lines.map((line) => (line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER' ? { ...line, stockSource: 'HERE' as const, stockBranchId: null } : line)) : sale.lines;
     const next = { ...sale, mode, lines, ...(mode === 'QUICK' ? { salesChannel: 'SHOP_DIRECT' as const, debtDueDate: '' } : {}) };
     // Quick starts the automatic cash payment again; an invoice never keeps one (it would be paid in full silently).
-    draft.edit(followCash(mode === 'QUICK' ? startCash(next, Crypto.randomUUID()) : dropAutoPayments(next)));
+    draft.edit(followCash(mode === 'QUICK' ? startCash(next, Crypto.randomUUID(), data.lbpRate) : dropAutoPayments(next), data.lbpRate));
   };
   const pressCash = () => {
     if (!sale) return;
-    const cleared = { ...sale, customerId: null, customerActionId: null, customerName: '' };
-    draft.edit(followCash(startCash(cleared, Crypto.randomUUID())));
+    draft.edit(followCash(startCash(withCustomer(sale, null), Crypto.randomUUID(), data.lbpRate), data.lbpRate));
   };
   const discard = () =>
     Alert.alert('Discard this sale?', 'This removes the unsaved sale from this phone.', [
@@ -200,7 +223,7 @@ export function NewSaleScreen() {
   const submit = () =>
     draft.mutation.mutate({
       build: (value, key) => {
-        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.canInvoice, value.stock ?? {}, sellingBranchId)];
+        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.canInvoice, value.stock ?? {}, sellingBranchId), ...depositProblems(value)];
         if (found.length) throw new Error(found[0]);
         // The sale happens when it is confirmed: today's date, with the rate the screen showed (kept on retry).
         return buildPhoneSalePayload({ ...value, orderDate: localDate() }, key, data.lbpRate);
@@ -238,7 +261,7 @@ export function NewSaleScreen() {
                 <HeroChips
                   chips={[
                     { label: `Paid ${formatMoney(result.order.paidAmount, result.order.currency)}`, tone: 'success' },
-                    ...(Number(result.order.remainingAmount) > 0 ? [{ label: `Left ${formatMoney(result.order.remainingAmount, result.order.currency)}`, tone: 'warning' as const }] : []),
+                    ...(Number(orderLeft(result.order)) > 0 ? [{ label: `Left ${formatMoney(orderLeft(result.order), result.order.currency)}`, tone: 'warning' as const }] : []),
                   ]}
                 />
               </MoneyHero>
@@ -315,7 +338,7 @@ export function NewSaleScreen() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Remove customer"
-                        onPress={() => change({ customerId: null, customerActionId: null, customerName: '' })}
+                        onPress={() => chooseCustomer(null)}
                         className="h-10 w-10 items-center justify-center rounded-full active:bg-muted"
                       >
                         <X size={18} color={colors['slate-500']} />
@@ -325,6 +348,7 @@ export function NewSaleScreen() {
                   {sale.customerActionId && !sale.customerId ? (
                     <Text className="text-xs text-muted-foreground">New customer: the shop PC adds them first, then saves this sale.</Text>
                   ) : null}
+                  {sale.customerId ? <SaleDeposits available={available} used={sale.deposits ?? []} onChange={(deposits) => change({ deposits })} /> : null}
                   <View className="flex-row flex-wrap gap-2">
                     {sale.mode === 'QUICK' ? <ChoiceChip label="Cash" selected={!sale.customerId && !sale.customerActionId} onPress={pressCash} /> : null}
                     <ChoiceChip label={sale.customerId || sale.customerActionId ? 'Change' : 'Choose customer'} selected={false} onPress={() => setPicker('customer')} />
@@ -418,7 +442,7 @@ export function NewSaleScreen() {
                 ) : null}
 
                 <FormBlock title="Payment now" hint="Each payment shows the box it goes into">
-                  {sale.payments.map((payment, index) => (
+                  {sale.payments.map((payment, index) => isEmptyAuto(sale, payment) ? null : (
                     <PaymentRow
                       key={payment.key}
                       payment={payment}
@@ -439,6 +463,7 @@ export function NewSaleScreen() {
                   <HeroChips
                     chips={[
                       { label: `Paid now ${money(paid, sale.currency)}`, tone: 'success' },
+                      ...(fromDeposits ? [{ label: `Deposit used ${money(fromDeposits, sale.currency)}`, tone: 'success' as const }] : []),
                       ...(remaining > 0
                         ? [{ label: `${sale.mode === 'INVOICE' ? 'Left as debt' : 'Still due'} ${money(remaining, sale.currency)}`, tone: 'warning' as const }]
                         : remaining < 0
@@ -497,6 +522,7 @@ export function NewSaleScreen() {
                 ['Customer', sale.customerName || 'Cash customer'],
                 ['Branch', branchNames[sellingBranchId]],
                 ['Total', money(total, sale.currency)],
+                ['Deposit used', fromDeposits ? money(fromDeposits, sale.currency) : null],
                 ['Paid now', money(paid, sale.currency)],
                 ['Left as debt', remaining > 0 ? money(remaining, sale.currency) : null],
                 ['Due', sale.debtDueDate ? displayDate(sale.debtDueDate) : null],
@@ -535,7 +561,7 @@ export function NewSaleScreen() {
           <View style={{ height: Math.max(220, Math.min(560, height * 0.7)) }}>
             <CustomersScreen
               onSelect={(customerId, customerName) => {
-                change({ customerId, customerActionId: null, customerName });
+                chooseCustomer({ customerId, customerName });
                 setPicker(null);
               }}
             />
@@ -548,8 +574,8 @@ export function NewSaleScreen() {
               const current = draft.store?.current.form;
               if (current)
                 void draft.store
-                  ?.edit({ ...current, customerName: pick.customerName,
-                    customerId: pick.kind === 'existing' ? pick.customerId : null, customerActionId: pick.kind === 'queued' ? pick.customerActionId : null })
+                  ?.edit(followCash(withCustomer(current, { customerName: pick.customerName,
+                    customerId: pick.kind === 'existing' ? pick.customerId : null, customerActionId: pick.kind === 'queued' ? pick.customerActionId : null }), data.lbpRate))
                   .then(() => (pick.kind === 'existing' ? queryClient.invalidateQueries({ queryKey: queryKeys.scope(draft.scope) }) : undefined))
                   .catch((failure: Error) => draft.setError(failure.message));
               setPicker(null);

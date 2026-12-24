@@ -5,9 +5,15 @@ import * as customerHooks from './useCustomers';
 
 export const CUSTOMER_SEARCH_DEBOUNCE_MS = 300;
 
-export function useCustomerSearch(params: Omit<CustomerListParams, 'search'> = {}) {
-  const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+export function useCustomerSearch(
+  params: Omit<CustomerListParams, 'search'> = {},
+  /** For a page that keeps the typed text itself, e.g. to restore it on return. */
+  controlled?: { query: string; setQuery: (query: string) => void },
+) {
+  const [own, setOwn] = useState('');
+  const query = controlled?.query ?? own;
+  const setQuery = controlled?.setQuery ?? setOwn;
+  const [debouncedQuery, setDebouncedQuery] = useState(query.trim());
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), CUSTOMER_SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);

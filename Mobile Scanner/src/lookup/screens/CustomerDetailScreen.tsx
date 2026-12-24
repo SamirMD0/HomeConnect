@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import { Banknote, BookCheck, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, ShoppingCart, Wallet } from 'lucide-react-native';
+import { BookCheck, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, PiggyBank, ShoppingCart, Wallet } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import { getCustomer, getCustomerFinancial, getCustomerStatement } from '../../api/customers-api';
 import { useLookup } from '../useLookup';
@@ -28,8 +28,7 @@ import {
 } from '../../kit';
 import {
   debtActivity,
-  depositHeld,
-  advanceHeldText,
+  depositHeldText,
   monthsBack,
   profileChips,
   shortDate,
@@ -39,14 +38,17 @@ import {
   tierTone,
 } from '../../customers/customer-model';
 import { openContact } from './CustomersScreen';
+import { addDepositRoute } from '../../deposits/deposit-model';
+import { listDeposits } from '../../deposits/deposit-reads';
+import { DepositList } from '../../deposits/DepositList';
 import { SentRows } from '../../offline/SentRows';
 import { useFeature } from '../../navigation/useFeature';
 
-type Tab = 'activity' | 'plans' | 'info';
+type Tab = 'activity' | 'plans' | 'deposits' | 'info';
 
 /**
  * Customer profile: identity with contact icons, the balance hero with its
- * breakdown, round actions, then Activity / Plans / Info tabs in place.
+ * breakdown, round actions, then Activity / Plans / Deposits / Info tabs in place.
  * Every amount is the PC's own figure.
  */
 export function CustomerDetailScreen() {
@@ -91,15 +93,8 @@ export function CustomerDetailScreen() {
           onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/statement', params: { id } }),
         }]
       : []),
-    ...(session.user?.role === 'ADMIN' && available('prepaidNew')
-      ? [
-          {
-            label: 'Prepaid',
-            icon: Banknote,
-            tone: 'neutral' as const,
-            onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/prepaid-new', params: { id } }),
-          },
-        ]
+    ...(available('deposits') && session.can('payments.create')
+      ? [{ label: 'Deposit', icon: PiggyBank, tone: 'neutral' as const, onPress: () => router.push(addDepositRoute(id)) }]
       : []),
   ];
 
@@ -110,7 +105,9 @@ export function CustomerDetailScreen() {
   const [showPaid, setShowPaid] = useState(false);
   const targetIds = new Set([...(financial.data?.debts ?? []).map((debt) => debt.id), ...(financial.data?.installmentPlans ?? []).map((plan) => plan.id)]);
   const colors = useColors();
-  const deposit = totals ? depositHeld(totals) : undefined;
+  // The same figure as the Deposits tab. An older PC does not send it: `held` stays undefined.
+  const deposits = useQuery({ queryKey: key('deposits', { status: 'HELD', customerId: id, held: true }), queryFn: () => listDeposits(client, { status: 'HELD', customerId: id, page: 1 }), retry: false });
+  const held = session.mode === 'cloud' && !data?.deposits ? undefined : deposits.data?.summary.held;
   const activity =
     statement.data && !statement.isError
       ? statementActivity(statement.data)
@@ -180,7 +177,7 @@ export function CustomerDetailScreen() {
                   { key: 'plans', label: 'Plans', value: totals.installmentPlanOutstanding, tone: 'warning', display: formatMoney(totals.installmentPlanOutstanding) },
                 ]}
               />
-              <HeroChips chips={profileChips(totals)} />
+              <HeroChips chips={profileChips(totals, held)} />
             </>
           ) : null}
         </MoneyHero>
@@ -196,6 +193,7 @@ export function CustomerDetailScreen() {
           tabs={[
             { value: 'activity', label: 'Activity' },
             { value: 'plans', label: 'Plans', count: financial.data ? openRows.length : undefined },
+            { value: 'deposits', label: 'Deposits' },
             { value: 'info', label: 'Info' },
           ]}
         />
@@ -268,6 +266,8 @@ export function CustomerDetailScreen() {
           )
         ) : null}
 
+        {tab === 'deposits' ? <DepositList customerId={id} /> : null}
+
         {tab === 'info' && data ? (
           <View className="overflow-hidden rounded-2xl border border-border bg-card">
             {[
@@ -277,8 +277,7 @@ export function CustomerDetailScreen() {
               ['Notes', data.notes],
               ['Paid so far', totals ? formatMoney(totals.totalPaid) : undefined],
               ['Total invoiced', totals?.totalObligated !== undefined ? formatMoney(totals.totalObligated) : undefined],
-              ['Deposits held', deposit ? formatMoney(deposit) : undefined],
-              ['Advance held', totals ? advanceHeldText(totals) : undefined],
+              ['Deposit', totals ? depositHeldText(totals, held) : undefined],
               ['Last payment', totals?.lastPaymentDate ? shortDate(totals.lastPaymentDate) : undefined],
             ]
               .filter((row): row is [string, string] => Boolean(row[1]))

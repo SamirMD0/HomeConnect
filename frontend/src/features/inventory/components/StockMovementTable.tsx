@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Table, type Column } from '../../../components/ui';
+import { Table, titleColumn, type Column } from '../../../components/ui';
 import { formatBusinessDate } from '../../customer-financial/utils/financial-format';
 import type { StockMovement } from '../types/inventory.types';
 import { movementTypeLabel } from './MovementHistory';
@@ -16,7 +16,7 @@ const sourceOrder = (movement: StockMovement) =>
 
 const columns: Column<StockMovement>[] = [
   { header: 'Date', accessor: (row) => <time className="whitespace-nowrap text-slate-600">{new Date(row.createdAt).toLocaleString('en-GB')}</time> },
-  { header: 'Product', accessor: (row) => <bdi dir="auto" className="user-text font-semibold text-slate-900">{row.product?.name ?? '—'}</bdi> },
+  titleColumn({ header: 'Product', text: (row) => row.product?.name, name: (row) => <bdi dir="auto" className="user-text font-semibold text-slate-900">{row.product?.name ?? '—'}</bdi> }),
   {
     header: 'Type',
     accessor: (row) => {

@@ -255,6 +255,7 @@ export const CustomerMergeDialog: React.FC<{ customerId: string; onClose: () => 
   const [otherChoice, setOtherChoice] = useState<string | null>(null);
   const [balanceChoice, setBalanceChoice] = useState<CustomerMergeBalance | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const keepId = keepChoice ?? defaultKeepId(customers);
   const otherId =
     otherChoice && otherChoice !== keepId
@@ -273,15 +274,14 @@ export const CustomerMergeDialog: React.FC<{ customerId: string; onClose: () => 
       onClose();
     },
   });
+  const close = () => {
+    if (merge.isPending) return;
+    if (keepChoice || otherChoice || balanceChoice) setDiscarding(true);
+    else onClose();
+  };
   return (
     <>
-      <Modal
-        isOpen
-        onClose={() => {
-          if (!merge.isPending) onClose();
-        }}
-        title="Customers with the same name"
-      >
+      <Modal isOpen onClose={close} title="Customers with the same name" size="lg">
         {candidates.isLoading && <p className="text-sm text-slate-500">Loading customers…</p>}
         {candidates.isError && (
           <p role="alert" className="text-sm text-red-700">
@@ -304,10 +304,18 @@ export const CustomerMergeDialog: React.FC<{ customerId: string; onClose: () => 
             onOther={setOtherChoice}
             onBalance={setBalanceChoice}
             onSubmit={() => setConfirming(true)}
-            onClose={onClose}
+            onClose={close}
           />
         )}
       </Modal>
+      {discarding && (
+        <ConfirmPopup
+          title="Discard your merge choices?"
+          message="Nothing has been merged. Confirm closes this window; Cancel keeps your choices."
+          onCancel={() => setDiscarding(false)}
+          onConfirm={onClose}
+        />
+      )}
       {confirming && keep && other && (
         <ConfirmPopup
           title="Merge these customers?"

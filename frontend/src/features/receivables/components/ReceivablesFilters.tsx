@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Search } from 'lucide-react';
+import { buttonClasses } from '../../../components/ui/Button';
+import { TableToolbar } from '../../../components/ui/TableToolbar';
 import { ReceivableFilters, ReceivableTier, ReceivableTierCounts } from '../types/receivables.types';
 import { hasActiveReceivableFilters } from '../utils/receivables-query';
 import { getReceivableTierStyle, receivableTierHints, receivableTierOrder } from '../utils/receivables-tier';
@@ -10,6 +11,7 @@ interface ReceivablesFiltersProps {
   /** Customers with nothing left to pay, shown as their own section. */
   paidCount?: number;
   onChange: (filters: ReceivableFilters) => void;
+  onRefresh?: () => void;
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -32,6 +34,7 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
   tierCounts,
   paidCount,
   onChange,
+  onRefresh,
 }) => {
   const [searchDraft, setSearchDraft] = useState(filters.search ?? '');
   const showingPaid = Boolean(filters.paid);
@@ -62,70 +65,52 @@ export const ReceivablesFilters: React.FC<ReceivablesFiltersProps> = ({
   };
 
   return (
-    <section
-      aria-label="Accounts receivable filters"
-      className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
-    >
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(220px,1fr)_190px_auto] xl:items-end">
-        <label className="block text-sm font-medium text-slate-700">
-          Customer search
-          <span className="relative mt-1 block">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchDraft}
-              onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="Name or phone"
-              className="block w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-            />
-          </span>
-        </label>
+    <section aria-label="Accounts receivable filters" className="no-print space-y-3">
+      <TableToolbar
+        search={{ value: searchDraft, onChange: setSearchDraft, label: 'Customer search', placeholder: 'Name or phone' }}
+        onRefresh={onRefresh}
+        actions={hasActiveReceivableFilters(filters) && (
+          <button
+            type="button"
+            onClick={() => onChange(resetReceivableFilters(filters))}
+            className={buttonClasses('secondary')}
+          >
+            Clear filters
+          </button>
+        )}
+      />
 
-        <label className="block text-sm font-medium text-slate-700">
+      <div className="flex flex-wrap items-center gap-4 text-sm font-medium text-slate-700">
+        <label className="inline-flex items-center gap-2">
           Month
           <input
             type="month"
             value={filters.month ?? ''}
             onChange={(event) => setFilter({ month: event.target.value || undefined })}
-            className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+            className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
           />
         </label>
-
-        <div className="flex flex-wrap items-center gap-4">
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={filters.onlyWithBalance ?? false}
-              onChange={(event) => setFilter({ onlyWithBalance: event.target.checked })}
-              className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-            />
-            Only customers with a balance
-          </label>
-          <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={filters.includeInactive ?? false}
-              onChange={(event) => setFilter({ includeInactive: event.target.checked })}
-              className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-            />
-            Include inactive customers
-          </label>
-          {hasActiveReceivableFilters(filters) && (
-            <button
-              type="button"
-              onClick={() => onChange(resetReceivableFilters(filters))}
-              className="rounded-lg px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/20"
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
+        <label className="inline-flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={filters.onlyWithBalance ?? false}
+            onChange={(event) => setFilter({ onlyWithBalance: event.target.checked })}
+            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+          />
+          Only customers with a balance
+        </label>
+        <label className="inline-flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={filters.includeInactive ?? false}
+            onChange={(event) => setFilter({ includeInactive: event.target.checked })}
+            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+          />
+          Include inactive customers
+        </label>
       </div>
 
-      <div className="mt-4 border-t border-slate-100 pt-4">
+      <div className="border-t border-slate-100 pt-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Standing</p>
         <p className="mb-2 mt-1 text-xs text-slate-500">
           Starts from days late (Watch up to 30, Late 31-60, Severe 61-90, Critical over 90). After 30 days: never paid is Critical, under 25% paid is one step worse, 75% or more paid is one step better. Hover a chip for its exact rule.

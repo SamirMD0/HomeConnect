@@ -14,6 +14,7 @@ import { canonicalMoneyInput } from '../utils/money-input';
 import { CustomerContext, inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { InstallmentSchedulePreview } from './InstallmentSchedulePreview';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface CreateInstallmentPlanFormProps {
   customer: FinancialSummaryCustomer;
@@ -26,6 +27,7 @@ export const CreateInstallmentPlanForm: React.FC<CreateInstallmentPlanFormProps>
   onBack,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const createPlan = useCreateInstallmentPlan(customer.id);
   const [serverError, setServerError] = useState<string | null>(null);
   const [scheduleMode, setScheduleMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
@@ -123,8 +125,8 @@ export const CreateInstallmentPlanForm: React.FC<CreateInstallmentPlanFormProps>
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+    <form onSubmit={handleSubmit(once(onSubmit))} className="space-y-5">
+      <button type="button" data-discards onClick={onBack} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900">
         <ArrowLeft className="h-4 w-4" />
         Back</button>
 

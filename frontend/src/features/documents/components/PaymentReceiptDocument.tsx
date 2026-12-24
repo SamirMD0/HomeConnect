@@ -25,6 +25,7 @@ const labels = {
   allocatedTo: { en: 'Allocated to', ar: 'مخصص إلى' },
   allocationType: { en: 'Type', ar: 'النوع' },
   allocationAmount: { en: 'Allocated amount', ar: 'المبلغ المخصص' },
+  deposit: { en: 'Deposit used', ar: 'العربون المستعمل' },
   remaining: { en: 'Remaining balance after payment', ar: 'الرصيد المتبقي بعد الدفع' },
   voidReason: { en: 'Void reason', ar: 'سبب الإلغاء' },
   voidDate: { en: 'Void date', ar: 'تاريخ الإلغاء' },
@@ -94,7 +95,7 @@ export function PaymentReceiptDocument({ receipt, business }: { receipt: Payment
       <div className="document-summary">
         <div />
         <dl className="document-totals">
-          {receipt.sourceSalesOrder && receipt.sourceSnapshot && ([['subtotalExVat', labels.subtotal], ['vatAmount', labels.vat], ['totalAmount', labels.saleTotal], ['remainingAmount', labels.remaining]] as const).map(([field, label]) => {
+          {receipt.sourceSalesOrder && receipt.sourceSnapshot && ([['subtotalExVat', labels.subtotal], ['vatAmount', labels.vat], ['totalAmount', labels.saleTotal], ['depositsApplied', labels.deposit], ['remainingAmount', labels.remaining]] as const).map(([field, label]) => {
             const value = receipt.sourceSnapshot?.[field];
             return typeof value === 'string' ? <div key={field}><dt><BilingualLabel compact label={label} /></dt><dd><DocumentMoney field={`sourceSnapshot.${field}`} value={value} currency={receipt.currency} /></dd></div> : null;
           })}

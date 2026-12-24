@@ -122,30 +122,28 @@ export const sortOptions: { value: CustomerListSort; label: string }[] = [
 
 type Summary = CustomerFinancialRead['summary'];
 
-/** Deposits come as a negative admin debt; show the PC's figure without its sign. */
-export const depositHeld = (summary: Summary) =>
-  summary.totalPrepaidAdminDebt && summary.totalPrepaidAdminDebt !== '0' && summary.totalPrepaidAdminDebt !== '0.00'
-    ? summary.totalPrepaidAdminDebt.replace(/^-/, '')
-    : undefined;
+type Held = { USD: string; LBP: string };
+const heldText = (held: Held | undefined) =>
+  (['USD', 'LBP'] as const).filter((currency) => positive(held?.[currency])).map((currency) => formatMoney(held![currency], currency)).join(' · ');
 
-/** Display saved native figures separately from the customer's debt. */
-export function advanceHeldText(summary: Summary): string | undefined {
-  const held = summary.advanceHeld;
-  if (!held) return undefined;
-  const values = (['USD', 'LBP'] as const).filter(currency => positive(held[currency])).map(currency => formatMoney(held[currency], currency));
-  return values.length ? values.join(' · ') : undefined;
+/**
+ * What the shop holds for the customer. `held` is the PC's one figure over new deposits and old
+ * prepaid purchases; an older PC sends the two apart, the old ones as a negative admin debt.
+ */
+export function depositHeldText(summary: Summary, held?: Held): string | undefined {
+  if (held) return heldText(held) || undefined;
+  const old = summary.totalPrepaidAdminDebt?.replace(/^-/, '');
+  return [heldText(summary.advanceHeld), positive(old) ? formatMoney(old!) : ''].filter(Boolean).join(' + ') || undefined;
 }
 
 /** Up to 3 facts under the hero: late, next due, deposit or last payment. */
-export function profileChips(summary: Summary): { label: string; tone?: KitTone }[] {
+export function profileChips(summary: Summary, held?: Held): { label: string; tone?: KitTone }[] {
   const chips: { label: string; tone?: KitTone }[] = [];
   if (positive(summary.overdueAmount)) chips.push({ label: `Late ${formatMoney(summary.overdueAmount!)}`, tone: 'danger' });
-  const advance = advanceHeldText(summary);
-  if (advance) chips.push({ label: `Advance held ${advance}`, tone: 'success' });
   if (summary.nextDueDate)
     chips.push({ label: `Next ${shortDate(summary.nextDueDate)} ${formatMoney(summary.nextDueAmount)}`, tone: 'brand' });
-  const deposit = depositHeld(summary);
-  if (deposit && positive(deposit)) chips.push({ label: `Deposit ${formatMoney(deposit)}`, tone: 'warning' });
+  const deposit = depositHeldText(summary, held);
+  if (deposit) chips.push({ label: `Deposit ${deposit}`, tone: 'success' });
   if (summary.lastPaymentDate) chips.push({ label: `Paid ${shortDate(summary.lastPaymentDate)}` });
   return chips.slice(0, 3);
 }

@@ -63,6 +63,17 @@ export function BranchRowLabel({ branchId }: { branchId: string | null | undefin
   );
 }
 
+/** Says which branch a record belongs to, inside its dialog, when several branches are in view. */
+export function RecordBranchLine({ branchId }: { branchId: string | null | undefined }) {
+  const show = useShowBranchColumn();
+  if (!show || !branchId) return null;
+  return (
+    <p className="mb-3 flex items-center gap-2 text-xs text-slate-500">
+      Branch <BranchBadge branchId={branchId} />
+    </p>
+  );
+}
+
 /** Branch code and name for a row. Inactive or unknown branches still show something honest. */
 export function BranchBadge({ branchId }: { branchId: string | null | undefined }) {
   const scope = useScopeContext();

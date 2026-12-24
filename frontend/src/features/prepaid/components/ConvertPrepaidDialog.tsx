@@ -5,6 +5,7 @@ import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { normalizeFinancialError } from '../../customer-financial/utils/financial-form-errors';
 import { TextField, SubmitButton, inputClass } from '../../customer-financial/components/CreateDebtForm';
 import { cn } from '../../../lib/cn';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 type Mode = 'DEBT' | 'INSTALLMENT';
 
@@ -23,6 +24,7 @@ interface ConvertPrepaidDialogProps {
  * installment plan. What the customer already paid stays counted.
  */
 export const ConvertPrepaidDialog: React.FC<ConvertPrepaidDialogProps> = ({ item, onSuccess }) => {
+  const once = useSingleSubmit();
   const convert = useConvertPrepaidPurchase(item.id);
   const [mode, setMode] = useState<Mode>('DEBT');
   const [date, setDate] = useState('');
@@ -56,7 +58,7 @@ export const ConvertPrepaidDialog: React.FC<ConvertPrepaidDialogProps> = ({ item
   };
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
+    <form onSubmit={once(onSubmit)} className="space-y-4" noValidate>
       <div className="rounded-lg bg-slate-50 p-3 text-sm">
         <p className="user-text font-semibold text-slate-900" dir="auto">{item.itemName}</p>
         <p className="user-text text-slate-600" dir="auto">{item.customer.name}</p>

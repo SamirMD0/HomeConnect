@@ -2,22 +2,24 @@ import { useLeaveOnBranchChange } from '../../features/branches/scope/useLeaveOn
 import { FollowUpSection } from '../../features/collections/FollowUp';
 import React, { useContext, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRightLeft, Calendar, Copy, Edit2, MapPin, MessageCircle, Phone, Trash2, User as UserIcon, WalletCards } from 'lucide-react';
+import { ArrowRightLeft, Copy, Edit2, MessageCircle, Trash2, WalletCards } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Modal } from '../../components/ui/Modal';
+import { GuardedModal } from '../../components/ui/GuardedModal';
 import { CustomerDeleteModal } from '../../features/customers/components/CustomerDeleteModal';
-import { CustomerForm } from '../../features/customers/components/CustomerForm';
+import { CustomerFormDialog } from '../../features/customers/components/CustomerFormDialog';
+import { Badge, Button, DetailHeader, FactGroup, Tabs, formatDisplayDate } from '../../components/ui';
 import { useCustomer, useDeleteCustomer, useUpdateCustomer } from '../../features/customers/hooks/useCustomers';
 import { CustomerFinancialProfile, FinancialProfileTab } from '../../features/customer-financial/components/CustomerFinancialProfile';
 import { CustomerServiceJobsSection } from '../../features/service/components/CustomerServiceJobsSection';
 import { CustomerSalesOrdersSection } from '../../features/sales-orders/components/CustomerSalesOrdersSection';
 import { businessLabels, englishLabel } from '../../shared/labels/business-labels';
 import { useAuth } from '../../hooks/useAuth';
-import { isFinancialAdmin } from '../../features/customer-financial/utils/financial-auth';
+import { canRecordCustomerPayment, isFinancialAdmin } from '../../features/customer-financial/utils/financial-auth';
 import { AddFinancialObligationDialog } from '../../features/customer-financial/components/AddFinancialObligationDialog';
+import { AddDepositButton } from '../../features/deposits/AddDepositButton';
 import { GlobalReceivePaymentDialog } from '../../features/financial-ledger/components/GlobalReceivePaymentDialog';
 import { CustomerCommunicationSection } from '../../features/customer-communication/components/CustomerCommunicationSection';
-import { BranchBadge, useRecordBranch } from '../../features/branches/scope/branch-ui';
+import { BranchBadge, useRecordBranch, RecordBranchLine } from '../../features/branches/scope/branch-ui';
 import { BranchScopeContext } from '../../features/branches/scope/BranchScopeProvider';
 import { CustomerBranchTransferDialog } from '../../features/customers/components/CustomerBranchTransferDialog';
 
@@ -47,7 +49,10 @@ export const CustomerProfilePage: React.FC = () => {
   const { user } = useAuth();
   const canMutateFinancial = isFinancialAdmin(user?.role);
 
-  const { data: customer, isLoading, isError } = useCustomer(id || '');
+  const { data: customer, isLoading, error } = useCustomer(id || '');
+  // Deleted, moved to a branch this user is not viewing, or no longer allowed.
+  const refused = (error as { response?: { status?: number } } | null)?.response?.status;
+  const isGone = refused === 404 || refused === 403;
   useRecordBranch(customer?.branchId);
   const updateCustomer = useUpdateCustomer();
   const deleteCustomer = useDeleteCustomer();
@@ -66,7 +71,8 @@ export const CustomerProfilePage: React.FC = () => {
     );
   }
 
-  if (isError || !customer) {
+  // A refresh lost to the connection keeps the record on screen, and whatever is being typed over it.
+  if (!customer || isGone) {
     return (
       <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700" role="alert">
         Customer not found or failed to load.
@@ -81,11 +87,12 @@ export const CustomerProfilePage: React.FC = () => {
     );
   }
 
-  const handleEdit = (formData: CustomerFormData) => {
+  const handleEdit = (formData: CustomerFormData, done: () => void) => {
     updateCustomer.mutate(
       { id: customer.id, data: formData },
       {
         onSuccess: () => setIsEditModalOpen(false),
+        onSettled: done,
       }
     );
   };
@@ -96,98 +103,54 @@ export const CustomerProfilePage: React.FC = () => {
     });
   };
 
+  const tab = searchParams.get('tab');
+  const facts = [
+    { label: englishLabel(businessLabels.customer.phone), value: <bdi dir="ltr">{customer.phone}</bdi> },
+    { label: englishLabel(businessLabels.customer.address), value: <span dir="auto">{customer.address || '—'}</span> },
+    { label: englishLabel(businessLabels.common.created), value: formatDisplayDate(customer.createdAt) },
+    { label: englishLabel(businessLabels.common.notes), value: <span className="whitespace-pre-wrap" dir="auto">{customer.notes || '—'}</span> },
+  ];
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex items-center space-x-4">
-        <button
-          type="button"
-          onClick={() => navigate('/customers')}
-          className="rounded-full bg-slate-100 p-2 text-slate-600 transition-colors hover:bg-brand-100 hover:text-brand-700"
-          aria-label="Back to customers"
-        >
-          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-        </button>
-        <h1 className="text-2xl font-bold text-slate-800">{englishLabel(businessLabels.customer.profile)}</h1>
-      </div>
-
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:sticky lg:top-4 lg:z-10">
-        <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex items-center gap-5">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-600">
-              <UserIcon className="h-8 w-8" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="user-text text-2xl font-bold text-slate-900" dir="auto">{customer.name}</h2>
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    customer.isActive
-                      ? 'bg-brand-100 text-brand-800'
-                      : 'bg-slate-100 text-slate-800'
-                  }`}
-                >
-                  {customer.isActive ? englishLabel(businessLabels.customer.active) : englishLabel(businessLabels.customer.inactive)}
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" title="Branch this customer belongs to">
-                  Branch <BranchBadge branchId={customer.branchId} />
-                </span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-500">
-                <span className="flex items-center">
-                  <Phone className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  {customer.phone}
-                  <button type="button" className="ml-2 rounded-md bg-emerald-50 p-1.5 text-emerald-600 transition-colors hover:bg-brand-600 hover:text-white" aria-label={englishLabel(businessLabels.customer.copyPhone)} onClick={() => { void navigator.clipboard?.writeText(customer.phone); toast.success('Phone copied'); }}><Copy className="h-4 w-4" /></button>
-                  <button
-                    type="button"
-                    className="ml-1.5 rounded-md bg-brand-50 p-1.5 text-brand-600 transition-colors hover:bg-brand-600 hover:text-white"
-                    aria-label={englishLabel(businessLabels.communication.whatsAppShortcut)}
-                    onClick={() => {
-                      if (!isCommunicationOpen) setCommunicationKey((key) => key + 1);
-                      setIsCommunicationOpen(true);
-                      document.getElementById('customer-communication-title')?.scrollIntoView({ block: 'center' });
-                    }}
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                  </button>
-                </span>
-                {customer.address && (
-                  <span className="user-text flex items-center" dir="auto">
-                    <MapPin className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                    {customer.address}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setIsEditModalOpen(true)}
-              className="inline-flex flex-1 items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 font-medium text-blue-700 transition-colors hover:border-blue-600 hover:bg-blue-600 hover:text-white focus:ring-2 focus:ring-blue-500/20 sm:flex-none"
-            >
-              <Edit2 className="mr-2 h-4 w-4" aria-hidden="true" />
-              {englishLabel(businessLabels.common.edit)}
-            </button>
-            <button type="button" onClick={() => setSearchParams({ tab: 'details' })} className="rounded-lg border border-violet-200 bg-violet-50 px-4 py-2 text-sm font-medium text-violet-700 transition-colors hover:border-violet-600 hover:bg-violet-600 hover:text-white">Details &amp; Notes</button>
-            {user?.role === 'ADMIN' && (branchScope?.branches ?? []).some((branch) => branch.isActive && branch.id !== customer.branchId) && (
+    <div className="mx-auto max-w-7xl space-y-5">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:sticky lg:top-4 lg:z-10">
+        <DetailHeader
+          backTo="/customers"
+          backLabel="Customers"
+          title={<bdi>{customer.name}</bdi>}
+          status={<>
+            <Badge tone={customer.isActive ? 'success' : 'neutral'}>{englishLabel(customer.isActive ? businessLabels.customer.active : businessLabels.customer.inactive)}</Badge>
+            <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" title="Branch this customer belongs to">
+              Branch <BranchBadge branchId={customer.branchId} />
+            </span>
+          </>}
+          subtitle={<span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <bdi dir="ltr">{customer.phone}</bdi>
+              <button type="button" className="rounded-md bg-brand-50 p-1.5 text-brand-700 transition-colors hover:bg-brand-600 hover:text-white" aria-label={englishLabel(businessLabels.customer.copyPhone)} onClick={() => { void navigator.clipboard?.writeText(customer.phone); toast.success('Phone copied'); }}><Copy aria-hidden="true" className="h-4 w-4" /></button>
               <button
                 type="button"
-                onClick={() => setIsTransferOpen(true)}
-                className="inline-flex flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                className="rounded-md bg-brand-50 p-1.5 text-brand-700 transition-colors hover:bg-brand-600 hover:text-white"
+                aria-label={englishLabel(businessLabels.communication.whatsAppShortcut)}
+                onClick={() => {
+                  if (!isCommunicationOpen) setCommunicationKey((key) => key + 1);
+                  setIsCommunicationOpen(true);
+                  document.getElementById('customer-communication-title')?.scrollIntoView({ block: 'center' });
+                }}
               >
-                <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />
-                Change branch</button>
+                <MessageCircle aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </span>
+            {customer.address && <span className="user-text" dir="auto">{customer.address}</span>}
+          </span>}
+          actions={<>
+            <Button variant="secondary" icon={<Edit2 />} onClick={() => setIsEditModalOpen(true)}>{englishLabel(businessLabels.common.edit)}</Button>
+            {user?.role === 'ADMIN' && (branchScope?.branches ?? []).some((branch) => branch.isActive && branch.id !== customer.branchId) && (
+              <Button variant="secondary" icon={<ArrowRightLeft />} onClick={() => setIsTransferOpen(true)}>Change branch</Button>
             )}
-            <button
-              type="button"
-              onClick={() => setIsDeleteModalOpen(true)}
-              className="inline-flex flex-1 items-center justify-center rounded-lg border border-red-200 bg-red-50 px-4 py-2 font-medium text-red-700 transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white focus:ring-2 focus:ring-red-500/20 sm:flex-none"
-            >
-              <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-              Delete</button>
-          </div>
-        </div>
+            <Button variant="danger" icon={<Trash2 />} onClick={() => setIsDeleteModalOpen(true)}>Delete</Button>
+          </>}
+        />
       </div>
 
       <section
@@ -215,6 +178,7 @@ export const CustomerProfilePage: React.FC = () => {
                 <button type="button" onClick={() => setFinancialAction('add')} className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 transition-colors hover:border-indigo-600 hover:bg-indigo-600 hover:text-white">New payment plan</button>
               </>
             )}
+            {canRecordCustomerPayment(user?.role) && <AddDepositButton customer={customer} branchId={customer.branchId} variant="secondary" />}
             <button type="button" onClick={() => setSearchParams({ tab: 'legacy' })} className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 transition-colors hover:border-amber-500 hover:bg-amber-500 hover:text-white">{englishLabel(businessLabels.customer.viewLedger)}</button>
           </div>
         </div>
@@ -230,74 +194,53 @@ export const CustomerProfilePage: React.FC = () => {
         presetType="DEBT_REMINDER"
       />
 
-      {searchParams.get('tab') === 'details' && <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
-          <div>
-            <h3 className="mb-4 text-lg font-semibold text-slate-800">{englishLabel(businessLabels.customer.contactDetails)}</h3>
-            <dl className="space-y-4">
-              <div>
-                <dt className="text-sm font-medium text-slate-500">{englishLabel(businessLabels.customer.phone)}</dt>
-                <dd className="mt-1 text-sm text-slate-900">{customer.phone}</dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-slate-500">{englishLabel(businessLabels.customer.address)}</dt>
-                <dd className="user-text mt-1 text-sm text-slate-900" dir="auto">{customer.address || '—'}</dd>
-              </div>
-            </dl>
-          </div>
-          <div>
-            <h3 className="mb-4 text-lg font-semibold text-slate-800">{englishLabel(businessLabels.customer.accountInformation)}</h3>
-            <dl className="space-y-4">
-              <div>
-                <dt className="text-sm font-medium text-slate-500">{englishLabel(businessLabels.common.created)}</dt>
-                <dd className="mt-1 flex items-center text-sm text-slate-900">
-                  <Calendar className="mr-2 h-4 w-4 text-slate-400" aria-hidden="true" />
-                  {new Date(customer.createdAt).toLocaleDateString('en-GB')}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-slate-500">{englishLabel(businessLabels.common.notes)}</dt>
-                <dd className="user-text-pre mt-1 text-sm text-slate-900" dir="auto">
-                  {customer.notes || '—'}
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-      </div>}
-
-      {searchParams.get('tab') !== 'details' && <CustomerFinancialProfile
-        customerId={customer.id}
-        initialInvoiceId={searchParams.get('invoice') ?? undefined}
-        activeTab={(searchParams.get('tab') as FinancialProfileTab | null) ?? 'overview'}
-        onTabChange={(tab) => setSearchParams({ tab })}
-      />}
+      <Tabs
+        label="Customer sections"
+        value={tab === 'details' ? 'details' : 'account'}
+        onChange={(next) => setSearchParams(next === 'details' ? { tab: 'details' } : {})}
+        tabs={[
+          {
+            id: 'account',
+            label: 'Account',
+            content: <CustomerFinancialProfile
+              customerId={customer.id}
+              branchId={customer.branchId}
+              initialInvoiceId={searchParams.get('invoice') ?? undefined}
+              activeTab={(tab as FinancialProfileTab | null) ?? 'overview'}
+              onTabChange={(next) => setSearchParams({ tab: next })}
+            />,
+          },
+          { id: 'details', label: 'Details & Notes', content: <FactGroup title={englishLabel(businessLabels.customer.contactDetails)} facts={facts} /> },
+        ]}
+      />
 
       <CustomerServiceJobsSection customerId={customer.id} />
       <CustomerSalesOrdersSection customerId={customer.id} />
 
-      <Modal isOpen={isEditModalOpen} onClose={() => setIsEditModalOpen(false)} title={englishLabel(businessLabels.customer.edit)}>
-        <CustomerForm
-          canManageCreditLimit={user?.role === 'ADMIN'}
-          initialData={customer}
-          onSubmit={handleEdit}
-          onCancel={() => setIsEditModalOpen(false)}
-          isSubmitting={updateCustomer.isPending}
-        />
-      </Modal>
+      <CustomerFormDialog
+        isOpen={isEditModalOpen}
+        title={englishLabel(businessLabels.customer.edit)}
+        discardTitle="Discard your changes?"
+        canManageCreditLimit={user?.role === 'ADMIN'}
+        initialData={customer}
+        isSubmitting={updateCustomer.isPending}
+        onClose={() => setIsEditModalOpen(false)}
+        onSave={handleEdit}
+      />
 
       <CustomerBranchTransferDialog isOpen={isTransferOpen} onClose={() => setIsTransferOpen(false)} customer={customer} />
 
       <CustomerDeleteModal
         isOpen={isDeleteModalOpen}
-        onClose={() => setIsDeleteModalOpen(false)}
+        onClose={() => !deleteCustomer.isPending && setIsDeleteModalOpen(false)}
         onConfirm={handleDelete}
         customerName={customer.name}
         isDeleting={deleteCustomer.isPending}
       />
-      <Modal isOpen={financialAction !== null} onClose={() => setFinancialAction(null)} title={financialAction === 'payment' ? englishLabel(businessLabels.customer.recordPayment) : englishLabel(businessLabels.customer.addDebt)} maxWidth="max-w-3xl">
+      <GuardedModal isOpen={financialAction !== null} onClose={() => setFinancialAction(null)} title={financialAction === 'payment' ? englishLabel(businessLabels.customer.recordPayment) : englishLabel(businessLabels.customer.addDebt)} maxWidth="max-w-3xl">
+        <RecordBranchLine branchId={customer.branchId} />
         {financialAction === 'add' ? <AddFinancialObligationDialog customer={customer} onSuccess={() => setFinancialAction(null)} /> : financialAction === 'payment' ? <GlobalReceivePaymentDialog initialCustomer={customer} onSuccess={() => setFinancialAction(null)} /> : null}
-      </Modal>
+      </GuardedModal>
     </div>
   );
 };

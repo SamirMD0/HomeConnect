@@ -1,3 +1,4 @@
+import type { CustomerDeposits } from './deposits';
 import type { CustomerSummary } from './mobile-contracts';
 
 /** Read projections of the existing desktop wire contracts; decimal money stays a string. */
@@ -103,6 +104,8 @@ export interface BrandRead {
   productCount: number;
 }
 export interface CustomerRead extends CustomerSummary {
+  /** On the phone's saved copy only, from a PC that has deposits. */
+  deposits?: CustomerDeposits;
   address: string | null;
   notes: string | null;
   financial?: {
@@ -244,6 +247,9 @@ export interface SalesOrderRead {
   totalAmount: string;
   paidAmount: string;
   remainingAmount: string;
+  /** Deposits used on this order, and what is left after them. An older PC sends neither. */
+  depositsApplied?: string;
+  balanceAfterDeposits?: string;
   subtotalExVat: string;
   vatAmount: string;
   deliveryFeeIncVat: string;

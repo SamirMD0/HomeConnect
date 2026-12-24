@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { CustomerAdvancesPanel } from '../../treasury/CustomerAdvancesPanel';
 import { Link } from 'react-router-dom';
 import { CustomerStatementPanel } from '../../documents/components/CustomerStatementPanel';
-import { Modal } from '../../../components/ui/Modal';
+import { GuardedModal } from '../../../components/ui/GuardedModal';
 import { useAuth } from '../../../hooks/useAuth';
 import { useCustomerFinancialSummary } from '../hooks/useCustomerFinancialSummary';
 import {
@@ -34,11 +33,18 @@ import { RecordDebtPaymentDialog } from './RecordDebtPaymentDialog';
 import { RecordPlanPaymentDialog } from './RecordPlanPaymentDialog';
 import { VoidPaymentDialog } from './VoidPaymentDialog';
 import { EditPaymentDialog } from './EditPaymentDialog';
-import { CustomerPrepaidPanel } from '../../prepaid/components/CustomerPrepaidPanel';
+import { AddDepositButton } from '../../deposits/AddDepositButton';
+import { DepositList } from '../../deposits/DepositList';
+import { formatMoney } from '../utils/financial-format';
 import { useCustomerActivity } from '../../customers/hooks/useCustomers';
 import { CustomerActivityTimeline } from '../../../pages/customers/components/CustomerActivityTimeline';
 import { CustomerAttentionPanel } from '../../../pages/customers/components/CustomerAttentionPanel';
 import { CustomerMonthStatusCard } from '../../../pages/customers/components/CustomerMonthStatusCard';
+import { isRecordGone } from '../../../lib/record-gone';
+import { RefreshFailed } from '../../../components/ui/RefreshFailed';
+import { buttonClasses } from '../../../components/ui/Button';
+import { Tabs } from '../../../components/ui/Disclosure';
+import { RecordBranchLine } from '../../branches/scope/branch-ui';
 
 export type FinancialProfileTab =
   'overview' | 'debts' | 'prepaid' | 'plans' | 'payments' | 'overdue' | 'statement' | 'activity';
@@ -48,6 +54,8 @@ interface CustomerFinancialProfileProps {
   activeTab?: FinancialProfileTab;
   onTabChange?: (tab: FinancialProfileTab) => void;
   initialInvoiceId?: string;
+  /** The customer's branch, named in money dialogs when several branches are in view. */
+  branchId?: string;
 }
 
 const tabs: Array<{ id: FinancialProfileTab; label: string }> = [
@@ -66,6 +74,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
   activeTab: controlledTab,
   onTabChange,
   initialInvoiceId,
+  branchId,
 }) => {
   const { user } = useAuth();
   const [internalTab, setInternalTab] = useState<FinancialProfileTab>('overview');
@@ -114,7 +123,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
     return <FinancialLoadingState />;
   }
 
-  if (isError || !data) {
+  if (!data || isRecordGone(error)) {
     return (
       <FinancialErrorState
         title={getErrorTitle(error)}
@@ -135,6 +144,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
 
   return (
     <div className="space-y-6">
+      {isError && <RefreshFailed onRetry={() => void refetch()} />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-semibold text-slate-900">Customer account</h2>
@@ -146,7 +156,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
           {data.businessDate && (
             <Link
               to={`/customers/${customerId}/statement?from=${data.businessDate.slice(0, 4)}-01-01&to=${data.businessDate}`}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              className={buttonClasses('secondary')}
             >
               Print statement
             </Link>
@@ -155,7 +165,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             <button
               type="button"
               onClick={() => setIsAddDialogOpen(true)}
-              className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+              className={buttonClasses()}
             >
               New invoice or plan
             </button>
@@ -173,10 +183,6 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
       </div>
 
       <FinancialSummaryCards summary={data.summary} />
-      <CustomerAdvancesPanel
-        customerId={customerId}
-        storeCreditHeld={data.summary.storeCreditHeld}
-      />
       <CustomerAttentionPanel data={data} />
       {data.summary.month && <CustomerMonthStatusCard month={data.summary.month} />}
 
@@ -187,35 +193,16 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
         />
       )}
 
-      <div className="rounded-lg border border-slate-200 bg-white">
-        <div className="overflow-x-auto border-b border-slate-200 px-4">
-          <div
-            className="flex min-w-max gap-6"
-            role="tablist"
-            aria-label="Customer financial sections"
-          >
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`whitespace-nowrap border-b-2 px-1 py-4 text-sm font-medium transition-colors ${
-                  activeTab === tab.id
-                    ? 'border-brand-500 text-brand-600'
-                    : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="p-4 sm:p-6">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+        <Tabs
+          label="Customer financial sections"
+          value={activeTab}
+          onChange={(next) => setActiveTab(next as FinancialProfileTab)}
+          tabs={tabs.map((tab) => ({
+            ...tab,
+            content: (
           <FinancialTabPanel
-            activeTab={activeTab}
+            activeTab={tab.id}
             data={data}
             onOpenDebt={setSelectedDebtId}
             onOpenPlan={setSelectedPlanId}
@@ -229,28 +216,33 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onVoidPayment={setPaymentForVoid}
             onEditPayment={setPaymentForEdit}
             customerId={customerId}
+            branchId={branchId}
           />
-        </div>
+            ),
+          }))}
+        />
       </div>
 
-      <Modal
+      <GuardedModal
         isOpen={isAddDialogOpen}
         onClose={() => setIsAddDialogOpen(false)}
         title="New invoice or payment plan"
         maxWidth="max-w-3xl"
       >
+        <RecordBranchLine branchId={branchId} />
         <AddFinancialObligationDialog
           customer={data.customer}
           onSuccess={() => setIsAddDialogOpen(false)}
         />
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(selectedDebtId)}
         onClose={() => setSelectedDebtId(null)}
         title="Invoice details"
         maxWidth="max-w-4xl"
       >
+        <RecordBranchLine branchId={branchId} />
         <DebtDetails
           debtId={selectedDebtId}
           canMutate={canMutateFinancialRecords}
@@ -264,14 +256,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
           onVoidPayment={setPaymentForVoid}
           onEditPayment={setPaymentForEdit}
         />
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(debtForEdit)}
         onClose={() => setDebtForEdit(null)}
         title="Edit invoice"
         maxWidth="max-w-2xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {debtForEdit && (
           <EditDebtDialog
             customerId={customerId}
@@ -279,14 +272,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onSuccess={() => setDebtForEdit(null)}
           />
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(selectedPlanId)}
         onClose={() => setSelectedPlanId(null)}
         title="Payment plan details"
         maxWidth="max-w-5xl"
       >
+        <RecordBranchLine branchId={branchId} />
         <InstallmentPlanDetails
           planId={selectedPlanId}
           canMutate={canMutateFinancialRecords}
@@ -300,14 +294,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
           onVoidPayment={setPaymentForVoid}
           onEditPayment={setPaymentForEdit}
         />
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(planForEdit)}
         onClose={() => setPlanForEdit(null)}
         title="Edit payment plan"
         maxWidth="max-w-2xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {planForEdit && (
           <EditInstallmentPlanDialog
             customerId={customerId}
@@ -315,14 +310,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onSuccess={() => setPlanForEdit(null)}
           />
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(debtForPayment)}
         onClose={() => setDebtForPayment(null)}
         title="Receive payment for invoice"
         maxWidth="max-w-2xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {debtForPayment && (
           <RecordDebtPaymentDialog
             customerId={customerId}
@@ -330,14 +326,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onSuccess={() => setDebtForPayment(null)}
           />
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(debtForCancellation)}
         onClose={() => setDebtForCancellation(null)}
         title="Cancel invoice"
         maxWidth="max-w-xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {debtForCancellation && (
           <CancelDebtDialog
             customerId={customerId}
@@ -345,14 +342,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onSuccess={() => setDebtForCancellation(null)}
           />
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(planForPayment)}
         onClose={() => setPlanForPayment(null)}
         title="Receive payment for plan"
         maxWidth="max-w-2xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {planForPayment && (
           <RecordPlanPaymentDialog
             customerId={customerId}
@@ -360,14 +358,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onSuccess={() => setPlanForPayment(null)}
           />
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(planForCancellation)}
         onClose={() => setPlanForCancellation(null)}
         title="Cancel payment plan"
         maxWidth="max-w-xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {planForCancellation && (
           <CancelInstallmentPlanDialog
             customerId={customerId}
@@ -375,14 +374,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             onSuccess={() => setPlanForCancellation(null)}
           />
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(paymentForVoid)}
         onClose={() => setPaymentForVoid(null)}
         title="Void payment"
         maxWidth="max-w-xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {paymentForVoid && (
           <VoidPaymentDialog
             customerId={customerId}
@@ -394,14 +394,15 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             }}
           />
         )}
-      </Modal>
+      </GuardedModal>
 
-      <Modal
+      <GuardedModal
         isOpen={Boolean(paymentForEdit)}
         onClose={() => setPaymentForEdit(null)}
         title="Edit receipt"
         maxWidth="max-w-xl"
       >
+        <RecordBranchLine branchId={branchId} />
         {paymentForEdit && (
           <EditPaymentDialog
             customerId={customerId}
@@ -413,7 +414,7 @@ export const CustomerFinancialProfile: React.FC<CustomerFinancialProfileProps> =
             }}
           />
         )}
-      </Modal>
+      </GuardedModal>
     </div>
   );
 };
@@ -433,6 +434,7 @@ interface FinancialTabPanelProps {
   onVoidPayment: (payment: RecentFinancialPayment) => void;
   onEditPayment: (payment: RecentFinancialPayment) => void;
   customerId: string;
+  branchId?: string;
 }
 
 const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
@@ -450,6 +452,7 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
   onVoidPayment,
   onEditPayment,
   customerId,
+  branchId,
 }) => {
   if (activeTab === 'activity') return <CustomerActivityPanel customerId={customerId} />;
   if (activeTab === 'statement') return <CustomerStatementPanel customerId={customerId} />;
@@ -469,12 +472,18 @@ const FinancialTabPanel: React.FC<FinancialTabPanelProps> = ({
 
   if (activeTab === 'prepaid') {
     return (
-      <CustomerPrepaidPanel
-        customer={data.customer}
-        canMutate={canMutate}
-        onOpenInvoice={onOpenDebt}
-        onOpenPlan={onOpenPlan}
-      />
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-600">
+            Store credit from returns / رصيد من المرتجعات:{' '}
+            <span className="font-semibold tabular-nums text-slate-900">
+              {formatMoney(data.summary.storeCreditHeld?.USD ?? '0.00', 'USD')} · {formatMoney(data.summary.storeCreditHeld?.LBP ?? '0', 'LBP')}
+            </span>
+          </p>
+          {canRecord && <AddDepositButton customer={data.customer} branchId={branchId} />}
+        </div>
+        <DepositList customerId={customerId} />
+      </div>
     );
   }
 

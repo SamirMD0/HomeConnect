@@ -70,6 +70,8 @@ Additional captures · [10 inventory](../../../dream%20erp%20references/10-inven
 
 ## B04C · Warehouses, transfers and overview
 
+**Owner decision, 2026-12-23.** A warehouse is not a branch. It is a storage place inside one branch, and its stock counts in that branch's total. Never set one up as a Branch record. New Sale still assumes the warehouse is a branch (`backend/src/features/sales/new-sale/new-sale.service.ts` and `new-sale.validator.ts`, and the wording in `NewSalePage.tsx`); correct that in this session.
+
 **Checklist**
 
 - [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. For a branch using locations, assign all opening units to locations before activation. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.

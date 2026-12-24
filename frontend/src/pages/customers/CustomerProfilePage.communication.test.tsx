@@ -67,7 +67,9 @@ describe('customer profile — communication section placement', () => {
   it('keeps the existing financial profile and customer sections rendering', () => {
     const html = renderProfile();
 
-    expect(html).toContain('Customer Profile');
+    // The header is the customer's name with a link back to the list.
+    expect(html).toContain('href="/customers"');
+    expect(html).toContain('<bdi>محمد سالم عمار</bdi>');
     expect(html).toContain('Copy phone');
     expect(html).toContain('Service Jobs');
   });

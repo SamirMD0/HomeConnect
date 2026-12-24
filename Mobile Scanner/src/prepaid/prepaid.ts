@@ -1,16 +1,15 @@
 import { authedHeaders, requestJson, type AuthedClient } from '../api/hc-client';
 import { lookupGet } from '../api/lookup-http';
-import { decimalInput } from '../sales/payloads';
 
 /**
- * Prepaid purchases: a customer pays ahead for an item the shop delivers later.
+ * Old prepaid purchases: a customer paid ahead for an item the shop delivers later.
+ * New ones are deposits; these can still be delivered or converted.
  * Same routes and payloads as the desktop prepaid page and the customer
  * financial page (frontend/src/features/prepaid, customer-financial).
- * Creating, delivering and converting are administrator actions on the PC.
+ * Delivering and converting are administrator actions on the PC.
  */
 
 export type PrepaidStatus = 'PENDING' | 'DELIVERED' | 'CANCELLED';
-export type PrepaidStatusFilter = 'ALL' | PrepaidStatus;
 
 export interface PrepaidPayment {
   id: string;
@@ -40,12 +39,6 @@ export interface PrepaidPurchase {
   createdAt: string;
 }
 
-export interface PrepaidList {
-  summary: { totalRemainingToCollect: string; pendingCount: number; deliveredCount: number };
-  items: PrepaidPurchase[];
-  pagination: { page: number; pageSize: number; total: number; totalPages: number };
-}
-
 export const statusLabels: Record<PrepaidStatus, string> = {
   PENDING: 'Awaiting delivery',
   DELIVERED: 'Delivered',
@@ -53,32 +46,6 @@ export const statusLabels: Record<PrepaidStatus, string> = {
 };
 
 // ------------------------------------------------------------------ payloads
-
-export interface CreatePrepaidPayload {
-  itemName: string;
-  paymentAmount: string;
-  fullAmount: string;
-  notes: string | null;
-}
-
-export function buildCreatePayload(form: {
-  itemName: string;
-  paymentAmount: string;
-  fullAmount: string;
-  notes: string;
-}): CreatePrepaidPayload {
-  const itemName = form.itemName.trim();
-  if (!itemName) throw new Error('Enter the item name.');
-  if (itemName.length > 200) throw new Error('Item name is too long.');
-  const fullAmount = decimalInput(form.fullAmount);
-  const paymentAmount = decimalInput(form.paymentAmount);
-  if (fullAmount === '0.00') throw new Error('The full price must be greater than zero.');
-  if (paymentAmount === '0.00') throw new Error('The first payment must be greater than zero.');
-  if (cents(paymentAmount) > cents(fullAmount)) throw new Error('The payment cannot exceed the full price.');
-  const notes = form.notes.trim();
-  if (notes.length > 1000) throw new Error('Notes are too long.');
-  return { itemName, paymentAmount, fullAmount, notes: notes || null };
-}
 
 export interface DeliverPayload {
   remainderDueDate: string | null;
@@ -129,24 +96,7 @@ function isDate(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-function cents(value: string): bigint {
-  const [whole, fraction = ''] = value.split('.');
-  return BigInt(whole ?? '0') * 100n + BigInt(fraction.padEnd(2, '0'));
-}
-
 // ---------------------------------------------------------------------- API
-
-export const listPrepaid = (
-  client: AuthedClient,
-  filters: { status: PrepaidStatusFilter; search?: string; customerId?: string; page?: number }
-) =>
-  lookupGet<PrepaidList>(client, '/prepaid-purchases', {
-    status: filters.status,
-    ...(filters.search ? { search: filters.search } : {}),
-    ...(filters.customerId ? { customerId: filters.customerId } : {}),
-    page: filters.page ?? 1,
-    pageSize: 25,
-  });
 
 export const getPrepaid = (client: AuthedClient, id: string) =>
   lookupGet<PrepaidPurchase>(client, `/prepaid-purchases/${encodeURIComponent(id)}`);
@@ -158,9 +108,6 @@ function post<T>(client: AuthedClient, path: string, body: object, branchId?: st
     body: JSON.stringify(body),
   });
 }
-
-export const createPrepaid = (client: AuthedClient, customerId: string, payload: CreatePrepaidPayload) =>
-  post<{ id: string }>(client, `/customers/${encodeURIComponent(customerId)}/prepaid-purchases`, payload);
 
 export const deliverPrepaid = (client: AuthedClient, item: PrepaidPurchase, payload: DeliverPayload) =>
   post<PrepaidPurchase>(client, `/prepaid-purchases/${encodeURIComponent(item.id)}/deliver`, payload, item.branchId);

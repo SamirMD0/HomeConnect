@@ -21,6 +21,8 @@ import { ChoiceChips } from '../funds/FundsParts';
 import { PartialQueueError } from '../funds/funds-actions';
 import { CURRENCIES, nextSubmission, type Currency, type Submission } from '../funds/funds-model';
 import { prepareExpensePhoto } from '../funds/expense-photo';
+import { DepositInvoiceChoice } from '../deposits/DepositInvoiceChoice';
+import { depositInvoices } from '../deposits/deposit-reads';
 import { queueChequeReceive } from './cheque-actions';
 import { buildChequeReceivePayload, chequeTargetParam, type ChequeSide, type ChequeTarget, type TakeChequeForm } from './cheque-model';
 
@@ -56,10 +58,12 @@ function TakeCheque({ id, client, lookupKey, initialTarget }: {
   const submission = useRef<Submission | null>(null);
   const set = (field: 'bankName' | 'number' | 'amount' | 'drawer' | 'note' | 'dueDate') => (value: string) => setForm((current) => ({ ...current, [field]: value }));
   const name = customer.data?.name ?? targets.data?.customer.name ?? 'Customer';
+  const kept = form.target?.target === 'ADVANCE' ? form.target : null;
+  const invoices = useQuery({ queryKey: lookupKey('deposit-invoices', { customerId: id }), queryFn: () => depositInvoices(client, id), enabled: Boolean(kept) });
   const obligations = openObligations(targets.data);
   const choices = [
     ...obligations.map((item) => ({ value: `${item.targetType}:${item.id}`, label: `${item.description || (item.targetType === 'DEBT' ? 'Debt' : 'Plan')} · ${formatMoney(item.remainingBalance)}` })),
-    { value: ADVANCE, label: 'Keep as credit' },
+    { value: ADVANCE, label: 'Keep as deposit' },
   ];
   const chooseTarget = (value: string) => {
     if (value === ADVANCE) return setForm((current) => ({ ...current, target: { target: 'ADVANCE' } }));
@@ -148,6 +152,9 @@ function TakeCheque({ id, client, lookupKey, initialTarget }: {
           ) : (
             <ChoiceChips label="Pays" options={choices} value={targetKey(form.target)} onChange={chooseTarget} />
           )}
+          {kept ? <DepositInvoiceChoice optional invoices={invoices.data ?? []} value={kept.salesOrderId ?? null}
+            onChange={(salesOrderId) => setForm((current) => ({ ...current, target: { target: 'ADVANCE', ...(salesOrderId ? { salesOrderId } : {}) } }))} /> : null}
+          {kept && invoices.isError ? <InlineError message="Invoices not loaded" onRetry={() => void invoices.refetch()} /> : null}
           <AppInput label="Drawer" placeholder={name} value={form.drawer} onChangeText={set('drawer')} />
           <AppInput label="Note" value={form.note} onChangeText={set('note')} />
           <View className="flex-row gap-3">

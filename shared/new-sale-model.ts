@@ -102,10 +102,51 @@ export interface SaleDraft {
   notes: string;
   lines: SaleLine[];
   payments: SalePayment[];
+  /** Deposits the customer pays with, in the order chosen. Absent in old drafts. */
+  deposits?: SaleDeposit[];
 }
+
+/** A customer deposit used on the sale; `free` is what is on no invoice yet. How much of it pays is worked out from the total, never kept. */
+export interface SaleDeposit { advanceId: string; currency: SaleCurrency; free: string }
+/** The server takes no more than this many deposits on one sale. */
+export const MAX_SALE_DEPOSITS = 10;
 
 /** The sale total in cents, with the delivery fee only where the sale has one. */
 const draftTotal = (draft: SaleDraft) => saleTotal(draft.lines, draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT' ? draft.deliveryFee : '0');
+
+/** What a deposit is worth in the sale currency, rounded down so the sale never needs more than it holds. */
+function depositWorth(deposit: SaleDeposit, saleCurrency: SaleCurrency, lbpRate: number): number {
+  const free = cents(deposit.free);
+  if (deposit.currency === saleCurrency) return free;
+  if (!lbpRate) return 0;
+  return saleCurrency === 'USD' ? Math.floor(free / lbpRate) : Math.floor(free * lbpRate / 100) * 100;
+}
+
+/** Cents of the sale currency each deposit pays, in order, never above the total. */
+export function depositAmounts(draft: SaleDraft, lbpRate: number): { advanceId: string; cents: number }[] {
+  let left = draftTotal(draft);
+  return (draft.deposits ?? []).map((deposit) => {
+    const pays = Math.min(left, depositWorth(deposit, draft.currency, lbpRate));
+    left -= pays;
+    return { advanceId: deposit.advanceId, cents: pays };
+  });
+}
+
+export const depositTotal = (draft: SaleDraft, lbpRate: number): number =>
+  depositAmounts(draft, lbpRate).reduce((sum, deposit) => sum + deposit.cents, 0);
+
+type UsableDeposit = { id: string; free: string };
+
+/** The chosen deposits with what is left of each now. `usable` is undefined until deposits are loaded. The same sale when nothing changed. */
+export function currentDeposits<T extends Pick<SaleDraft, 'deposits'>>(sale: T, usable: UsableDeposit[] | undefined): T {
+  const free = (id: string) => usable?.find((row) => row.id === id)?.free;
+  if (!sale.deposits?.some((deposit) => (free(deposit.advanceId) ?? deposit.free) !== deposit.free)) return sale;
+  return { ...sale, deposits: sale.deposits.map((deposit) => ({ ...deposit, free: free(deposit.advanceId) ?? deposit.free })) };
+}
+
+/** An automatic payment has nothing to take when deposits pay the whole sale: it is neither shown nor sent. */
+export const isEmptyAuto = (draft: SaleDraft, payment: SalePayment): boolean =>
+  Boolean(payment.auto && draft.deposits?.length && cents(payment.amount) === 0);
 
 /** A new automatic cash payment (the box is filled in by the payment row). */
 export const autoCashPayment = (key: string, draft: SaleDraft): SalePayment => ({
@@ -113,12 +154,12 @@ export const autoCashPayment = (key: string, draft: SaleDraft): SalePayment => (
 });
 
 /**
- * Keeps every `auto` cash payment on the full total in the sale currency.
+ * Keeps every `auto` cash payment on what the deposits leave of the total, in the sale currency.
  * Returns the same object when nothing changes, so effects do not loop.
  */
-export function followCash<T extends SaleDraft>(draft: T): T {
+export function followCash<T extends SaleDraft>(draft: T, lbpRate = 0): T {
   if (!draft.payments.some((payment) => payment.auto)) return draft;
-  const amount = fromCents(draftTotal(draft), draft.currency);
+  const amount = fromCents(draftTotal(draft) - depositTotal(draft, lbpRate), draft.currency);
   let changed = false;
   const payments = draft.payments.map((payment) => {
     if (!payment.auto) return payment;
@@ -131,9 +172,9 @@ export function followCash<T extends SaleDraft>(draft: T): T {
 }
 
 /** Turns on Cash for a Quick sale: one automatic payment when there are none yet. */
-export function startCash<T extends SaleDraft>(draft: T, key: string): T {
+export function startCash<T extends SaleDraft>(draft: T, key: string, lbpRate = 0): T {
   if (draft.mode !== 'QUICK' || draft.payments.length) return draft;
-  return followCash({ ...draft, payments: [autoCashPayment(key, draft)] });
+  return followCash({ ...draft, payments: [autoCashPayment(key, draft)] }, lbpRate);
 }
 
 /** Leaving Quick: an automatic payment would silently pay an invoice in full, so it goes. */
@@ -147,11 +188,13 @@ export function saleProblems(draft: SaleDraft, lbpRate: number, canInvoice: bool
   if (draft.mode === 'INVOICE' && !canInvoice) problems.push('Only an accountant or an admin makes invoices.');
   if (draft.mode === 'INVOICE' && !draft.customerId) problems.push('Choose the customer for the invoice.');
   const total = saleTotal(draft.lines, draft.salesChannel === 'SHOP_DIRECT' ? '0' : draft.deliveryFee);
-  const paid = paidTotal(draft.payments, draft.currency, lbpRate);
+  const payments = draft.payments.filter((payment) => !isEmptyAuto(draft, payment));
+  const paid = paidTotal(payments, draft.currency, lbpRate) + depositTotal(draft, lbpRate);
+  if (draft.deposits?.length && !draft.customerId && draft.mode === 'QUICK') problems.push('Choose the customer whose deposit is used.');
   // With no products yet the automatic cash payment is still empty: only "Add at least one product" shows.
-  if (draft.lines.length && draft.payments.some((payment) => !payment.boxId)) problems.push('Every payment needs a box.');
-  if (draft.lines.length && draft.payments.some((payment) => cents(payment.amount) <= 0)) problems.push('Remove empty payments.');
-  if (draft.payments.some((payment) => payment.currency !== draft.currency) && !lbpRate) problems.push('Set today\'s exchange rate first.');
+  if (draft.lines.length && payments.some((payment) => !payment.boxId)) problems.push('Every payment needs a box.');
+  if (draft.lines.length && payments.some((payment) => cents(payment.amount) <= 0)) problems.push('Remove empty payments.');
+  if ([...payments, ...(draft.deposits ?? [])].some((money) => money.currency !== draft.currency) && !lbpRate) problems.push('Set today\'s exchange rate first.');
   if (paid > total) problems.push('Payments are more than the total. Give the change back and enter what you keep.');
   if (draft.mode === 'QUICK' && paid !== total) problems.push('A quick sale is paid in full now.');
   if (draft.mode === 'INVOICE' && paid < total && !draft.debtDueDate) problems.push('Set the due date for what is left.');
@@ -167,7 +210,9 @@ export function saleProblems(draft: SaleDraft, lbpRate: number, canInvoice: bool
  * customer was asked to pay, when that rate was in force that day.
  */
 export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lbpRate = 0) {
-  const crossCurrency = draft.payments.some((payment) => payment.currency !== draft.currency);
+  const payments = draft.payments.filter((payment) => !isEmptyAuto(draft, payment));
+  const deposits = depositAmounts(draft, lbpRate).filter((deposit) => deposit.cents > 0);
+  const crossCurrency = payments.some((payment) => payment.currency !== draft.currency);
   const delivery = draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT';
   return {
     idempotencyKey,
@@ -192,7 +237,8 @@ export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lb
       stockSource: line.productId && line.trackStock ? line.stockSource : 'HERE',
       stockBranchId: line.productId && line.trackStock && (line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER') ? line.stockBranchId : null,
     })),
-    payments: draft.payments.map((payment) => ({
+    ...(deposits.length ? { deposits: deposits.map((deposit) => ({ advanceId: deposit.advanceId, amount: fromCents(deposit.cents, draft.currency) })) } : {}),
+    payments: payments.map((payment) => ({
       method: payment.method,
       currency: payment.currency,
       amount: payment.amount,

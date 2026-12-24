@@ -1,3 +1,5 @@
+import { todayAsBusinessDate } from '../../customer-financial/utils/business-date';
+
 export type SalesDateMode = 'day' | 'month' | 'all';
 
 export interface SalesDateRange {
@@ -10,10 +12,9 @@ export interface SalesDateRange {
 
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Today as a business date string, using the machine's local calendar day. */
+/** Today on the shop's calendar (Beirut), not the computer's. */
 export function todayString(): string {
-  const now = new Date();
-  return toDayString(now.getFullYear(), now.getMonth(), now.getDate());
+  return todayAsBusinessDate();
 }
 
 function toDayString(year: number, monthIndex: number, day: number): string {

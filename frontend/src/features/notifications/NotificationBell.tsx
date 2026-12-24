@@ -4,6 +4,7 @@ import {
   ArrowDownLeft, ArrowUpRight, Bell, CheckCheck, CircleAlert, CircleCheck, CircleX, HandCoins, PackageX, Printer, Receipt, Smartphone, Truck, Undo2, UserPlus, Wallet, Wrench,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { leaveSafely } from '../../lib/leave-guard';
 import { BranchScopeContext } from '../branches/scope/BranchScopeProvider';
 import { followRecordToBranch } from '../branches/scope/useLeaveOnBranchChange';
 import { formatDateTime, formatMoney } from '../customer-financial/utils/financial-format';
@@ -97,13 +98,15 @@ export function NotificationBell() {
    */
   const goTo = (route: string, branchId?: string | null) => {
     setOpen(false);
-    const current = scope?.selection;
-    if (branchId && current?.kind === 'branch' && current.branchId !== branchId && scope?.branches.some((branch) => branch.id === branchId)) {
-      // Only the customer and supplier profiles use useLeaveOnBranchChange, which clears this; any other page would leave it set.
-      if (/^\/(customers|suppliers)\/[^/?]+$/.test(route.split('?')[0]!)) followRecordToBranch(branchId);
-      scope.select({ kind: 'branch', branchId });
-    }
-    navigate(route);
+    leaveSafely(() => {
+      const current = scope?.selection;
+      if (branchId && current?.kind === 'branch' && current.branchId !== branchId && scope?.branches.some((branch) => branch.id === branchId)) {
+        // Only the customer and supplier profiles use useLeaveOnBranchChange, which clears this; any other page would leave it set.
+        if (/^\/(customers|suppliers)\/[^/?]+$/.test(route.split('?')[0]!)) followRecordToBranch(branchId);
+        scope.select({ kind: 'branch', branchId });
+      }
+      navigate(route);
+    });
   };
   const openNotification = (item: AppNotification) => {
     if (!item.readAt) markRead.mutate(item.id);

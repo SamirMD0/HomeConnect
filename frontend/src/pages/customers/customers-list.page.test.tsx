@@ -122,7 +122,9 @@ describe('CustomersListPage customer table', () => {
 
     expect(markup).toContain('Active');
     expect(markup).toContain('Inactive');
+    // View profile is in each row's menu; the phone-width card keeps its own button.
     expect(markup).toContain('View profile');
+    expect(markup).toContain('aria-label="Actions for Carla Rizk"');
     expect(markup).not.toContain('Active / نشط');
     expect(markup).not.toContain('View profile / عرض الملف');
   });
@@ -150,7 +152,7 @@ describe('CustomersListPage customer table', () => {
     expect(markup).toContain('data-testid="customer-scroll-table"');
     expect(markup).toContain('data-table-scroll');
     expect(markup).toContain('data-table-scroll-expanded');
-    expect(markup).toContain('group-hover:bg-slate-50');
+    expect(markup).toContain('hover:bg-brand-50/60');
     expect(markup).not.toContain('yellow');
     expect(markup).not.toContain('text-shadow:0_0_8px');
   });
@@ -158,6 +160,6 @@ describe('CustomersListPage customer table', () => {
   it('requests 25 customer rows by default on the desktop directory', () => {
     const markup = renderPage();
 
-    expect(markup).toMatch(/<option value="25" selected="">25<\/option>/);
+    expect(markup).toMatch(/<option value="25" selected="">25 \/ page<\/option>/);
   });
 });

@@ -29,6 +29,18 @@ describe('sales order cancel dialog', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Cancel sale/);
   });
 
+  it("says which deposits go back to the customer's account", () => {
+    const text = (depositsToRelease: SalesOrderCancelPreview['depositsToRelease']) => {
+      const client = new QueryClient();
+      client.setQueryData(['sales-orders', 'o1', 'cancel-preview'], preview({ depositsToRelease }));
+      return renderToStaticMarkup(<QueryClientProvider client={client}><SalesOrderCancelDialog orderId="o1" onClose={() => undefined} /></QueryClientProvider>);
+    };
+    const html = text([{ advanceId: 'd1', amount: '200.00', currency: 'USD' }, { advanceId: 'd2', amount: '895000', currency: 'LBP' }]);
+    expect(html).toContain('$200.00 deposit goes back to the customer&#x27;s account');
+    expect(html).toContain('895,000 LBP deposit goes back');
+    expect(text([])).not.toContain('goes back');
+  });
+
   it('lists the stock that will be put back', () => {
     const html = renderToStaticMarkup(<StockSection preview={preview()} />);
     expect(html).toContain('Fridge 18ft');

@@ -24,7 +24,9 @@ describe('cheques on the Payment screen', () => {
   it('preselects that target on Take a cheque, ignoring anything else', () => {
     expect(chequeTargetParam('DEBT', 'debt')).toEqual({ target: 'DEBT', targetId: 'debt' });
     expect(chequeTargetParam('INSTALLMENT_PLAN', 'plan')).toEqual({ target: 'INSTALLMENT_PLAN', targetId: 'plan' });
-    expect(chequeTargetParam('ADVANCE', 'x')).toBeNull();
+    expect(chequeTargetParam('ADVANCE', 'order')).toEqual({ target: 'ADVANCE', salesOrderId: 'order' });
+    expect(chequeTargetParam('ADVANCE', undefined)).toEqual({ target: 'ADVANCE' });
+    expect(chequeTargetParam('OTHER', 'x')).toBeNull();
     expect(chequeTargetParam('DEBT', undefined)).toBeNull();
   });
 });

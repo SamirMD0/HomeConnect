@@ -8,6 +8,7 @@ import { normalizeFinancialError } from '../utils/financial-form-errors';
 import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { canonicalMoneyInput, centsToMoney, isValidMoneyInput, moneyToCents } from '../utils/money-input';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 interface ReallocatePaymentDialogProps {
   customerId: string;
@@ -24,6 +25,7 @@ export const ReallocatePaymentDialog: React.FC<ReallocatePaymentDialogProps> = (
   schedule,
   onSuccess,
 }) => {
+  const once = useSingleSubmit();
   const reallocatePayment = useReallocatePayment(customerId, payment.id, planId);
   const [amounts, setAmounts] = useState<Record<string, string>>(() => initialAmounts(payment, schedule));
   const [reason, setReason] = useState('');
@@ -72,7 +74,7 @@ export const ReallocatePaymentDialog: React.FC<ReallocatePaymentDialogProps> = (
   };
 
   return (
-    <form onSubmit={onSubmit} className="space-y-5">
+    <form onSubmit={once(onSubmit)} className="space-y-5">
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
         <p className="font-semibold text-slate-900">Payment total: {formatMoney(payment.totalAmount)}</p>
         <p className="mt-1">Allocated now: {formatMoney(centsToMoney(allocatedCents))}</p>

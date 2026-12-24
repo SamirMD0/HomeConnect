@@ -58,6 +58,9 @@ const paymentSchema = z.object({
   if (payment.method !== 'CHECK' && payment.cheque) context.addIssue({ code: 'custom', path: ['cheque'], message: 'Only a cheque payment has cheque details' });
 });
 
+/** A held deposit used on this sale; the amount is in the sale currency. */
+const depositSchema = z.object({ advanceId: uuid, amount: positiveMoney }).strict();
+
 export const newSaleSchema = z.object({
   ...creditLimitOverrideFields,
   idempotencyKey: z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/),
@@ -80,15 +83,20 @@ export const newSaleSchema = z.object({
   notes: optionalText('Notes', 1000),
   items: z.array(lineSchema).min(1).max(50),
   payments: z.array(paymentSchema).max(10).default([]),
+  deposits: z.array(depositSchema).max(10).default([]),
 }).strict().superRefine((sale, context) => {
-  if (sale.currency === Currency.LBP && [sale.deliveryFee, ...sale.items.flatMap((item) => [item.unitPrice, item.discountAmount])].some((value) => value && !Number.isInteger(Number(value)))) {
+  if (sale.currency === Currency.LBP && [sale.deliveryFee, ...sale.items.flatMap((item) => [item.unitPrice, item.discountAmount]), ...sale.deposits.map((deposit) => deposit.amount)].some((value) => value && !Number.isInteger(Number(value)))) {
     context.addIssue({ code: 'custom', path: ['currency'], message: 'LBP amounts must be whole numbers' });
+  }
+  if (sale.deposits.length && !sale.customerId) context.addIssue({ code: 'custom', path: ['customerId'], message: 'A deposit belongs to a customer: choose the customer' });
+  if (new Set(sale.deposits.map((deposit) => deposit.advanceId)).size !== sale.deposits.length) {
+    context.addIssue({ code: 'custom', path: ['deposits'], message: 'Use each deposit once' });
   }
   if (sale.mode === 'QUICK') {
     if (sale.salesChannel !== SalesChannel.SHOP_DIRECT || sale.deliveryDate || !isZero(sale.deliveryFee)) {
       context.addIssue({ code: 'custom', path: ['mode'], message: 'A quick sale leaves the shop now: no delivery' });
     }
-    if (!sale.payments.length) context.addIssue({ code: 'custom', path: ['payments'], message: 'A quick sale is paid now' });
+    if (!sale.payments.length && !sale.deposits.length) context.addIssue({ code: 'custom', path: ['payments'], message: 'A quick sale is paid now' });
     if (sale.debtDueDate) context.addIssue({ code: 'custom', path: ['debtDueDate'], message: 'A quick sale has no debt' });
     sale.items.forEach((item, index) => {
       if (item.stockSource === 'TRANSFER' || item.stockSource === 'WAITING') {

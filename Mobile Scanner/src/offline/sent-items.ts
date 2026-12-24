@@ -24,13 +24,13 @@ const LABELS: Record<SentState, string> = { sent: 'Sent', received: 'Received on
 
 export function sentItems(
   rows: OutboxRow[],
-  type: OutboxRow['type'],
+  type: OutboxRow['type'] | OutboxRow['type'][],
   match: (payload: Record<string, unknown>) => boolean,
   now = Date.now()
 ): SentItem[] {
-  const items: SentItem[] = [];
+  const items: SentItem[] = [], types = Array.isArray(type) ? type : [type];
   for (const row of rows) {
-    if (row.type !== type || row.archived) continue;
+    if (!types.includes(row.type) || row.archived) continue;
     let payload: Record<string, unknown>;
     try {
       payload = JSON.parse(row.payload);
