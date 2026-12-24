@@ -5,9 +5,10 @@ import { prisma } from '../../../lib/prisma';
 import type { BranchScope } from '../../branches/branch-scope';
 import { writeBranch } from '../../branches/branch-scope';
 import { todayInBusinessTimezone } from '../../financial/domain/business-date';
-import { compareMoney, parseMoney, toBaseAmount } from '../../financial/domain/money';
+import { moneyToApiString, parseMoney, sumMoney, toBaseAmount } from '../../financial/domain/money';
 import { BranchStockService } from '../../inventory/branch-stock.service';
 import { recordReceivedCheque } from '../../treasury/cheques';
+import { payNewSaleWithDeposits } from '../../treasury/deposits/deposit-links';
 import { receiveSalePayment, resolveSaleBox, saleBoxOptions, type SalePaymentMethod } from '../../treasury/sale-boxes';
 import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import type { SalesMutationUser, SalesRequestContext } from '../domain/sales-types';
@@ -23,6 +24,7 @@ type Tx = Prisma.TransactionClient;
 const DEBT_ROLES = new Set<string>([Role.ADMIN, Role.ACCOUNTANT]);
 const STAFF_QUICK_ONLY = 'Staff make quick sales, paid in full now. Ask an accountant or an admin for an invoice with a debt. / الموظف يسجل بيعًا سريعًا مدفوعًا بالكامل. اطلب من المحاسب أو المسؤول فاتورة بدين.';
 const NOT_FULLY_PAID = 'A quick sale is paid in full now. Make an invoice for a partly paid sale or a debt. / البيع السريع يُدفع كاملًا الآن. أنشئ فاتورة للبيع المدفوع جزئيًا أو بالدين.';
+const ABOVE_TOTAL = 'Payments and deposits are more than the total. Lower one of them. / الدفعات والعربون أكثر من المجموع. خفّض أحدهما.';
 
 /**
  * M10 New sale (PC page and phone): one request makes the sale on the existing
@@ -32,7 +34,7 @@ const NOT_FULLY_PAID = 'A quick sale is paid in full now. Make an invoice for a 
 export class NewSaleService {
   static async checkout(input: NewSaleInput, user: SalesMutationUser, context: SalesRequestContext, scope: BranchScope) {
     const sellingBranchId = writeBranch(scope);
-    if (input.payments.length) treasuryWriteBranch(scope);
+    if (input.payments.length || input.deposits.length) treasuryWriteBranch(scope);
     if (input.mode === 'INVOICE' && !DEBT_ROLES.has(String(user.role))) throw new AuthorizationError(STAFF_QUICK_ONLY);
     // The day's rate converts split payments; a custom rate (admin only) is the engine's own check.
     // Split payments in the other currency convert at the screen's rate when it was in force that day, else the day's rate (one rule: new-sale-rate).
@@ -45,20 +47,30 @@ export class NewSaleService {
     }
     const paidAmount = paidInSaleCurrency(input.payments, input.currency, lbpRate ?? '1');
     const engineInput = toEngineInput(input, paidAmount);
+    const depositTotal = moneyToApiString(sumMoney(input.deposits.map((deposit) => deposit.amount), input.currency), input.currency);
+    // What the customer still owes once the deposits are used.
+    const leftAfterDeposits = (remaining: Prisma.Decimal | string) => parseMoney(remaining.toString(), input.currency).minus(depositTotal);
+    const { deposits, ...withoutDeposits } = input;
 
     return SalesOrdersService.create(engineInput, user, context, scope, {
-      fingerprintInput: input,
+      // The key is left out when unused, so requests saved before deposits still replay.
+      fingerprintInput: deposits.length ? input : withoutDeposits,
       walkIn: input.mode === 'QUICK',
+      depositTotal,
       checkTotals: (remaining) => {
-        if (compareMoney(remaining, '0', input.currency) === 0) return;
+        const left = leftAfterDeposits(remaining);
+        if (left.isZero()) return;
+        if (left.isNegative()) throw new ValidationError(ABOVE_TOTAL);
         if (input.mode === 'QUICK') throw new ValidationError(NOT_FULLY_PAID);
         if (!DEBT_ROLES.has(String(user.role))) throw new AuthorizationError(STAFF_QUICK_ONLY);
       },
       record: async (tx, order, fingerprint) => {
         if (order.branchId !== sellingBranchId) throw new AppError('The sale was not made in the selected branch', 409, 'BRANCH_SELECTION_REQUIRED');
-        if (input.mode === 'QUICK' && compareMoney(order.remainingAmount, '0', order.currency) !== 0) throw new ValidationError(NOT_FULLY_PAID);
-        if (compareMoney(order.remainingAmount, '0', order.currency) > 0 && !DEBT_ROLES.has(String(user.role))) throw new AuthorizationError(STAFF_QUICK_ONLY);
+        const left = leftAfterDeposits(order.remainingAmount);
+        if (input.mode === 'QUICK' && !left.isZero()) throw new ValidationError(NOT_FULLY_PAID);
+        if (left.greaterThan(0) && !DEBT_ROLES.has(String(user.role))) throw new AuthorizationError(STAFF_QUICK_ONLY);
         const paymentIds = await recordPayments(tx, order, input, user, fingerprint, lbpRate);
+        await payNewSaleWithDeposits(tx, { order, deposits, userId: user.userId, saleKey: input.idempotencyKey });
         const stockPlan = await applyStockPlan(tx, order, input, user, context, sellingBranchId);
         return { paymentIds, stockPlan };
       },

@@ -2,6 +2,7 @@ import { Currency, Prisma, type SalesOrder } from '@prisma/client';
 import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
 import { todayInBusinessTimezone, businessDateToPrisma } from '../../financial/domain/business-date';
 import { currencyScale, moneyToApiString } from '../../financial/domain/money';
+import { summarizeAdvances } from '../../financial/domain/settlement-credits';
 import { ExchangeRatesService } from '../../financial/exchange-rates/exchange-rates.service';
 import { PaymentsService } from '../../financial/payments/payments.service';
 import { isOpenSalesOrderStatus } from '../../sales/domain/sales-order-status';
@@ -9,7 +10,7 @@ import { advanceHeld, advanceInclude, applyCustomerAdvance, saleTargets, uuidFro
 import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from '../treasury-policy';
 
 const CHOOSE_INVOICE = 'Choose an undelivered invoice of this customer with a balance / اختر فاتورة غير مسلّمة لهذا الزبون وعليها رصيد';
-export interface ReleasedDeposit { advanceId: string; amount: string; currency: Currency }
+export type ReleasedDeposit = { advanceId: string; amount: string; currency: Currency };
 
 /** What a confirmed order still owes on its debt or plan; zero when nothing is linked. */
 async function orderBalance(tx: TreasuryTx, order: SalesOrder) {
@@ -49,6 +50,11 @@ export async function applyReservedDeposits(tx: TreasuryTx, input: { salesOrderI
   return applied;
 }
 
+/** Money still held on the deposits reserved for an order, in USD at their own saved rates. */
+export async function reservedDepositsUsd(tx: TreasuryTx, salesOrderId: string): Promise<Prisma.Decimal> {
+  return new Prisma.Decimal(summarizeAdvances(await tx.customerAdvance.findMany({ where: { salesOrderId }, include: advanceInclude })).heldUsd);
+}
+
 /** The order a deposit may be reserved for, or a clear refusal. */
 export async function depositOrder(tx: TreasuryTx, input: { salesOrderId: string; customerId: string; branchId: string }): Promise<SalesOrder> {
   const order = await tx.salesOrder.findFirst({ where: { id: input.salesOrderId, customerId: input.customerId, branchId: input.branchId } });
@@ -58,6 +64,24 @@ export async function depositOrder(tx: TreasuryTx, input: { salesOrderId: string
   return order;
 }
 
+/** A deposit reserved for a draft stays with it until an admin removes it. */
+function assertNotReservedElsewhere(reservedFor: Pick<SalesOrder, 'id' | 'orderNumber' | 'fulfillmentStatus'> | null, salesOrderId: string) {
+  if (reservedFor && reservedFor.id !== salesOrderId && reservedFor.fulfillmentStatus === 'DRAFT') {
+    throw new ValidationError(`This deposit is reserved for ${reservedFor.orderNumber}. An admin can remove it from that invoice first. / هذا العربون محجوز لفاتورة أخرى. يمكن للمسؤول إزالته منها أولًا.`);
+  }
+}
+
+/** New sale: takes exact amounts, in the sale's currency, off the customer's deposits and onto the debt just made for the sale. */
+export async function payNewSaleWithDeposits(tx: TreasuryTx, input: { order: Pick<SalesOrder, 'id' | 'branchId' | 'customerId'>; deposits: Array<{ advanceId: string; amount: string }>; userId: string; saleKey: string }): Promise<void> {
+  for (const deposit of input.deposits) {
+    const advance = await tx.customerAdvance.findFirst({ where: { id: deposit.advanceId, customerId: input.order.customerId!, branchId: input.order.branchId }, include: { salesOrder: true } });
+    if (!advance) throw new NotFoundError('Deposit of this customer in this branch not found');
+    assertNotReservedElsewhere(advance.salesOrder, input.order.id);
+    await applyCustomerAdvance(tx, { advanceId: advance.id, customerId: advance.customerId, branchId: advance.branchId, userId: input.userId, salesOrderId: input.order.id,
+      amount: deposit.amount, requestId: uuidFrom({ newSale: input.saleKey, advanceId: advance.id }) });
+  }
+}
+
 /** Reserves one deposit for an undelivered order of the same customer and branch; applies it at once unless the order is a draft. */
 export async function useDepositOnOrder(tx: TreasuryTx, input: { advanceId: string; salesOrderId: string; userId: string; requestId: string }): Promise<void> {
   const advance = await tx.customerAdvance.findUnique({ where: { id: input.advanceId }, include: { ...advanceInclude, salesOrder: true } });
@@ -65,9 +89,7 @@ export async function useDepositOnOrder(tx: TreasuryTx, input: { advanceId: stri
   await treasuryActor(tx, input.userId, advance.branchId);
   if (await tx.customerAdvanceApplication.findUnique({ where: { requestId: input.requestId } })) return;
   if (advance.salesOrderId === input.salesOrderId && advance.salesOrder?.fulfillmentStatus === 'DRAFT') return;
-  if (advance.salesOrder && advance.salesOrderId !== input.salesOrderId && advance.salesOrder.fulfillmentStatus === 'DRAFT') {
-    throw new ValidationError(`This deposit is reserved for ${advance.salesOrder.orderNumber}. An admin can remove it from that invoice first. / هذا العربون محجوز لفاتورة أخرى. يمكن للمسؤول إزالته منها أولًا.`);
-  }
+  assertNotReservedElsewhere(advance.salesOrder, input.salesOrderId);
   if (advance.payment?.voidedAt || advanceHeld(advance).lte(0)) {
     throw new AppError('This deposit holds no unused money / لا يوجد مبلغ متبقٍ في هذا العربون', 409, 'ADVANCE_INSUFFICIENT');
   }

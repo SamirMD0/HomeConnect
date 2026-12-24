@@ -31,6 +31,13 @@ const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayme
   taxRepository: { requireEffectiveProfile: vi.fn(), requireEffectiveZeroRatedProfile: vi.fn() },
 }));
 
+// Deposits have their own database suite (sales-order-deposits-db); these orders have none.
+vi.mock('../../treasury/deposits/deposit-links', async () => ({
+  applyReservedDeposits: vi.fn(async () => new (await import('@prisma/client')).Prisma.Decimal(0)),
+  depositsToRelease: vi.fn(async () => []),
+  releaseDeposits: vi.fn(async () => []),
+  reservedDepositsUsd: vi.fn(async () => new (await import('@prisma/client')).Prisma.Decimal(0)),
+}));
 vi.mock('../../financial/infrastructure/transaction', () => ({ runFinancialTransaction: vi.fn((operation) => operation(tx)) }));
 vi.mock('../../financial/payments/counter-payment', () => ({ recordCounterPayment: counterPayment }));
 vi.mock('../../financial/payments/payments.repository', () => ({ PaymentsRepository: paymentRepository }));
@@ -214,7 +221,7 @@ describe('sales order service transaction boundary', () => {
     expect(result.totalAmount).toBe('100.00');
     expect(result.paidAmount).toBe('20.00');
     expect(result.remainingAmount).toBe('80.00');
-    expect(debtService.createDebt).toHaveBeenCalledWith(input.customerId, expect.objectContaining({ amount: '80.00', dueDate: '2026-08-10' }), user, tx, '1.000000');
+    expect(debtService.createDebt).toHaveBeenCalledWith(input.customerId, expect.objectContaining({ amount: '80.00', dueDate: '2026-08-10' }), user, tx, '1.000000', new Prisma.Decimal(0));
     expect(audit).toHaveBeenCalledTimes(2);
     expect(audit.mock.calls.map(([entry]) => entry.action)).toEqual([
       SalesAuditAction.LINK_DEBT,
@@ -586,7 +593,8 @@ describe('sales order service transaction boundary', () => {
       expect.objectContaining({ amount: '200.00', dueDate: '2026-08-10' }),
       expect.objectContaining({ role: 'ADMIN' }),
       tx,
-      '1.000000'
+      '1.000000',
+      new Prisma.Decimal(0)
     );
   });
 
@@ -611,7 +619,8 @@ describe('sales order service transaction boundary', () => {
       expect.objectContaining({ amount: '200.00', dueDate: '2026-08-10' }),
       expect.objectContaining({ role: 'ADMIN' }),
       tx,
-      '1.000000'
+      '1.000000',
+      new Prisma.Decimal(0)
     );
   });
 
@@ -641,7 +650,8 @@ describe('sales order service transaction boundary', () => {
       expect.objectContaining({ amount: '200.00', dueDate: '2026-08-10' }),
       expect.objectContaining({ role: 'ADMIN' }),
       tx,
-      '1.000000'
+      '1.000000',
+      new Prisma.Decimal(0)
     );
   });
 
@@ -664,7 +674,8 @@ describe('sales order service transaction boundary', () => {
       expect.objectContaining({ amount: '200.00', dueDate: '2026-08-10' }),
       expect.objectContaining({ role: 'ADMIN' }),
       tx,
-      '1.000000'
+      '1.000000',
+      new Prisma.Decimal(0)
     );
   });
 
