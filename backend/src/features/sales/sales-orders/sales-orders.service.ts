@@ -1,4 +1,4 @@
-import { applyReservedDeposits, depositsToRelease, releaseDeposits, reservedDepositsUsd, type ReleasedDeposit } from '../../treasury/deposits/deposit-links';
+import { applyReservedDeposits, assertNoReservedDeposits, depositsToRelease, releaseDeposits, reservedDepositsUsd, type ReleasedDeposit } from '../../treasury/deposits/deposit-links';
 import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
@@ -311,6 +311,7 @@ export class SalesOrdersService {
         }
       }
       const customerId = input.customerId === undefined ? existing.customerId : input.customerId;
+      if (customerId !== existing.customerId) await assertNoReservedDeposits(tx, id);
       const channel = input.salesChannel ?? existing.salesChannel;
       const orderDate = input.orderDate ?? prismaDateToBusinessDate(existing.orderDate);
       const deliveryDate = input.deliveryDate === undefined ? dateString(existing.deliveryDate) : input.deliveryDate;
@@ -474,7 +475,10 @@ export class SalesOrdersService {
         afterValues: { fulfillmentStatus: input.status },
       }, user, context, tx);
       // Confirming starts the debt, so a reserved deposit comes off it now.
-      if (existing.fulfillmentStatus === SalesOrderFulfillmentStatus.DRAFT) await applyReservedDeposits(tx, { salesOrderId: id, userId: user.userId });
+      if (existing.fulfillmentStatus === SalesOrderFulfillmentStatus.DRAFT) {
+        const applied = await applyReservedDeposits(tx, { salesOrderId: id, userId: user.userId });
+        if (applied.gt(0)) return serializeSalesOrder(await requiredOrder(id, tx));
+      }
       return serializeSalesOrder(updated);
     });
   }
@@ -1357,8 +1361,15 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
   const itemsVatAmount = sumMoney(order.items.map((item) => item.vatAmount ?? ZERO_MONEY));
   const vatAmount = sumMoney([itemsVatAmount, order.deliveryVatAmount]);
   const subtotalExVat = sumMoney([order.itemsSubtotal, order.deliveryFeeExVat ?? ZERO_MONEY]);
+  // The saved paid and remaining amounts are the counter payment only; deposits come off the debt or plan.
+  const { advanceApplications: onDebt = [], ...debt } = order.debt ?? {};
+  const { installments = [], ...installmentPlan } = order.installmentPlan ?? {};
+  const depositsApplied = [...onDebt, ...installments.flatMap((row) => row.advanceApplications)]
+    .reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));
   return {
     ...order,
+    depositsApplied: moneyToApiString(depositsApplied, order.currency),
+    balanceAfterDeposits: moneyToApiString(Prisma.Decimal.max(0, new Prisma.Decimal(order.remainingAmount).minus(depositsApplied)), order.currency),
     orderDate: prismaDateToBusinessDate(order.orderDate),
     deliveryDate: dateString(order.deliveryDate),
     deliveredAt: dateString(order.deliveredAt),
@@ -1402,12 +1413,12 @@ export function serializeSalesOrder(order: SalesOrderRecord) {
       };
     }),
     debt: order.debt ? {
-      ...order.debt,
+      ...debt,
       originalAmount: moneyToApiString(order.debt.originalAmount, order.currency),
       dueDate: prismaDateToBusinessDate(order.debt.dueDate),
     } : null,
     installmentPlan: order.installmentPlan ? {
-      ...order.installmentPlan,
+      ...installmentPlan,
       totalAmount: moneyToApiString(order.installmentPlan.totalAmount, order.currency),
       startDate: prismaDateToBusinessDate(order.installmentPlan.startDate),
     } : null,

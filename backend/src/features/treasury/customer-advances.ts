@@ -14,7 +14,7 @@ import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
 import { treasuryBaseUsd } from './treasury-money';
 import type { ChequeDetails } from './cheque-validation';
-import { depositOrder, putDepositOnOrder } from './deposits/deposit-links';
+import { depositOrder, assertNotReservedElsewhere, putDepositOnOrder } from './deposits/deposit-links';
 
 export const advanceInclude = { applications: true, refunds: true, payment: { include: { cheque: true } } } satisfies Prisma.CustomerAdvanceInclude;
 export type LoadedAdvance = Prisma.CustomerAdvanceGetPayload<{ include: typeof advanceInclude }>;
@@ -133,16 +133,25 @@ export async function applyCustomerAdvance(tx: TreasuryTx, input: ApplyAdvanceCo
     return tx.customerAdvanceApplication.findMany({ where: { requestFingerprint: fingerprint, advanceId: advance.id } });
   }
   if (advance.payment?.voidedAt) throw new ValidationError('A reversed advance receipt cannot be used');
+  if (advance.salesOrderId) {
+    const reservedFor = await tx.salesOrder.findUniqueOrThrow({ where: { id: advance.salesOrderId } });
+    // The draft's own debt or plan is still that invoice.
+    const sameInvoice = targets.some(target => target.debtId ? target.debtId === reservedFor.debtId : target.planId === reservedFor.installmentPlanId);
+    assertNotReservedElsewhere(reservedFor, sameInvoice ? reservedFor.id : input.salesOrderId);
+  }
   const eligible = targets.filter(target => !target.cancelled && target.remaining.gt(0));
   if (amount.gt(eligible.reduce((sum, target) => sum.plus(target.remaining), new Prisma.Decimal(0)))) throw new ValidationError('Advance application exceeds the open obligation balance');
   const date = todayInBusinessTimezone(), cross = advance.currency !== currency;
   if (businessDateToPrisma(date) < advance.businessDate) throw new ValidationError('An advance cannot be applied before its receipt date');
   const rate = cross ? await ExchangeRatesService.snapshotFor(Currency.LBP, businessDateToPrisma(date), tx)
     : currency === 'LBP' ? advance.exchangeRate : new Prisma.Decimal(1);
-  const used = !cross ? amount : advance.currency === 'USD' ? toBaseAmount(amount, Currency.LBP, rate, Prisma.Decimal.ROUND_HALF_UP)
+  const converted = !cross ? amount : advance.currency === 'USD' ? toBaseAmount(amount, Currency.LBP, rate, Prisma.Decimal.ROUND_HALF_UP)
     : fromBaseAmount(amount, Currency.LBP, rate, Prisma.Decimal.ROUND_HALF_UP);
-  if (used.lte(0)) throw new ValidationError('The converted advance amount must be positive');
-  if (used.gt(advanceHeld(advance))) throw new AppError('This advance does not hold enough unapplied money', 409, 'ADVANCE_INSUFFICIENT');
+  if (converted.lte(0)) throw new ValidationError('The converted advance amount must be positive');
+  // Lira worth less than one cent could never be used again, so the last use takes them too.
+  const held = advanceHeld(advance), leftover = held.minus(converted);
+  const used = cross && advance.currency === Currency.LBP && leftover.gt(0) && leftover.lt(rate.mul('0.01')) ? held : converted;
+  if (used.gt(held)) throw new AppError('This advance does not hold enough unapplied money', 409, 'ADVANCE_INSUFFICIENT');
   const changed = await tx.customerAdvance.updateMany({ where: { id: advance.id, version: advance.version }, data: { version: { increment: 1 } } });
   if (changed.count !== 1) throw treasuryConcurrent();
   let left = amount;

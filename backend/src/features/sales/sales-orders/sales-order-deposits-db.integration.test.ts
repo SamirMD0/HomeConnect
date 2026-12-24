@@ -26,6 +26,24 @@ describe.runIf(treasuryDbEnabled)('deposits when an invoice is confirmed or canc
     expect(await f.heldUnused()).toBe('0.00');
   });
 
+  it('keeps the customer of a draft while a deposit is reserved for it', async () => {
+    const sale = await f.order('DRAFT', '500'), other = await f.customer('Synthetic other customer');
+    await f.receive('200', { salesOrderId: sale.id });
+    await expect(SalesOrdersService.update(sale.id, { customerId: other }, admin(), context(), f.scope)).rejects.toThrow(/deposit is reserved/i);
+    expect((await orderRow(sale.id)).customerId).toBe(f.customerId);
+  });
+
+  it('shows the deposit and what is left on a confirmed invoice', async () => {
+    const sale = await f.order('DRAFT', '500');
+    await f.receive('200', { salesOrderId: sale.id });
+    await SalesOrdersService.createDebt(sale.id, { dueDate: f.today }, admin(), context());
+    expect(await SalesOrdersService.get(sale.id)).toMatchObject({ depositsApplied: '0.00', balanceAfterDeposits: '500.00' });
+    const confirmed = await SalesOrdersService.changeStatus(sale.id, { status: 'CONFIRMED' }, admin(), context());
+    expect(confirmed).toMatchObject({ depositsApplied: '200.00', balanceAfterDeposits: '300.00', remainingAmount: '500.00', debt: { status: 'PARTIALLY_PAID' } });
+    await cancel(sale.id);
+    expect(await SalesOrdersService.get(sale.id)).toMatchObject({ depositsApplied: '0.00' });
+  });
+
   it('returns the deposit to the customer when the invoice is cancelled', async () => {
     const sale = await f.order('CONFIRMED', '500');
     const held = await f.receive('200', { salesOrderId: sale.id }), vouchers = await f.db.treasuryVoucher.count({ where: { branchId: f.branch.id } });

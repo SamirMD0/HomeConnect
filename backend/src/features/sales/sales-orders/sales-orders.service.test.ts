@@ -34,6 +34,7 @@ const { repository, debtService, audit, verifyAdmin, taxRepository, counterPayme
 // Deposits have their own database suite (sales-order-deposits-db); these orders have none.
 vi.mock('../../treasury/deposits/deposit-links', async () => ({
   applyReservedDeposits: vi.fn(async () => new (await import('@prisma/client')).Prisma.Decimal(0)),
+  assertNoReservedDeposits: vi.fn(),
   depositsToRelease: vi.fn(async () => []),
   releaseDeposits: vi.fn(async () => []),
   reservedDepositsUsd: vi.fn(async () => new (await import('@prisma/client')).Prisma.Decimal(0)),

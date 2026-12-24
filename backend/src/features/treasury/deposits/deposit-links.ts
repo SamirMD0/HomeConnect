@@ -64,8 +64,15 @@ export async function depositOrder(tx: TreasuryTx, input: { salesOrderId: string
   return order;
 }
 
+/** A draft with a reserved deposit keeps its customer: the money belongs to that person. */
+export async function assertNoReservedDeposits(tx: TreasuryTx, salesOrderId: string) {
+  if (await tx.customerAdvance.count({ where: { salesOrderId } })) {
+    throw new ValidationError('A deposit is reserved for this invoice. An admin can remove it first, then change the customer. / يوجد عربون محجوز لهذه الفاتورة. يمكن للمسؤول إزالته أولًا ثم تغيير الزبون.');
+  }
+}
+
 /** A deposit reserved for a draft stays with it until an admin removes it. */
-function assertNotReservedElsewhere(reservedFor: Pick<SalesOrder, 'id' | 'orderNumber' | 'fulfillmentStatus'> | null, salesOrderId: string) {
+export function assertNotReservedElsewhere(reservedFor: Pick<SalesOrder, 'id' | 'orderNumber' | 'fulfillmentStatus'> | null, salesOrderId: string | undefined) {
   if (reservedFor && reservedFor.id !== salesOrderId && reservedFor.fulfillmentStatus === 'DRAFT') {
     throw new ValidationError(`This deposit is reserved for ${reservedFor.orderNumber}. An admin can remove it from that invoice first. / هذا العربون محجوز لفاتورة أخرى. يمكن للمسؤول إزالته منها أولًا.`);
   }

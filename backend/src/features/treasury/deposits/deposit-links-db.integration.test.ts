@@ -113,6 +113,23 @@ describe.runIf(treasuryDbEnabled)('deposits on undelivered invoices', () => {
     expect(Number(await f.heldUnused('LBP'))).toBeGreaterThanOrEqual(0);
   });
 
+  it('uses up an LBP deposit whose leftover is worth less than one cent', async () => {
+    const sale = await f.order('CONFIRMED', '500');
+    const deposit = await f.receive('10000000', { salesOrderId: sale.id, currency: 'LBP' });
+    expect(await f.owed(sale)).toBe('388.27');
+    expect(await f.heldUnused('LBP')).toBe('0');
+    await release({ advanceId: deposit.id });
+    expect([await f.owed(sale), await f.heldUnused('LBP')]).toEqual(['500.00', '10000000']);
+  });
+
+  it('refuses to use a deposit reserved for a draft on something else', async () => {
+    const draft = await f.order('DRAFT', '500'), other = await f.order('CONFIRMED', '300');
+    const deposit = await f.receive('200', { salesOrderId: draft.id });
+    await expect(runFinancialTransaction(tx => applyCustomerAdvance(tx, { advanceId: deposit.id, customerId: f.customerId, branchId: f.branch.id, userId: f.employee.id,
+      debtId: other.debtId!, amount: '200', requestId: randomUUID() }))).rejects.toThrow(/reserved for/i);
+    expect([await f.owed(other), await reservedOrder(deposit.id)]).toEqual(['300.00', draft.id]);
+  });
+
   it('restores the balance when the deposit cheque bounces', async () => {
     const sale = await f.order('CONFIRMED', '500');
     const deposit = await f.receiveCheque('200', sale.id);

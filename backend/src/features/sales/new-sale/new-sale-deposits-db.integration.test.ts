@@ -33,6 +33,7 @@ describe.runIf(treasuryDbEnabled)('paying a New sale with a held deposit', () =>
     const deposit = await f.receive('60');
     const order = await checkout(request('100', { deposits: [{ advanceId: deposit.id, amount: '60' }], payments: [cash('40')] }));
     expect(order.fulfillmentStatus).toBe('DELIVERED');
+    expect(order).toMatchObject({ paidAmount: '40.00', depositsApplied: '60.00', balanceAfterDeposits: '0.00' });
     expect((await debt(order.id))?.status).toBe('PAID');
     expect(await f.heldUnused()).toBe('0.00');
     const receipts = await f.db.treasuryVoucher.findMany({ where: { branchId: f.branch.id, type: 'RECEIPT' } });
