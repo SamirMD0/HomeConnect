@@ -37,6 +37,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'treasury_handover.confirm': 'Handover confirmation',
   'treasury_handover.reject': 'Handover rejection',
   'expense.create': 'Expense',
+  'deposit.create': 'Deposit', 'deposit.use': 'Deposit on invoice', 'deposit.release': 'Deposit removed from invoice',
+  'deposit.cancel': 'Deposit refund', 'deposit.cancel_old': 'Deposit refund',
   'cheque.receive': 'Cheque',
   'cheque.deposit': 'Cheque deposit',
   'cheque.clear': 'Cheque clearing',
@@ -92,7 +94,7 @@ export type ActionLookups = ReturnType<typeof actionLookups>;
 /** The page of a module when no single record can be named. */
 const LIST_ROUTES: Record<string, string> = {
   customer: '/customers', service_job: '/service', sales_order: '/sales-orders', customer_payment: '/ledger?view=payments',
-  supplier_payment: '/suppliers', supplier_purchase: '/suppliers', supplier_bill: '/suppliers', prepaid: '/prepaid',
+  supplier_payment: '/suppliers', supplier_purchase: '/suppliers', supplier_bill: '/suppliers', prepaid: '/prepaid', deposit: '/prepaid',
   stock_transfer: '/inventory/transfers', stock_receiving: '/inventory/receiving', stock_exception: '/inventory/stock-exceptions',
   expense: '/treasury/expenses', cheque: '/treasury/cheques', treasury_handover: '/treasury?tab=handovers', print_job: '/print-requests',
   sales_return: '/sales-returns', product: '/products', stock_movement: '/inventory',
@@ -108,6 +110,7 @@ function payloadRoute(type: string, payload: Rec): string | null {
   switch (type) {
     case 'service_job.status': case 'service_job.update': case 'service_job.cancel': case 'service_job.reopen':
       return id('serviceJobId') ? `/service/${id('serviceJobId')}` : null;
+    case 'deposit.create': case 'deposit.use': case 'deposit.release': case 'deposit.cancel': case 'deposit.cancel_old':
     case 'cheque.receive': case 'prepaid.create': return id('customerId') ? customerRoute(id('customerId')!) : null;
     case 'supplier_payment.create': case 'supplier_purchase.create': case 'supplier_bill.upload':
       return id('supplierId') ? `/suppliers/${id('supplierId')}` : null;
@@ -184,10 +187,11 @@ export async function resolveActionLink(db: Db, lookups: ActionLookups, action: 
       if (!order) return plain(null);
       return named(withWho(`Sale ${order.orderNumber}`, order.customer?.name?.trim() ?? null), `/sales-orders/${resultId}`);
     }
+    case 'deposit.create': case 'deposit.use': case 'deposit.release': case 'deposit.cancel': case 'deposit.cancel_old':
     case 'prepaid.create': {
       const customerId = text(out.customerId) ?? text(payload.customerId);
       const who = await customerName(customerId);
-      return who ? named(`Prepaid purchase · ${who}`, customerRoute(customerId!)) : plain(customerId ? customerRoute(customerId) : null);
+      return who ? named(`${label} · ${who}`, customerRoute(customerId!)) : plain(customerId ? customerRoute(customerId) : null);
     }
     case 'supplier_payment.create': case 'supplier_purchase.create': case 'supplier_bill.upload': case 'supplier_bill.link':
     case 'supplier_bill.delete': case 'supplier_bill.replace': {

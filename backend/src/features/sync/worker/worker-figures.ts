@@ -270,7 +270,7 @@ export async function pushFigures(
 }
 
 /** Phone actions that move money in or out of a funds box. */
-export const MONEY_ACTIONS = new Set(['customer_payment.create', 'cheque.receive', 'sales_order.new_sale', 'sales_order.create',
+export const MONEY_ACTIONS = new Set(['customer_payment.create', 'deposit.create', 'deposit.cancel', 'deposit.cancel_old', 'cheque.receive', 'sales_order.new_sale', 'sales_order.create',
   'supplier_payment.create', 'expense.create', 'treasury_handover.create', 'treasury_handover.confirm', 'treasury_handover.reject',
   'sales_return.create', 'sales_return.review', 'sales_return.reverse']);
 

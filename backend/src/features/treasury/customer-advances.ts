@@ -1,7 +1,7 @@
 import { Currency, Prisma, type Payment, type PaymentMethod } from '@prisma/client';
 import { AppError, NotFoundError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
-import { businessDateToPrisma, parseBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
+import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { assertPositiveMoney, fromBaseAmount, toBaseAmount } from '../financial/domain/money';
 import { calculateDebtBalance, calculateInstallmentBalance, isPaymentAllocationVoided } from '../financial/domain/balances';
 import { settlementCredits, summarizeAdvances } from '../financial/domain/settlement-credits';
@@ -61,13 +61,15 @@ export async function recordCustomerAdvance(tx: TreasuryTx, input: ReceiveAdvanc
   const customer = await tx.customer.findFirst({ where: { id: input.customerId, branchId: input.branchId, deletedAt: null, isActive: true } });
   if (!customer) throw new NotFoundError('Active customer in this branch not found');
   const amount = assertPositiveMoney(input.amount, input.currency);
-  const fingerprint = treasuryFingerprint({ userId: actor.id, branchId: input.branchId, customerId: customer.id, amount: amount.toFixed(2),
-    currency: input.currency, date, method: input.paymentMethod, boxId: input.boxId ?? null, note: input.note?.trim() || null, cheque: input.cheque ?? null,
+  const fingerprintOn = (day: string) => treasuryFingerprint({ userId: actor.id, branchId: input.branchId, customerId: customer.id, amount: amount.toFixed(2),
+    currency: input.currency, date: day, method: input.paymentMethod, boxId: input.boxId ?? null, note: input.note?.trim() || null, cheque: input.cheque ?? null,
     // Only when given, so requests saved before invoice deposits still replay.
     ...(input.salesOrderId ? { salesOrderId: input.salesOrderId } : {}) });
+  const fingerprint = fingerprintOn(date);
   const previous = await tx.customerAdvance.findUnique({ where: { requestId: input.requestId } });
   if (previous) {
-    if (previous.requestFingerprint !== fingerprint) throw new AppError('This advance request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
+    // Staff money is always dated today, so a repeat after midnight differs only by its date.
+    if (previous.requestFingerprint !== (actor.role === 'ADMIN' ? fingerprint : fingerprintOn(prismaDateToBusinessDate(previous.businessDate)))) throw new AppError('This advance request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
     return previous;
   }
   if (input.salesOrderId) await depositOrder(tx, { salesOrderId: input.salesOrderId, customerId: customer.id, branchId: input.branchId });
