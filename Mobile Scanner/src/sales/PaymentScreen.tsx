@@ -34,6 +34,7 @@ import {
   displayDate,
 } from '../kit';
 import { allocationRule, canChoosePaymentDate, datedPaymentForm, methodLabels, openObligations, takeChequeRoute } from './payment-model';
+import { addDepositRoute } from '../deposits/deposit-model';
 import { localDate } from '../lookup/filters';
 import { cleanDescription } from '../customers/customer-model';
 
@@ -221,6 +222,9 @@ export function PaymentScreen() {
                       </Pressable>
                     );
                   })}
+                  <Pressable testID="payment-add-deposit" accessibilityRole="link" disabled={locked} hitSlop={8} className="self-start py-1" onPress={() => router.push(addDepositRoute(id))}>
+                    <Text className="font-sans-semibold text-sm text-primary">Add deposit</Text>
+                  </Pressable>
                 </FormBlock>
 
                 <FormBlock title="Amount">

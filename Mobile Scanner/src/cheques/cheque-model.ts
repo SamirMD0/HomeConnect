@@ -87,10 +87,11 @@ export function chequeDecisionPayload(decision: ChequeDecision, chequeId: string
   return { type: 'cheque.bounce' as const, payload: { chequeId, reason } };
 }
 
-/** What a customer's cheque goes against: one open debt or plan, or kept as the customer's credit. */
-export type ChequeTarget = { target: 'DEBT' | 'INSTALLMENT_PLAN'; targetId: string } | { target: 'ADVANCE' };
-/** The debt or plan the Payment screen passed along to "Take a cheque", if any. */
+/** What a customer's cheque goes against: one open debt or plan, or kept as a deposit, for one invoice or none. */
+export type ChequeTarget = { target: 'DEBT' | 'INSTALLMENT_PLAN'; targetId: string } | { target: 'ADVANCE'; salesOrderId?: string };
+/** The debt, plan or deposit another screen passed along to "Take a cheque", if any. For a deposit the id is its invoice. */
 export function chequeTargetParam(targetType: string | undefined, targetId: string | undefined): ChequeTarget | null {
+  if (targetType === 'ADVANCE') return { target: 'ADVANCE', ...(targetId ? { salesOrderId: targetId } : {}) };
   if (!targetId || (targetType !== 'DEBT' && targetType !== 'INSTALLMENT_PLAN')) return null;
   return { target: targetType, targetId };
 }
@@ -100,7 +101,7 @@ export interface TakeChequeForm {
   drawer: string; target: ChequeTarget | null; note: string;
 }
 export interface ChequeReceivePayload {
-  target: 'DEBT' | 'INSTALLMENT_PLAN' | 'ADVANCE'; targetId?: string; customerId: string; amount: string; currency: Currency;
+  target: 'DEBT' | 'INSTALLMENT_PLAN' | 'ADVANCE'; targetId?: string; salesOrderId?: string; customerId: string; amount: string; currency: Currency;
   cheque: { number: string; bankName: string; partyName: string; issueDate: string; dueDate: string }; note?: string;
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -109,7 +110,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  * or its due date if that is earlier (the PC refuses a due date before the issue date).
  */
 export function buildChequeReceivePayload(form: TakeChequeForm, context: { customerId: string; customerName: string; today: string }): ChequeReceivePayload {
-  if (!form.target) throw new Error('Choose what the cheque pays, or keep it as credit.');
+  if (!form.target) throw new Error('Choose what the cheque pays, or keep it as a deposit.');
   const bankName = form.bankName.trim(), number = form.number.trim();
   if (!bankName) throw new Error('Enter the bank.');
   if (!number) throw new Error('Enter the cheque number.');
@@ -121,7 +122,7 @@ export function buildChequeReceivePayload(form: TakeChequeForm, context: { custo
   if (bankName.length > 160 || number.length > 100 || partyName.length > 160) throw new Error('The bank, number or drawer is too long.');
   const issueDate = form.dueDate < context.today ? form.dueDate : context.today;
   const note = form.note.trim();
-  return { ...(form.target.target === 'ADVANCE' ? { target: 'ADVANCE' as const } : { target: form.target.target, targetId: form.target.targetId }),
+  return { ...(form.target.target === 'ADVANCE' ? { target: 'ADVANCE' as const, ...(form.target.salesOrderId ? { salesOrderId: form.target.salesOrderId } : {}) } : { target: form.target.target, targetId: form.target.targetId }),
     customerId: context.customerId, amount, currency: form.currency,
     cheque: { number, bankName, partyName, issueDate, dueDate: form.dueDate }, ...(note ? { note } : {}) };
 }

@@ -82,10 +82,26 @@ export interface DepositForm {
   date: string;
 }
 
+/** The PC's own rule for a receipt: cash goes to your own cash, card and transfer to a bank box, and only an admin may choose another one. */
+export function receiptBoxes(boxes: TreasuryBox[], context: { admin: boolean; branchId: string; currency: Currency; method: DepositMethod }): TreasuryBox[] {
+  if (!context.admin || context.method === 'CASH') return [];
+  return boxes
+    .filter((box) => box.isActive && box.branchId === context.branchId && box.currency === context.currency && (context.method === 'OTHER' ? box.kind !== 'CHEQUE_WALLET' : box.kind === 'BANK'))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function extraText(form: Pick<DepositForm, 'amount' | 'currency'>, invoice: { balance: string; currency: Currency } | undefined): string | null {
+  const extra = invoice?.currency === form.currency ? Number(form.amount.replace(/,/g, '')) - Number(invoice.balance) : 0;
+  return extra >= 0.005 ? `The extra ${formatMoney(extra.toFixed(2), form.currency)} stays on the customer's account.` : null;
+}
+
+export const addDepositRoute = (customerId?: string) => ({ pathname: '/(tabs)/sell/deposits/new' as const, params: customerId ? { customerId } : {} });
+
 export function depositPayload(form: DepositForm, admin: boolean) {
   if (!form.customerId) throw new Error('Choose the customer.');
   const amount = /^0*(?:\.0*)?$/.test(form.amount.trim()) ? null : cleanAmount(form.amount);
   if (!amount) throw new Error('Enter the deposit amount.');
+  if (admin && form.method === 'OTHER' && !form.boxId) throw new Error('Choose the box.');
   const note = form.note.trim();
   return {
     customerId: form.customerId, amount, currency: form.currency, paymentMethod: form.method,

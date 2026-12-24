@@ -4,17 +4,16 @@ import { useRouter } from 'expo-router';
 import { View } from 'react-native';
 import { depositInvoiceText, invoiceText, type DepositRow } from '@shared/deposits';
 import { formatMoney } from '@shared/money-format';
-import { lookupGet } from '../api/lookup-http';
 import { Text } from '../components/ui/text';
 import { ChoiceChips } from '../funds/FundsParts';
-import { nextSubmission, type Currency, type Submission, type TreasuryBox } from '../funds/funds-model';
+import { nextSubmission, type Currency, type Submission } from '../funds/funds-model';
 import { BottomSheet, displayDate, InfoRows, InlineError, PrimaryButton, SHEET_CLOSE_MS } from '../kit';
 import { useLookup } from '../lookup/useLookup';
-import { openLocalDb } from '../offline/expo-db';
 import { queryKeys } from '../query/keys';
 import { saveDeposit } from './deposit-actions';
 import { depositView, refundBoxes, refundText, rowActions, rowRequest, type DepositRowAction } from './deposit-model';
 import { depositInvoices } from './deposit-reads';
+import { useBranchBoxes } from './useBranchBoxes';
 
 type Step = 'view' | 'use' | 'remove' | 'cancel';
 const LABELS: Record<DepositRowAction, string> = {
@@ -43,14 +42,7 @@ function Sheet({ row, visible, busy, onClose }: { row: DepositRow; visible: bool
     queryKey: key('deposit-invoices', { customerId: row.customer.id }), enabled: visible && step === 'use',
     queryFn: () => depositInvoices(client, row.customer.id),
   });
-  const boxes = useQuery({
-    queryKey: key('deposit-boxes', { cloud, branchId: row.branchId }), enabled: visible && step === 'cancel',
-    queryFn: async () => {
-      if (!cloud) return lookupGet<TreasuryBox[]>(client, '/treasury/boxes');
-      const rows = await (await openLocalDb()).query<{ data: string }>("SELECT data FROM records WHERE entity='treasury_box' AND branch_id=?", [row.branchId]);
-      return rows.map((item) => JSON.parse(item.data) as TreasuryBox);
-    },
-  });
+  const boxes = useBranchBoxes(row.branchId, visible && step === 'cancel');
 
   const close = () => { onClose(); setTimeout(() => { setStep('view'); setInvoiceId(undefined); setBoxIds({}); setError(''); }, SHEET_CLOSE_MS); };
   const late = row.status === 'REFUND_NOT_RECORDED';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DepositRow } from '@shared/deposits';
-import { busyDeposits, depositPayload, refundBoxes, rowActions, type DepositForm } from './deposit-model';
+import { addDepositRoute, busyDeposits, depositPayload, extraText, receiptBoxes, refundBoxes, rowActions, type DepositForm } from './deposit-model';
 
 const can = { useOnInvoice: true, removeFromInvoice: true, cancel: true, deliver: false, convert: false };
 const row = { kind: 'DEPOSIT', id: 'd1', branchId: 'a', customer: { id: 'c', name: 'Mira', phone: '12345678' }, invoice: null, amount: '200.00', left: '200.00', free: '200.00',
@@ -46,7 +46,37 @@ describe('boxes a refund can be paid from', () => {
   });
 });
 
+describe('where a new deposit goes', () => {
+  const box = (id: string, extra: object = {}) => ({ id, branchId: 'a', name: id, currency: 'USD' as const, kind: 'BANK', ownerUserId: null, isActive: true, keepers: [], ...extra });
+  const boxes = [box('bank'), box('till', { kind: 'BRANCH_CASH' }), box('wallet', { kind: 'CHEQUE_WALLET' }), box('closed', { isActive: false }), box('b', { branchId: 'b' }), box('lbp', { currency: 'LBP' })];
+  const at = { admin: true, branchId: 'a', currency: 'USD' as const };
+  it('offers no box for cash: the PC puts it in your own cash', () => expect(receiptBoxes(boxes, { ...at, method: 'CASH' })).toEqual([]));
+  it('offers bank boxes for card and transfer, and any money box for Other, to an admin', () => {
+    expect(receiptBoxes(boxes, { ...at, method: 'CARD' }).map((item) => item.id)).toEqual(['bank']);
+    expect(receiptBoxes(boxes, { ...at, method: 'OTHER' }).map((item) => item.id)).toEqual(['bank', 'till']);
+  });
+  it('offers staff no choice, which the PC would refuse', () => {
+    for (const method of ['CASH', 'CARD', 'BANK_TRANSFER', 'OTHER'] as const) expect(receiptBoxes(boxes, { ...at, admin: false, method })).toEqual([]);
+  });
+});
+
 describe('the Add deposit form', () => {
+  it('says how much stays on the account when the deposit is above the invoice', () => {
+    expect(extraText({ amount: '500', currency: 'USD' }, { balance: '300.00', currency: 'USD' })).toBe("The extra $200.00 stays on the customer's account.");
+    expect(extraText({ amount: '1,300.10', currency: 'USD' }, { balance: '300.00', currency: 'USD' })).toContain('$1,000.10');
+    expect(extraText({ amount: '300', currency: 'USD' }, { balance: '300.00', currency: 'USD' })).toBeNull();
+    expect(extraText({ amount: '500', currency: 'LBP' }, { balance: '300.00', currency: 'USD' })).toBeNull();
+    expect(extraText({ amount: 'x', currency: 'USD' }, { balance: '300.00', currency: 'USD' })).toBeNull();
+    expect(extraText({ amount: '500', currency: 'USD' }, undefined)).toBeNull();
+  });
+  it('asks an admin for the box of an Other payment', () => {
+    expect(() => depositPayload({ ...form, method: 'OTHER', boxId: null }, true)).toThrow('Choose the box.');
+    expect(depositPayload({ ...form, method: 'OTHER', boxId: null }, false)).not.toHaveProperty('boxId');
+  });
+  it('opens for a known customer or for none', () => {
+    expect(addDepositRoute('c')).toEqual({ pathname: '/(tabs)/sell/deposits/new', params: { customerId: 'c' } });
+    expect(addDepositRoute()).toEqual({ pathname: '/(tabs)/sell/deposits/new', params: {} });
+  });
   const form: DepositForm = { customerId: 'c', invoiceId: null, amount: '1,200.50', currency: 'USD', method: 'CASH', boxId: 'box', note: ' For the fridge ', date: '2026-12-20' };
   it('sends exactly what the PC accepts', () => {
     expect(depositPayload({ ...form, invoiceId: 'o' }, true)).toEqual({ customerId: 'c', amount: '1200.50', currency: 'USD', paymentMethod: 'CASH', boxId: 'box', salesOrderId: 'o', note: 'For the fridge', businessDate: '2026-12-20' });

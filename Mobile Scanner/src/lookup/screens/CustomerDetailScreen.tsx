@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { RefreshControl, ScrollView, View } from 'react-native';
-import { Banknote, BookCheck, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, ShoppingCart, Wallet } from 'lucide-react-native';
+import { BookCheck, ChevronDown, ChevronUp, FileText, MessageCircle, Phone, PiggyBank, ShoppingCart, Wallet } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import { getCustomer, getCustomerFinancial, getCustomerStatement } from '../../api/customers-api';
 import { useLookup } from '../useLookup';
@@ -39,6 +39,7 @@ import {
   tierTone,
 } from '../../customers/customer-model';
 import { openContact } from './CustomersScreen';
+import { addDepositRoute } from '../../deposits/deposit-model';
 import { DepositList } from '../../deposits/DepositList';
 import { SentRows } from '../../offline/SentRows';
 import { useFeature } from '../../navigation/useFeature';
@@ -92,15 +93,8 @@ export function CustomerDetailScreen() {
           onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/statement', params: { id } }),
         }]
       : []),
-    ...(session.user?.role === 'ADMIN' && available('prepaidNew')
-      ? [
-          {
-            label: 'Prepaid',
-            icon: Banknote,
-            tone: 'neutral' as const,
-            onPress: () => router.push({ pathname: '/(tabs)/sell/customer/[id]/prepaid-new', params: { id } }),
-          },
-        ]
+    ...(available('deposits') && session.can('payments.create')
+      ? [{ label: 'Deposit', icon: PiggyBank, tone: 'neutral' as const, onPress: () => router.push(addDepositRoute(id)) }]
       : []),
   ];
 
