@@ -179,13 +179,14 @@ function UseDeposit({ row, onClose }: WindowProps) {
 
 function RemoveDeposit({ row, onClose }: WindowProps) {
   const save = useDepositSave(onClose);
+  const onInvoice = (Number(row.left) - Number(row.free)).toFixed(2);
   return (
     <GuardedModal isOpen title="Remove from invoice / إزالة من الفاتورة" busy={save.saving} onClose={onClose}>
       <RecordBranchLine branchId={row.branchId} />
       <form className="space-y-4" onSubmit={save.submit(() => ({ path: `deposits/${row.id}/release`, body: {} }))}>
         <Facts rows={who(row)} />
         <p className="text-sm leading-6 text-slate-700">
-          The {formatMoney(row.left, row.currency)} goes back to the customer&apos;s account. No cash moves. / يعود المبلغ إلى حساب الزبون. لا يتحرك أي نقد.
+          The {formatMoney(onInvoice, row.currency)} goes back to the customer&apos;s account. No cash moves. / يعود المبلغ إلى حساب الزبون. لا يتحرك أي نقد.
         </p>
         <FormError error={save.error} />
         <Button type="submit" size="lg" isLoading={save.saving}>Remove from invoice / إزالة من الفاتورة</Button>

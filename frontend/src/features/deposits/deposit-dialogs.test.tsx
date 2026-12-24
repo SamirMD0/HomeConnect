@@ -159,10 +159,15 @@ it('fills in the smaller amount for another balance, and leaves it empty across 
 });
 
 it('takes a deposit off its invoice after one confirmation', async () => {
-  await open('remove', { invoice: { orderId: 'o1', number: 'SO-104', label: 'Fridge', delivered: false } });
+  await open('remove', { free: '0.00', invoice: { orderId: 'o1', number: 'SO-104', label: 'Fridge', delivered: false } });
   expect(text()).toContain("The $200.00 goes back to the customer's account. No cash moves.");
   await submit();
   expect(sent()).toMatchObject({ url: '/treasury/deposits/d1/release', data: {} });
+});
+
+it('names only the part that is on the invoice', async () => {
+  await open('remove', { invoice: { orderId: 'o1', number: 'SO-104', label: 'Fridge', delivered: false }, amount: '80.00', left: '80.00', free: '30.00' });
+  expect(text()).toContain('The $50.00 goes back');
 });
 
 it('shows what happened to a deposit', async () => {

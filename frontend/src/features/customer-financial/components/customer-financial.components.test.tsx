@@ -287,6 +287,15 @@ describe('customer financial profile components', () => {
     expect(html).toContain('2 items past due date');
   });
 
+  it('adds new deposits to the old prepaid money on the deposits card', () => {
+    const card = (patch: object) => renderToStaticMarkup(<FinancialSummaryCards summary={{ ...summary.summary, ...patch }} />);
+    const both = card({ totalPrepaidAdminDebt: '-70.00', activePrepaidCount: 1, advanceHeldUsd: '200.00' });
+    expect(both).toContain('Deposits held');
+    expect(both).toContain('$270.00');
+    expect(card({ totalPrepaidAdminDebt: '0.00', activePrepaidCount: 0, advanceHeldUsd: '200.00' })).toContain('$200.00');
+    expect(both).not.toContain('awaiting delivery');
+  });
+
   it('lets staff record from invoice and plan lists while keeping corrections hidden', () => {
     const invoice = renderToStaticMarkup(<CustomerDebtsList debts={summary.debts} onOpenDebt={() => undefined} canRecord canMutate={false} onRecordPayment={() => undefined} onEditDebt={() => undefined} onCancelDebt={() => undefined} />);
     const plan = renderToStaticMarkup(<InstallmentPlansList plans={summary.installmentPlans} onOpenPlan={() => undefined} canRecord canMutate={false} onRecordPayment={() => undefined} onCancelPlan={() => undefined} />);

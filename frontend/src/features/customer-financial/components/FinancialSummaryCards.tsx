@@ -19,14 +19,15 @@ const isZero = (value: string | null | undefined) => !value || Number(value) ===
  */
 export const FinancialSummaryCards: React.FC<FinancialSummaryCardsProps> = ({ summary }) => {
   const overdueCount = summary.overdueDebtCount + summary.overdueInstallmentCount;
-  const depositsHeld = absoluteMoney(summary.totalPrepaidAdminDebt);
-  const hasDeposits = summary.activePrepaidCount > 0 || !isZero(depositsHeld);
+  // Old prepaid money plus new deposits. A deposit on a confirmed invoice already lowers the balance due, so it is not here.
+  const depositsHeld = (Number(absoluteMoney(summary.totalPrepaidAdminDebt)) + Number(summary.advanceHeldUsd ?? 0)).toFixed(2);
+  const hasDeposits = !isZero(depositsHeld);
 
   const thirdCard = hasDeposits
     ? {
         label: 'Deposits held',
         value: formatMoney(depositsHeld),
-        detail: `${plural(summary.activePrepaidCount, 'deposit')} awaiting delivery`,
+        detail: 'Not on a confirmed invoice yet',
         icon: HandCoins,
         tone: 'text-amber-700 bg-amber-50',
       }

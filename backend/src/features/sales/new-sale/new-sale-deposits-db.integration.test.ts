@@ -40,6 +40,13 @@ describe.runIf(treasuryDbEnabled)('paying a New sale with a held deposit', () =>
     expect(receipts.map(row => row.amount.toFixed(2)).sort()).toEqual(['40.00', '60.00']);
   });
 
+  it('saves a cash receipt that owes nothing once the deposit is counted', async () => {
+    const deposit = await f.receive('100');
+    const order = await checkout(request('300', { deposits: [{ advanceId: deposit.id, amount: '100' }], payments: [cash('200')] }));
+    const payment = await f.db.payment.findFirstOrThrow({ where: { salesOrderId: order.id, totalAmount: '200' } });
+    expect(payment.sourceSnapshot).toMatchObject({ totalAmount: '300.00', depositsApplied: '100.00', remainingAmount: '0.00' });
+  });
+
   it('lets staff finish a quick sale with a deposit only', async () => {
     const deposit = await f.receive('100');
     const order = await checkout(request('100', { deposits: [{ advanceId: deposit.id, amount: '100' }] }));

@@ -139,7 +139,12 @@ export function toEngineInput(input: NewSaleInput, paidAmount: string): CreateSa
 
 export async function recordPayments(tx: Tx, order: SalesOrderRecord, input: NewSaleInput, user: SalesMutationUser, fingerprint: string, lbpRate: string | null) {
   const ids: string[] = [];
-  const snapshot = counterReceiptSnapshot(order);
+  // The receipt is saved before the deposits are applied, so what they leave to pay is worked out here.
+  const deposits = sumMoney(input.deposits.map((deposit) => deposit.amount), order.currency);
+  const snapshot = { ...counterReceiptSnapshot(order), ...(deposits.gt(0) && {
+    depositsApplied: moneyToApiString(deposits, order.currency),
+    remainingAmount: moneyToApiString(Prisma.Decimal.max(0, order.remainingAmount.minus(deposits)), order.currency),
+  }) };
   for (const [index, split] of input.payments.entries()) {
     const rate = split.currency === order.currency ? order.exchangeRate : paymentRate(split.currency, lbpRate ?? '1');
     const amount = parseMoney(split.amount, split.currency);
