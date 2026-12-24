@@ -638,39 +638,15 @@ describe('DebtsService', () => {
     ).rejects.toThrow('Debt with payments requires a dedicated reversal workflow');
   });
 
-  it('allows admins to cancel prepaid purchases with payment history without password verification', async () => {
-    const prepaidDebt = makeDebt({
+  it('sends a prepaid purchase with money on it to cancel and refund', async () => {
+    repositoryMock.findDebtById.mockResolvedValue(makeDebt({
       kind: DebtKind.PREPAID_PURCHASE,
       status: DebtStatus.PARTIALLY_PAID,
       paymentAllocations: [makeAllocation('100.00')],
-    });
-    repositoryMock.findDebtById.mockResolvedValue(prepaidDebt);
-    repositoryMock.cancelDebt.mockResolvedValue(
-      makeDebt({
-        ...prepaidDebt,
-        status: DebtStatus.CANCELLED,
-        cancelledAt: new Date('2026-07-24T11:00:00.000Z'),
-        cancelledBy: {
-          id: adminUser.userId,
-          fullName: 'Admin User',
-          username: 'admin',
-        },
-        cancelReason: 'Customer cancelled reserved item',
-      })
-    );
-
-    const cancelled = await DebtsService.cancelDebt(
-      prepaidDebt.id,
-      { reason: 'Customer cancelled reserved item' },
-      adminUser
-    );
-
-    expect(verifyAccountPasswordMock).not.toHaveBeenCalled();
-    expect(repositoryMock.cancelDebt).toHaveBeenCalledWith(tx, prepaidDebt.id, expect.objectContaining({
-      cancelledById: adminUser.userId,
-      cancelReason: 'Customer cancelled reserved item',
     }));
-    expect(cancelled.status).toBe(DebtStatus.CANCELLED);
-    expect(cancelled.kind).toBe(DebtKind.PREPAID_PURCHASE);
+    repositoryMock.cancelDebt.mockClear();
+
+    await expect(DebtsService.cancelDebt(makeDebt().id, { reason: 'Customer cancelled reserved item' }, adminUser)).rejects.toThrow(/Cancel and refund/);
+    expect(repositoryMock.cancelDebt).not.toHaveBeenCalled();
   });
 });

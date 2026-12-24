@@ -599,10 +599,13 @@ export class DebtsService {
 
       const balance = this.calculateBalance(debt);
 
+      if (debt.kind === DebtKind.PREPAID_PURCHASE && balance.totalPaid.greaterThan(ZERO_MONEY)) {
+        throw new ValidationError('Use Cancel and refund on the Deposits page / استخدم الإلغاء والاسترداد في صفحة العربون');
+      }
+
       assertCanCancelDebt({
         status: debt.status,
         hasPayments: balance.totalPaid.greaterThan(ZERO_MONEY),
-        allowPaidOrPaymentCancellation: debt.kind === DebtKind.PREPAID_PURCHASE,
         reason: input.reason,
         cancelledById: user.userId,
       });

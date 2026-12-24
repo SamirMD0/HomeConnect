@@ -21,21 +21,34 @@ export type LoadedAdvance = Prisma.CustomerAdvanceGetPayload<{ include: typeof a
 export const advanceHeld = (advance: LoadedAdvance) => new Prisma.Decimal(summarizeAdvances([advance]).held[advance.currency]);
 export const uuidFrom = (input: unknown) => { const h = treasuryFingerprint(input); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 
-export async function advanceFromPayment(tx: TreasuryTx, payment: Payment, amountInput: Prisma.Decimal) {
+/**
+ * The unallocated part of a receipt becomes money we hold for the customer.
+ * `prepaidPurchaseId`: that part was just taken off an old prepaid purchase, so a deposit
+ * the receipt already has (an overpayment) grows by it. `allowImported`: imported money
+ * never entered a box, but is still owed back.
+ */
+export async function advanceFromPayment(tx: TreasuryTx, payment: Payment, amountInput: Prisma.Decimal, options: { prepaidPurchaseId?: string; allowImported?: boolean } = {}) {
   if (amountInput.lte(0)) return null;
   if (!payment.customerId) throw new ValidationError('An advance needs a named customer');
   const previous = await tx.customerAdvance.findUnique({ where: { paymentId: payment.id } });
-  if (previous) {
+  const total = options.prepaidPurchaseId ? amountInput.plus(previous?.amountReceived ?? 0) : amountInput;
+  if (previous && !options.prepaidPurchaseId) {
     if (!previous.amountReceived.eq(amountInput)) throw new AppError('This payment has a different advance amount', 409, 'IDEMPOTENCY_CONFLICT');
     return previous;
   }
-  if (payment.voidedAt || payment.treasuryExcludedReason) throw new ValidationError('An advance needs an active treasury receipt');
+  if (payment.voidedAt || (payment.treasuryExcludedReason && !options.allowImported)) throw new ValidationError('An advance needs an active treasury receipt');
   const allocations = await tx.paymentAllocation.aggregate({ where: { paymentId: payment.id, voidedAt: null }, _sum: { paymentAmount: true } });
-  if (!amountInput.plus(allocations._sum.paymentAmount ?? 0).eq(payment.totalAmount)) throw new ValidationError('The advance must equal the unallocated part of its receipt');
+  if (!total.plus(allocations._sum.paymentAmount ?? 0).eq(payment.totalAmount)) throw new ValidationError('The advance must equal the unallocated part of its receipt');
+  const received = { amountReceived: total, baseUsd: treasuryBaseUsd(total, payment.currency, payment.exchangeRate),
+    requestFingerprint: treasuryFingerprint({ paymentId: payment.id, amount: total.toFixed(2) }), ...(options.prepaidPurchaseId ? { prepaidPurchaseId: options.prepaidPurchaseId } : {}) };
+  if (previous) {
+    const changed = await tx.customerAdvance.updateMany({ where: { id: previous.id, version: previous.version }, data: { ...received, version: { increment: 1 } } });
+    if (changed.count !== 1) throw treasuryConcurrent();
+    return tx.customerAdvance.findUniqueOrThrow({ where: { id: previous.id } });
+  }
   return tx.customerAdvance.create({ data: { customerId: payment.customerId, branchId: payment.branchId, currency: payment.currency,
-    amountReceived: amountInput, exchangeRate: payment.exchangeRate, baseUsd: treasuryBaseUsd(amountInput, payment.currency, payment.exchangeRate),
-    businessDate: payment.paymentDate, paymentId: payment.id, requestId: payment.id,
-    requestFingerprint: treasuryFingerprint({ paymentId: payment.id, amount: amountInput.toFixed(2) }), createdById: payment.createdById } });
+    ...received, exchangeRate: payment.exchangeRate,
+    businessDate: payment.paymentDate, paymentId: payment.id, requestId: payment.id, createdById: payment.createdById } });
 }
 
 export interface ReceiveAdvanceCommand { branchId: string; userId: string; customerId: string; amount: string; currency: Currency;
