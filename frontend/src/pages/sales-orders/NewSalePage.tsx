@@ -19,8 +19,9 @@ import { useBusyLock } from '../../features/updates/UpdateBusyContext';
 import { todayString as today } from '../../features/sales-orders/utils/sales-order-dates';
 import { CHECK_ORDER_LIST, saveError } from '../../features/sales-orders/utils/sales-errors';
 import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
+import { SaleDeposits } from '../../features/sales-orders/new-sale/SaleDeposits';
 import {
-  buildNewSalePayload, dropAutoPayments, dueIn, followCash, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate,
+  buildNewSalePayload, depositTotal, dropAutoPayments, dueIn, followCash, isEmptyAuto, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate,
   type PaymentMethod, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
 } from '../../features/sales-orders/new-sale/new-sale-model';
 
@@ -68,7 +69,9 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
   const leave = useLeaveWarning(Boolean(draft?.lines.length), onRestart);
 
   // An automatic cash payment follows every change to the lines, the currency or the delivery fee.
-  const set = (patch: Partial<SaleDraft>) => setDraft((current) => current ? followCash({ ...current, ...patch }) : current);
+  const set = (patch: Partial<SaleDraft>) => setDraft((current) => current ? followCash({ ...current, ...patch }, lbpRate) : current);
+  // Today's rate can arrive after a deposit in the other currency was used.
+  useEffect(() => setDraft((current) => current ? followCash(current, lbpRate) : current), [lbpRate]);
   const [choosingCustomer, setChoosingCustomer] = useState(false);
   const stockFor = (productId: string | null) => stock.data?.find((row: ProductStock) => row.productId === productId)?.branches;
 
@@ -80,10 +83,10 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
     setDraft((current) => {
       if (!current) return current;
       if (current.lines.some((line) => line.productId === product.id)) {
-        return followCash({ ...current, lines: current.lines.map((line) => line.productId === product.id ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line) });
+        return followCash({ ...current, lines: current.lines.map((line) => line.productId === product.id ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line) }, lbpRate);
       }
       const price = priceIn(current.currency, productSellingPrice(product), product.priceCurrency ?? 'USD', lbpRate);
-      return followCash({ ...current, lines: [...current.lines, { key: lineKey, productId: product.id, name: product.name, sku: product.sku, model: product.model?.trim() || null, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
+      return followCash({ ...current, lines: [...current.lines, { key: lineKey, productId: product.id, name: product.name, sku: product.sku, model: product.model?.trim() || null, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] }, lbpRate);
     });
   };
 
@@ -93,17 +96,18 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
     addProduct(prefill.data);
   });
 
-  // Stock places and cash boxes belong to the branch they were chosen in: choose them again.
+  // Stock places, cash boxes and deposits belong to the branch they were chosen in: choose them again.
   const lastBranch = useRef(sellingBranchId);
   useEffect(() => {
     const previous = lastBranch.current;
     lastBranch.current = sellingBranchId;
     if (!previous || previous === sellingBranchId || !draft) return;
-    setDraft((current) => current ? {
+    setDraft((current) => current ? followCash({
       ...current,
+      deposits: undefined,
       lines: current.lines.map((line) => ({ ...line, stockSource: 'HERE' as StockSource, stockBranchId: null, placed: false })),
       payments: current.payments.map((payment) => ({ ...payment, boxId: '' })),
-    } : current);
+    }, lbpRate) : current);
     if (draft.lines.length || draft.payments.length) toast('Selling branch changed: check where the stock comes from and each cash box. / تغيّر فرع البيع: تحقق من مصدر المخزون وصندوق كل دفعة.');
   }, [sellingBranchId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -127,7 +131,9 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
   const delivery = draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT' ? draft.deliveryFee : '0';
   const total = saleTotal(draft.lines, delivery);
   const paid = paidTotal(draft.payments, draft.currency, lbpRate);
-  const remaining = total - paid;
+  const fromDeposits = depositTotal(draft, lbpRate);
+  const remaining = total - fromDeposits - paid;
+  const payments = draft.payments.filter((payment) => !isEmptyAuto(draft, payment));
   // The sale belongs to the day it is saved, not the day the page was opened.
   const day = today();
   const problems = [...(sellingBranchId ? [] : ['Choose the selling branch at the top of the screen.']), ...saleProblems({ ...draft, orderDate: day }, lbpRate, canInvoice)];
@@ -140,13 +146,13 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
   const changePayment = (payment: SalePayment, patch: Partial<SalePayment>) => setDraft((current) => current ? followCash({
     ...current,
     payments: current.payments.map((item) => item.key === payment.key ? { ...item, ...patch, ...('amount' in patch || 'method' in patch || 'currency' in patch ? { auto: false } : {}) } : item),
-  }) : current);
+  }, lbpRate) : current);
   const showPicker = draft.mode === 'INVOICE' || choosingCustomer || Boolean(draft.customerId);
-  const pressCash = () => { setChoosingCustomer(false); setDraft((current) => current ? startCash({ ...current, customerId: null }, key()) : current); };
+  const pressCash = () => { setChoosingCustomer(false); setDraft((current) => current ? startCash(followCash({ ...current, customerId: null, deposits: undefined }, lbpRate), key(), lbpRate) : current); };
   const changeMode = (mode: SaleMode) => setDraft((current) => {
     if (!current) return current;
-    if (mode === 'QUICK') return startCash({ ...current, mode, salesChannel: 'SHOP_DIRECT', debtDueDate: '' }, key());
-    return followCash(dropAutoPayments({ ...current, mode }));
+    if (mode === 'QUICK') return startCash({ ...current, mode, salesChannel: 'SHOP_DIRECT', debtDueDate: '' }, key(), lbpRate);
+    return followCash(dropAutoPayments({ ...current, mode }), lbpRate);
   });
 
   // Wrapped when pressed, not while rendering: the save reads the sale key ref.
@@ -188,7 +194,7 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
         <section className="space-y-3">
           <h2 className="text-base font-semibold text-slate-900">Customer / الزبون</h2>
           {draft.mode === 'QUICK' && <CustomerModeButtons cash={!showPicker} onCash={pressCash} onChoose={() => setChoosingCustomer(true)} />}
-          {showPicker && <CustomerPicker value={draft.customerId ?? ''} onChange={(id) => set({ customerId: id || null })} />}
+          {showPicker && <CustomerPicker value={draft.customerId ?? ''} onChange={(id) => set({ customerId: id || null, ...(id === draft.customerId ? {} : { deposits: undefined }) })} />}
         </section>
         <section className="grid content-start gap-3 sm:grid-cols-3">
           <FormField label="Sale type">{(field) => <Select {...field} aria-label="Sale type" value={draft.mode} onChange={(event) => changeMode(event.target.value as SaleMode)}>
@@ -199,7 +205,7 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
             <option value="">Selling branch…</option>
             {scope.branches.filter((branch) => branch.isActive !== false).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </Select>}</FormField>
-          <FormField label="Currency">{(field) => <Select {...field} aria-label="Currency" value={draft.currency} disabled={draft.lines.length > 0 || draft.payments.some((payment) => !payment.auto)} title={draft.lines.length ? 'Start a new sale to change the currency' : undefined} onChange={(event) => set({ currency: event.target.value as SaleCurrency })}>
+          <FormField label="Currency">{(field) => <Select {...field} aria-label="Currency" value={draft.currency} disabled={draft.lines.length > 0 || draft.payments.some((payment) => !payment.auto)} title={draft.lines.length ? 'Start a new sale to change the currency' : undefined} onChange={(event) => set({ currency: event.target.value as SaleCurrency, deposits: undefined })}>
             <option value="USD">USD</option><option value="LBP">LBP</option>
           </Select>}</FormField>
         </section>
@@ -244,20 +250,22 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
 
       <div className="grid gap-6 border-t border-slate-200 pt-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <section className="space-y-3">
+          {draft.customerId && <SaleDeposits customerId={draft.customerId} branchId={sellingBranchId} used={draft.deposits ?? []} onChange={(deposits) => set({ deposits })} />}
           <div className="flex items-center justify-between"><h2 className="text-base font-semibold text-slate-900">Payment / الدفع</h2>
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" icon={<Plus />} disabled={remaining <= 0} onClick={() => addPayment(draft.currency)}>{draft.currency}</Button>
               <Button size="sm" variant="secondary" icon={<Plus />} disabled={remaining <= 0 || !lbpRate} onClick={() => addPayment(draft.currency === 'USD' ? 'LBP' : 'USD')}>{draft.currency === 'USD' ? 'LBP' : 'USD'}</Button>
             </div>
           </div>
-          {!draft.payments.length && <p className="text-sm text-slate-500">{draft.mode === 'QUICK' ? 'Press Cash above, or add a payment. Split it across USD and LBP if needed.' : 'No payment yet: the whole invoice becomes a debt.'}</p>}
-          {draft.payments.map((payment) => <PaymentRow key={payment.key} payment={payment} branchId={sellingBranchId}
+          {!payments.length && <p className="text-sm text-slate-500">{fromDeposits > 0 && remaining <= 0 ? 'The deposit pays the whole sale.' : draft.mode === 'QUICK' ? 'Press Cash above, or add a payment. Split it across USD and LBP if needed.' : fromDeposits > 0 ? 'No payment yet: what the deposit leaves becomes a debt.' : 'No payment yet: the whole invoice becomes a debt.'}</p>}
+          {payments.map((payment) => <PaymentRow key={payment.key} payment={payment} branchId={sellingBranchId}
             onChange={(patch) => changePayment(payment, patch)} onRemove={() => set({ payments: draft.payments.filter((item) => item.key !== payment.key) })} />)}
         </section>
 
         <section className="space-y-3">
           <dl className="space-y-1 text-sm">
             <div className="flex justify-between"><dt className="text-slate-600">Total</dt><dd className="text-base font-bold tabular-nums text-slate-900">{money(total, draft.currency)}</dd></div>
+            {fromDeposits > 0 && <div className="flex justify-between"><dt className="text-slate-600">Deposit used</dt><dd className="tabular-nums text-slate-700">-{money(fromDeposits, draft.currency)}</dd></div>}
             <div className="flex justify-between"><dt className="text-slate-600">Paid now</dt><dd className="tabular-nums text-emerald-700">{money(paid, draft.currency)}</dd></div>
             <div className="flex justify-between border-t border-slate-200 pt-1"><dt className="font-medium text-slate-700">{remaining >= 0 ? (draft.mode === 'INVOICE' ? 'Left as debt' : 'Still due') : 'Too much'}</dt>
               <dd className={`font-semibold tabular-nums ${remaining > 0 ? 'text-amber-700' : remaining < 0 ? 'text-red-700' : 'text-slate-900'}`}>{money(Math.abs(remaining), draft.currency)}</dd></div>

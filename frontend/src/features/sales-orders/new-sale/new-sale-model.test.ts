@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNewSalePayload, dropAutoPayments, dueIn, followCash, startCash, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate, type SaleDraft, type SaleLine } from './new-sale-model';
+import { buildNewSalePayload, depositAmounts, depositTotal, dropAutoPayments, dueIn, followCash, startCash, paidTotal, priceIn, saleProblems, saleTotal, suggestSource, todaysRate, type SaleDraft, type SaleLine } from './new-sale-model';
 
 const rate = 89500;
 const line = (overrides: Partial<SaleLine> = {}): SaleLine => ({ key: 'l1', productId: 'p1', name: 'Fridge', sku: 'F1', trackStock: true, quantity: 1, unitPrice: '100.00', stockSource: 'HERE', stockBranchId: null, ...overrides });
@@ -91,5 +91,52 @@ describe('New sale page model', () => {
     const started = startCash(draft({ lines: [], payments: [] }), 'a');
     expect(buildNewSalePayload(followCash({ ...started, lines: [line()] }), 'key-12345678', 0).payments[0]).not.toHaveProperty('auto');
     expect(saleProblems(started, rate, false)).toEqual(['Add at least one product.']);
+  });
+});
+
+describe('deposits in a New sale', () => {
+  const deposit = (advanceId: string, free: string, currency: 'USD' | 'LBP' = 'USD') => ({ advanceId, currency, free });
+  const auto = (amount: string) => [{ key: 'a', method: 'CASH' as const, currency: 'USD' as const, amount, boxId: amount === '0.00' ? '' : 'box', auto: true }];
+  const with100 = (overrides: Partial<SaleDraft> = {}) => draft({ customerId: 'c1', deposits: [deposit('d1', '100.00')], ...overrides });
+
+  it('uses no more than the total, in the order chosen', () => {
+    const two = with100({ lines: [line({ unitPrice: '150.00' })], deposits: [deposit('d1', '100.00'), deposit('d2', '80.00')] });
+    expect(depositAmounts(two, 0)).toEqual([{ advanceId: 'd1', cents: 10000 }, { advanceId: 'd2', cents: 5000 }]);
+    expect(depositTotal({ ...two, lines: [line({ unitPrice: '60.00' })] }, 0)).toBe(6000);
+  });
+
+  it('converts at the day rate and rounds down, so the deposit always holds enough', () => {
+    expect(depositTotal(with100({ deposits: [deposit('d1', '1000000', 'LBP')] }), rate)).toBe(1117);
+    expect(depositTotal(with100({ currency: 'LBP', lines: [line({ unitPrice: '9000000' })], deposits: [deposit('d1', '10.01')] }), 89500)).toBe(89589500);
+    expect(depositTotal(with100({ deposits: [deposit('d1', '1000000', 'LBP')] }), 0)).toBe(0);
+  });
+
+  it('makes automatic cash cover only the rest', () => {
+    const quick = with100({ lines: [line({ unitPrice: '150.00' })], payments: auto('150.00') });
+    expect(followCash(quick, 0).payments[0]!.amount).toBe('50.00');
+    expect(startCash(with100({ lines: quick.lines, payments: [] }), 'a', 0).payments[0]!.amount).toBe('50.00');
+  });
+
+  it('accepts a quick sale the deposit pays in full, with no empty payment problem', () => {
+    const quick = with100({ payments: auto('0.00') });
+    expect(saleProblems(quick, 0, true)).toEqual([]);
+    expect(buildNewSalePayload(quick, 'k')).toMatchObject({ deposits: [{ advanceId: 'd1', amount: '100.00' }], payments: [] });
+  });
+
+  it('asks for a due date only for what is left after the deposit', () => {
+    expect(saleProblems(with100({ mode: 'INVOICE', payments: [] }), 0, true)).toEqual([]);
+    expect(saleProblems(with100({ mode: 'INVOICE', payments: [], lines: [line({ unitPrice: '150.00' })] }), 0, true)).toEqual(['Set the due date for what is left.']);
+  });
+
+  it('refuses deposits with typed payments above the total, without a customer, or without a rate', () => {
+    expect(saleProblems(with100(), 0, true)).toContain('Payments are more than the total. Give the change back and enter what you keep.');
+    expect(saleProblems(with100({ customerId: null, payments: [] }), 0, true)).toEqual(['Choose the customer whose deposit is used.']);
+    expect(saleProblems(with100({ payments: [], deposits: [deposit('d1', '9000000', 'LBP')] }), 0, true)).toContain("Set today's exchange rate first.");
+  });
+
+  it('sends no deposits key when none is used, and leaves out one that pays nothing', () => {
+    expect(buildNewSalePayload(draft(), 'k')).not.toHaveProperty('deposits');
+    const second = with100({ deposits: [deposit('d1', '100.00'), deposit('d2', '80.00')], payments: [] });
+    expect(buildNewSalePayload(second, 'k').deposits).toEqual([{ advanceId: 'd1', amount: '100.00' }]);
   });
 });
