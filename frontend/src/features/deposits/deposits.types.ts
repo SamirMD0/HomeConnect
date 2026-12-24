@@ -38,3 +38,7 @@ export interface DepositInvoice { id: string; number: string; label: string; cur
 /** "SO-104 · Fridge", an old record's item name, or "No invoice yet". */
 export const invoiceText = (invoice: Pick<NonNullable<DepositRow['invoice']>, 'number' | 'label'> | null) =>
   invoice ? [invoice.number, invoice.label].filter(Boolean).join(' · ') : 'No invoice yet';
+
+/** The same for a saved deposit: one already given back is not waiting for an invoice. */
+export const depositInvoiceText = (row: Pick<DepositRow, 'invoice' | 'status'>) =>
+  !row.invoice && row.status === 'REFUNDED' ? 'No invoice' : invoiceText(row.invoice);

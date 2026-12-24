@@ -4,7 +4,7 @@ import { Eye, FileClock, FileInput, FileOutput, PackageCheck, Undo2 } from 'luci
 import { Badge, RowMenu, Table, titleColumn, type BadgeTone, type Column, type RowMenuItem } from '../../components/ui';
 import { BranchRowLabel } from '../branches/scope/branch-ui';
 import { formatBusinessDate, formatMoney } from '../customer-financial/utils/financial-format';
-import { invoiceText, type DepositRow, type DepositStatus } from './deposits.types';
+import { depositInvoiceText, type DepositRow, type DepositStatus } from './deposits.types';
 
 export type DepositAction = 'view' | 'use' | 'remove' | 'cancel' | 'deliver' | 'convert';
 type OnAction = (action: DepositAction, row: DepositRow) => void;
@@ -38,7 +38,7 @@ const amountText = (row: DepositRow) => formatMoney(row.amount, row.currency)
   + (row.status === 'PARTLY_USED' ? ` · ${formatMoney(row.left, row.currency)} left` : '');
 
 function InvoiceName({ row }: { row: DepositRow }) {
-  const text = <span className={row.invoice ? 'user-text' : 'text-slate-500'} dir="auto">{invoiceText(row.invoice)}</span>;
+  const text = <span className={row.invoice ? 'user-text' : 'text-slate-500'} dir="auto">{depositInvoiceText(row)}</span>;
   return row.invoice?.orderId
     ? <Link to={`/sales-orders/${row.invoice.orderId}`} className="font-medium text-brand-700 hover:underline">{text}</Link> : text;
 }

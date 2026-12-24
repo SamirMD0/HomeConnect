@@ -11,7 +11,7 @@ import { Field, fieldClass } from '../treasury/TreasuryUI';
 import type { CashBox, Currency } from '../treasury/types';
 import { amountPattern, fromCents, toCents } from './deposit-money';
 import { DepositStatusBadge, type DepositAction } from './DepositTable';
-import { invoiceText, type DepositInvoice, type DepositRow } from './deposits.types';
+import { depositInvoiceText, invoiceText, type DepositInvoice, type DepositRow } from './deposits.types';
 import { OldPrepaidDialogs } from './OldPrepaidDialogs';
 
 type WindowProps = { row: DepositRow; onClose: () => void };
@@ -44,7 +44,7 @@ function Facts({ rows }: { rows: Array<[string, ReactNode]> }) {
 
 const who = (row: DepositRow): Array<[string, ReactNode]> => [
   ['Customer / الزبون', <span className="user-text" dir="auto">{row.customer.name}</span>],
-  ['Invoice / الفاتورة', <span className="user-text" dir="auto">{invoiceText(row.invoice)}</span>],
+  ['Invoice / الفاتورة', <span className="user-text" dir="auto">{depositInvoiceText(row)}</span>],
 ];
 const money = (value: string, currency: Currency) => <span className="tabular-nums">{formatMoney(value, currency)}</span>;
 

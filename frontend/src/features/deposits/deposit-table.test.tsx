@@ -37,6 +37,11 @@ it('names the invoice, or says there is none', async () => {
   expect(view.host.querySelector('tbody a')?.getAttribute('href')).toBe('/sales-orders/o1');
 });
 
+it('does not promise an invoice for money already given back', async () => {
+  await show([depositRow({ status: 'REFUNDED', invoice: null, left: '0.00', free: '0.00' })]);
+  expect(column(2)).toEqual(['No invoice']);
+});
+
 it('adds what is left only when part was used', async () => {
   await show([
     depositRow({ id: 'a' }),
