@@ -68,6 +68,11 @@ export function busyDeposits(rows: Pick<OutboxRow, 'type' | 'payload' | 'local_s
   return busy;
 }
 
+/** The customer's deposits a sale in this branch may use now. */
+export const usableDeposits = (rows: DepositRow[], context: { customerId: string; branchId: string; busy: Set<string> }): DepositRow[] =>
+  rows.filter((row) => row.kind === 'DEPOSIT' && row.customer.id === context.customerId && row.branchId === context.branchId
+    && row.can.useOnInvoice && Number(row.free) > 0 && !context.busy.has(row.id));
+
 /** Boxes a refund can be paid from: this branch and currency, and no one else's own cash. */
 export function refundBoxes(boxes: TreasuryBox[], context: { branchId: string; userId: string; currency: Currency }): TreasuryBox[] {
   return boxes

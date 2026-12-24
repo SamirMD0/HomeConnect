@@ -113,6 +113,14 @@ export interface PhoneSale extends SaleDraft {
   /** Stock per place for each product, as the phone held it when the line was added. */
   stock?: Record<string, BranchStock[]>;
 }
+export type SaleCustomer = Pick<PhoneSale, 'customerId' | 'customerName'> & { customerActionId?: string | null };
+
+/** The sale with another customer, or none. A deposit belongs to its customer, so it goes when they change. */
+export function withCustomer(sale: PhoneSale, customer: SaleCustomer | null): PhoneSale {
+  const next = { customerId: customer?.customerId ?? null, customerActionId: customer?.customerActionId ?? null, customerName: customer?.customerName ?? '' };
+  const same = Boolean(next.customerId) && next.customerId === sale.customerId;
+  return { ...sale, ...next, ...(sale.deposits && !same ? { deposits: [] } : {}) };
+}
 export type PhoneSalePayload = ReturnType<typeof buildNewSalePayload> & { customerActionId?: string };
 
 /** A queued quick-added customer counts as chosen (the PC applies it before the sale). */

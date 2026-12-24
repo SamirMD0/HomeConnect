@@ -102,7 +102,7 @@ export interface SaleDraft {
   notes: string;
   lines: SaleLine[];
   payments: SalePayment[];
-  /** Deposits the customer pays with, in the order chosen. Absent in old drafts and on the phone. */
+  /** Deposits the customer pays with, in the order chosen. Absent in old drafts. */
   deposits?: SaleDeposit[];
 }
 
