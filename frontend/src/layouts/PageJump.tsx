@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/shadcn/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../components/shadcn/command';
+import { leaveSafely } from '../lib/leave-guard';
 import { useAuth } from '../hooks/useAuth';
 import { NAVIGATION, isItemVisible, type NavigationRole } from './navigation';
 
@@ -65,7 +66,7 @@ export const PageJump: React.FC = () => {
                         value={`${item.label.en} ${item.label.ar}`}
                         onSelect={() => {
                           setOpen(false);
-                          navigate(item.path);
+                          leaveSafely(() => navigate(item.path));
                         }}
                       >
                         <Icon className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />

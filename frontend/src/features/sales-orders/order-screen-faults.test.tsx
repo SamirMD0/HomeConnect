@@ -15,6 +15,7 @@ import { SalesOrderDetailsPage } from '../../pages/sales-orders/SalesOrderDetail
 import { SalesOrdersPage } from '../../pages/sales-orders/SalesOrdersPage';
 import { getRecordBranch } from '../branches/scope/branch-scope-store';
 import { branchScope, click, dialog, findButton, mount, press, settle, type, waitFor } from '../customers/test-dom';
+import { CustomerSalesOrdersSection } from './components/CustomerSalesOrdersSection';
 import { testOrder } from './sales-order.test-fixture';
 import type { SalesOrder } from './types/sales-orders.types';
 import { todayString } from './utils/sales-order-dates';
@@ -69,6 +70,30 @@ const clickTwice = (label: string, within: ParentNode = document) => act(async (
   button.click();
 });
 const tick = () => act(async () => { document.querySelector<HTMLInputElement>('[aria-label="Select Fridge"]')!.click(); });
+
+describe("one customer's orders", () => {
+  it('shows LBP totals in LBP and links to that customer only', async () => {
+    order = { ...testOrder, currency: 'LBP', totalAmount: '4500000' };
+    api.get.mockImplementation(async () => ({ data: { data: [order], meta: { pagination: { page: 1, pageSize: 5, totalItems: 6, totalPages: 2 } } } }));
+    await view.render(<MemoryRouter><CustomerSalesOrdersSection customerId="c1" /></MemoryRouter>, branchScope('b2'));
+    await waitFor(() => expect(text()).toContain('4,500,000'));
+    expect(text()).not.toContain('$');
+    expect(findButton('View all sales orders')?.getAttribute('href')).toBe('/sales-orders?mode=all&customerId=c1');
+  });
+
+  it('asks for that customer only, says so, and Clear shows everyone again', async () => {
+    await openList('/sales-orders?mode=all&customerId=c1');
+    const asked = () => api.get.mock.calls.filter(([url]) => url === '/sales-orders').at(-1)![1].params;
+    expect(asked().customerId).toBe('c1');
+    expect(text()).toContain("Showing one customer's orders");
+    expect(text()).not.toContain('Partial');
+    await click('Clear / مسح');
+    await settle(20);
+    expect(where).toBe('/sales-orders?mode=all');
+    expect(asked().customerId).toBeUndefined();
+    expect(text()).not.toContain("Showing one customer's orders");
+  });
+});
 
 describe('the dashboard New sale button', () => {
   it('opens the New sale page', async () => {

@@ -14,6 +14,7 @@ import { ProductPicker } from '../../features/products/components/ProductPicker'
 import { useCreateProduct, useProduct } from '../../features/products/hooks/useProducts';
 import type { Product } from '../../features/products/types/product.types';
 import { productSellingPrice } from '../../features/sales-orders/utils/quick-order-payload';
+import { setLeaveGuard } from '../../lib/leave-guard';
 import { useBusyLock } from '../../features/updates/UpdateBusyContext';
 import { todayString as today } from '../../features/sales-orders/utils/sales-order-dates';
 import { CHECK_ORDER_LIST, saveError } from '../../features/sales-orders/utils/sales-errors';
@@ -38,6 +39,12 @@ const emptyDraft = (mode: SaleMode): SaleDraft => ({
  * another place). Built on the sales order engine; the PC checks everything.
  */
 export function NewSalePage() {
+  // Leaving a sale for a new one stays on this page, so the page is started again.
+  const [round, setRound] = useState(0);
+  return <NewSale key={round} onRestart={() => setRound((current) => current + 1)} />;
+}
+
+function NewSale({ onRestart }: { onRestart: () => void }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -58,7 +65,7 @@ export function NewSalePage() {
   const saveOnce = useSingleSubmit();
   const addOnce = useSingleSubmit();
   const [failure, setFailure] = useState<{ message: string; alreadySaved: boolean } | null>(null);
-  const leave = useLeaveWarning(Boolean(draft?.lines.length));
+  const leave = useLeaveWarning(Boolean(draft?.lines.length), onRestart);
 
   // An automatic cash payment follows every change to the lines, the currency or the delivery fee.
   const set = (patch: Partial<SaleDraft>) => setDraft((current) => current ? followCash({ ...current, ...patch }) : current);
@@ -66,12 +73,18 @@ export function NewSalePage() {
   const stockFor = (productId: string | null) => stock.data?.find((row: ProductStock) => row.productId === productId)?.branches;
 
   const addProduct = (product: Product | null) => {
-    if (!product || !draft) return;
+    if (!product) return;
     if (!product.isActive) { toast.error('Archived products cannot be sold'); return; }
-    const existing = draft.lines.find((line) => line.productId === product.id);
-    if (existing) { set({ lines: draft.lines.map((line) => line === existing ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line) }); return; }
-    const price = priceIn(draft.currency, productSellingPrice(product), product.priceCurrency ?? 'USD', lbpRate);
-    set({ lines: [...draft.lines, { key: key(), productId: product.id, name: product.name, sku: product.sku, model: product.model?.trim() || null, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
+    const lineKey = key();
+    // Built on the lines as they are now: a new product can finish saving after others were added.
+    setDraft((current) => {
+      if (!current) return current;
+      if (current.lines.some((line) => line.productId === product.id)) {
+        return followCash({ ...current, lines: current.lines.map((line) => line.productId === product.id ? { ...line, quantity: Math.min(999, line.quantity + 1) } : line) });
+      }
+      const price = priceIn(current.currency, productSellingPrice(product), product.priceCurrency ?? 'USD', lbpRate);
+      return followCash({ ...current, lines: [...current.lines, { key: lineKey, productId: product.id, name: product.name, sku: product.sku, model: product.model?.trim() || null, trackStock: product.trackStock, quantity: 1, unitPrice: price, stockSource: 'HERE', stockBranchId: null }] });
+    });
   };
 
   useEffect(() => {
@@ -115,7 +128,9 @@ export function NewSalePage() {
   const total = saleTotal(draft.lines, delivery);
   const paid = paidTotal(draft.payments, draft.currency, lbpRate);
   const remaining = total - paid;
-  const problems = [...(sellingBranchId ? [] : ['Choose the selling branch at the top of the screen.']), ...saleProblems(draft, lbpRate, canInvoice)];
+  // The sale belongs to the day it is saved, not the day the page was opened.
+  const day = today();
+  const problems = [...(sellingBranchId ? [] : ['Choose the selling branch at the top of the screen.']), ...saleProblems({ ...draft, orderDate: day }, lbpRate, canInvoice)];
 
   const addPayment = (currency: SaleCurrency = draft.currency, method: PaymentMethod = 'CASH') => {
     // A second payment is the cashier's own work: the automatic one stops following the total.
@@ -139,7 +154,7 @@ export function NewSalePage() {
     if (problems.length) return;
     setFailure(null);
     try {
-      const order = await checkout.mutateAsync(buildNewSalePayload(draft, saleKey.current, lbpRate));
+      const order = await checkout.mutateAsync(buildNewSalePayload({ ...draft, orderDate: today() }, saleKey.current, lbpRate));
       toast.success(`Sale ${order.orderNumber} saved / تم حفظ البيع`);
       navigate(`/sales-orders/${order.id}`);
     } catch (error) {
@@ -194,9 +209,9 @@ export function NewSalePage() {
         <FormField label="Sale channel">{(field) => <Select {...field} value={draft.salesChannel} onChange={(event) => set({ salesChannel: event.target.value as SaleDraft['salesChannel'] })}>
           <option value="SHOP_DIRECT">In shop</option><option value="SHOP_DELIVERY">Delivery</option><option value="PHONE_ORDER">Phone order</option>
         </Select>}</FormField>
-        <FormField label="Debt due date" hint="When something is left to pay">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.debtDueDate} onChange={(event) => set({ debtDueDate: event.target.value })} />}</FormField>
+        <FormField label="Debt due date" hint="When something is left to pay">{(field) => <Input {...field} type="date" min={day} value={draft.debtDueDate} onChange={(event) => set({ debtDueDate: event.target.value })} />}</FormField>
         {draft.salesChannel !== 'SHOP_DIRECT' && <>
-          <FormField label="Delivery date">{(field) => <Input {...field} type="date" min={draft.orderDate} value={draft.deliveryDate} onChange={(event) => set({ deliveryDate: event.target.value })} />}</FormField>
+          <FormField label="Delivery date">{(field) => <Input {...field} type="date" min={day} value={draft.deliveryDate} onChange={(event) => set({ deliveryDate: event.target.value })} />}</FormField>
           <FormField label={`Delivery fee (${draft.currency})`}>{(field) => <Input {...field} numeric inputMode="decimal" value={draft.deliveryFee} onChange={(event) => set({ deliveryFee: event.target.value })} />}</FormField>
           <FormField label="Delivery address" className="sm:col-span-2">{(field) => <Input {...field} userText value={draft.deliveryAddress} onChange={(event) => set({ deliveryAddress: event.target.value })} />}</FormField>
         </>}
@@ -265,12 +280,14 @@ export function NewSalePage() {
 }
 
 /**
- * Asks before an in-app link throws the sale away. The router here cannot block a
- * navigation itself, so the click is held instead; Back is not covered.
+ * Asks before the app throws the sale away. The router here cannot block a navigation
+ * itself, so a link's click is held, and the page search, notifications and signing out
+ * ask through the leave guard; Back is not covered.
  */
-function useLeaveWarning(active: boolean) {
+function useLeaveWarning(active: boolean, onLeft: () => void) {
   const navigate = useNavigate();
-  const [to, setTo] = useState<string | null>(null);
+  const [held, setHeld] = useState<{ leave: () => void } | null>(null);
+  useEffect(() => active ? setLeaveGuard((leave) => setHeld({ leave })) : undefined, [active]);
   useEffect(() => {
     if (!active) return;
     const hold = (event: MouseEvent) => {
@@ -280,12 +297,13 @@ function useLeaveWarning(active: boolean) {
       if (link?.getAttribute('target') === '_blank' || !(href.startsWith('/') || href.startsWith('#/'))) return;
       event.preventDefault();
       event.stopPropagation();
-      setTo(href.replace(/^#/, ''));
+      const to = href.replace(/^#/, '');
+      setHeld({ leave: () => navigate(to) });
     };
     document.addEventListener('click', hold, true);
     return () => document.removeEventListener('click', hold, true);
-  }, [active]);
-  return { asking: to !== null, cancel: () => setTo(null), confirm: () => { if (to) navigate(to); setTo(null); } };
+  }, [active, navigate]);
+  return { asking: held !== null, cancel: () => setHeld(null), confirm: () => { held?.leave(); setHeld(null); onLeft(); } };
 }
 
 const LINE_GRID = 'flex flex-wrap items-center gap-2 md:grid md:grid-cols-[minmax(0,1fr)_9.5rem_7rem_8rem_2.5rem] md:items-center md:gap-3';

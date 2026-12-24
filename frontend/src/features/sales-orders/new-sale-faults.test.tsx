@@ -20,6 +20,8 @@ vi.mock('../customers/components/CustomerPicker', () => ({
   CustomerPicker: ({ onChange }: { onChange: (id: string) => void }) => <button type="button" onClick={() => onChange('c1')}>pick Rami</button>,
 }));
 
+import { PageJump } from '../../layouts/PageJump';
+import { NotificationBell } from '../notifications/NotificationBell';
 import { branchScope, click, dialog, mount, settle, type, waitFor } from '../customers/test-dom';
 import { buttonWith, field, newSaleGet, openNewSale, press, ready } from './new-sale/new-sale-test-page';
 
@@ -109,6 +111,40 @@ describe('the shop day', () => {
   });
 });
 
+describe('a page left open', () => {
+  it('dates the sale with the day it is saved, not the day it was started', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-23T18:00:00Z'));
+    await openNewSale(view);
+    await press('Quick sale');
+    vi.setSystemTime(new Date('2026-12-24T08:00:00Z'));
+    await press('pick Fan');
+    await ready('Confirm sale');
+    await press('Confirm sale');
+    await settle(20);
+    expect(api.post.mock.calls[0][1].orderDate).toBe('2026-12-24');
+  });
+});
+
+describe('adding a new product', () => {
+  it('keeps a product picked while the new one is still saving', async () => {
+    let answer: (value: unknown) => void = () => {};
+    api.post.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await openNewSale(view);
+    await press('Quick sale');
+    await press('New product');
+    await type(field('New product name'), 'Kettle');
+    await type(field('New product model'), 'K1');
+    await press('Add and sell');
+    await press('pick Fan');
+    await act(async () => answer({ data: { data: { id: 'p9', name: 'Kettle', sku: 'HC-9', model: 'K1', isActive: true, trackStock: false, price: '10.00', netPrice: '10.00', priceCurrency: 'USD' } } }));
+    await waitFor(() => expect(field('New product name')).toBeNull());
+    expect(document.querySelectorAll('[aria-label="Remove line"]')).toHaveLength(2);
+    // The automatic cash payment covers both.
+    expect((field('Amount in USD') as HTMLInputElement).value).toBe('110.00');
+  });
+});
+
 describe('leaving a half-made sale', () => {
   const link = <Link to="/customers">Customers</Link>;
 
@@ -126,6 +162,73 @@ describe('leaving a half-made sale', () => {
     await click('Customers');
     await click('Confirm', dialog('Leave this sale?')!);
     await settle(20);
+    expect(text()).toContain('left the sale');
+  });
+
+  it('starts a fresh sale when New Sale is pressed and confirmed', async () => {
+    await openNewSale(view, branchScope('b1'), <Link to="/sales-orders/new">New Sale</Link>);
+    await quickFan();
+    await click('New Sale');
+    await click('Cancel', dialog('Leave this sale?')!);
+    await settle(20);
+    expect(buttonWith('Confirm sale')).toBeDefined();
+    await click('New Sale');
+    await click('Confirm', dialog('Leave this sale?')!);
+    await settle(20);
+    expect(buttonWith('Confirm sale')).toBeUndefined();
+    // The new sale starts empty.
+    await press('Quick sale');
+    expect(document.querySelectorAll('[aria-label="Remove line"]')).toHaveLength(0);
+  });
+
+  it('asks before the page search leaves', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    Element.prototype.scrollIntoView = () => {};
+    await openNewSale(view, branchScope('b1'), <PageJump />);
+    await quickFan();
+    const jump = async () => {
+      await click('Jump to a page');
+      await settle(20);
+      const item = Array.from(document.querySelectorAll<HTMLElement>('[cmdk-item]')).find((element) => element.textContent?.includes('Customers'));
+      expect(item).toBeDefined();
+      await act(async () => item!.click());
+      await settle(20);
+    };
+    await jump();
+    expect(text()).not.toContain('left the sale');
+    await click('Cancel', dialog('Leave this sale?')!);
+    await settle(20);
+    expect(text()).toContain('Fan');
+    await jump();
+    await click('Confirm', dialog('Leave this sale?')!);
+    await settle(20);
+    expect(text()).toContain('left the sale');
+    vi.unstubAllGlobals();
+  });
+
+  it('asks before a notification leaves, and keeps the branch on Cancel', async () => {
+    const item = { id: 'n1', kind: 'PAYMENT_RECORDED', title: 'Payment received', body: 'Rami paid', createdAt: '2026-12-24T08:00:00Z', readAt: '2026-12-24T08:00:00Z', route: '/customers/c1', branchId: 'b2' };
+    api.get.mockImplementation(async (url: string, config?: { params?: { currency?: string } }) => url.startsWith('/notifications')
+      ? { data: { data: { items: [item], unread: 0, unreadCount: 0 } } } : newSaleGet(url, config));
+    const select = vi.fn();
+    await openNewSale(view, { ...branchScope('b1'), select }, <NotificationBell />);
+    await quickFan();
+    const open = async () => {
+      await click('Notifications');
+      await waitFor(() => expect(text()).toContain('Payment received'));
+      await press('Payment received');
+      await settle(20);
+    };
+    await open();
+    expect(select).not.toHaveBeenCalled();
+    await click('Cancel', dialog('Leave this sale?')!);
+    await settle(20);
+    expect(select).not.toHaveBeenCalled();
+    expect(text()).not.toContain('left the sale');
+    await open();
+    await click('Confirm', dialog('Leave this sale?')!);
+    await settle(20);
+    expect(select).toHaveBeenCalledWith({ kind: 'branch', branchId: 'b2' });
     expect(text()).toContain('left the sale');
   });
 

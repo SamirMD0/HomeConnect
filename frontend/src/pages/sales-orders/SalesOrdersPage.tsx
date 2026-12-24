@@ -44,6 +44,7 @@ export function SalesOrdersPage() {
 
   const filters: FilterValues = {
     search: params.get('search') || undefined,
+    customerId: params.get('customerId') || undefined,
     salesChannel: params.get('salesChannel') ? [params.get('salesChannel') as never] : undefined,
     paymentStatus: params.get('paymentStatus') ? [params.get('paymentStatus') as never] : undefined,
     fulfillmentStatus: params.get('fulfillmentStatus') ? [params.get('fulfillmentStatus') as never] : undefined,
@@ -52,6 +53,7 @@ export function SalesOrdersPage() {
     page: Number(params.get('page') || 1), pageSize: 25, sort: 'createdDesc',
   };
   const orders = useSalesOrders(filters);
+  const customerName = filters.customerId ? orders.data?.items[0]?.customer?.name : undefined;
   // Same range as the list, so the cards and the table can never disagree.
   const summary = useSalesOrderSummary({ dateFrom: range.dateFrom, dateTo: range.dateTo });
 
@@ -83,7 +85,9 @@ export function SalesOrdersPage() {
   return <div ref={page} className="space-y-5">
     <PageHeader title={{ en: 'Sales Orders', ar: 'طلبات البيع' }} description="Record shop and phone sales with fulfillment and ledger integration." icon={<ShoppingCart />} print actions={<Button icon={<Plus />} disabled={createGuard.blocked} title={createGuard.reason} onClick={() => openNewSale()}>Add Order / إضافة طلب</Button>} />
     <SalesOrderDateNavigator range={range} onAnchorChange={(anchor) => setParam('date', anchor)} onModeChange={(value) => setParam('mode', value)} />
-    <SalesOrderSummaryCards data={summary.data} loading={summary.isLoading} period={period} />
+    {/* The cards count every customer, so they would not match one customer's orders. */}
+    {!filters.customerId && <SalesOrderSummaryCards data={summary.data} loading={summary.isLoading} period={period} />}
+    {filters.customerId && <div className="flex items-center justify-between rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-slate-800"><span>Showing one customer's orders / عرض طلبات زبون واحد{customerName && <>: <bdi className="font-semibold">{customerName}</bdi></>}</span><Button size="sm" variant="ghost" onClick={() => update('customerId', '')}>Clear / مسح</Button></div>}
     {filters.awaitingStockDeduction && <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><span>Showing orders awaiting stock deduction / عرض الطلبات التي تنتظر إخراج المخزون</span><Button size="sm" variant="ghost" onClick={() => update('awaitingStockDeduction', '')}>Clear / مسح</Button></div>}
     {orders.isError && orders.data && <RefreshFailed onRetry={() => orders.refetch()} />}
     <TablePanel
