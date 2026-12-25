@@ -22,6 +22,8 @@ export const createSupplierReceivingSchema = z.object({
   items: z.array(z.object({
     productId: uuid,
     quantity: z.number().int('Quantity must be a whole number').min(1).max(INVENTORY_QUANTITY_LIMIT),
+    /** A warehouse of the branch; absent is the shop floor. */
+    warehouseId: uuid.nullable().optional(),
   }).strict()).min(1).max(100),
 }).strict().superRefine((input, context) => {
   const seen = new Set<string>();

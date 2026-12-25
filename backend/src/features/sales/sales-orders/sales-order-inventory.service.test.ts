@@ -11,7 +11,7 @@ import path from 'path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { inventory, repository, audit, runTransaction, tx } = vi.hoisted(() => ({
-  tx: { marker: 'transaction', productBranchStock: { findUnique: vi.fn() } },
+  tx: { marker: 'transaction', productBranchStock: { findUnique: vi.fn() }, warehouseStock: { findMany: vi.fn(async () => []) } },
   inventory: {
     findProduct: vi.fn(), findOpeningBalance: vi.fn(), compareAndSetQuantity: vi.fn(), createMovement: vi.fn(),
   },

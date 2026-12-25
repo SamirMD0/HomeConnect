@@ -115,7 +115,7 @@ export class SalesReturnRequestsService {
           data: {
             salesOrderId,
             payload: {
-              items: input.items.map((item) => ({ salesOrderItemId: item.salesOrderItemId, quantity: item.quantity, stockDisposition: item.stockDisposition, conditionNote: item.conditionNote ?? null })),
+              items: input.items.map((item) => ({ salesOrderItemId: item.salesOrderItemId, quantity: item.quantity, stockDisposition: item.stockDisposition, conditionNote: item.conditionNote ?? null, ...(item.warehouseId ? { warehouseId: item.warehouseId } : {}) })),
               returnDeliveryFee: input.returnDeliveryFee,
               refundMethod: input.refundMethod,
               reason: input.reason,

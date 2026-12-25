@@ -8,6 +8,7 @@ import { stockTransferSnapshotWhere } from '../stock-transfer-records';
 import { printJobSnapshotWhere } from '../print-job-records';
 import { stockExceptionSnapshotWhere } from '../stock-exception-records';
 import { returnRequestSnapshotWhere, salesReturnSnapshotWhere } from '../sales-return-records';
+import { warehouseMoveSnapshotWhere } from '../warehouse-records';
 import { isUserScopedEntity } from '../../../../../shared/user-scoped-records';
 import { notificationCutoff } from '../../notifications/notifications.service';
 
@@ -20,7 +21,9 @@ export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bi
   // M9, after M8 for the same reason.
   'stock_exception',
   // M10: the last 60 days of USD to LBP rates, for the phone's New sale.
-  'exchange_rate'] as const;
+  'exchange_rate',
+  // B04C1, after M10 for the same reason.
+  'warehouse', 'warehouse_stock', 'warehouse_move'] as const;
 /** User-scoped records (vouchers, a user's own return requests) go only to a relay that keeps them to their user. */
 export const snapshotEntitiesFor = (userRecords: boolean) =>
   snapshotEntities.filter(entity => userRecords || !isUserScopedEntity(entity));
@@ -75,6 +78,9 @@ export async function sourcePage(entity: string, after: string, cutoff: string, 
     case 'notification': rows = await prisma.userNotification.findMany({ ...base, where: { ...base.where, createdAt: { gte: notificationCutoff() } }, select: { id: true } }); break;
     case 'activity_feed': rows = (await prisma.branch.findMany({ ...base, where: { ...base.where, isActive: true }, select: { id: true } })).map(row => ({ id: row.id, branchId: row.id })); break;
     case 'stock_exception': rows = await prisma.stockException.findMany({ ...base, where: { ...base.where, ...stockExceptionSnapshotWhere() }, select: selected }); break;
+    case 'warehouse': rows = await prisma.warehouse.findMany({ ...base, select: selected }); break;
+    case 'warehouse_stock': rows = await prisma.warehouseStock.findMany({ ...base, where: { ...base.where, quantity: { gt: 0 } }, select: selected }); break;
+    case 'warehouse_move': rows = await prisma.warehouseMove.findMany({ ...base, where: { ...base.where, ...warehouseMoveSnapshotWhere() }, select: selected }); break;
     case 'exchange_rate': {
       // Recent rates, plus the one in force today however old it is.
       const current = await prisma.exchangeRate.findFirst({ where: { fromCurrency: 'USD', toCurrency: 'LBP', effectiveFrom: { lte: new Date() } },

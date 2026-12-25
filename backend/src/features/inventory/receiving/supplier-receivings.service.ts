@@ -1,6 +1,7 @@
 import { displayModel } from '../../../../../shared/product-model';
 import { businessDateStartInstant } from '../../financial/domain/business-date';
 import { BranchStockService } from '../branch-stock.service';
+import { shopFloorOf, warehouseQuantities } from '../warehouses/warehouse-places';
 import type { CostBasis, CostValuation } from '../inventory-cost';
 import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
@@ -48,7 +49,7 @@ export interface PostReceivingInput {
   note: string | null;
   /** Business date, already validated as not in the future. */
   receivedOn: string;
-  items: Array<{ productId: string; quantity: number; valuation?: CostValuation }>;
+  items: Array<{ productId: string; quantity: number; warehouseId?: string | null; valuation?: CostValuation }>;
   userId: string;
 }
 
@@ -95,7 +96,7 @@ export async function postSupplierReceiving(
     if (!product || !product.trackStock) throw new AppError(STOCK_CHANGED_ERROR, 409, 'STOCK_CHANGED');
     const itemId = randomUUID();
     const result = await BranchStockService.change(tx, {
-      productId: product.id, branchId: receiving.branchId, quantityChange: line.quantity, arrivedAt: businessDateStartInstant(input.receivedOn),
+      productId: product.id, branchId: receiving.branchId, warehouseId: line.warehouseId, quantityChange: line.quantity, arrivedAt: businessDateStartInstant(input.receivedOn),
       movementType: StockMovementType.PURCHASE_RECEIPT, userId: input.userId, reason, note: input.note,
       valuation:line.valuation ?? {kind:'AVERAGE'},
       referenceType: 'SUPPLIER_RECEIVING_ITEM', referenceId: itemId,
@@ -136,7 +137,7 @@ export class SupplierReceivingsService {
           referenceNumber: existing.referenceNumber,
           note: existing.note,
           receivedOn: prismaDateToBusinessDate(existing.receivedOn),
-          items: existing.items,
+          items: existing.items.map((item) => ({ productId: item.productId, quantity: item.quantity, warehouseId: item.stockMovement.warehouseId })),
           idempotencyKey: existing.idempotencyKey,
           receivedById: existing.receivedById,
         }),
@@ -292,9 +293,14 @@ export class SupplierReceivingsService {
         if (!product) throw new NotFoundError('Product not found / المنتج غير موجود');
         if (!product.trackStock) throw new AppError(TRACKING_DISABLED_ERROR, 409, 'STOCK_TRACKING_DISABLED');
         const location = await BranchStockService.location(tx, item.stockMovementId, item.productId);
-        const available = await BranchStockService.quantity(tx, item.productId, location);
+        const total = await BranchStockService.quantity(tx, item.productId, location);
+        // The goods come out of the place they were received into.
+        const original = await tx.stockMovement.findUnique({ where: { id: item.stockMovementId }, select: { warehouse: { select: { id: true, name: true, isActive: true } } } });
+        const warehouse = original?.warehouse?.isActive ? original.warehouse : null;
+        const held = location === null ? [] : await warehouseQuantities(tx, item.productId, location);
+        const available = warehouse ? held.find((row) => row.id === warehouse.id)?.quantity ?? 0 : shopFloorOf(total, held);
         if (available - item.quantity < 0) {
-          shortfalls.push(`${product.name} (${displayModel(product)}): ${item.quantity} received, ${available} in stock at the original location`);
+          shortfalls.push(`${product.name} (${displayModel(product)}): ${item.quantity} received, ${available} in ${warehouse ? warehouse.name : held.length ? 'the shop floor stock' : 'stock at the original location'}`);
         }
       }
       if (shortfalls.length) {
@@ -437,7 +443,7 @@ function createReceivingFingerprint(input: {
   referenceNumber: string | null;
   note: string | null;
   receivedOn: string;
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{ productId: string; quantity: number; warehouseId?: string | null }>;
   idempotencyKey: string | null;
   receivedById: string;
 }): string {
@@ -445,7 +451,7 @@ function createReceivingFingerprint(input: {
     ...input,
     items: [...input.items]
       .sort((left, right) => left.productId.localeCompare(right.productId))
-      .map(({ productId, quantity }) => ({ productId, quantity })),
+      .map(({ productId, quantity, warehouseId }) => ({ productId, quantity, ...(warehouseId ? { warehouseId } : {}) })),
   });
 }
 

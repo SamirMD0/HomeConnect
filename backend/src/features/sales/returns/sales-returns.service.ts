@@ -71,6 +71,7 @@ interface PreparedLine {
   previouslyReturnedQuantity: number;
   disposition: SalesReturnStockDisposition;
   conditionNote: string | null;
+  warehouseId: string | null;
   fulfillmentId: string | null;
   discountAmount: Decimal;
   subtotalExVat: Decimal;
@@ -349,7 +350,7 @@ export async function postReturn(
       if (handlingBranchId !== order.branchId) throw new NotFoundError('Select the order branch to handle this return');
       if (!original) throw new NotFoundError('Original stock deduction not found');
       const result = await BranchStockService.change(tx, {
-        productId: product.id, branchId: handlingBranchId, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
+        productId: product.id, branchId: handlingBranchId, warehouseId: line.warehouseId, originalMovementId: original.stockMovementId, quantityChange: line.quantity,
         movementType: StockMovementType.SALE_RETURN_SELLABLE, userId: user.userId,
         valuation: {kind: 'SAVED', costUsd, costBasis},
         reason: `Sellable return ${header.returnNumber} / مرتجع صالح للبيع ${header.returnNumber}`,
@@ -535,6 +536,7 @@ function prepareLines(order: LoadedOrder, input: ReturnSalesOrderInput, currency
       previouslyReturnedQuantity,
       disposition: requested.stockDisposition,
       conditionNote: requested.conditionNote?.trim() || null,
+      warehouseId: requested.warehouseId ?? null,
       fulfillmentId,
       discountAmount,
       subtotalExVat,
@@ -722,6 +724,7 @@ export function returnFingerprint(salesOrderId: string, input: ReturnSalesOrderI
       quantity: item.quantity,
       stockDisposition: item.stockDisposition,
       conditionNote: item.conditionNote?.trim() || null,
+      ...(item.warehouseId ? { warehouseId: item.warehouseId } : {}),
     })),
     returnDeliveryFee: input.returnDeliveryFee,
     refundMethod: input.refundMethod,

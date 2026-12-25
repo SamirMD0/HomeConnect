@@ -27,6 +27,7 @@ import { loadStockTransfer } from './stock-transfer-records';
 import { loadPrintJob } from './print-job-records';
 import { loadStockException } from './stock-exception-records';
 import { loadCardStatus } from './card-status';
+import { loadWarehouse, loadWarehouseMove, loadWarehouseStock } from './warehouse-records';
 import { isProductCostMissing } from '../../../../shared/product-cost-missing';
 import { loadReturnRequest, loadSalesReturn } from './sales-return-records';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -141,6 +142,12 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
     // A Missing or Not sellable entry (M9): an ordinary branch record, without cost.
     case 'stock_exception':
       return loadStockException(id, scope);
+    case 'warehouse':
+      return loadWarehouse(id, scope);
+    case 'warehouse_stock':
+      return loadWarehouseStock(id, scope);
+    case 'warehouse_move':
+      return loadWarehouseMove(id, scope);
     // The day's USD to LBP rate (M10): the phone checks a split payment with it; the PC converts again.
     case 'exchange_rate':
       return prisma.exchangeRate.findUnique({ where: { id }, select: { id: true, fromCurrency: true, toCurrency: true, rate: true, effectiveFrom: true } })

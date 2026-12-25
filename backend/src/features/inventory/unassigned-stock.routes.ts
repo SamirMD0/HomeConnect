@@ -29,16 +29,17 @@ const mutate = (place: boolean) => async (req: Request, res: Response, next: Nex
     res.json({ success: true, data: result });
   } catch (error) { next(error); }
 };
-unassignedStockRoutes.post('/place', validate(input), mutate(true));
+unassignedStockRoutes.post('/place', validate(input.extend({ warehouseId: databaseUuidSchema().optional() })), mutate(true));
 const placement = z.object({
   idempotencyKey: z.string().min(8).max(80),
+  warehouseId: databaseUuidSchema().optional(),
   items: z.array(z.object({ productId: databaseUuidSchema(), quantity: z.number().int().positive() }).strict()).min(1),
 }).strict();
 unassignedStockRoutes.post('/place-all', validate(placement), async (req, res, next) => {
   try {
     const branchId = BranchStockService.writeBranch(req.branchScope);
     const { userId } = req.user!;
-    const { idempotencyKey, items } = req.body as z.infer<typeof placement>;
+    const { idempotencyKey, items, warehouseId } = req.body as z.infer<typeof placement>;
     const policy = await StockReadService.policy(req.user!, req.branchScope!);
     if (!policy.admin) throw new AuthorizationError('Only administrators can place unassigned stock');
     const result = await runFinancialTransaction(async (tx) => {
@@ -49,7 +50,7 @@ unassignedStockRoutes.post('/place-all', validate(placement), async (req, res, n
       }
       for (const product of products) {
         if (!product.trackStock) await tx.product.update({ where: { id: product.id }, data: { trackStock: true } });
-        await BranchStockService.place(tx, { productId: product.id, branchId, quantity: product.unassignedQuantity, userId, reason: 'Selected old stock placed in this branch', idempotencyKey: `${idempotencyKey}:${product.id}` });
+        await BranchStockService.place(tx, { productId: product.id, branchId, warehouseId, quantity: product.unassignedQuantity, userId, reason: 'Selected old stock placed in this branch', idempotencyKey: `${idempotencyKey}:${product.id}` });
       }
       return { products: products.length, units: products.reduce((total, product) => total + product.unassignedQuantity, 0) };
     }, { timeoutMs: 120_000 });

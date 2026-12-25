@@ -13,6 +13,7 @@ import { receiveSalePayment, resolveSaleBox, saleBoxOptions, type SalePaymentMet
 import { treasuryWriteBranch } from '../../treasury/treasury-policy';
 import type { SalesMutationUser, SalesRequestContext } from '../domain/sales-types';
 import { deductStockInTransaction } from '../sales-orders/sales-order-inventory.service';
+import { shopFloorOf } from '../../inventory/warehouses/warehouse-places';
 import type { SalesOrderRecord } from '../sales-orders/sales-orders.repository';
 import { counterReceiptSnapshot, SalesOrdersService } from '../sales-orders/sales-orders.service';
 import type { CreateSalesOrderInput } from '../sales-orders/sales-orders.validator';
@@ -91,15 +92,23 @@ export class NewSaleService {
     return record && { fromCurrency: 'USD' as const, toCurrency: 'LBP' as const, rate: record.rate.toFixed(6), effectiveFrom: record.effectiveFrom.toISOString() };
   }
 
-  /** Sellable stock of each product in every active branch (the warehouse is a branch). */
+  /** Sellable stock of each product in every active branch, and where it stands inside
+   * the branch. `quantity` stays the branch total. */
   static async stock(productIds: string[]) {
-    const [branches, rows] = await Promise.all([
+    const [branches, rows, warehouses, held] = await Promise.all([
       prisma.branch.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } }),
       prisma.productBranchStock.findMany({ where: { productId: { in: productIds }, branch: { isActive: true } }, select: { productId: true, branchId: true, quantity: true } }),
+      prisma.warehouse.findMany({ where: { isActive: true, branch: { isActive: true } }, select: { id: true, name: true, branchId: true }, orderBy: { name: 'asc' } }),
+      prisma.warehouseStock.findMany({ where: { productId: { in: productIds } }, select: { productId: true, warehouseId: true, quantity: true } }),
     ]);
     return productIds.map((productId) => ({
       productId,
-      branches: branches.map((branch) => ({ ...branch, quantity: Math.max(0, rows.find((row) => row.productId === productId && row.branchId === branch.id)?.quantity ?? 0) })),
+      branches: branches.map((branch) => {
+        const quantity = Math.max(0, rows.find((row) => row.productId === productId && row.branchId === branch.id)?.quantity ?? 0);
+        const places = warehouses.filter((warehouse) => warehouse.branchId === branch.id)
+          .map(({ id, name }) => ({ id, name, quantity: held.find((row) => row.productId === productId && row.warehouseId === id)?.quantity ?? 0 }));
+        return { ...branch, quantity, shopFloor: shopFloorOf(quantity, places), warehouses: places };
+      }),
     }));
   }
 }
@@ -180,28 +189,32 @@ async function applyStockPlan(tx: Tx, order: SalesOrderRecord, input: NewSaleInp
     if (line.stockBranchId === sellingBranchId) throw new ValidationError('Stock from the selling branch is "here"; choose another branch for a transfer');
   }
 
-  // Sold straight from another place: one received transfer per place, then deducted here.
+  // Sold straight from another branch: one received transfer per source place, then deducted here.
+  const sourceOf = (kind: string, line: NewSaleLine) => `${kind}:${line.stockBranchId}${line.warehouseId ? `:${line.warehouseId}` : ''}`;
   const transfers = new Map<string, string>();
   for (const kind of ['FROM_BRANCH', 'TRANSFER'] as const) {
-    const bySource = groupBy(stockLines.filter(({ line }) => line.stockSource === kind), ({ line }) => line.stockBranchId!);
-    for (const [sourceId, lines] of bySource) {
-      const transferId = await makeTransfer(tx, { kind, sourceId, sellingBranchId, order, lines, user, key: `sale:${input.idempotencyKey}:${kind}:${sourceId}` });
-      transfers.set(`${kind}:${sourceId}`, transferId);
+    const bySource = groupBy(stockLines.filter(({ line }) => line.stockSource === kind), ({ line }) => sourceOf(kind, line));
+    for (const [source, lines] of bySource) {
+      const { stockBranchId, warehouseId } = lines[0]!.line;
+      const transferId = await makeTransfer(tx, { kind, sourceId: stockBranchId!, warehouseId, sellingBranchId, order, lines, user, key: `sale:${input.idempotencyKey}:${source}` });
+      transfers.set(source, transferId);
     }
   }
   for (const { item, line } of stockLines) {
     await tx.salesOrderItem.update({ where: { id: item.id }, data: {
       stockSource: line.stockSource,
       stockSourceBranchId: line.stockBranchId ?? null,
-      stockTransferId: line.stockBranchId ? transfers.get(`${line.stockSource}:${line.stockBranchId}`) ?? null : null,
+      stockTransferId: line.stockBranchId ? transfers.get(sourceOf(line.stockSource, line)) ?? null : null,
     } });
   }
   const deductNow = stockLines.filter(({ line }) => line.stockSource === 'HERE' || line.stockSource === 'FROM_BRANCH').map(({ item }) => item.id);
-  if (deductNow.length) await deductStockInTransaction(tx, order.id, sellingBranchId, { itemIds: deductNow }, user, context);
+  // Stock brought from another branch arrives on this shop floor, so only "here" lines name a place.
+  const places = stockLines.flatMap(({ item, line }) => line.stockSource === 'HERE' && line.warehouseId ? [{ itemId: item.id, warehouseId: line.warehouseId }] : []);
+  if (deductNow.length) await deductStockInTransaction(tx, order.id, sellingBranchId, { itemIds: deductNow, places }, user, context);
   return stockLines.map(({ item, line }) => ({ itemId: item.id, source: line.stockSource, branchId: line.stockBranchId ?? null })) as Prisma.InputJsonValue;
 }
 
-async function makeTransfer(tx: Tx, input: { kind: 'FROM_BRANCH' | 'TRANSFER'; sourceId: string; sellingBranchId: string; order: SalesOrderRecord; lines: PlannedLine[]; user: SalesMutationUser; key: string }) {
+async function makeTransfer(tx: Tx, input: { kind: 'FROM_BRANCH' | 'TRANSFER'; sourceId: string; warehouseId?: string | null; sellingBranchId: string; order: SalesOrderRecord; lines: PlannedLine[]; user: SalesMutationUser; key: string }) {
   const source = await tx.branch.findFirst({ where: { id: input.sourceId, isActive: true }, select: { id: true, name: true } });
   if (!source) throw new ValidationError('Choose an active branch for the stock / اختر فرعًا نشطًا للمخزون');
   // Selling from another place moves its stock now, so it needs access there; a request does not.
@@ -228,7 +241,7 @@ async function makeTransfer(tx: Tx, input: { kind: 'FROM_BRANCH' | 'TRANSFER'; s
   const reason = `Sold from ${source.name} on sale ${input.order.orderNumber}`;
   await tx.stockTransfer.update({ where: { id }, data: { status: 'SENT', sentAt: now, sentById: input.user.userId } });
   for (const line of items) {
-    const out = await BranchStockService.change(tx, { productId: line.productId, branchId: input.sourceId, quantityChange: -line.quantity, valuation: { kind: 'LOCATION' }, movementType: 'TRANSFER_OUT', userId: input.user.userId, reason, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
+    const out = await BranchStockService.change(tx, { productId: line.productId, branchId: input.sourceId, warehouseId: input.warehouseId, quantityChange: -line.quantity, valuation: { kind: 'LOCATION' }, movementType: 'TRANSFER_OUT', userId: input.user.userId, reason, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
     const inbound = await BranchStockService.change(tx, { productId: line.productId, branchId: input.sellingBranchId, quantityChange: line.quantity, valuation: { kind: 'LOCATION' }, movementType: 'TRANSFER_IN', userId: input.user.userId, reason, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
     await tx.stockTransferLine.update({ where: { id: line.id }, data: { outMovementId: out.movement!.id, inMovementId: inbound.movement!.id, receivedQuantity: line.quantity, shortQuantity: 0 } });
   }

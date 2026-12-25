@@ -1,4 +1,5 @@
 import { BranchStockService } from '../../inventory/branch-stock.service';
+import { describePlaces, warehouseQuantities } from '../../inventory/warehouses/warehouse-places';
 import type { CostBasis } from '../../inventory/inventory-cost';
 import {
   Prisma,
@@ -222,6 +223,7 @@ export async function deductStockInTransaction(
     // Validate the complete request before the first write. The running balance is
     // deliberately tracked per product so repeated lines cannot each reuse one stale total.
     const runningBalances = new Map<string, number>();
+    const places = new Map((input.places ?? []).map((place) => [place.itemId, place.warehouseId]));
     for (const item of items) {
       if (!item.productId) throw new ValidationError(MANUAL_LINE);
       const product = await InventoryRepository.findProduct(item.productId, tx);
@@ -240,7 +242,11 @@ export async function deductStockInTransaction(
         throw new SalesConflictError(ALREADY_DEDUCTED);
       }
       const available = runningBalances.get(item.productId) ?? await BranchStockService.quantity(tx, item.productId, order.branchId);
-      if (available < item.quantity) throw insufficientStock(item.quantity, available);
+      if (available < item.quantity) {
+        const held = await warehouseQuantities(tx, item.productId, order.branchId);
+        // The figure in the database, not the running one: the breakdown must add up.
+        throw insufficientStock(item.quantity, available, held.length ? describePlaces(await BranchStockService.quantity(tx, item.productId, order.branchId), held) : null);
+      }
       runningBalances.set(item.productId, available - item.quantity);
     }
 
@@ -261,7 +267,7 @@ export async function deductStockInTransaction(
       const product = await InventoryRepository.findProduct(productId, tx);
       if (!product) throw new NotFoundError('Product not found');
       const result = await BranchStockService.change(tx, {
-        productId, branchId: order.branchId, quantityChange: -item.quantity,
+        productId, branchId: order.branchId, warehouseId: places.get(item.id), quantityChange: -item.quantity,
         valuation:{kind:'AVERAGE'},
         movementType: StockMovementType.SALE_FULFILLMENT, userId: user.userId,
         requireOpened: true, reason, note, referenceType: 'SALES_ORDER_ITEM', referenceId: item.id,
@@ -309,9 +315,9 @@ function assertRestorationRole(user: SalesMutationUser): void {
   if (user.role !== Role.ADMIN) throw new AuthorizationError('Only administrators can restore sales-order stock');
 }
 
-function insufficientStock(quantity: number, available: number): ValidationError {
+function insufficientStock(quantity: number, available: number, places: { en: string; ar: string } | null): ValidationError {
   return new ValidationError(
-    `Cannot deduct ${quantity}; only ${available} units are in stock / لا يمكن إخراج ${quantity}؛ المتوفر ${available} فقط`
+    `Cannot deduct ${quantity}; only ${available} units are in stock${places ? `. ${places.en}` : ''} / لا يمكن إخراج ${quantity}؛ المتوفر ${available} فقط${places ? `. ${places.ar}` : ''}`
   );
 }
 

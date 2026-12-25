@@ -109,6 +109,7 @@ export class SupplierPurchasesService {
       const quickAddCount = input.lines.filter((line) => line.kind === 'NEW_PRODUCT').length;
 
       const lines: ResolvedLine[] = [];
+      const placeByProductId = new Map<string, string>();
       for (const line of input.lines) {
         if (line.kind === 'MANUAL') {
           if(line.ledgerAccountId){
@@ -134,6 +135,7 @@ export class SupplierPurchasesService {
         const productId = line.kind === 'NEW_PRODUCT'
           ? await createQuickAddProduct(line, currency, user, context, tx, supplier.branchId)
           : line.productId;
+        if (line.warehouseId) placeByProductId.set(productId, line.warehouseId);
         const product = await InventoryRepository.findProduct(productId, tx);
         if (!product) throw new NotFoundError('Product not found / المنتج غير موجود');
         if ((product.priceCurrency ?? Currency.USD) !== currency) {
@@ -176,7 +178,7 @@ export class SupplierPurchasesService {
           referenceNumber: receiptNumber,
           note: input.notes ?? null,
           receivedOn: input.transactionDate,
-          items: stockLines.map((line) => ({ productId: line.productId!, quantity: line.quantity!, valuation:{kind:'PURCHASE' as const,costUsd:purchaseCostUsd(line.lineTotalIncVat,1,currency,exchangeRate)} })),
+          items: stockLines.map((line) => ({ productId: line.productId!, quantity: line.quantity!, warehouseId: placeByProductId.get(line.productId!), valuation:{kind:'PURCHASE' as const,costUsd:purchaseCostUsd(line.lineTotalIncVat,1,currency,exchangeRate)} })),
           userId: user.userId,
         }, tx, scope);
         receivingId = posted.receivingId;

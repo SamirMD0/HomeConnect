@@ -15,7 +15,7 @@ import { serializeSalesReturn } from './sales-returns.service';
 
 export class DamagedReturnRecoveryService {
   static async recover(returnId: string, itemId: string, reasonText: string, user: SalesMutationUser,
-    context: SalesRequestContext, scope: BranchScope) {
+    context: SalesRequestContext, scope: BranchScope, warehouseId?: string | null) {
     assertSalesAdmin(user);
     const branchId = BranchStockService.writeBranch(scope);
     const reason = normalizeRequiredReason(reasonText);
@@ -39,7 +39,7 @@ export class DamagedReturnRecoveryService {
         costUsd = applyInventoryCost({valuedQuantity: product.valuedQuantity, inventoryValueUsd: product.inventoryValueUsd,
           costBasis: product.costBasis as CostBasis}, item.quantity, {kind: 'SAVED', costUsd: null}).costUsd;
       }
-      const result = await BranchStockService.change(tx, {productId: item.productId, branchId,
+      const result = await BranchStockService.change(tx, {productId: item.productId, branchId, warehouseId,
         originalMovementId: fulfillment.stockMovementId, quantityChange: item.quantity, movementType: 'SALE_RETURN_SELLABLE',
         valuation: {kind: 'SAVED', costUsd, costBasis}, userId: user.userId, reason,
         referenceType: 'DAMAGED_RETURN_RECOVERY', referenceId: item.id});

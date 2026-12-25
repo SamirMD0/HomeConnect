@@ -17,7 +17,9 @@ type Tx = Prisma.TransactionClient;
 export interface CreateTransferInput { fromBranchId: string; toBranchId: string; items: Array<{ productId: string; quantity: number }>; notes?: string | null; idempotencyKey: string }
 export const TRANSFER_STATUSES = ['DRAFT', 'SENT', 'RECEIVED', 'CANCELLED'] as const;
 export interface TransferListFilters { status?: (typeof TRANSFER_STATUSES)[number]; dateFrom?: string; dateTo?: string }
-export interface ReceiveTransferInput { items: Array<{ lineId: string; receivedQuantity: number; shortQuantity: number }>; shortReason?: string | null }
+/** The warehouse each line leaves; a line left out comes off the shop floor. */
+export interface SendTransferInput { places?: Array<{ lineId: string; warehouseId: string }> }
+export interface ReceiveTransferInput { items: Array<{ lineId: string; receivedQuantity: number; shortQuantity: number; warehouseId?: string | null }>; shortReason?: string | null }
 const actor = { select: { id: true, fullName: true } };
 const include = {
   fromBranch: { select: { id: true, name: true } }, toBranch: { select: { id: true, name: true } },
@@ -71,7 +73,7 @@ export class StockTransfersService {
     });
   }
 
-  static async send(id: string, user: Actor, scope: BranchScope) {
+  static async send(id: string, user: Actor, scope: BranchScope, input: SendTransferInput = {}) {
     BranchStockService.writeBranch(scope);
     return runFinancialTransaction(async (tx) => {
       const document = await load(tx, id);
@@ -81,8 +83,10 @@ export class StockTransfersService {
       if (document.status !== 'DRAFT') throw conflict('Only a draft transfer can be sent');
       const changed = await tx.stockTransfer.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'SENT', sentAt: new Date(), sentById: user.userId } });
       if (changed.count !== 1) throw conflict('This transfer changed. Refresh and try again.');
+      if (input.places?.some((place) => !document.items.some((line) => line.id === place.lineId))) throw new ValidationError('A place names a line that is not on this transfer');
       for (const line of document.items) {
-        const result = await BranchStockService.change(tx, { productId: line.productId, branchId: document.fromBranchId, quantityChange: -line.quantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_OUT', userId: user.userId, reason: `Sent transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
+        const warehouseId = input.places?.find((place) => place.lineId === line.id)?.warehouseId;
+        const result = await BranchStockService.change(tx, { productId: line.productId, branchId: document.fromBranchId, warehouseId, quantityChange: -line.quantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_OUT', userId: user.userId, reason: `Sent transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { outMovementId: result.movement!.id } });
       }
       return load(tx, id);
@@ -92,7 +96,7 @@ export class StockTransfersService {
   static async receive(id: string, input: ReceiveTransferInput, user: Actor, scope: BranchScope) {
     BranchStockService.writeBranch(scope);
     if (new Set(input.items.map((item) => item.lineId)).size !== input.items.length || input.items.some((item) => !whole(item.receivedQuantity) || !whole(item.shortQuantity))) throw new ValidationError('Enter whole received and short quantities once for each line');
-    const fingerprint = createIdempotencyFingerprint({ items: [...input.items].sort((a,b) => a.lineId.localeCompare(b.lineId)), shortReason: input.shortReason?.trim() || null });
+    const fingerprint = createIdempotencyFingerprint({ items: input.items.map(({ warehouseId, ...item }) => warehouseId ? { ...item, warehouseId } : item).sort((a,b) => a.lineId.localeCompare(b.lineId)), shortReason: input.shortReason?.trim() || null });
     return runFinancialTransaction(async (tx) => {
       const document = await load(tx, id);
       await BranchStockService.assertAccess(tx, user.userId, document.toBranchId);
@@ -115,7 +119,7 @@ export class StockTransfersService {
       if (changed.count !== 1) throw conflict('This transfer changed. Refresh and try again.');
       for (const line of document.items) {
         const amount = input.items.find((item) => item.lineId === line.id)!;
-        const result = amount.receivedQuantity > 0 ? await BranchStockService.change(tx, { productId: line.productId, branchId: document.toBranchId, quantityChange: amount.receivedQuantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_IN', userId: user.userId, reason: `Received transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id }) : null;
+        const result = amount.receivedQuantity > 0 ? await BranchStockService.change(tx, { productId: line.productId, branchId: document.toBranchId, warehouseId: amount.warehouseId, quantityChange: amount.receivedQuantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_IN', userId: user.userId, reason: `Received transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id }) : null;
         if(amount.shortQuantity>0)await BranchStockService.change(tx,{productId:line.productId,branchId:document.fromBranchId,originalMovementId:line.outMovementId??undefined,quantityChange:0,valuation:{kind:'TRANSFER_LOSS',quantity:amount.shortQuantity},movementType:'TRANSFER_OUT',userId:user.userId,reason:input.shortReason!.trim(),referenceType:'STOCK_TRANSFER_LINE',referenceId:line.id});
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { receivedQuantity: amount.receivedQuantity, shortQuantity: amount.shortQuantity, inMovementId: result?.movement?.id ?? null } });
       }

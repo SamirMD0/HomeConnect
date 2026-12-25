@@ -30,7 +30,7 @@ export class InventoryService {
     return runFinancialTransaction(async tx => {
       await BranchStockService.assertAccess(tx, user.userId, branchId);
       await requireCurrentAdmin(user.userId, { action: 'BATCH_OPEN_BRANCH_STOCK' }, tx);
-      const valid: Array<{ productId: string; openingCount: number; note?: string | null }> = [];
+      const valid: Array<{ productId: string; openingCount: number; warehouseId?: string | null; note?: string | null }> = [];
       const skipped: BatchOnboardingWriteResult['skipped'] = [];
       for (const item of input.items) {
         const product = await tx.product.findUnique({ where: { id: item.productId }, include: { branchStock: { where: { branchId } } } });
@@ -56,7 +56,7 @@ export class InventoryService {
     const branchId = BranchStockService.writeBranch(context.branchScope);
     assertStockCountTarget(input.verifiedCount);
     return runFinancialTransaction(async tx => {
-      const result = await BranchStockService.open(tx, { productId, branchId, quantity: input.verifiedCount, userId: user.userId, reason: input.reason, note: input.note });
+      const result = await BranchStockService.open(tx, { productId, branchId, warehouseId: input.warehouseId, quantity: input.verifiedCount, userId: user.userId, reason: input.reason, note: input.note });
       const product = await InventoryRepository.findProduct(productId, tx);
       if (!product) throw new NotFoundError('Product not found');
       const scoped = { ...product, stockQuantity: result.quantityAfter };
@@ -201,7 +201,7 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
         throw new ValidationError('Update the phone app before counting stock.');
       }
       const result = await BranchStockService.change(tx, {
-        productId, branchId, userId: user.userId, reason, note: input.note, movementType,
+        productId, branchId, warehouseId: input.warehouseId, userId: user.userId, reason, note: input.note, movementType,
         valuation:{kind:'AVERAGE'},
         auditIpAddress: user.pinConfirmed === true ? 'paired-phone' : context.ipAddress,
         ...(direction === 'COUNT' ? { targetQuantity: input.quantity } : { quantityChange: direction === 'ADD' ? input.quantity : -input.quantity, requireOpened: true }),
@@ -217,6 +217,6 @@ async function mutate(productId: string, input: StockMovementBaseInput, user: In
     };
     const key = input.idempotencyKey ?? syncId;
     // stockScope is deliberately excluded: adding the optional marker cannot change an old replay fingerprint.
-    return key ? BranchStockService.replay(tx, key, user.userId, { productId, branchId, movementType, quantity: input.quantity, expectedBefore: input.expectedBefore ?? null, reason, note: input.note ?? null }, work) : work();
+    return key ? BranchStockService.replay(tx, key, user.userId, { productId, branchId, movementType, quantity: input.quantity, expectedBefore: input.expectedBefore ?? null, reason, note: input.note ?? null, ...(input.warehouseId ? { warehouseId: input.warehouseId } : {}) }, work) : work();
   });
 }

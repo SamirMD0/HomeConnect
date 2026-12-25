@@ -309,7 +309,7 @@ export class ProductImportService {
           else await attachExternalIdentifier(product.id, draft, externalCode, normalizedCode, tx);
           codeOwners.set(normalizedCode, owner ?? { id: product.id, model: row.model });
           await attachCombinedCodes(product.id, draft, combinedCodes.get(row.rowNumber), tx);
-          await BranchStockService.open(tx, { productId: product.id, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
+          await BranchStockService.open(tx, { productId: product.id, branchId, warehouseId: input.warehouseId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           await writeServiceAudit({
             recordType: ServiceAuditRecordType.PRODUCT,
             recordId: product.id,
@@ -363,12 +363,12 @@ export class ProductImportService {
         const placeOldStock = async () => {
           if (decision?.placeUnassignedIn !== branchId) throw unresolved(row, 'Choose whether to place the unassigned stock in this branch');
           if (!existing.trackStock) await tx.product.update({ where: { id: targetId }, data: { trackStock: true } });
-          await BranchStockService.place(tx, { productId: targetId, branchId, quantity: existing.unassignedQuantity, userId: user.userId, reason: 'CSV import: old stock placed in this branch', idempotencyKey: `import:${id}:${targetId}` });
+          await BranchStockService.place(tx, { productId: targetId, branchId, warehouseId: input.warehouseId, quantity: existing.unassignedQuantity, userId: user.userId, reason: 'CSV import: old stock placed in this branch', idempotencyKey: `import:${id}:${targetId}` });
           summary.placed += 1;
         };
         try {
         if (inventoryAction === 'OPENING') {
-          await BranchStockService.open(tx, { productId: targetId, branchId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
+          await BranchStockService.open(tx, { productId: targetId, branchId, warehouseId: input.warehouseId, quantity: importQuantity, userId: user.userId, reason: 'CSV import opening count' });
           summary.openingCounts += 1;
         } else if (inventoryAction === 'OPEN_BRANCH' && branchTotals.has(targetId)) {
           // The file's stock is added only to a branch that was never counted,
@@ -380,11 +380,11 @@ export class ProductImportService {
             if (existing.unassignedQuantity > 0) {
               await placeOldStock();
               if (existing.unassignedQuantity !== Math.max(net, 0)) {
-                await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: Math.max(net, 0), valuation: { kind: 'AVERAGE' }, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import branch count', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
+                await BranchStockService.change(tx, { productId: targetId, branchId, warehouseId: input.warehouseId, targetQuantity: Math.max(net, 0), valuation: { kind: 'AVERAGE' }, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import branch count', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
               }
               await recordMissing(targetId, Math.max(-net, 0));
             } else {
-              await BranchStockService.open(tx, { productId: targetId, branchId, quantity: Math.max(net, 0), userId: user.userId, reason: 'CSV import opening count' });
+              await BranchStockService.open(tx, { productId: targetId, branchId, warehouseId: input.warehouseId, quantity: Math.max(net, 0), userId: user.userId, reason: 'CSV import opening count' });
               await recordMissing(targetId, Math.max(-net, 0));
               summary.openingCounts += 1;
             }
@@ -394,7 +394,7 @@ export class ProductImportService {
           branchTotals.delete(targetId);
           const current = await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: targetId, branchId } } });
           if (!current?.openedAt && !current?.quantity && existing.unassignedQuantity > 0) await placeOldStock();
-          const result = await BranchStockService.change(tx, { productId: targetId, branchId, targetQuantity: Math.max(net, 0), valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
+          const result = await BranchStockService.change(tx, { productId: targetId, branchId, warehouseId: input.warehouseId, targetQuantity: Math.max(net, 0), valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
           if (result.changed) summary.reconciled += 1;
           await recordMissing(targetId, Math.max(-net, 0));
         }

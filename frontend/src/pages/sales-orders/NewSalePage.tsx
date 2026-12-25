@@ -326,7 +326,7 @@ function ModeChooser({ canInvoice, onChoose }: { canInvoice: boolean; onChoose: 
       </button>
       <button type="button" disabled={!canInvoice} onClick={() => onChoose('INVOICE')} className="rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-sm transition enabled:hover:border-brand-400 enabled:hover:shadow-md disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500">
         <Receipt className="h-8 w-8 text-brand-600" /><h2 className="mt-3 text-lg font-semibold text-slate-900">Invoice / فاتورة</h2>
-        <p className="mt-1 text-sm text-slate-600">Named customer: partly paid or a debt with a due date, delivery, or stock from another branch or the warehouse.</p>
+        <p className="mt-1 text-sm text-slate-600">Named customer: partly paid or a debt with a due date, delivery, or stock from another branch.</p>
         {!canInvoice && <p className="mt-2 text-xs font-medium text-amber-700">Accountants and admins make invoices.</p>}
       </button>
     </div>

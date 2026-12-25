@@ -38,6 +38,7 @@ const existingProductLine = z.object({
   productId: uuid,
   quantity,
   unitPrice,
+  warehouseId: uuid.optional().nullable(),
   taxProfileId: uuid.optional().nullable(),
   priceIncludesVat: z.boolean().optional(),
 }).strict();
@@ -53,6 +54,7 @@ const newProductLine = z.object({
   sellingPrice: z.preprocess(emptyToNull, unitPrice.optional().nullable()),
   quantity,
   unitPrice,
+  warehouseId: uuid.optional().nullable(),
   taxProfileId: uuid.optional().nullable(),
   priceIncludesVat: z.boolean().optional(),
 }).strict();

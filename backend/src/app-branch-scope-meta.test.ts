@@ -102,6 +102,10 @@ const scopedStockRoutes = new Set([
   'GET /api/v1/inventory/stock-exceptions/summary', 'GET /api/v1/inventory/stock-exceptions/products/:productId',
   'GET /api/v1/inventory/stock-exceptions/:exceptionId', 'GET /api/v1/inventory/stock-exceptions/:exceptionId/sale-candidates',
   'POST /api/v1/inventory/stock-exceptions/:exceptionId/status', 'POST /api/v1/inventory/stock-exceptions/:exceptionId/close',
+  // B04C1 warehouses, mounted behind the inventory branch scope.
+  'GET /api/v1/inventory/warehouses', 'POST /api/v1/inventory/warehouses', 'PATCH /api/v1/inventory/warehouses/:warehouseId',
+  'GET /api/v1/inventory/warehouses/moves', 'POST /api/v1/inventory/warehouses/moves',
+  'GET /api/v1/inventory/warehouses/products/:productId', 'GET /api/v1/inventory/warehouses/:warehouseId/products',
 ]);
 const scopedInventory = [...scopedStockRoutes].filter(key => key.includes('/api/v1/inventory/'));
 

@@ -10,7 +10,9 @@ import { StockTransfersService, TRANSFER_STATUSES } from './stock-transfers.serv
 const uuid = databaseUuidSchema();
 const quantity = z.number().int().min(0).max(100_000);
 const create = z.object({ fromBranchId: uuid, toBranchId: uuid, idempotencyKey: z.string().min(8).max(128), notes: z.string().trim().max(2000).optional().nullable(), items: z.array(z.object({ productId: uuid, quantity: quantity.min(1) }).strict()).min(1).max(100) }).strict();
-const receive = z.object({ items: z.array(z.object({ lineId: uuid, receivedQuantity: quantity, shortQuantity: quantity }).strict()).min(1).max(100), shortReason: z.string().trim().max(1000).optional().nullable() }).strict();
+const receive = z.object({ items: z.array(z.object({ lineId: uuid, receivedQuantity: quantity, shortQuantity: quantity, warehouseId: uuid.optional().nullable() }).strict()).min(1).max(100), shortReason: z.string().trim().max(1000).optional().nullable() }).strict();
+/** Older screens send no body at all. */
+const send = z.object({ places: z.array(z.object({ lineId: uuid, warehouseId: uuid }).strict()).max(100).optional() }).strict().default({});
 const cancel = z.object({ reason: z.string().trim().min(1).max(1000) }).strict();
 const params = z.object({ transferId: uuid });
 const pagination = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
@@ -35,6 +37,6 @@ stockTransfersRoutes.get('/', validate(listQuery, 'query'), async (req, res, nex
 });
 stockTransfersRoutes.post('/', validate(create), action((req) => StockTransfersService.create(req.body, req.user!, req.branchScope!), 201));
 stockTransfersRoutes.get('/:transferId', validate(params, 'params'), action((req) => StockTransfersService.get(req.params.transferId, req.user!, req.branchScope!)));
-stockTransfersRoutes.post('/:transferId/send', validate(params, 'params'), action((req) => StockTransfersService.send(req.params.transferId, req.user!, req.branchScope!)));
+stockTransfersRoutes.post('/:transferId/send', validate(params, 'params'), validate(send), action((req) => StockTransfersService.send(req.params.transferId, req.user!, req.branchScope!, req.body)));
 stockTransfersRoutes.post('/:transferId/receive', validate(params, 'params'), validate(receive), action((req) => StockTransfersService.receive(req.params.transferId, req.body, req.user!, req.branchScope!)));
 stockTransfersRoutes.post('/:transferId/cancel', validate(params, 'params'), validate(cancel), action((req) => StockTransfersService.cancel(req.params.transferId, req.body, req.user!, req.branchScope!)));

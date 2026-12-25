@@ -53,6 +53,9 @@ const importDecisionSchema = z.object({
 
 export const commitProductImportSchema = z.object({
   decisions: z.array(importDecisionSchema).max(MAX_PRODUCT_IMPORT_ROWS),
+  /** The warehouse the file's stock stands in; absent is the shop floor. A count
+   * then counts that warehouse only. */
+  warehouseId: databaseUuidSchema().optional(),
   accountPassword: ignoredAccountPassword,
 }).strict();
 

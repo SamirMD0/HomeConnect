@@ -15,7 +15,7 @@ const isZero = (value: string | null | undefined) => !value || /^0(?:\.0{1,2})?$
 /**
  * Where a line takes its stock from (owner, 2026-12-16):
  * - HERE: the selling branch, deducted now.
- * - FROM_BRANCH: sold straight from another branch or the warehouse.
+ * - FROM_BRANCH: sold straight from another branch.
  * - TRANSFER: a transfer request to the selling branch first (M4).
  * - WAITING: nothing anywhere, the customer waits for the supplier (M9).
  */
@@ -32,6 +32,8 @@ const lineSchema = z.object({
   notes: optionalText('Item notes', 1000),
   stockSource: z.enum(NEW_SALE_STOCK_SOURCES).default('HERE'),
   stockBranchId: uuid.optional().nullable(),
+  /** The warehouse of the branch the stock leaves (HERE or FROM_BRANCH); absent is the shop floor. */
+  warehouseId: uuid.optional().nullable(),
 }).strict().superRefine((line, context) => {
   if (Boolean(line.productId) === Boolean(line.manualProductName)) {
     context.addIssue({ code: 'custom', path: ['productId'], message: 'Choose one existing product or enter a manual product name' });
@@ -39,6 +41,7 @@ const lineSchema = z.object({
   const elsewhere = line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER';
   if (elsewhere && !line.stockBranchId) context.addIssue({ code: 'custom', path: ['stockBranchId'], message: 'Choose the branch the stock comes from' });
   if (!elsewhere && line.stockBranchId) context.addIssue({ code: 'custom', path: ['stockBranchId'], message: 'Only stock from another branch names a branch' });
+  if (line.warehouseId && (!line.productId || (line.stockSource !== 'HERE' && line.stockSource !== 'FROM_BRANCH'))) context.addIssue({ code: 'custom', path: ['warehouseId'], message: 'A warehouse is named only for stock that leaves now' });
   if (!line.productId && line.stockSource !== 'HERE') context.addIssue({ code: 'custom', path: ['stockSource'], message: 'A manual line has no stock' });
 });
 
