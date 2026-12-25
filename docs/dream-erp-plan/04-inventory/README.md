@@ -113,6 +113,22 @@ Left for B04C2 and B04C3: every screen, showing places in existing lists, and se
 
 Not checked: the live or any real relay, a real phone, the running app, speed with a large catalogue, the migration on a copy of the shop's data, and the full test suite. No test names a warehouse in the product import or when placing old unassigned stock.
 
+**B04C2 built, 2026-12-25.** PC screens only; the phone app is unchanged.
+
+- Added: Inventory > Warehouses (list, admin Add and Edit, a warehouse's products and move history), the Move stock dialog for all staff, Shop floor and warehouses under each branch total, and one shared place choice on every stock screen, including New Sale with a "Split into two lines" button. History and documents name the warehouse used.
+- Server: small additive reads (warehouse names) and `isActive` when creating a warehouse. No new migration.
+- A branch without a warehouse looks and sends as before.
+
+Choices made:
+
+- A count starts on "Whole branch"; every other change starts on the shop floor.
+- Opening counts done as a batch, and product import, use one place for the whole batch or file.
+- The warehouse list keeps its filters in the browser link.
+
+Left for B04C3: everything on the phone. Left for B04C4: capacity rings, sparklines, overview and the transfer display.
+
+Not checked: the installed app, a real phone or relay, the shop's data, speed with a large catalogue, a staff sign-in in the browser (tests only) and the full test suite. The browser look covered the warehouse page, one warehouse, the move dialog and New Sale with made-up data. The return approvals page does not name the requested warehouse.
+
 **Checklist** (B04C1–B04C3 unless marked)
 
 - [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. Existing units start on the shop floor. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.
