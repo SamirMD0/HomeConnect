@@ -70,8 +70,10 @@ export async function activeBox(tx: TreasuryTx, id: string, branchId: string, cu
   return box;
 }
 
+export const boxClosedOn = (box: Pick<CashBox, 'closedThrough'>, date: string) => Boolean(box.closedThrough && date <= prismaDateToBusinessDate(box.closedThrough));
+
 export function assertBoxDate(box: CashBox, date: string) {
-  if (box.closedThrough && date <= prismaDateToBusinessDate(box.closedThrough)) {
+  if (boxClosedOn(box, date)) {
     throw new AppError('This box is closed for that date. Post the correction on the current date / الصندوق مقفل لهذا التاريخ. سجّل التصحيح بتاريخ اليوم', 409, 'TREASURY_DATE_CLOSED');
   }
 }

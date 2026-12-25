@@ -3,6 +3,7 @@ import { formatMoney } from '@shared/money-format';
 import { cleanAmount, CURRENCIES, type Currency, type StatusTone, type TreasuryBox } from '../funds/funds-model';
 import { displayDate } from '../kit/dates';
 import { unfinished, type OutboxRow } from '../offline/outbox';
+import { FOLLOW_UP_MS } from '../offline/outbox-wake';
 
 /** Deposits on the phone, as plain data so it can be tested. The PC decides what each row allows and checks every action. */
 export type DepositRowAction = 'use' | 'remove' | 'cancel' | 'deliver' | 'convert';
@@ -56,12 +57,16 @@ export function rowActions(row: DepositRow, context: { admin: boolean; cloud: bo
   ];
 }
 
-/** Deposits an unfinished action already uses, removes or refunds: the saved row is out of date until the PC answers. */
-export function busyDeposits(rows: Pick<OutboxRow, 'type' | 'payload' | 'local_status'>[]): Set<string> {
+/** The PC did it, but sends the changed records a moment later: the phone has them only after a sync that follows. */
+const notReadYet = (row: Pick<OutboxRow, 'local_status' | 'updated_at'>, syncedAt: string | null) =>
+  row.local_status === 'applied' && (Date.parse(syncedAt ?? '') || 0) < Date.parse(row.updated_at) + FOLLOW_UP_MS;
+
+/** Deposits an action already uses, removes or refunds: the saved row is out of date until the PC answers and the phone has read the result. */
+export function busyDeposits(rows: Pick<OutboxRow, 'type' | 'payload' | 'local_status' | 'updated_at'>[], syncedAt: string | null): Set<string> {
   const busy = new Set<string>();
   for (const row of rows) {
     const sale = row.type === 'sales_order.new_sale';
-    if (!unfinished(row as OutboxRow) || !(sale || ['deposit.use', 'deposit.release', 'deposit.cancel', 'deposit.cancel_old'].includes(row.type))) continue;
+    if (!(unfinished(row as OutboxRow) || notReadYet(row, syncedAt)) || !(sale || ['deposit.use', 'deposit.release', 'deposit.cancel', 'deposit.cancel_old'].includes(row.type))) continue;
     const payload = JSON.parse(row.payload) as { depositId?: string; prepaidId?: string; deposits?: { advanceId: string }[] };
     for (const id of sale ? (payload.deposits ?? []).map((deposit) => deposit.advanceId) : [payload.depositId ?? payload.prepaidId]) if (id) busy.add(id);
   }

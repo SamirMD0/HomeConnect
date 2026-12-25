@@ -42,6 +42,8 @@ export class NewSaleService {
     const lbpRate = input.exchangeRate && input.currency === Currency.LBP
       ? input.exchangeRate
       : await conversionRate(input.orderDate, crossCurrency ? input.paymentRate : undefined);
+    // Deposits in the other currency follow the same rule: the screen's rate, if it was in force that day.
+    const depositRate = input.deposits.length && input.paymentRate ? await conversionRate(input.orderDate, input.paymentRate) ?? undefined : undefined;
     if (crossCurrency && !lbpRate) {
       throw new ValidationError('No USD to LBP exchange rate is set for today. Ask an admin to set the day\'s rate. / لا يوجد سعر صرف لليوم. اطلب من المسؤول تحديده.');
     }
@@ -70,7 +72,7 @@ export class NewSaleService {
         if (input.mode === 'QUICK' && !left.isZero()) throw new ValidationError(NOT_FULLY_PAID);
         if (left.greaterThan(0) && !DEBT_ROLES.has(String(user.role))) throw new AuthorizationError(STAFF_QUICK_ONLY);
         const paymentIds = await recordPayments(tx, order, input, user, fingerprint, lbpRate);
-        await payNewSaleWithDeposits(tx, { order, deposits, userId: user.userId, saleKey: input.idempotencyKey });
+        await payNewSaleWithDeposits(tx, { order, deposits, userId: user.userId, saleKey: input.idempotencyKey, lbpRate: depositRate });
         const stockPlan = await applyStockPlan(tx, order, input, user, context, sellingBranchId);
         return { paymentIds, stockPlan };
       },

@@ -134,6 +134,12 @@ describe('deposits in a New sale', () => {
     expect(saleProblems(with100({ payments: [], deposits: [deposit('d1', '9000000', 'LBP')] }), 0, true)).toContain("Set today's exchange rate first.");
   });
 
+  it("sends the screen's rate with a deposit in the other currency, and only then", () => {
+    const lbp = with100({ payments: [], deposits: [deposit('d1', '9000000', 'LBP')] });
+    expect(buildNewSalePayload(lbp, 'k', 89500)).toMatchObject({ paymentRate: '89500' });
+    expect(buildNewSalePayload(with100({ payments: [] }), 'k', 89500)).not.toHaveProperty('paymentRate');
+  });
+
   it('sends no deposits key when none is used, and leaves out one that pays nothing', () => {
     expect(buildNewSalePayload(draft(), 'k')).not.toHaveProperty('deposits');
     const second = with100({ deposits: [deposit('d1', '100.00'), deposit('d2', '80.00')], payments: [] });

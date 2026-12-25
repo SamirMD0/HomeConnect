@@ -80,14 +80,14 @@ export function assertNotReservedElsewhere(reservedFor: Pick<SalesOrder, 'id' | 
   }
 }
 
-/** New sale: takes exact amounts, in the sale's currency, off the customer's deposits and onto the debt just made for the sale. */
-export async function payNewSaleWithDeposits(tx: TreasuryTx, input: { order: Pick<SalesOrder, 'id' | 'branchId' | 'customerId'>; deposits: Array<{ advanceId: string; amount: string }>; userId: string; saleKey: string }): Promise<void> {
+/** New sale: takes exact amounts, in the sale's currency, off the customer's deposits and onto the debt just made for the sale. `lbpRate` is the rate the screen worked them out with. */
+export async function payNewSaleWithDeposits(tx: TreasuryTx, input: { order: Pick<SalesOrder, 'id' | 'branchId' | 'customerId'>; deposits: Array<{ advanceId: string; amount: string }>; userId: string; saleKey: string; lbpRate?: string }): Promise<void> {
   for (const deposit of input.deposits) {
     const advance = await tx.customerAdvance.findFirst({ where: { id: deposit.advanceId, customerId: input.order.customerId!, branchId: input.order.branchId }, include: { salesOrder: true } });
     if (!advance) throw saleDepositChanged();
     assertNotReservedElsewhere(advance.salesOrder, input.order.id);
     await applyCustomerAdvance(tx, { advanceId: advance.id, customerId: advance.customerId, branchId: advance.branchId, userId: input.userId, salesOrderId: input.order.id,
-      amount: deposit.amount, requestId: uuidFrom({ newSale: input.saleKey, advanceId: advance.id }) }).catch((error: unknown) => {
+      amount: deposit.amount, lbpRate: input.lbpRate, requestId: uuidFrom({ newSale: input.saleKey, advanceId: advance.id }) }).catch((error: unknown) => {
       throw error instanceof AppError && error.code === 'ADVANCE_INSUFFICIENT' ? saleDepositChanged() : error;
     });
   }
