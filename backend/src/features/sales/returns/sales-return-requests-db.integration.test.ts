@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { Currency, PrismaClient, SalesReturnStockDisposition } from '@prisma/client';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isIsolatedTestDatabase } from '../../../test/database';
 import { daysAgo, FIXTURE_PASSWORD, ReturnPolicyFixture } from '../../../test/return-policy-fixture';
+import { WarehousesService } from '../../inventory/warehouses/warehouses.service';
 import { SalesOrdersService } from '../sales-orders/sales-orders.service';
 import { SalesReturnRequestsService } from './sales-return-requests.service';
 
@@ -45,6 +47,34 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
     await expectRequestOnly(await submit(damaged, fx.accountant, { stockDisposition: SalesReturnStockDisposition.DAMAGED }), damaged, ['DAMAGED_OR_QUARANTINE']);
     const large = await fx.sale({ unitPrice: 201 });
     await expectRequestOnly(await submit(large, fx.accountant), large, ['OVER_RETURN_LIMIT']);
+  }, 30_000);
+
+  it('checks a named warehouse when asked, and approves to the shop floor once it is switched off', async () => {
+    const warehouse = async () => (await WarehousesService.create({ name: `Return store ${randomUUID().slice(0, 8)}` }, fx.admin, await fx.scope())).id;
+    const ask = async (sale: { orderId: string; itemId: string }, warehouseId: string) => {
+      const input = fx.input(sale.itemId);
+      return SalesReturnRequestsService.submit(sale.orderId, { ...input, items: input.items.map((item) => ({ ...item, warehouseId })) }, fx.accountant, {}, await fx.scope());
+    };
+    const approve = async (result: Awaited<ReturnType<typeof ask>>) => {
+      if (result.outcome !== 'REQUESTED') throw new Error('Expected a request');
+      await SalesReturnRequestsService.approve(result.request.id, { reason: 'Agreed' }, fx.admin, {}, await fx.scope());
+    };
+    const held = (productId: string) => db.warehouseStock.aggregate({ where: { productId }, _sum: { quantity: true } }).then((row) => row._sum.quantity ?? 0);
+
+    const wrong = await fx.sale({ deliveredDaysAgo: 3 });
+    await expect(ask(wrong, randomUUID())).rejects.toThrow(/Warehouse not found/);
+    expect(await db.salesReturnRequest.count({ where: { salesOrderId: wrong.orderId } })).toBe(0);
+
+    const kept = await fx.sale({ deliveredDaysAgo: 3 });
+    await approve(await ask(kept, await warehouse()));
+    expect([await stock(kept.productId), await held(kept.productId)]).toEqual([1, 1]);
+
+    const closed = await fx.sale({ deliveredDaysAgo: 3 });
+    const closing = await warehouse();
+    const waiting = await ask(closed, closing);
+    await WarehousesService.update(closing, { isActive: false }, fx.admin, await fx.scope());
+    await approve(waiting);
+    expect([await stock(closed.productId), await held(closed.productId)]).toEqual([1, 0]);
   }, 30_000);
 
   it('counts the daily limit across sales', async () => {

@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { databaseUuidSchema } from '../../../validators/database-uuid';
 
-const id = z.string().uuid();
+// Older imported products carry ids a strict UUID check refuses.
+const id = databaseUuidSchema();
 const text = (max: number) => z.string().trim().max(max).nullable().optional();
 const capacity = z.number().int().positive().max(2_147_483_647).nullable().optional();
 const name = z.string().trim().min(1, 'A warehouse needs a name').max(120);

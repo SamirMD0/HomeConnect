@@ -23,6 +23,7 @@ import { InventoryService } from '../inventory.service';
 import { SupplierReceivingsService } from '../receiving/supplier-receivings.service';
 import { StockExceptionsService } from '../stock-exceptions/stock-exceptions.service';
 import { WarehousesService } from './warehouses.service';
+import { moveHistorySchema, moveStockSchema } from './warehouses.validator';
 
 /**
  * B04C1 warehouses against a real database: a warehouse is a place inside one
@@ -258,6 +259,25 @@ database('B04C1 warehouses', () => {
     const fulfillment = await db.salesOrderStockFulfillment.findFirstOrThrow({ where: { salesOrderId: sold.id } });
     await SalesOrderInventoryService.restoreStock(sold.id, { fulfillmentIds: [fulfillment.id], reason: 'Cancelled' }, admin, context);
     expect([await total(productId), await stored(productId, extra)]).toEqual([4, 0]);
+  });
+
+  it('refuses the same name in other capital letters, in this branch only', async () => {
+    const name = `Shed ${randomUUID().slice(0, 6)}`;
+    const first = await WarehousesService.create({ name }, admin, scope(a));
+    await expect(WarehousesService.create({ name: name.toUpperCase() }, admin, scope(a))).rejects.toMatchObject({ code: 'WAREHOUSE_NAME_TAKEN' });
+    await expect(WarehousesService.update(w2, { name: name.toUpperCase() }, admin, scope(a))).rejects.toMatchObject({ code: 'WAREHOUSE_NAME_TAKEN' });
+    expect((await WarehousesService.update(first.id, { name: name.toUpperCase() }, admin, scope(a))).name).toBe(name.toUpperCase());
+    await WarehousesService.create({ name }, admin, scope(b));
+  });
+
+  it('moves an older imported product whose id is not a strict UUID', async () => {
+    // Version and variant digits outside the RFC values, as in old product imports.
+    const id = randomUUID(), productId = `${id.slice(0, 14)}0${id.slice(15, 19)}1${id.slice(20)}`;
+    expect(moveHistorySchema.safeParse({ productId }).success).toBe(true);
+    await db.product.create({ data: { id: productId, sku: productId, name: 'Made-up old import', model: 'WH', trackStock: true, costPrice: '5.00', createdById: admin.userId } });
+    await runFinancialTransaction((tx) => BranchStockService.open(tx, { productId, branchId: a, quantity: 3, userId: admin.userId, reason: 'Warehouse opening' }));
+    await WarehousesService.move(moveStockSchema.parse({ productId, quantity: 2, fromWarehouseId: null, toWarehouseId: w1, idempotencyKey: `wh-${randomUUID()}` }), staff, scope(a));
+    expect(await places(productId)).toEqual([3, 1, 2, 0]);
   });
 
   it('leaves a branch without a warehouse, and requests that name no place, as before', async () => {

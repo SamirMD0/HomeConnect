@@ -3626,6 +3626,7 @@ model Warehouse {
   stockExceptions StockException[]
 
   @@unique([id, branchId])
+  // The database also refuses the same name in other capital letters (index on lower(name)).
   @@unique([branchId, name])
   @@map("warehouses")
 }

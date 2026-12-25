@@ -104,6 +104,8 @@ Choices made where an action names no place or a place is short:
 - Voiding a receiving and reversing a return take the goods from the place they were put in, and are refused if they have since moved.
 - Cancelling a sale or a sent transfer gives the goods back to the place they left. A customer return, a repaired unit and a received transfer go to the shop floor unless a warehouse is named. If the original warehouse has been switched off, goods go to the shop floor.
 - An older phone that sends a sale, transfer or report while the floor is short gets a failed action with the same message.
+- A return request that names a warehouse is checked when it is made. If the warehouse is switched off before approval, the goods go to the shop floor.
+- A warehouse name is unique in its branch, whatever the capital letters.
 - Capacity is information only. Going over it is not refused.
 - A sale from another branch that is later cancelled stays on the selling branch's shop floor, as before.
 

@@ -8,7 +8,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { deductConflict, deductStockInTransaction } from '../../sales/sales-orders/sales-order-inventory.service';
 import { SalesOrderInventoryRepository } from '../../sales/sales-orders/sales-order-inventory.repository';
 import { BranchStockService } from '../branch-stock.service';
-import { assertWarehouse } from '../warehouses/warehouse-places';
+import { activePlace, assertWarehouse } from '../warehouses/warehouse-places';
 import { StockReadService } from '../stock-read.service';
 import { normalizeRequiredReason } from '../inventory.validator';
 import {
@@ -105,12 +105,6 @@ const optional = (text: string | null | undefined, max = 2000) => {
 };
 const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 const route = (id: string) => `/inventory/stock-exceptions?entry=${id}`;
-
-/** Where an entry's units came from. A warehouse switched off since then takes nothing back. */
-async function activePlace(tx: Tx, warehouseId: string | null) {
-  if (!warehouseId) return null;
-  return (await tx.warehouse.findUnique({ where: { id: warehouseId }, select: { isActive: true } }))?.isActive ? warehouseId : null;
-}
 
 /** Held units go back to the shelf: a location move, value unchanged (no journal entry). */
 async function release(tx: Tx, row: { id: string; productId: string; branchId: string; warehouseId: string | null; heldQuantity: number }, userId: string, why: string, ipAddress?: string | null) {

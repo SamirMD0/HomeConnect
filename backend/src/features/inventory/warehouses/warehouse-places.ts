@@ -35,6 +35,12 @@ export async function assertWarehouse(db: Db, warehouseId: string, branchId: str
   return warehouse;
 }
 
+/** A place chosen earlier. A warehouse switched off since then takes nothing back: null is the shop floor. */
+export async function activePlace(db: Db, warehouseId: string | null) {
+  if (!warehouseId) return null;
+  return (await db.warehouse.findUnique({ where: { id: warehouseId }, select: { isActive: true } }))?.isActive === false ? null : warehouseId;
+}
+
 export function placeShortage(name: string | null, have: number, total: number, warehouses: WarehouseQuantity[]) {
   const places = describePlaces(total, warehouses);
   return new AppError(
