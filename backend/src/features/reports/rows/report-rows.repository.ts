@@ -70,6 +70,26 @@ function boundaries(period: ResolvedReportsPeriod) {
 }
 
 export class ReportRowsRepository {
+  /**
+   * Customers who gave any money from this day until now (a deposit is a payment
+   * too), or used an earlier deposit on what they owe. Voided payments and
+   * deposits handed back in full do not count.
+   */
+  static async customersPaidSince(from: string, scope: BranchScope): Promise<string[]> {
+    const since = businessDateToPrisma(from as ResolvedReportsPeriod['from']);
+    const rows = await prisma.$queryRaw<Array<{ customerId: string }>>(Prisma.sql`
+      SELECT p."customerId" FROM payments p
+      WHERE p."customerId" IS NOT NULL AND p."voidedAt" IS NULL
+        AND p."paymentDate" >= ${since}::date AND p."branchId" = ANY(${scope.branchIds}::uuid[])
+        AND p."totalAmount" > COALESCE((SELECT SUM(r.amount) FROM customer_advance_refunds r
+          JOIN customer_advances a ON a.id = r."advanceId" WHERE a."paymentId" = p.id), 0)
+      UNION
+      SELECT u."customerId" FROM customer_advance_applications u
+      WHERE u."voidedAt" IS NULL AND u."businessDate" >= ${since}::date AND u."branchId" = ANY(${scope.branchIds}::uuid[])
+    `);
+    return rows.map((row) => row.customerId);
+  }
+
   static productCategories(ids: string[]) {
     return prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, categoryId: true, category: { include: categoryInclude } } });
   }

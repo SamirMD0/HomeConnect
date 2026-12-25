@@ -1,15 +1,7 @@
-export interface ReportsCustomerReference {
-  id: string;
-  name: string;
-  phone: string;
-}
-
 export interface ReportsCustomerMetrics {
   newCustomers: number;
   activeCustomers: number;
   paidCount: number;
-  didNotPayCount: number;
-  didNotPay: ReportsCustomerReference[];
 }
 
 export interface ReportsSalesPeriodMetrics {

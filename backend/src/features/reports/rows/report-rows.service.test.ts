@@ -10,7 +10,7 @@ const { repository, metrics, debts, receivables, suppliers } = vi.hoisted(() => 
     paymentsThrough: vi.fn(), receivedProducts: vi.fn(), soldQuantityByProduct: vi.fn(),
     receivedQuantityTotal: vi.fn(), customerFinancialIntegrity: vi.fn(),
     supplierFinancialIntegrity: vi.fn(), productCostChanges: vi.fn(),
-    productCategories: vi.fn(),
+    productCategories: vi.fn(), customersPaidSince: vi.fn(),
   },
   metrics: { get: vi.fn() },
   debts: { getDebtReportForRange: vi.fn(), getFinancialActivityForRange: vi.fn() },
@@ -236,6 +236,7 @@ describe('ReportRowsService monthly collection reports', () => {
   const query = { period: 'custom' as const, from: '2026-07-01', to: '2026-07-31' };
   beforeEach(() => {
     vi.clearAllMocks();
+    repository.customersPaidSince.mockResolvedValue(['c0', 'c1', 'c5']);
     const customers = ['Full', 'Partial', 'Nothing', 'Return only', 'Previous only', 'Aaron'].map((name, i) => ({ id: `c${i}`, name, phone: `${i}` }));
     const closing = ['0.00', '75.20', '100.10', '0.00', '100.10', '75.20'];
     debts.getDebtReportForRange.mockImplementation(async (_query, _from, to) => ({ summary: {}, rows: customers.map((customer, i) => ({
@@ -282,6 +283,43 @@ describe('ReportRowsService monthly collection reports', () => {
     expect(csv.csv).toContain(slice === 'customers-paid' ? 'Main,Full,0,100.10,100.10,0.00,2026-07-12,Paid in full' : 'Main,Nothing,2,100.10,Never');
     expect(debts.getFinancialActivityForRange).toHaveBeenCalledWith(expect.anything(), '2026-07-01', '2026-07-31', phase3cScope);
     expect(debts.getDebtReportForRange).toHaveBeenCalledWith(expect.anything(), '2026-06-30', '2026-06-30', phase3cScope);
+  });
+});
+
+describe('ReportRowsService customers who did not pay', () => {
+  const july = { period: 'custom' as const, from: '2026-07-01', to: '2026-07-31' };
+  const people = {
+    old: { id: 'old', name: 'Owes since June', phone: '1' },
+    added: { id: 'added', name: 'Added in July', phone: '2' },
+    paidLater: { id: 'paidLater', name: 'Paid in August', phone: '3' },
+    settled: { id: 'settled', name: 'Owes nothing today', phone: '4' },
+  };
+  const balances: Record<string, Partial<Record<keyof typeof people, string>>> = {
+    '2026-06-30': { old: '100.00', paidLater: '50.00', settled: '30.00' },
+    '2026-07-31': { old: '100.00', added: '70.00', paidLater: '50.00', settled: '30.00' },
+    '2026-08-17': { old: '100.00', added: '70.00', paidLater: '20.00' },
+  };
+  const names = async (query: typeof july) =>
+    ((await ReportRowsService.get('customers-not-paid', query, options, phase3cScope)).data.rows as Array<{ customer: { name: string } }>)
+      .map(row => row.customer.name);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    repository.customersPaidSince.mockResolvedValue(['paidLater']);
+    debts.getFinancialActivityForRange.mockResolvedValue({ items: [] });
+    debts.getDebtReportForRange.mockImplementation(async (_query, _from, to: string) => ({ summary: {}, rows:
+      Object.entries(balances[to] ?? balances['2026-08-17']).map(([id, totalOutstanding]) => ({
+        customer: people[id as keyof typeof people], branchId: 'b1', branchName: 'Main', totalOutstanding,
+        lastPaymentDate: null, activeDebtCount: 1, activePlanCount: 0 })) }));
+  });
+
+  it('leaves out anyone added that month, anyone who paid since, and anyone who owes nothing today', async () => {
+    expect(await names(july)).toEqual(['Owes since June']);
+    expect(repository.customersPaidSince).toHaveBeenCalledWith('2026-07-01', phase3cScope);
+  });
+
+  it('shows a customer added last month once the next month starts', async () => {
+    repository.customersPaidSince.mockResolvedValue([]);
+    expect(await names({ period: 'custom', from: '2026-08-01', to: '2026-08-31' })).toContain('Added in July');
   });
 });
 

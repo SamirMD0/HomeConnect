@@ -35,7 +35,7 @@ describe('ReportsMetricsService', () => {
     expect(result.sales).toMatchObject({ totalAmount: '100.00', paidAmount: '100.00', returnsAmount: '60.00', netSalesAmount: '40.00', cashRefunds: '30.00', storeCreditIssued: '20.00' });
   });
 
-  it('returns did-not-pay as the exact complement of distinct active-customer payers', () => {
+  it('counts each active customer who paid once', () => {
     const result = ReportsMetricsService.aggregate(records({
       newCustomers: 2,
       activeCustomers: [customer('c1', 'Ali'), customer('c2', 'Maya'), customer('c3', 'Nour')],
@@ -46,11 +46,7 @@ describe('ReportsMetricsService', () => {
       newCustomers: 2,
       activeCustomers: 3,
       paidCount: 1,
-      didNotPayCount: 2,
-      didNotPay: [customer('c1', 'Ali'), customer('c3', 'Nour')],
     });
-    expect(result.customers.paidCount + result.customers.didNotPayCount)
-      .toBe(result.customers.activeCustomers);
   });
 
   it('returns zero money strings rather than nulls for an empty period', () => {

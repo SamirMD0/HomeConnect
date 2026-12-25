@@ -13,7 +13,6 @@ export class ReportsMetricsService {
 
   static aggregate(records: ReportsMetricRecords): ReportsCoreMetrics {
     const payerIds = new Set(records.payers.map((payer) => payer.customerId));
-    const didNotPay = records.activeCustomers.filter((customer) => !payerIds.has(customer.id));
     const orderCount = records.salesByPaymentStatus.reduce(
       (total, row) => total + row._count._all,
       0
@@ -49,9 +48,7 @@ export class ReportsMetricsService {
       customers: {
         newCustomers: records.newCustomers,
         activeCustomers: records.activeCustomers.length,
-        paidCount: records.activeCustomers.length - didNotPay.length,
-        didNotPayCount: didNotPay.length,
-        didNotPay,
+        paidCount: records.activeCustomers.filter((customer) => payerIds.has(customer.id)).length,
       },
     };
   }

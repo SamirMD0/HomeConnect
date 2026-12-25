@@ -71,7 +71,7 @@ export class ReportRowsService {
     const generatedAt = (options.generatedAt ?? new Date()).toISOString();
     const payload = slice === 'suppliers-aging'
       ? { ...await SupplierPayablesService.get(businessDate, scope), operationalSnapshot: true }
-      : await this.load(slice, period, scope);
+      : await this.load(slice, period, scope, businessDate);
     const classifications = CATEGORY_REPORTS.has(slice) && payload.rows.length
       ? await ReportRowsRepository.productCategories([...new Set(payload.rows.map((row) => reportProductId(row)).filter((id): id is string => Boolean(id)))])
       : [];
@@ -199,6 +199,30 @@ export class ReportRowsService {
       || left.customer.name.localeCompare(right.customer.name));
   }
 
+  /**
+   * Who still has to be chased for this period: they owed before it began (so
+   * someone added during it waits for the next one), have paid nothing from
+   * its first day until now, and still owe today.
+   */
+  private static async customersWhoDidNotPay(period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope, businessDate: string) {
+    const today = parseBusinessDate(businessDate);
+    const [movements, payers, owingNow] = await Promise.all([
+      this.customerMovements(period, scope),
+      ReportRowsRepository.customersPaidSince(period.from, scope),
+      // A period still running already ends with today's balances.
+      period.to >= today ? null : MonthlyDebtsService.getDebtReportForRange({
+        month: today.slice(0, 7), mode: 'SNAPSHOT', includeZero: false, includeCancelled: false,
+        overdueOnly: false, page: 1, limit: 10000, sortBy: 'OUTSTANDING', sortOrder: 'DESC',
+      }, today, today, scope),
+    ]);
+    const paid = new Set(payers);
+    const owing = owingNow && new Set(owingNow.rows.map((row) => row.customer.id));
+    return movements.filter((row) => !paid.has(row.customer.id)
+      && new Decimal(row.openingBalance).greaterThan(ZERO_MONEY)
+      && new Decimal(row.closingBalance).greaterThan(ZERO_MONEY)
+      && (!owing || owing.has(row.customer.id)));
+  }
+
   /** Old summary keys for phones on the pre-7419b4d8 bundle (OTA on hold); remove after the next OTA. */
   private static legacyMovementSummary(slice: ReportSlice, rows: CustomerMovementRow[]) {
     const total = (key: keyof CustomerMovementRow) =>
@@ -217,7 +241,7 @@ export class ReportRowsService {
     };
   }
 
-  private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope) {
+  private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope, businessDate: string) {
     if (slice === 'management-profit-loss') return managementProfit(period, scope);
     if (slice === 'collections-follow-up') return CollectionsService.monthlyReport(period.from, period.to, scope);
     if (isErpReportSlice(slice)) return loadErpReport(slice, period, scope);
@@ -259,9 +283,10 @@ export class ReportRowsService {
     }
 
     if (slice === 'customers-not-paid' || slice === 'customers-paid') {
-      const movements = await this.customerMovements(period, scope);
+      const movements = slice === 'customers-paid'
+        ? (await this.customerMovements(period, scope)).filter(row => row.paymentCount > 0)
+        : await this.customersWhoDidNotPay(period, scope, businessDate);
       const rows = movements
-        .filter(row => slice === 'customers-paid' ? row.paymentCount > 0 : row.paymentCount === 0 && new Decimal(row.closingBalance).greaterThan(ZERO_MONEY))
         .map(row => {
           const paid = new Decimal(row.paidInPeriod);
           const remaining = Decimal.max(new Decimal(row.closingBalance), ZERO_MONEY);
