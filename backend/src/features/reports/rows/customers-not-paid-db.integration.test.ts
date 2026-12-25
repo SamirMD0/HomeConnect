@@ -32,8 +32,8 @@ describe.runIf(treasuryDbEnabled)('customers who did not pay, month by month', (
     { amount, currency: 'USD', paymentDate: today(), paymentMethod: 'CASH', idempotencyKey: randomUUID() }, user(), f.scope);
   const deposit = (customerId: string) => runFinancialTransaction((tx) => recordCustomerAdvance(tx, { branchId: f.branch.id, userId: f.admin.id, customerId,
     amount: '50', currency: 'USD', businessDate: today(), paymentMethod: 'OTHER', boxId: f.cashUsd.id, requestId: randomUUID() }));
-  const listed = async (monthsAgo: number) =>
-    ((await ReportRowsService.get('customers-not-paid', month(monthsAgo), undefined, f.scope)).data.rows as Array<{ customer: { name: string } }>)
+  const listed = async (monthsAgo: number, slice: 'customers-not-paid' | 'customers-paid' = 'customers-not-paid') =>
+    ((await ReportRowsService.get(slice, month(monthsAgo), undefined, f.scope)).data.rows as Array<{ customer: { name: string } }>)
       .map((row) => row.customer.name).sort();
 
   beforeEach(async () => {
@@ -64,7 +64,13 @@ describe.runIf(treasuryDbEnabled)('customers who did not pay, month by month', (
     expect(await listed(1)).toEqual(stillOwing);
     expect(await listed(0)).toEqual(['Added last month', ...stillOwing]);
 
+    const paid = ['Gave a deposit today', 'Paid a little today', 'Paid everything today'];
+    expect(await listed(0, 'customers-paid')).toEqual(paid);
+    const notPaid = await ReportRowsService.get('customers-not-paid', month(0), undefined, f.scope);
+    expect((notPaid.data.rows as Array<{ lastPaymentDate: string | null }>).map((row) => row.lastPaymentDate)).toEqual([null, null, null, null]);
+
     const review = await MonthlyReviewService.get(month(0), {}, f.scope);
+    expect(review.data.customers.paidCount).toBe(paid.length);
     expect(review.data.customers.didNotPay.map((row) => row.name).sort()).toEqual(['Added last month', ...stillOwing]);
   }, 60000);
 });

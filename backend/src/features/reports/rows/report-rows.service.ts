@@ -124,19 +124,21 @@ export class ReportRowsService {
       includeCancelled: false, overdueOnly: false, page: 1, limit: 10000,
       sortBy: 'OUTSTANDING' as const, sortOrder: 'DESC' as const,
     };
-    const [opening, closing, activity] = await Promise.all([
+    const [opening, closing, activity, handedBack] = await Promise.all([
       MonthlyDebtsService.getDebtReportForRange(snapshotQuery, dayBeforePeriod, dayBeforePeriod, scope),
       MonthlyDebtsService.getDebtReportForRange(snapshotQuery, period.from, period.to, scope),
       MonthlyDebtsService.getFinancialActivityForRange(
         { month: period.from.slice(0, 7), page: 1, limit: 10000 }, period.from, period.to, scope),
+      ReportRowsRepository.depositsHandedBack(period, scope),
     ]);
 
+    const handedBackIds = new Set(handedBack);
     const openingByCustomer = new Map(opening.rows.map((row) => [row.customer.id, row]));
     const closingByCustomer = new Map(closing.rows.map((row) => [row.customer.id, row]));
     const emptyMovement = () => ({ newDebt: ZERO_MONEY, paid: ZERO_MONEY, paymentCount: 0, returnCredits: ZERO_MONEY, advanceReceived: ZERO_MONEY, advancesApplied: ZERO_MONEY });
     const activityByCustomer = new Map<string, ReturnType<typeof emptyMovement>>();
     for (const item of activity.items) {
-      if (!item.customer) continue;
+      if (!item.customer || (item.type === 'PAYMENT_RECEIVED' && handedBackIds.has(item.id))) continue;
       const entry = activityByCustomer.get(item.customer.id) ?? emptyMovement();
       if (item.type === 'PAYMENT_RECEIVED') {
         entry.paid = sumMoney([entry.paid, new Decimal(item.amount)]);
@@ -166,7 +168,8 @@ export class ReportRowsService {
       const entry = activityByCustomer.get(customerId) ?? emptyMovement();
       const openingBalance = new Decimal(openingRow?.totalOutstanding ?? '0.00');
       const closingBalance = new Decimal(closingRow?.totalOutstanding ?? '0.00');
-      const lastPaymentDate = closingRow?.lastPaymentDate ?? openingRow?.lastPaymentDate ?? null;
+      // Without a payment that counts in this period, the last one is from before it.
+      const lastPaymentDate = (entry.paymentCount > 0 ? closingRow?.lastPaymentDate : null) ?? openingRow?.lastPaymentDate ?? null;
       const daysSinceLastPayment = lastPaymentDate ? differenceInDays(lastPaymentDate, period.to) : null;
 
       // A customer with nothing owed and no activity is not part of this story.
@@ -202,7 +205,7 @@ export class ReportRowsService {
   /**
    * Who still has to be chased for this period: they owed before it began (so
    * someone added during it waits for the next one), have paid nothing from
-   * its first day until now, and still owe today.
+   * its first day until now, and still owe today. Nobody is here and in Who paid.
    */
   private static async customersWhoDidNotPay(period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope, businessDate: string) {
     const today = parseBusinessDate(businessDate);
@@ -217,7 +220,7 @@ export class ReportRowsService {
     ]);
     const paid = new Set(payers);
     const owing = owingNow && new Set(owingNow.rows.map((row) => row.customer.id));
-    return movements.filter((row) => !paid.has(row.customer.id)
+    return movements.filter((row) => row.paymentCount === 0 && !paid.has(row.customer.id)
       && new Decimal(row.openingBalance).greaterThan(ZERO_MONEY)
       && new Decimal(row.closingBalance).greaterThan(ZERO_MONEY)
       && (!owing || owing.has(row.customer.id)));

@@ -10,7 +10,7 @@ const { repository, metrics, debts, receivables, suppliers } = vi.hoisted(() => 
     paymentsThrough: vi.fn(), receivedProducts: vi.fn(), soldQuantityByProduct: vi.fn(),
     receivedQuantityTotal: vi.fn(), customerFinancialIntegrity: vi.fn(),
     supplierFinancialIntegrity: vi.fn(), productCostChanges: vi.fn(),
-    productCategories: vi.fn(), customersPaidSince: vi.fn(),
+    productCategories: vi.fn(), customersPaidSince: vi.fn(), depositsHandedBack: vi.fn().mockResolvedValue([]),
   },
   metrics: { get: vi.fn() },
   debts: { getDebtReportForRange: vi.fn(), getFinancialActivityForRange: vi.fn() },

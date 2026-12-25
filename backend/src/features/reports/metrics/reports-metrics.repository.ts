@@ -3,6 +3,7 @@ import { SalesOrderFulfillmentStatus } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
 import { businessDateToPrisma } from '../../financial';
 import { addDays } from '../../dashboard/shared/dashboard-range';
+import { ReportRowsRepository } from '../rows/report-rows.repository';
 import type { ResolvedReportsPeriod } from '../shared/reports-period';
 
 const EXCLUDED_SALES_STATUSES = [
@@ -15,6 +16,8 @@ export class ReportsMetricsRepository {
     const from = businessDateToPrisma(period.from);
     const toExclusive = businessDateToPrisma(addDays(period.to, 1));
     const activeCustomerWhere = { deletedAt: null, isActive: true } as const;
+
+    const handedBack = await ReportRowsRepository.depositsHandedBack(period, scope);
 
     const [newCustomers, activeCustomers, payers, salesByPaymentStatus, returns] = await Promise.all([
       prisma.customer.count({
@@ -31,6 +34,7 @@ export class ReportsMetricsRepository {
           paymentDate: { gte: from, lt: toExclusive },
           // A payment voided after the cutoff was still valid inside the report period.
           OR: [{ voidedAt: null }, { voidedAt: { gte: toExclusive } }],
+          id: { notIn: handedBack },
         },
         select: { customerId: true },
         distinct: ['customerId'],

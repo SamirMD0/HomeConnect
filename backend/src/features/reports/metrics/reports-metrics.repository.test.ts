@@ -4,6 +4,7 @@ import { resolveReportsPeriod } from '../shared/reports-period';
 
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     customer: { count: vi.fn(), findMany: vi.fn() },
     payment: { findMany: vi.fn() },
     salesReturn: { findMany: vi.fn() },
@@ -22,6 +23,7 @@ import { ReportsMetricsRepository } from './reports-metrics.repository';
 describe('ReportsMetricsRepository', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prismaMock.$queryRaw.mockResolvedValue([]);
     prismaMock.customer.count.mockResolvedValue(0);
     prismaMock.customer.findMany.mockResolvedValue([]);
     prismaMock.payment.findMany.mockResolvedValue([]);
