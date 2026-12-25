@@ -231,6 +231,48 @@ describe('FinancialLedgerService', () => {
     vi.clearAllMocks();
   });
 
+  it('says which currency each debt, plan and allocation is in, so pounds are not shown as dollars', async () => {
+    mockRecordSet({
+      debts: [makeDebt({ currency: 'LBP' })],
+      plans: [makePlan({ currency: 'LBP' })],
+      payments: [makePayment({ allocations: [
+        { id: 'a1', debtId: makeDebt().id, installmentId: null, amount: new Decimal('10'), createdAt: new Date(), debt: { id: makeDebt().id, description: 'Television', currency: 'LBP' }, installment: null },
+        { id: 'a2', debtId: null, installmentId: 'i1', amount: new Decimal('5'), createdAt: new Date(), debt: null, installment: { id: 'i1', installmentPlanId: 'p1', installmentPlan: { id: 'p1', description: 'Fridge', currency: 'USD' } } },
+      ] })],
+    });
+
+    const result = await FinancialLedgerService.getFinancialLedger(baseQuery({ includeCompleted: true }), phase3bScope);
+
+    const byType = Object.fromEntries(result.items.map((item) => [item.type, item]));
+    expect(byType.DEBT).toMatchObject({ currency: 'LBP' });
+    expect(byType.INSTALLMENT_PLAN).toMatchObject({ currency: 'LBP' });
+    expect((byType.PAYMENT as { allocations: Array<{ currency: string }> }).allocations.map((row) => row.currency)).toEqual(['LBP', 'USD']);
+  });
+
+  it('adds pound records to the totals at their dollar value', async () => {
+    const lbp = { currency: 'LBP', exchangeRate: new Decimal('90000') };
+    const allocation = { amount: new Decimal('900000'), paymentAmount: new Decimal('900000') };
+    const debt = makeDebt({ currency: 'LBP', originalAmount: new Decimal('4500000'), baseOriginalAmount: new Decimal('50'),
+      paymentAllocations: [{ ...makeDebtAllocation('d', '900000', lbp), ...allocation }] });
+    const plan = makePlan({ currency: 'LBP', totalAmount: new Decimal('9000000'), baseTotalAmount: new Decimal('100'),
+      installments: [makeInstallment(1, '2026-08-10', '9000000', { baseAmountDue: new Decimal('100') })] });
+    const payment = makePayment({ ...lbp, totalAmount: new Decimal('900000'), baseAmount: new Decimal('10'),
+      allocations: [{ id: 'a', debtId: debt.id, installmentId: null, ...allocation, createdAt: new Date(), debt: { id: debt.id, description: 'x', currency: 'LBP' }, installment: null }] });
+    mockRecordSet({ debts: [debt, makeDebt({ id: 'usd' })], plans: [plan], payments: [payment] });
+
+    const all = await FinancialLedgerService.getFinancialLedger(baseQuery({ includeCompleted: true }), phase3bScope);
+    expect(all.summary).toMatchObject({ totalOutstanding: '740.00', totalPaid: '10.00' });
+    // The rows themselves stay in pounds.
+    expect(all.items.find((item) => item.id === debt.id)).toMatchObject({ currency: 'LBP', remainingBalance: '3600000.00' });
+
+    const august = await FinancialLedgerService.getFinancialLedger(baseQuery({ dueFrom: '2026-08-01', dueTo: '2026-08-31' }), phase3bScope);
+    expect(august.summary.totalOutstanding).toBe('740.00');
+
+    mockRecordSet({ payments: [payment] });
+    const payments = await FinancialLedgerService.getFinancialLedger(baseQuery({ type: 'PAYMENT' }), phase3bScope);
+    expect(payments.summary.totalPaid).toBe('10.00');
+  });
+
   it('returns zero summary and empty pagination without financial data', async () => {
     mockRecordSet();
 

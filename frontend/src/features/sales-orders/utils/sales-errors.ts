@@ -14,3 +14,5 @@ export function saveError(error: unknown, check: { en: string; ar: string }, fal
 
 export const CHECK_ORDER = { en: 'Check the order', ar: 'تحقق من الطلب' };
 export const CHECK_ORDER_LIST = { en: 'Check the order list', ar: 'تحقق من قائمة الطلبات' };
+export const CHECK_RETURNS = { en: 'Check the returns list', ar: 'تحقق من قائمة المرتجعات' };
+export const CHECK_RETURN = { en: 'Check the return', ar: 'تحقق من المرتجع' };

@@ -8,7 +8,7 @@ import {
   createInstallmentPlanSchema,
 } from '../schemas/financial-mutation.schemas';
 import { FinancialSummaryCustomer } from '../types/customer-financial.types';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { generateInstallmentPreview } from '../utils/installment-preview';
 import { canonicalMoneyInput } from '../utils/money-input';
 import { CustomerContext, inputClass, SubmitButton, TextField } from './CreateDebtForm';
@@ -107,7 +107,7 @@ export const CreateInstallmentPlanForm: React.FC<CreateInstallmentPlanFormProps>
       });
       onSuccess();
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       for (const [field, message] of Object.entries(normalized.fieldErrors)) {
         if (

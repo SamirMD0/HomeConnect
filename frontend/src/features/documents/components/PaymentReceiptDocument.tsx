@@ -1,5 +1,6 @@
 import { BilingualLabel } from '../../../components/ui';
 import { formatBusinessDate } from '../../customer-financial/utils/financial-format';
+import { businessDateOf } from '../../customer-financial/utils/business-date';
 import { paymentMethodLabels } from '../../customer-financial/utils/financial-labels';
 import type { BusinessSettings, PaymentReceipt } from '../types/document.types';
 import { DocumentMoney } from './DocumentMoney';
@@ -111,7 +112,7 @@ export function PaymentReceiptDocument({ receipt, business }: { receipt: Payment
       {receipt.voidedAt && (
         <section className="receipt-void-metadata" aria-label="Void metadata / بيانات الإلغاء">
           <VoidFact label={labels.voidReason} value={receipt.voidReason ?? '[Reason not recorded / السبب غير مسجل]'} />
-          <VoidFact label={labels.voidDate} value={formatBusinessDate(receipt.voidedAt.slice(0, 10))} ltr />
+          <VoidFact label={labels.voidDate} value={formatBusinessDate(businessDateOf(receipt.voidedAt))} ltr />
           <VoidFact label={labels.voidedBy} value={receipt.voidedBy?.name ?? '[Actor not available / المستخدم غير متوفر]'} />
         </section>
       )}

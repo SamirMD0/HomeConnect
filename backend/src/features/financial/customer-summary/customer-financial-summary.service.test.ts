@@ -220,6 +220,17 @@ describe('CustomerFinancialSummaryService', () => {
     vi.clearAllMocks();
   });
 
+  it('says which currency each debt and plan is in', async () => {
+    mockRecordSet({ debts: [makeDebt({ currency: 'LBP' })], plans: [makePlan({ currency: 'LBP' })] });
+
+    const result = await CustomerFinancialSummaryService.getCustomerFinancialSummary(customerId, {
+      includeCancelled: false, includePayments: false, paymentLimit: 20, debtLimit: 50, planLimit: 50,
+    });
+
+    expect(result.debts[0]).toMatchObject({ currency: 'LBP' });
+    expect(result.installmentPlans[0]).toMatchObject({ currency: 'LBP' });
+  });
+
   it('returns 404 when the customer does not exist', async () => {
     mockRecordSet({ customer: null });
 
@@ -366,6 +377,7 @@ describe('CustomerFinancialSummaryService', () => {
     expect(result.summary.overdueInstallmentCount).toBe(1);
     expect(result.overdueItems.map((item) => item.type)).toEqual(['DEBT', 'INSTALLMENT']);
     expect(result.overdueItems[0].dueDate).toBe('2026-07-01');
+    expect(result.overdueItems.map((item) => item.currency)).toEqual(['USD', 'USD']);
     expect(result.nextDue?.date).toBe('2026-07-01');
     expect(result.nextDue?.totalAmount).toBe('50.00');
     expect(result.recentPayments).toHaveLength(2);

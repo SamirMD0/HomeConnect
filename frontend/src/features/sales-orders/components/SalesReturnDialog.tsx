@@ -1,10 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import axios from 'axios';
 import { useMemo, useState } from 'react';
 import { useBusyLock } from '../../updates/UpdateBusyContext';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
-import { Button, FormField, Input, Modal, Textarea } from '../../../components/ui';
+import { Button, FormField, Input, Textarea } from '../../../components/ui';
+import { GuardedModal } from '../../../components/ui/GuardedModal';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
+import { RecordBranchLine } from '../../branches/scope/branch-ui';
+import { CHECK_ORDER, saveError } from '../utils/sales-errors';
 import { useAuth } from '../../../hooks/useAuth';
 import { useBusinessSettings } from '../../documents/hooks/useBusinessSettings';
 import { salesOrdersApi } from '../api/sales-orders.api';
@@ -18,13 +21,16 @@ interface LineState {
   conditionNote: string;
 }
 
+/** A line added while the dialog is open has nothing picked yet. */
+const BLANK_LINE: LineState = { quantity: 0, disposition: 'SELLABLE', conditionNote: '' };
+
 export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClose: () => void }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const queryClient = useQueryClient();
   const [lines, setLines] = useState<Record<string, LineState>>(() => Object.fromEntries(
-    order.items.map((item) => [item.id, { quantity: 0, disposition: 'SELLABLE', conditionNote: '' }])
+    order.items.map((item) => [item.id, BLANK_LINE])
   ));
   const [method, setMethod] = useState<SalesReturnRefundMethod>('NONE');
   const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
@@ -34,13 +40,17 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
   const [override, setOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
   const idempotencyKey = useMemo(() => `sales-return-${crypto.randomUUID()}`, []);
+  const [failure, setFailure] = useState<string | null>(null);
+  const once = useSingleSubmit();
+  const lineOf = (id: string) => lines[id] ?? BLANK_LINE;
+  const setLine = (id: string, patch: Partial<LineState>) => setLines((current) => ({ ...current, [id]: { ...(current[id] ?? BLANK_LINE), ...patch } }));
   const settings = useBusinessSettings();
   useBusyLock('sales-return-in-progress', true, 'Sales return in progress');
   const windowExpired = isReturnWindowExpired(order, settings.data?.returnWindowDays);
   const overrideActive = isAdmin && windowExpired && override;
-  const selectedItems = order.items.filter((item) => lines[item.id].quantity > 0 && !returnLineBlocker(item));
+  const selectedItems = order.items.filter((item) => lineOf(item.id).quantity > 0 && !returnLineBlocker(item));
   const submitProblem = returnSubmitProblem({
-    selectedQuantity: selectedItems.reduce((total, item) => total + lines[item.id].quantity, 0),
+    selectedQuantity: selectedItems.reduce((total, item) => total + lineOf(item.id).quantity, 0),
     reason, password, needsPassword: !isAdmin, override: overrideActive, overrideReason,
   });
   const mutation = useMutation({
@@ -48,9 +58,9 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
       idempotencyKey,
       items: selectedItems.map((item) => ({
         salesOrderItemId: item.id,
-        quantity: lines[item.id].quantity,
-        stockDisposition: lines[item.id].disposition,
-        conditionNote: lines[item.id].conditionNote || null,
+        quantity: lineOf(item.id).quantity,
+        stockDisposition: lineOf(item.id).disposition,
+        conditionNote: lineOf(item.id).conditionNote || null,
       })),
       returnDeliveryFee,
       refundMethod: method,
@@ -70,31 +80,42 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
       toast.success('Return posted / تم تسجيل المرتجع');
       navigate(`/sales-returns/${result.posted.id}`);
     },
-    onError: (error) => toast.error(axios.isAxiosError(error) && error.response?.data?.error?.message
-      ? error.response.data.error.message
-      : 'Unable to post return / تعذر تسجيل المرتجع'),
+    // It may have gone through: show what the server has now.
+    onError: () => { void queryClient.invalidateQueries(); },
   });
+  const submit = () => once(async () => {
+    setFailure(null);
+    try {
+      await mutation.mutateAsync();
+    } catch (error) {
+      setFailure(saveError(error, CHECK_ORDER, 'Unable to post return / تعذر تسجيل المرتجع'));
+    }
+  })();
   const deliveryAlreadyReturned = (order.returns ?? []).some((item) => item.deliveryReturned && !item.reversesReturnId && !item.reversal);
 
-  return <Modal isOpen onClose={onClose} title="Sales return / مرتجع مبيعات" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button isLoading={mutation.isPending} disabled={Boolean(submitProblem)} title={submitProblem ?? undefined} onClick={() => mutation.mutate()}>{isAdmin ? 'Post return / تسجيل المرتجع' : user?.role === 'ACCOUNTANT' ? 'Submit return / إرسال المرتجع' : 'Request return / طلب إرجاع'}</Button></>}>
+  return <GuardedModal isOpen onClose={onClose} busy={mutation.isPending} title="Sales return / مرتجع مبيعات">
     <div className="space-y-5">
+      <RecordBranchLine branchId={order.branchId} />
+      <p className="user-text text-sm font-semibold text-slate-900" dir="auto"><bdi>{order.orderNumber}</bdi> · <bdi>{order.customer?.name ?? 'Walk-in'}</bdi> · <bdi>{order.currency}</bdi></p>
       {!isAdmin && <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900">{user?.role === 'ACCOUNTANT' ? 'Within 2 days of delivery, for sellable items and within your limits, this posts now. Otherwise it waits for an admin. / يُسجَّل فوراً ضمن الحدود، وإلا ينتظر موافقة المسؤول.' : 'This is a request. Nothing changes until an admin approves it. / هذا طلب، ولا يتغير شيء قبل موافقة المسؤول.'}</p>}
       <p className="text-sm text-slate-600">Select quantities and conditions. The server derives every amount from the original invoice snapshots.</p>
-      {order.items.filter((item) => (item.remainingReturnableQuantity ?? item.quantity) > 0).map((item) => <div key={item.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-3">
-        <div><p className="user-text font-semibold" dir="auto">{item.productNameSnapshot}</p><p className="text-xs text-slate-500">Remaining / المتبقي: {item.remainingReturnableQuantity ?? item.quantity}</p></div>
-        {returnLineBlocker(item) && <p role="alert" className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 sm:col-span-3">{returnLineBlocker(item)}</p>}
-        <FormField label="Return quantity / كمية الإرجاع">{(field) => <Input {...field} type="number" disabled={Boolean(returnLineBlocker(item))} min={0} max={item.remainingReturnableQuantity ?? item.quantity} value={lines[item.id].quantity} onChange={(event) => setLines((current) => ({ ...current, [item.id]: { ...current[item.id], quantity: Number(event.target.value) } }))} />}</FormField>
-        <label className="text-sm font-medium">Disposition / الحالة<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={lines[item.id].disposition} onChange={(event) => setLines((current) => ({ ...current, [item.id]: { ...current[item.id], disposition: event.target.value as SalesReturnStockDisposition } }))}><option value="SELLABLE">Sellable / صالح للبيع</option><option value="DAMAGED">Damaged / تالف</option><option value="QUARANTINE">Quarantine / قيد الفحص</option></select></label>
-        <FormField className="sm:col-span-3" label="Condition note / ملاحظة الحالة">{(field) => <Input {...field} userText value={lines[item.id].conditionNote} onChange={(event) => setLines((current) => ({ ...current, [item.id]: { ...current[item.id], conditionNote: event.target.value } }))} />}</FormField>
+      {order.items.filter((item) => (item.remainingReturnableQuantity ?? item.quantity) > 0).map((item) => <div key={item.id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+        <div className="min-w-0 sm:col-span-2"><p className="user-text font-semibold" dir="auto">{item.productNameSnapshot}</p><p className="text-xs text-slate-500">Remaining / المتبقي: {item.remainingReturnableQuantity ?? item.quantity}</p></div>
+        {returnLineBlocker(item) && <p role="alert" className="rounded-md bg-amber-50 p-2 text-sm text-amber-900 sm:col-span-2">{returnLineBlocker(item)}</p>}
+        <FormField label="Return quantity / كمية الإرجاع">{(field) => <Input {...field} type="number" disabled={Boolean(returnLineBlocker(item))} min={0} max={item.remainingReturnableQuantity ?? item.quantity} value={lineOf(item.id).quantity} onChange={(event) => setLine(item.id, { quantity: Number(event.target.value) })} />}</FormField>
+        <label className="text-sm font-medium">Disposition / الحالة<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={lineOf(item.id).disposition} onChange={(event) => setLine(item.id, { disposition: event.target.value as SalesReturnStockDisposition })}><option value="SELLABLE">Sellable / صالح للبيع</option><option value="DAMAGED">Damaged / تالف</option><option value="QUARANTINE">Quarantine / قيد الفحص</option></select></label>
+        <FormField className="sm:col-span-2" label="Condition note / ملاحظة الحالة">{(field) => <Input {...field} userText value={lineOf(item.id).conditionNote} onChange={(event) => setLine(item.id, { conditionNote: event.target.value })} />}</FormField>
       </div>)}
       <label className="block text-sm font-medium">Refund destination / وجهة الاسترداد<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={method} onChange={(event) => setMethod(event.target.value as SalesReturnRefundMethod)}><option value="NONE">No payout — apply to outstanding / حسم من الرصيد</option><option value="CASH_OUT">Cash out / استرداد نقدي</option><option value="STORE_CREDIT">Store credit / رصيد للعميل</option></select></label>
       {method === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={order.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
-      <label className="flex gap-2 text-sm"><input type="checkbox" disabled={deliveryAlreadyReturned || order.deliveryFee === '0.00'} checked={returnDeliveryFee} onChange={(event) => setReturnDeliveryFee(event.target.checked)} /> Return original delivery fee / إرجاع رسم التوصيل</label>
+      <label className="flex gap-2 text-sm"><input type="checkbox" disabled={deliveryAlreadyReturned || Number(order.deliveryFee) === 0} checked={returnDeliveryFee} onChange={(event) => setReturnDeliveryFee(event.target.checked)} /> Return original delivery fee / إرجاع رسم التوصيل</label>
       {isAdmin && windowExpired && <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> Return window expired — admin override / انتهت مهلة الإرجاع — تجاوز المسؤول</label>}
       {overrideActive && <FormField label="Override reason / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
       <FormField label="Return reason / سبب الإرجاع" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
       {!isAdmin && <FormField label="Account password / كلمة مرور الحساب" required>{(field) => <Input {...field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />}</FormField>}
       {submitProblem && <p className="text-sm text-slate-500">{submitProblem}</p>}
+      {failure && <p role="alert" dir="auto" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{failure}</p>}
+      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={onClose}>Cancel</Button><Button isLoading={mutation.isPending} disabled={Boolean(submitProblem)} title={submitProblem ?? undefined} onClick={() => void submit()}>{isAdmin ? 'Post return / تسجيل المرتجع' : user?.role === 'ACCOUNTANT' ? 'Submit return / إرسال المرتجع' : 'Request return / طلب إرجاع'}</Button></div>
     </div>
-  </Modal>;
+  </GuardedModal>;
 }

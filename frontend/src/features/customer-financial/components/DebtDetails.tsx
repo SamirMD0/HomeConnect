@@ -99,11 +99,11 @@ export const DebtDetails: React.FC<DebtDetailsProps> = ({
       </div>
 
       <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <DetailTerm label="Original amount" value={formatMoney(debt.originalAmount)} />
-        <DetailTerm label="Total paid" value={formatMoney(debt.totalPaid)} />
+        <DetailTerm label="Original amount" value={formatMoney(debt.originalAmount, debt.currency)} />
+        <DetailTerm label="Total paid" value={formatMoney(debt.totalPaid, debt.currency)} />
         <DetailTerm
           label={debt.kind === 'PREPAID_PURCHASE' ? 'Admin debt' : 'Remaining balance'}
-          value={formatMoney(debt.kind === 'PREPAID_PURCHASE' ? debt.adminDebt : debt.remainingBalance)}
+          value={formatMoney(debt.kind === 'PREPAID_PURCHASE' ? debt.adminDebt : debt.remainingBalance, debt.currency)}
           tone={debt.kind === 'PREPAID_PURCHASE' ? 'liability' : 'default'}
         />
         <DetailTerm label={debt.kind === 'PREPAID_PURCHASE' ? 'Item state' : 'Due date'} value={debt.kind === 'PREPAID_PURCHASE' ? 'Reserved' : formatBusinessDate(debt.dueDate)} />
@@ -126,6 +126,7 @@ export const DebtDetails: React.FC<DebtDetailsProps> = ({
 
       <RecentPaymentsList
         payments={debt.payments}
+        currency={debt.currency}
         canMutate={canMutate}
         onVoidPayment={onVoidPayment}
         onEditPayment={onEditPayment}

@@ -1,4 +1,5 @@
 import { settlementCredits } from '../domain/settlement-credits';
+import { paymentBookRelief } from '../domain/fx-settlement';
 import type { BranchScope } from '../../branches/branch-scope';
 import {
   DebtStatus,
@@ -42,23 +43,24 @@ import {
 } from './financial-ledger.types';
 import { FinancialLedgerQueryInput } from './financial-ledger.validator';
 
+/** Rows keep their own currency; every `base` figure is US dollars, the only kind the summary may add up. */
 interface DebtComputation {
   item: FinancialLedgerDebtItem;
-  remainingBalance: Decimal;
-  totalPaid: Decimal;
+  baseRemainingBalance: Decimal;
+  baseTotalPaid: Decimal;
   dueDate: string;
 }
 
 interface PlanComputation {
   item: FinancialLedgerPlanItem;
-  remainingBalance: Decimal;
-  totalPaid: Decimal;
+  baseRemainingBalance: Decimal;
+  baseTotalPaid: Decimal;
   status: InstallmentPlanStatus;
   overdueInstallmentCount: number;
   installments: Array<{
     dueDate: string;
-    totalPaid: Decimal;
-    remainingAmount: Decimal;
+    baseTotalPaid: Decimal;
+    baseRemainingAmount: Decimal;
     isCancelled: boolean;
   }>;
 }
@@ -101,6 +103,9 @@ export class FinancialLedgerService {
       this.toPaymentItem(payment, correctionMarkers.payments.get(payment.id))
     );
 
+    const paymentTotals = new Map(records.payments.map((payment) => [payment.id, this.paymentBaseTotal(payment)]));
+    const paymentTotal = (payment: FinancialLedgerPaymentItem) => paymentTotals.get(payment.id) ?? ZERO_MONEY;
+
     const filteredDebts = debtComputations.filter((debt) => this.matchesDebtFilters(debt, query));
     const filteredPlans = planComputations.filter((plan) => this.matchesPlanFilters(plan, query));
     const filteredPayments = paymentItems.filter((payment) => this.matchesPaymentFilters(payment, query));
@@ -122,18 +127,18 @@ export class FinancialLedgerService {
     const summaryTotalPaid =
       hasDueDateFilter
         ? sumMoney([
-            ...summaryStandardDebts.map((debt) => debt.totalPaid),
+            ...summaryStandardDebts.map((debt) => debt.baseTotalPaid),
             ...summaryPlans.map((plan) => this.planPaidForSummary(plan, query)),
           ])
         : hasPaymentDateFilter
-        ? sumMoney(summaryPayments.map((payment) => this.paymentAllocationTotal(payment)))
+        ? sumMoney(summaryPayments.map(paymentTotal))
         : summaryDebts.length > 0 || summaryPlans.length > 0
         ? sumMoney([
-            ...summaryStandardDebts.map((debt) => debt.totalPaid),
-            ...summaryPlans.map((plan) => plan.totalPaid),
-            ...summaryPayments.filter((payment) => payment.sourceSalesOrderId).map((payment) => this.paymentAllocationTotal(payment)),
+            ...summaryStandardDebts.map((debt) => debt.baseTotalPaid),
+            ...summaryPlans.map((plan) => plan.baseTotalPaid),
+            ...summaryPayments.filter((payment) => payment.sourceSalesOrderId).map(paymentTotal),
           ])
-        : sumMoney(filteredPayments.map((payment) => this.paymentAllocationTotal(payment)));
+        : sumMoney(filteredPayments.map(paymentTotal));
 
     const allItems: FinancialLedgerItem[] = [
       ...filteredDebts.map((debt) => debt.item),
@@ -153,7 +158,7 @@ export class FinancialLedgerService {
           sumMoney([
             ...summaryDebts
               .filter((debt) => debt.item.status !== DebtStatus.CANCELLED)
-              .map((debt) => debt.remainingBalance),
+              .map((debt) => debt.baseRemainingBalance),
             ...summaryPlans
               .filter((plan) => plan.status !== InstallmentPlanStatus.CANCELLED)
               .map((plan) => this.planOutstandingForSummary(plan, query)),
@@ -196,6 +201,14 @@ export class FinancialLedgerService {
         isVoided: isPaymentAllocationVoided(allocation),
       })),
     });
+    const baseBalance = calculateDebtBalance({
+      originalAmount: debt.baseOriginalAmount ?? debt.originalAmount,
+      credits: settlementCredits(debt).map((allocation) => ({ amount: allocation.baseAmount })),
+      allocations: debt.paymentAllocations.map((allocation) => ({
+        amount: paymentBookRelief(allocation),
+        isVoided: isPaymentAllocationVoided(allocation),
+      })),
+    });
     const dueDate = prismaDateToBusinessDate(debt.dueDate);
     const status = determineDebtStatus({
       isCancelled: debt.status === DebtStatus.CANCELLED || Boolean(debt.cancelledAt),
@@ -218,6 +231,7 @@ export class FinancialLedgerService {
       branchId: debt.branchId,
         customer: debt.customer,
         description: debt.description,
+        currency: debt.currency ?? 'USD',
         originalAmount: moneyToApiString(debt.originalAmount),
         totalPaid: moneyToApiString(balance.totalPaid),
         remainingBalance: moneyToApiString(balance.remainingBalance),
@@ -243,8 +257,8 @@ export class FinancialLedgerService {
           : null,
         correction: this.toCorrectionView(correctionMarker),
       },
-      totalPaid: balance.totalPaid,
-      remainingBalance: balance.remainingBalance,
+      baseTotalPaid: baseBalance.totalPaid,
+      baseRemainingBalance: baseBalance.remainingBalance,
       dueDate,
     };
   }
@@ -265,6 +279,14 @@ export class FinancialLedgerService {
           isVoided: isPaymentAllocationVoided(allocation),
         })),
       });
+      const baseBalance = calculateInstallmentBalance({
+        amountDue: installment.baseAmountDue ?? installment.amountDue,
+        credits: settlementCredits(installment).map((allocation) => ({ amount: allocation.baseAmount })),
+        allocations: installment.paymentAllocations.map((allocation) => ({
+          amount: paymentBookRelief(allocation),
+          isVoided: isPaymentAllocationVoided(allocation),
+        })),
+      });
       const dueDate = prismaDateToBusinessDate(installment.dueDate);
       const status = determineInstallmentStatus({
         isCancelled: planIsCancelled || installment.status === InstallmentStatus.CANCELLED,
@@ -280,6 +302,8 @@ export class FinancialLedgerService {
         amountDue: installment.amountDue,
         totalPaid: balance.totalPaid,
         remainingAmount: balance.remainingBalance,
+        baseTotalPaid: baseBalance.totalPaid,
+        baseRemainingAmount: baseBalance.remainingBalance,
         status,
         isCancelled: planIsCancelled || installment.status === InstallmentStatus.CANCELLED,
       };
@@ -287,6 +311,7 @@ export class FinancialLedgerService {
     const activeInstallments = installments.filter((installment) => !installment.isCancelled);
     const totalPaid = sumMoney(installments.map((installment) => installment.totalPaid));
     const remainingBalance = subtractMoney(plan.totalAmount, totalPaid);
+    const baseTotalPaid = sumMoney(installments.map((installment) => installment.baseTotalPaid));
     const completedInstallmentCount = activeInstallments.filter(
       (installment) => installment.status === InstallmentStatus.PAID
     ).length;
@@ -318,6 +343,7 @@ export class FinancialLedgerService {
       branchId: plan.branchId,
         customer: plan.customer,
         description: plan.description,
+        currency: plan.currency ?? 'USD',
         totalAmount: moneyToApiString(plan.totalAmount),
         totalPaid: moneyToApiString(totalPaid),
         remainingBalance: moneyToApiString(remainingBalance),
@@ -355,14 +381,14 @@ export class FinancialLedgerService {
         periodSummary: this.toPlanPeriodSummary(activeInstallments, query),
         correction: this.toCorrectionView(correctionMarker),
       },
-      totalPaid,
-      remainingBalance,
+      baseTotalPaid,
+      baseRemainingBalance: subtractMoney(plan.baseTotalAmount ?? plan.totalAmount, baseTotalPaid),
       status,
       overdueInstallmentCount,
       installments: activeInstallments.map((installment) => ({
         dueDate: installment.dueDate,
-        totalPaid: installment.totalPaid,
-        remainingAmount: installment.remainingAmount,
+        baseTotalPaid: installment.baseTotalPaid,
+        baseRemainingAmount: installment.baseRemainingAmount,
         isCancelled: installment.isCancelled,
       })),
     };
@@ -405,6 +431,7 @@ export class FinancialLedgerService {
           planId: allocation.installment?.installmentPlanId ?? null,
           description:
             allocation.debt?.description ?? allocation.installment?.installmentPlan.description ?? null,
+          currency: allocation.debt?.currency ?? allocation.installment?.installmentPlan.currency ?? 'USD',
           amount: moneyToApiString(allocation.amount),
           createdAt: allocation.createdAt.toISOString(),
         };
@@ -532,17 +559,18 @@ export class FinancialLedgerService {
     return !query.includeCompleted && query.status !== 'PAID_COMPLETED' && query.type !== 'PAYMENT';
   }
 
-  private static paymentAllocationTotal(payment: FinancialLedgerPaymentItem): Decimal {
-    if (payment.status === 'VOIDED') return ZERO_MONEY;
-    if (payment.sourceSalesOrderId) return new Decimal(payment.baseAmount ?? payment.amount);
-    return sumMoney(payment.allocations.map((allocation) => new Decimal(allocation.amount)));
+  /** Dollars this payment put against debts and plans: the same book value the debts and plans count as paid. */
+  private static paymentBaseTotal(payment: FinancialLedgerPaymentRecord): Decimal {
+    if (payment.voidedAt) return ZERO_MONEY;
+    if (payment.salesOrderId) return payment.baseAmount ?? payment.totalAmount;
+    return sumMoney(payment.allocations.map((allocation) => paymentBookRelief({ ...allocation, payment })));
   }
 
   private static planOutstandingForSummary(
     plan: PlanComputation,
     query: FinancialLedgerQueryInput
   ): Decimal {
-    if (!query.dueFrom && !query.dueTo) return plan.remainingBalance;
+    if (!query.dueFrom && !query.dueTo) return plan.baseRemainingBalance;
 
     return sumMoney(
       plan.installments
@@ -556,12 +584,12 @@ export class FinancialLedgerService {
           }
           return true;
         })
-        .map((installment) => installment.remainingAmount)
+        .map((installment) => installment.baseRemainingAmount)
     );
   }
 
   private static planPaidForSummary(plan: PlanComputation, query: FinancialLedgerQueryInput): Decimal {
-    if (!query.dueFrom && !query.dueTo) return plan.totalPaid;
+    if (!query.dueFrom && !query.dueTo) return plan.baseTotalPaid;
 
     return sumMoney(
       plan.installments
@@ -575,7 +603,7 @@ export class FinancialLedgerService {
           }
           return true;
         })
-        .map((installment) => installment.totalPaid)
+        .map((installment) => installment.baseTotalPaid)
     );
   }
 

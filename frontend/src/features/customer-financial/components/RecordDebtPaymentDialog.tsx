@@ -10,7 +10,7 @@ import { useRecordDebtPayment } from '../hooks/useFinancialMutations';
 import { DebtPaymentFormValues, debtPaymentSchema } from '../schemas/financial-mutation.schemas';
 import { DebtKind, DebtStatus } from '../types/customer-financial.types';
 import { todayAsBusinessDate } from '../utils/business-date';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { createClientIdempotencyKey } from '../utils/idempotency-key';
 import { canonicalMoneyInput } from '../utils/money-input';
@@ -29,6 +29,7 @@ interface RecordDebtPaymentDialogProps {
 
 export interface DebtPaymentTarget {
   id: string;
+  currency?: 'USD' | 'LBP';
   description: string;
   originalAmount: string;
   totalPaid: string;
@@ -98,7 +99,7 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
       if (receiptPayment)
         window.open(`#/payments/${receiptPayment.id}/receipt`, '_blank', 'noopener,noreferrer');
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       applyPaymentFieldErrors(normalized.fieldErrors, setError);
     }
@@ -115,8 +116,13 @@ export const RecordDebtPaymentDialog: React.FC<RecordDebtPaymentDialogProps> = (
           {serverError}
         </div>
       )}
+      {debt.currency === 'LBP' && (
+        <p className="text-sm text-slate-600">
+          This debt is in pounds. Enter the dollars you receive; they are converted at today's rate. / هذا المبلغ بالليرة. أدخل الدولارات المستلمة وتحوَّل بسعر اليوم.
+        </p>
+      )}
       <TextField
-        label={englishLabel(businessLabels.financial.amount)}
+        label={debt.currency === 'LBP' ? `${englishLabel(businessLabels.financial.amount)} (USD)` : englishLabel(businessLabels.financial.amount)}
         error={errors.amount?.message}
       >
         <input
@@ -218,15 +224,15 @@ const DebtPaymentContext: React.FC<{
     >
       <ContextTerm
         label={variant === 'prepaid' ? englishLabel(businessLabels.prepaid.fullPrice) : 'Original'}
-        value={formatMoney(debt.originalAmount)}
+        value={formatMoney(debt.originalAmount, debt.currency)}
       />
       <ContextTerm
         label={englishLabel(businessLabels.financial.paid)}
-        value={formatMoney(debt.totalPaid)}
+        value={formatMoney(debt.totalPaid, debt.currency)}
       />
       <ContextTerm
         label={englishLabel(businessLabels.financial.remaining)}
-        value={formatMoney(debt.remainingBalance)}
+        value={formatMoney(debt.remainingBalance, debt.currency)}
       />
       {variant === 'debt' && (
         <ContextTerm

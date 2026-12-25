@@ -106,6 +106,7 @@ export interface SalesReturn extends DocumentBranchData {
 }
 export type ReturnApprovalReason = 'EMPLOYEE' | 'NO_DELIVERY_DATE' | 'AFTER_TWO_DAYS' | 'WINDOW_EXPIRED' | 'DAMAGED_OR_QUARANTINE' | 'OVER_RETURN_LIMIT' | 'OVER_DAILY_LIMIT';
 export interface SalesReturnRequest {
+  branchId?: string;
   id: string; salesOrderId: string; orderNumber: string; customer: { id: string; name: string; phone: string } | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   lines: Array<{ productName: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null }>;
@@ -116,6 +117,7 @@ export interface SalesReturnRequest {
   salesReturn: { id: string; returnNumber: string } | null;
 }
 export interface ReviewedSalesReturn {
+  branchId?: string;
   id: string; returnNumber: string; salesOrder: { id: string; orderNumber: string }; customer: { id: string; name: string } | null;
   returnDate: string; processedAt: string; processedByName: string; reason: string; currency: Currency; refundMethod: SalesReturnRefundMethod;
   totalIncVat: string; baseTotalIncVat: string; receivableReliefAmount: string; refundableAmount: string;

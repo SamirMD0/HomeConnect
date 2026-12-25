@@ -18,6 +18,8 @@ const customerSelect = {
 const paymentAllocationPaymentSelect = {
   id: true,
   voidedAt: true,
+  currency: true,
+  exchangeRate: true,
 } satisfies Prisma.PaymentSelect;
 
 const debtInclude = {
@@ -65,6 +67,7 @@ const paymentInclude = {
         select: {
           id: true,
           description: true,
+          currency: true,
         },
       },
       installment: {
@@ -75,6 +78,7 @@ const paymentInclude = {
             select: {
               id: true,
               description: true,
+              currency: true,
             },
           },
         },

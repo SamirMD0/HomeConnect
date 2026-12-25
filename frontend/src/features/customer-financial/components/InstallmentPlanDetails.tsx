@@ -96,9 +96,9 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
       </div>
 
       <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <DetailTerm label="Total amount" value={formatMoney(plan.totalAmount)} />
-        <DetailTerm label="Total paid" value={formatMoney(plan.totalPaid)} />
-        <DetailTerm label="Remaining balance" value={formatMoney(plan.remainingBalance)} />
+        <DetailTerm label="Total amount" value={formatMoney(plan.totalAmount, plan.currency)} />
+        <DetailTerm label="Total paid" value={formatMoney(plan.totalPaid, plan.currency)} />
+        <DetailTerm label="Remaining balance" value={formatMoney(plan.remainingBalance, plan.currency)} />
         <DetailTerm label="Start date" value={formatBusinessDate(plan.startDate)} />
       </dl>
 
@@ -124,9 +124,9 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
                 <tr key={installment.id}>
                   <td className="px-4 py-3 font-medium text-slate-900">{installment.installmentNumber}</td>
                   <td className="px-4 py-3 text-slate-600">{formatBusinessDate(installment.dueDate)}</td>
-                  <td className="px-4 py-3 text-right text-slate-700">{formatMoney(installment.amountDue)}</td>
-                  <td className="px-4 py-3 text-right text-slate-700">{formatMoney(installment.totalPaid)}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-slate-900">{formatMoney(installment.remainingAmount)}</td>
+                  <td className="px-4 py-3 text-right text-slate-700">{formatMoney(installment.amountDue, plan.currency)}</td>
+                  <td className="px-4 py-3 text-right text-slate-700">{formatMoney(installment.totalPaid, plan.currency)}</td>
+                  <td className="px-4 py-3 text-right font-semibold text-slate-900">{formatMoney(installment.remainingAmount, plan.currency)}</td>
                   <td className="px-4 py-3">
                     <FinancialStatusBadge type="installment" status={installment.status} />
                   </td>
@@ -140,6 +140,7 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
 
       <RecentPaymentsList
         payments={plan.payments}
+        currency={plan.currency}
         canMutate={canMutate}
         onVoidPayment={onVoidPayment}
         onEditPayment={onEditPayment}
@@ -158,6 +159,7 @@ export const InstallmentPlanDetails: React.FC<InstallmentPlanDetailsProps> = ({
             planId={plan.id}
             payment={paymentForReallocation}
             schedule={plan.schedule}
+            currency={plan.currency}
             onSuccess={() => {
               setPaymentForReallocation(null);
               void refetch();

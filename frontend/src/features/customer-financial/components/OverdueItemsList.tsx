@@ -50,7 +50,7 @@ export const OverdueItemsList: React.FC<OverdueItemsListProps> = ({ items, onOpe
           ) },
           { header: 'Remaining', align: 'end', accessor: (item) => (
             <>
-              <span className="font-semibold text-slate-900">{formatMoney(item.remainingAmount)}</span>
+              <span className="font-semibold text-slate-900">{formatMoney(item.remainingAmount, item.currency)}</span>
             </>
           ) },
           { header: 'Overdue', accessor: (item) => (

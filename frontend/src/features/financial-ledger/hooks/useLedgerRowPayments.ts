@@ -12,6 +12,8 @@ export function useLedgerRowPayments(
   payments: RecentFinancialPayment[];
   isLoading: boolean;
   isError: boolean;
+  error: unknown;
+  hasData: boolean;
   refetch: () => void;
 } {
   const debtQuery = useDebtDetail(enabled && item.type === 'DEBT' ? item.id : null);
@@ -22,6 +24,8 @@ export function useLedgerRowPayments(
     payments: activeQuery.data?.payments ?? [],
     isLoading: activeQuery.isLoading,
     isError: activeQuery.isError,
+    error: activeQuery.error,
+    hasData: Boolean(activeQuery.data),
     refetch: () => {
       void activeQuery.refetch();
     },

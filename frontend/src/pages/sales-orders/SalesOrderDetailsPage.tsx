@@ -14,6 +14,7 @@ import { PaymentSummaryCard } from '../../features/sales-orders/components/Payme
 import { ProductLinePicker } from '../../features/sales-orders/components/ProductLinePicker';
 import { SalesOrderAuditList } from '../../features/sales-orders/components/SalesOrderAuditList';
 import { SalesOrderInventoryPanel } from '../../features/sales-orders/components/SalesOrderInventoryPanel';
+import { OrderReturns } from '../../features/sales-orders/components/OrderReturns';
 import { SalesReturnDialog } from '../../features/sales-orders/components/SalesReturnDialog';
 import { SalesOrderCancelDialog } from '../../features/sales-orders/components/SalesOrderCancelDialog';
 import { SalesOrderStatusChip } from '../../features/sales-orders/components/SalesOrderStatusChip';
@@ -152,12 +153,13 @@ export function SalesOrderDetailsPage() {
           </div>
         </Card>
         <PaymentSummaryCard order={order} actions={paymentActions} />
+        <OrderReturns order={order} />
         <SalesOrderInventoryPanel order={order} isAdmin={isAdmin} />
         {isAdmin && <Card><CardHeader title="History / السجل" icon={<History />} /><SalesOrderAuditList salesOrderId={order.id} /></Card>}
       </div>
       <aside><DeliveryCard order={order} /></aside>
     </div>
-    {dialog === 'return' && <SalesReturnDialog order={order} onClose={close} />}
+    {dialog === 'return' && <SalesReturnDialog key={order.id} order={order} onClose={close} />}
     {dialog === 'cancel' && <SalesOrderCancelDialog orderId={order.id} branchId={order.branchId} onClose={close} onOpenReturn={() => setDialog('return')} />}
     <ActionDialog branchId={order.branchId} failure={failure} warningPanel={<CreditLimitWarning {...credit} isAdmin={isAdmin} />} dialog={dialog === 'return' || dialog === 'cancel' ? null : dialog} close={close} run={run} loading={[restoreMutation, debtMutation, installmentMutation, unlinkMutation, paymentMutation, updateMutation, addItemMutation, itemMutation, removeItemMutation].some((mutation) => mutation.isPending)} reason={reason} setReason={setReason} dueDate={dueDate} setDueDate={setDueDate} count={count} setCount={setCount} paidAmount={paidAmount} setPaidAmount={setPaidAmount} notes={notes} setNotes={setNotes} line={line} setLine={setLine} requiresAdmin={order.fulfillmentStatus !== 'DRAFT'} isAdmin={isAdmin} />
   </div>;

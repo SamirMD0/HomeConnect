@@ -7,7 +7,7 @@ import {
   CancelFinancialRecordFormValues,
   cancelFinancialRecordSchema,
 } from '../schemas/financial-mutation.schemas';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { formatMoney } from '../utils/financial-format';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { PlanPaymentTarget } from './RecordPlanPaymentDialog';
@@ -45,7 +45,7 @@ export const CancelInstallmentPlanDialog: React.FC<CancelInstallmentPlanDialogPr
       });
       onSuccess();
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       if (normalized.fieldErrors.reason) setError('reason', { message: normalized.fieldErrors.reason });
     }
@@ -59,8 +59,8 @@ export const CancelInstallmentPlanDialog: React.FC<CancelInstallmentPlanDialogPr
           Cancellation preserves history
         </div>
         <p className="user-text" dir="auto">
-          This will cancel {plan.description}. Total amount {formatMoney(plan.totalAmount)},
-          remaining balance {formatMoney(plan.remainingBalance)}. The plan, schedule, payments, and
+          This will cancel {plan.description}. Total amount {formatMoney(plan.totalAmount, plan.currency)},
+          remaining balance {formatMoney(plan.remainingBalance, plan.currency)}. The plan, schedule, payments, and
           allocations are kept; no records are deleted.
         </p>
         <p className="mt-2">Plans with valid payments may be rejected by backend policy.</p>

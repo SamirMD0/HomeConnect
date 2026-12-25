@@ -13,7 +13,7 @@ import {
 } from '../schemas/financial-mutation.schemas';
 import { InstallmentPlanStatus, InstallmentStatus } from '../types/customer-financial.types';
 import { todayAsBusinessDate } from '../utils/business-date';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { createClientIdempotencyKey } from '../utils/idempotency-key';
 import { canonicalMoneyInput } from '../utils/money-input';
@@ -31,6 +31,7 @@ interface RecordPlanPaymentDialogProps {
 
 export interface PlanPaymentTarget {
   id: string;
+  currency?: 'USD' | 'LBP';
   description: string;
   totalAmount: string;
   totalPaid: string;
@@ -104,7 +105,7 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
       if (receiptPayment)
         window.open(`#/payments/${receiptPayment.id}/receipt`, '_blank', 'noopener,noreferrer');
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       applyPlanPaymentFieldErrors(normalized.fieldErrors, setError);
     }
@@ -124,8 +125,13 @@ export const RecordPlanPaymentDialog: React.FC<RecordPlanPaymentDialogProps> = (
           {serverError}
         </div>
       )}
+      {plan.currency === 'LBP' && (
+        <p className="text-sm text-slate-600">
+          This plan is in pounds. Enter the dollars you receive; they are converted at today's rate. / هذا المبلغ بالليرة. أدخل الدولارات المستلمة وتحوَّل بسعر اليوم.
+        </p>
+      )}
       <TextField
-        label={englishLabel(businessLabels.financial.amount)}
+        label={plan.currency === 'LBP' ? `${englishLabel(businessLabels.financial.amount)} (USD)` : englishLabel(businessLabels.financial.amount)}
         error={errors.amount?.message}
       >
         <input
@@ -222,23 +228,23 @@ const PlanPaymentContext: React.FC<{ plan: PlanPaymentTarget }> = ({ plan }) => 
     <dl className="grid grid-cols-2 gap-3 text-slate-600 sm:grid-cols-4">
       <ContextTerm
         label={englishLabel(businessLabels.financial.total)}
-        value={formatMoney(plan.totalAmount)}
+        value={formatMoney(plan.totalAmount, plan.currency)}
       />
       <ContextTerm
         label={englishLabel(businessLabels.financial.paid)}
-        value={formatMoney(plan.totalPaid)}
+        value={formatMoney(plan.totalPaid, plan.currency)}
       />
       <ContextTerm
         label={englishLabel(businessLabels.financial.remaining)}
-        value={formatMoney(plan.remainingBalance)}
+        value={formatMoney(plan.remainingBalance, plan.currency)}
       />
       <ContextTerm label="Next Due" value={formatBusinessDate(plan.nextDueDate)} />
       <ContextTerm
         label="Next Amount"
         value={
           plan.scheduleSummary?.nextInstallment
-            ? formatMoney(plan.scheduleSummary.nextInstallment.remainingAmount)
-            : '$0.00'
+            ? formatMoney(plan.scheduleSummary.nextInstallment.remainingAmount, plan.currency)
+            : formatMoney('0.00', plan.currency)
         }
       />
     </dl>

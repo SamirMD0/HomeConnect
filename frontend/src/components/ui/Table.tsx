@@ -32,9 +32,11 @@ interface TableProps<T> {
   rowActionsLabel?: (item: T) => string;
   /** False inside a `TablePanel`, which already draws the card. */
   framed?: boolean;
+  /** A full-width line under a row, e.g. its payments once opened. Null shows nothing. */
+  detail?: (item: T) => React.ReactNode;
 }
 
-export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, hiddenColumns, rowActions, rowActionsLabel, framed = true }: TableProps<T>) {
+export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, hiddenColumns, rowActions, rowActionsLabel, framed = true, detail }: TableProps<T>) {
   const [menu, setMenu] = useState<string | number | null>(null);
   if (data.length === 0 && emptyState) {
     return <>{emptyState}</>;
@@ -87,7 +89,10 @@ export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, 
                 )}
               </tr>
             );
-            if (!title) return row;
+            const under = detail?.(item);
+            const below = under ? <tr><td colSpan={shown.length + (rowActions ? 1 : 0)} className="max-w-0 px-4 py-2">{under}</td></tr> : null;
+            // Always the same wrapper, so opening a row never remounts it under an open menu.
+            if (!title) return <React.Fragment key={key}>{row}{below}</React.Fragment>;
             return (
               <React.Fragment key={key}>
                 <tr
@@ -102,6 +107,7 @@ export function Table<T>({ data, columns, keyExtractor, onRowClick, emptyState, 
                   <td colSpan={shown.length + (rowActions ? 1 : 0)} className="max-w-0 px-4 pt-2"><div className="w-fit max-w-full">{title.name(item)}</div></td>
                 </tr>
                 {row}
+                {below}
               </React.Fragment>
             );
           })}

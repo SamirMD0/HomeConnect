@@ -8,7 +8,7 @@ import {
   applyLedgerMonthFilter,
   getLedgerMonthFilterValue,
   hasActiveLedgerFilters,
-  LedgerFilters,
+  LedgerFilterFields,
   resetLedgerFilters,
 } from './LedgerFilters';
 import { LedgerSummaryCards } from './LedgerSummaryCards';
@@ -194,23 +194,14 @@ describe('financial ledger components', () => {
     expect(html).toContain('Installment Payment');
     expect(html).toContain('Completed');
     expect(html).toContain('Amount');
-    expect(html).toContain('Remaining');
-    expect(html).toContain('Financial Ledger');
+    expect(html).toContain('Balance');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('Show payments for Ali Ahmad - Television');
-    expect(html).toContain('Payments');
-    expect(html).toContain('md:hidden');
     expect(html).toContain('Corrected');
-    expect(html).toContain('Edit');
-    expect(html).not.toContain('Edit / تعديل');
-    expect(html).toContain('data-testid="ledger-scroll-table"');
+    expect(html).toContain('aria-label="Actions for Ali Ahmad"');
     expect(html).toContain('href="/customers/customer-1"');
-    expect(html).toContain('data-table-scroll');
-    expect(html).toContain('data-table-scroll-expanded');
-    expect(html).toContain('group-hover:text-slate-900');
     expect(html).toContain('$400.00');
     expect(html).toContain('$450.00');
-    expect(html).not.toContain('Correct record');
     expect(html).not.toContain('Delete');
     expect(html).not.toContain('Trash');
   });
@@ -328,41 +319,23 @@ describe('financial ledger components', () => {
     expect(html).not.toContain('Record payment');
     expect(html).not.toContain('Cancel debt');
     expect(html).not.toContain('Void payment');
-    expect(html).toContain('Open row actions');
+    expect(html).toContain('aria-haspopup="menu"');
   });
 
-  it('renders the redesigned filter tier and operational states', () => {
+  it('renders the filter fields and operational states', () => {
     const filtersHtml = renderToStaticMarkup(
-      <LedgerFilters
-        filters={{
-          type: 'ALL',
-          includeCompleted: true,
-          status: 'CANCELLED',
-          includeCancelled: true,
-          correctedOnly: true,
-          dueFrom: '2026-08-01',
-          dueTo: '2026-08-31',
-          paymentFrom: '2026-08-01',
-          paymentTo: '2026-08-31',
-        }}
+      <LedgerFilterFields
+        filters={{ type: 'ALL', status: 'CANCELLED', includeCancelled: true, correctedOnly: true, dueFrom: '2026-08-01', dueTo: '2026-08-31', paymentFrom: '2026-08-01', paymentTo: '2026-08-31' }}
         onChange={() => undefined}
       />
     );
     const loadingHtml = renderToStaticMarkup(<LedgerLoadingState />);
     const errorHtml = renderToStaticMarkup(<LedgerErrorState onRetry={() => undefined} />);
-    const emptyHtml = renderToStaticMarkup(
-      <LedgerEmptyState filtered canIncludeCompleted onIncludeCompleted={() => undefined} />
-    );
+    const emptyHtml = renderToStaticMarkup(<LedgerEmptyState filtered hidden onIncludeCompleted={() => undefined} />);
 
-    expect(filtersHtml).toContain('Ledger View');
-    expect(filtersHtml).toContain('دفتر الحسابات');
-    expect(filtersHtml).toContain('Customer Search');
-    expect(filtersHtml).toContain('Include Completed');
-    expect(filtersHtml).toContain('إظهار المكتمل');
-    expect(filtersHtml).toContain('Hidden by default');
-    expect(filtersHtml).toContain('More Filters (4)');
-    expect(filtersHtml).toContain('Clear');
-    expect(loadingHtml).toContain('animate-pulse');
+    expect(filtersHtml).toContain('value="2026-08"');
+    expect(filtersHtml).toContain('Corrected Records');
+    expect(loadingHtml).toContain('aria-busy="true"');
     expect(errorHtml).toContain('Ledger failed to load');
     expect(emptyHtml).toContain('No matching financial records');
     expect(emptyHtml).toContain('Include completed');
@@ -384,6 +357,8 @@ describe('financial ledger components', () => {
     expect(hasActiveLedgerFilters({ type: 'ALL', includeCompleted: false })).toBe(false);
     expect(hasActiveLedgerFilters(currentFilters)).toBe(true);
     expect(countActiveAdvancedLedgerFilters(currentFilters)).toBe(3);
+    // "Include completed" widens the list, so on its own it is not a filter to adjust.
+    expect(hasActiveLedgerFilters({ type: 'ALL', includeCompleted: true })).toBe(false);
     expect(applyLedgerStatusFilter(currentFilters, 'CANCELLED')).toMatchObject({
       status: 'CANCELLED',
       includeCancelled: true,

@@ -13,7 +13,7 @@ import {
   VoidPaymentRequest,
   CorrectPaymentRequest,
 } from '../types/customer-financial.types';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import {
   debtDetailQueryKey,
   installmentPlanDetailQueryKey,
@@ -50,7 +50,7 @@ export const useCreateDebt = (customerId: string) => {
       toast.success('Debt created successfully');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -70,7 +70,7 @@ export const useRecordDebtPayment = (customerId: string, debtId: string) => {
       toast.success('Debt payment recorded');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -89,7 +89,7 @@ export const useUpdateDebt = (customerId: string, debtId: string) => {
       toast.success('Debt updated');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -111,7 +111,7 @@ export const useCancelDebt = (customerId: string, debtId: string) => {
       toast.success('Debt cancelled');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -126,7 +126,7 @@ export const useVoidPayment = (customerId: string, paymentId: string) => {
       toast.success('Payment voided');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -146,7 +146,7 @@ export const useCorrectPayment = (customerId: string, paymentId: string) => {
       toast.success('Receipt updated');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -165,7 +165,7 @@ export const useReallocatePayment = (customerId: string, paymentId: string, plan
       toast.success('Payment allocation updated');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -181,7 +181,7 @@ export const useCreateInstallmentPlan = (customerId: string) => {
       toast.success('Installment plan created');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -200,7 +200,7 @@ export const useUpdateInstallmentPlan = (customerId: string, planId: string) => 
       toast.success('Installment plan updated');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -219,7 +219,7 @@ export const useRecordInstallmentPlanPayment = (customerId: string, planId: stri
       toast.success('Installment payment recorded');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };
@@ -240,7 +240,7 @@ export const useCancelInstallmentPlan = (customerId: string, planId: string) => 
       toast.success('Installment plan cancelled');
     },
     onError: (error) => {
-      toast.error(normalizeFinancialError(error).message);
+      toast.error(normalizeSaveError(error).message);
     },
   });
 };

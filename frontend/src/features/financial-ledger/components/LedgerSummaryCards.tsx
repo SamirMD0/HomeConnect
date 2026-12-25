@@ -22,13 +22,13 @@ export const LedgerSummaryCards: React.FC<LedgerSummaryCardsProps> = ({ summary 
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-8">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
       {cards.map((card) => (
-        <div key={card.label} className="rounded-lg border border-slate-200 bg-white px-3 py-3 shadow-sm">
+        <div key={card.label} className="rounded-xl border border-slate-200 bg-white px-3 py-3 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-xs font-semibold uppercase tracking-wide text-slate-500">{card.label}</p>
-              <p className="mt-1 text-xl font-semibold leading-tight text-slate-900">{card.value}</p>
+              <p className="mt-1 text-xl font-semibold leading-tight text-slate-900"><bdi dir="ltr">{card.value}</bdi></p>
               {summary.basis === 'filtered' && (
                 <p className="mt-1 text-[11px] leading-tight text-slate-400">Current filters</p>
               )}

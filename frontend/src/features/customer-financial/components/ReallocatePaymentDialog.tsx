@@ -4,7 +4,7 @@ import {
   InstallmentDetail,
   RecentFinancialPayment,
 } from '../types/customer-financial.types';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { canonicalMoneyInput, centsToMoney, isValidMoneyInput, moneyToCents } from '../utils/money-input';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
@@ -15,6 +15,8 @@ interface ReallocatePaymentDialogProps {
   planId: string;
   payment: RecentFinancialPayment;
   schedule: InstallmentDetail[];
+  /** The plan's currency, which the installments are in. */
+  currency?: 'USD' | 'LBP';
   onSuccess: () => void;
 }
 
@@ -23,6 +25,7 @@ export const ReallocatePaymentDialog: React.FC<ReallocatePaymentDialogProps> = (
   planId,
   payment,
   schedule,
+  currency,
   onSuccess,
 }) => {
   const once = useSingleSubmit();
@@ -58,7 +61,7 @@ export const ReallocatePaymentDialog: React.FC<ReallocatePaymentDialogProps> = (
       return;
     }
     if (allocatedCents !== paymentCents) {
-      setFieldError(`Allocation total must equal ${formatMoney(payment.totalAmount)}.`);
+      setFieldError(`Allocation total must equal ${formatMoney(payment.totalAmount, payment.currency)}.`);
       return;
     }
     try {
@@ -69,15 +72,15 @@ export const ReallocatePaymentDialog: React.FC<ReallocatePaymentDialogProps> = (
       });
       onSuccess();
     } catch (error) {
-      setServerError(normalizeFinancialError(error).message);
+      setServerError(normalizeSaveError(error).message);
     }
   };
 
   return (
     <form onSubmit={once(onSubmit)} className="space-y-5">
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
-        <p className="font-semibold text-slate-900">Payment total: {formatMoney(payment.totalAmount)}</p>
-        <p className="mt-1">Allocated now: {formatMoney(centsToMoney(allocatedCents))}</p>
+        <p className="font-semibold text-slate-900">Payment total: {formatMoney(payment.totalAmount, payment.currency)}</p>
+        <p className="mt-1">Allocated now: {formatMoney(centsToMoney(allocatedCents), currency)}</p>
       </div>
 
       {(fieldError || serverError) && (
@@ -101,7 +104,7 @@ export const ReallocatePaymentDialog: React.FC<ReallocatePaymentDialogProps> = (
               <tr key={installment.id}>
                 <td className="px-4 py-3 font-medium text-slate-900">#{installment.installmentNumber}</td>
                 <td className="px-4 py-3 text-slate-600">{formatBusinessDate(installment.dueDate)}</td>
-                <td className="px-4 py-3 text-right text-slate-700">{formatMoney(installment.remainingAmount)}</td>
+                <td className="px-4 py-3 text-right text-slate-700">{formatMoney(installment.remainingAmount, currency)}</td>
                 <td className="px-4 py-3">
                   <input
                     value={amounts[installment.id] ?? ''}

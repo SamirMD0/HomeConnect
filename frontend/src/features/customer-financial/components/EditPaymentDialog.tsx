@@ -8,7 +8,7 @@ import {
   FinancialCorrectionSourceScreen,
   RecentFinancialPayment,
 } from '../types/customer-financial.types';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { canonicalMoneyInput } from '../utils/money-input';
 import { paymentMethodLabels } from '../utils/financial-labels';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
@@ -78,7 +78,7 @@ export const EditPaymentDialog: React.FC<EditPaymentDialogProps> = ({
       });
       onSuccess();
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       for (const [field, message] of Object.entries(normalized.fieldErrors)) {
         if (field === 'amount' || field === 'paymentDate' || field === 'paymentMethod' || field === 'reference' || field === 'notes') {
