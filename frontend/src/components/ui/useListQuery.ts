@@ -22,6 +22,8 @@ interface Options {
   defaults?: Partial<ListQueryState>;
   /** Filters naming a record of the current scope, e.g. a supplier of one branch: cleared when the scope changes. */
   scopedFilters?: readonly string[];
+  /** False for a view a link asked for: it starts from `defaults` and never replaces what the user saved. */
+  remember?: boolean;
 }
 
 const BLANK: ListQueryState = {
@@ -43,7 +45,7 @@ function load(key: string): { scope: string; query: Partial<ListQueryState> } | 
  * visit to a detail page, and both the saved state and the cache key belong to
  * the signed-in user.
  */
-export function useListQuery({ listKey, userId, scope = {}, defaults, scopedFilters = [] }: Options) {
+export function useListQuery({ listKey, userId, scope = {}, defaults, scopedFilters = [], remember = true }: Options) {
   const key = `homeconnect.list.${userId}.${listKey}`;
   const signature = JSON.stringify(scope);
   const initial = { ...BLANK, ...defaults };
@@ -53,7 +55,7 @@ export function useListQuery({ listKey, userId, scope = {}, defaults, scopedFilt
     filters: Object.fromEntries(Object.entries(query.filters).filter(([name]) => !scopedFilters.includes(name))),
   });
   const read = () => {
-    const saved = load(key);
+    const saved = remember ? load(key) : null;
     const query = { ...initial, ...saved?.query };
     return { key, signature, query: saved && saved.scope !== signature ? rescope(query) : query };
   };
@@ -66,12 +68,13 @@ export function useListQuery({ listKey, userId, scope = {}, defaults, scopedFilt
   const query = state.query;
 
   useEffect(() => {
+    if (!remember) return;
     try {
       sessionStorage.setItem(state.key, JSON.stringify({ scope: state.signature, query: state.query }));
     } catch {
       // Keep the in-memory state when browser storage is unavailable.
     }
-  }, [state]);
+  }, [state, remember]);
 
   const update = useCallback((patch: Partial<Omit<ListQueryState, 'page'>>) => {
     setState((current) => ({ ...current, query: { ...current.query, ...patch, page: 1 } }));

@@ -57,17 +57,17 @@ export const CustomerDebtsList: React.FC<CustomerDebtsListProps> = ({
           ) }),
           { header: 'Amount', align: 'end', accessor: (debt) => (
             <>
-              {formatMoney(debt.originalAmount)}
+              {formatMoney(debt.originalAmount, debt.currency)}
             </>
           ) },
           { header: 'Paid', align: 'end', accessor: (debt) => (
             <>
-              {formatMoney(debt.totalPaid)}
+              {formatMoney(debt.totalPaid, debt.currency)}
             </>
           ) },
           { header: 'Balance due', align: 'end', accessor: (debt) => (
             <>
-              <span className={`font-semibold ${debt.kind === 'PREPAID_PURCHASE' ? 'text-red-700' : 'text-slate-900'}`}>{formatMoney(debt.kind === 'PREPAID_PURCHASE' ? debt.adminDebt : debt.remainingBalance)}</span>
+              <span className={`font-semibold ${debt.kind === 'PREPAID_PURCHASE' ? 'text-red-700' : 'text-slate-900'}`}>{formatMoney(debt.kind === 'PREPAID_PURCHASE' ? debt.adminDebt : debt.remainingBalance, debt.currency)}</span>
             </>
           ) },
           { header: 'Due date', accessor: (debt) => (

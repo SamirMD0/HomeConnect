@@ -1,6 +1,6 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { BookOpen, Plus, WalletCards } from 'lucide-react';
 import { Button, PageHeader, Pagination, TablePanel, TableToolbar, Tabs, useListQuery } from '../components/ui';
 import { GuardedModal } from '../components/ui/GuardedModal';
@@ -65,22 +65,16 @@ export const LedgerPage: React.FC = () => {
   const queryClient = useQueryClient();
   const canMutate = isFinancialAdmin(user?.role);
   const selection = useContext(BranchScopeContext)?.selection;
-  const list = useListQuery({
-    listKey: 'ledger', userId: user?.id,
-    scope: { branch: selection ? headerForSelection(selection) ?? undefined : undefined, role: user?.role },
-    defaults: { pageSize: 25 },
-  });
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const visit = useLocation().key;
   const linked = linkedLedgerFilters(params.get('view'), params.get('range'));
-  // A link wins over what was saved, from the first request on.
-  const filters = linked ? { ...toLedgerFilters(list.query), ...resetLedgerFilters({}), ...linked } : toLedgerFilters(list.query);
-  const linkKey = params.toString();
-  useEffect(() => {
-    if (!linked) return;
-    list.update(fromLedgerFilters(filters));
-    setParams({}, { replace: true });
-    // Only a new address matters: applying it again on every render would undo the user's own filters.
-  }, [linkKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = useListQuery({
+    // Each arrival through a link starts from what the link asks for and leaves the saved filters alone.
+    listKey: linked ? `ledger-link.${visit}` : 'ledger', remember: !linked, userId: user?.id,
+    scope: { branch: selection ? headerForSelection(selection) ?? undefined : undefined, role: user?.role },
+    defaults: { pageSize: 25, ...(linked && fromLedgerFilters(linked)) },
+  });
+  const filters = toLedgerFilters(list.query);
   const change = (next: FinancialLedgerFilters) => list.update(fromLedgerFilters(next));
 
   const [action, setAction] = useState<Action>(null);

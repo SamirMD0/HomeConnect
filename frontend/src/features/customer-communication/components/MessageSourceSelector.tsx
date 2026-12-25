@@ -70,7 +70,7 @@ export const MessageSourceSelector: React.FC<MessageSourceSelectorProps> = ({
             {debts.length === 0 && <option value="">No debts</option>}
             {debts.map((debt) => (
               <option key={debt.id} value={debt.id}>
-                {debt.description} — {formatMoney(debt.remainingBalance)}
+                {debt.description} — {formatMoney(debt.remainingBalance, debt.currency)}
               </option>
             ))}
           </select>
@@ -88,7 +88,7 @@ export const MessageSourceSelector: React.FC<MessageSourceSelectorProps> = ({
             {plans.length === 0 && <option value="">No plans</option>}
             {plans.map((plan) => (
               <option key={plan.id} value={plan.id}>
-                {plan.description} — {formatMoney(plan.remainingBalance)}
+                {plan.description} — {formatMoney(plan.remainingBalance, plan.currency)}
               </option>
             ))}
           </select>

@@ -155,6 +155,15 @@ describe('value formatting', () => {
     expect(formatMessageAmount(null)).toBe('');
   });
 
+  it('asks for a pound debt or plan in pounds', () => {
+    const pounds = { ...summary, debts: [{ ...debt, currency: 'LBP' as const }], installmentPlans: [{ ...plan, currency: 'LBP' as const }] };
+    for (const source of [{ kind: 'DEBT', id: debt.id }, { kind: 'INSTALLMENT', id: plan.id }] as const) {
+      const defaults = resolveMessageDefaults({ customer, summary: pounds, source, type: 'PAYMENT_REMINDER' as never, language: 'EN' });
+      expect(defaults.amount).toContain('LBP');
+      expect(defaults.remainingAmount).toContain('LBP');
+    }
+  });
+
   it('phrases the days-late count naturally in English', () => {
     expect(formatDaysLateText('1', 'EN')).toBe('1 day');
     expect(formatDaysLateText('10', 'EN')).toBe('10 days');

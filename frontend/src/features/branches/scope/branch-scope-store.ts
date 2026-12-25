@@ -41,13 +41,22 @@ export function setBranchScopeHeader(value: string | null): void {
  * opened on a profile page wins until it closes. Reads are never affected.
  */
 const recordBranchStack: Array<{ token: symbol; branchId: string }> = [];
+const recordBranchListeners = new Set<() => void>();
+
+/** For screens that draw from the record branch: it is set after the first draw, so they must hear of it. */
+export function subscribeRecordBranch(listener: () => void): () => void {
+  recordBranchListeners.add(listener);
+  return () => { recordBranchListeners.delete(listener); };
+}
 
 export function pushRecordBranch(branchId: string): () => void {
   const token = Symbol('record-branch');
   recordBranchStack.push({ token, branchId });
+  recordBranchListeners.forEach((listener) => listener());
   return () => {
     const index = recordBranchStack.findIndex((entry) => entry.token === token);
     if (index >= 0) recordBranchStack.splice(index, 1);
+    recordBranchListeners.forEach((listener) => listener());
   };
 }
 

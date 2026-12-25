@@ -249,6 +249,30 @@ describe('FinancialLedgerService', () => {
     expect((byType.PAYMENT as { allocations: Array<{ currency: string }> }).allocations.map((row) => row.currency)).toEqual(['LBP', 'USD']);
   });
 
+  it('adds pound records to the totals at their dollar value', async () => {
+    const lbp = { currency: 'LBP', exchangeRate: new Decimal('90000') };
+    const allocation = { amount: new Decimal('900000'), paymentAmount: new Decimal('900000') };
+    const debt = makeDebt({ currency: 'LBP', originalAmount: new Decimal('4500000'), baseOriginalAmount: new Decimal('50'),
+      paymentAllocations: [{ ...makeDebtAllocation('d', '900000', lbp), ...allocation }] });
+    const plan = makePlan({ currency: 'LBP', totalAmount: new Decimal('9000000'), baseTotalAmount: new Decimal('100'),
+      installments: [makeInstallment(1, '2026-08-10', '9000000', { baseAmountDue: new Decimal('100') })] });
+    const payment = makePayment({ ...lbp, totalAmount: new Decimal('900000'), baseAmount: new Decimal('10'),
+      allocations: [{ id: 'a', debtId: debt.id, installmentId: null, ...allocation, createdAt: new Date(), debt: { id: debt.id, description: 'x', currency: 'LBP' }, installment: null }] });
+    mockRecordSet({ debts: [debt, makeDebt({ id: 'usd' })], plans: [plan], payments: [payment] });
+
+    const all = await FinancialLedgerService.getFinancialLedger(baseQuery({ includeCompleted: true }), phase3bScope);
+    expect(all.summary).toMatchObject({ totalOutstanding: '740.00', totalPaid: '10.00' });
+    // The rows themselves stay in pounds.
+    expect(all.items.find((item) => item.id === debt.id)).toMatchObject({ currency: 'LBP', remainingBalance: '3600000.00' });
+
+    const august = await FinancialLedgerService.getFinancialLedger(baseQuery({ dueFrom: '2026-08-01', dueTo: '2026-08-31' }), phase3bScope);
+    expect(august.summary.totalOutstanding).toBe('740.00');
+
+    mockRecordSet({ payments: [payment] });
+    const payments = await FinancialLedgerService.getFinancialLedger(baseQuery({ type: 'PAYMENT' }), phase3bScope);
+    expect(payments.summary.totalPaid).toBe('10.00');
+  });
+
   it('returns zero summary and empty pagination without financial data', async () => {
     mockRecordSet();
 

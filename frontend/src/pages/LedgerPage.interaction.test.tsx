@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { AxiosError } from 'axios';
 import { act } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { api, auth, toastMock } = vi.hoisted(() => ({
@@ -41,22 +41,17 @@ function get(url: string) {
     if (data.fail) return Promise.reject(httpError(data.fail));
     return Promise.resolve({ data: { data: { summary, items: data.items, pagination: { page: 1, limit: 25, total: data.items.length, totalPages: data.items.length ? 1 : 0 } } } });
   }
-  if (url === '/treasury/destinations') return Promise.resolve({ data: { data: [] } });
+  if (url === '/treasury/destinations') return Promise.resolve({ data: { data: [{ id: 'bank1', branchId: 'b2', kind: 'BANK', name: 'Tyre bank' }] } });
   if (url === '/debts/d1') return Promise.resolve({ data: { data: { ...debt(), createdBy: { id: 'u1', name: 'Nour', username: 'nour' }, payments: [] } } });
   return Promise.resolve({ data: { data: [] } });
 }
 
 let view: ReturnType<typeof mount>;
-const Address = () => {
-  const location = useLocation();
-  return <output data-testid="address">{location.pathname + location.search}</output>;
-};
-const address = () => document.querySelector('[data-testid="address"]')!.textContent;
 const visit = async (url = '/ledger', scope: 'all' | 'b1' = 'all') => {
   view?.unmount();
   view = mount();
   api.get.mockClear();
-  await view.render(<MemoryRouter initialEntries={[url]}><LedgerPage /><Address /></MemoryRouter>, branchScope(scope));
+  await view.render(<MemoryRouter initialEntries={[url]}><LedgerPage /><Link to="/ledger">Transactions</Link></MemoryRouter>, branchScope(scope));
   await settle(400);
 };
 const lastRequest = () => api.get.mock.calls.filter(([url]) => url === '/financial-ledger').at(-1)![1].params;
@@ -105,13 +100,38 @@ describe('the ledger list', () => {
   it('lands on payments, plans and today from the links that point here', async () => {
     await visit('/ledger?view=payments');
     expect(lastRequest()).toMatchObject({ type: 'PAYMENT', page: 1 });
-    expect(address()).toBe('/ledger');
     await visit('/ledger?view=plans');
     expect(lastRequest()).toMatchObject({ type: 'INSTALLMENT_PLAN' });
     await visit('/ledger?view=payments&range=today');
     const today = todayAsBusinessDate();
     expect(lastRequest()).toMatchObject({ type: 'PAYMENT', paymentFrom: today, paymentTo: today });
     expect(text()).toContain(today);
+  });
+
+  it('forgets a linked filter on leaving, and keeps the one the user chose', async () => {
+    await visit();
+    await click('Debts / ديون');
+    await visit('/ledger?view=payments&range=today');
+    expect(lastRequest()).toMatchObject({ type: 'PAYMENT' });
+    await visit();
+    expect(lastRequest()).toMatchObject({ type: 'DEBT' });
+    expect(lastRequest().paymentFrom).toBeUndefined();
+  });
+
+  it('shows everything when Transactions is clicked while a linked view is open', async () => {
+    await visit('/ledger?view=payments&range=today');
+    await act(async () => { document.querySelector<HTMLElement>('a[href="/ledger"]')!.click(); });
+    await settle(400);
+    expect(lastRequest()).toMatchObject({ type: 'ALL' });
+    expect(lastRequest().paymentFrom).toBeUndefined();
+  });
+
+  it('lets the user change a linked view', async () => {
+    await visit('/ledger?view=payments&range=today');
+    await click('Clear dates');
+    await settle(20);
+    expect(lastRequest()).toMatchObject({ type: 'PAYMENT' });
+    expect(lastRequest().paymentFrom).toBeUndefined();
   });
 
   it('keeps the chosen type and search after a visit to another page', async () => {
@@ -172,6 +192,18 @@ describe('the ledger dialogs', () => {
     const box = await openPayment();
     expect(box.textContent).toContain('فرع صور');
     expect(getRecordBranch()).toBe('b2');
+  });
+
+  it('finds the cash box again when the dialog is reopened', async () => {
+    await openPayment();
+    for (let time = 0; time < 2; time += 1) {
+      expect(dialog('Record Debt Payment / تسجيل دفعة دين')!.textContent).not.toContain('Select a branch to see the box');
+      await press('Escape');
+      await settle(40);
+      await openMenu();
+      await click('Record payment');
+      await settle(40);
+    }
   });
 
   it('never calls a lost payment failed, and retries it with the same key', async () => {

@@ -343,6 +343,17 @@ describe('customer financial profile components', () => {
     expect(emptyHtml).toContain('No outstanding payments');
   });
 
+  it('shows pound debts, plans and overdue items in pounds', () => {
+    const lbp = { currency: 'LBP' as const };
+    const html = renderToStaticMarkup(<>
+      <CustomerDebtsList debts={summary.debts.map((debt) => ({ ...debt, ...lbp }))} onOpenDebt={() => undefined} />
+      <InstallmentPlansList plans={summary.installmentPlans.map((plan) => ({ ...plan, ...lbp }))} onOpenPlan={() => undefined} />
+      <OverdueItemsList items={summary.overdueItems.map((item) => ({ ...item, ...lbp }))} />
+    </>);
+    expect(html).toContain('LBP');
+    expect(html).not.toContain('$');
+  });
+
   it('renders overdue debt and installment items in API order', () => {
     const html = renderToStaticMarkup(<OverdueItemsList items={summary.overdueItems} />);
 

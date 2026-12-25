@@ -57,9 +57,9 @@ export function formatMessageDate(value: string | null | undefined): string {
   return `${day}/${month}/${year}`;
 }
 
-export function formatMessageAmount(value: string | null | undefined): string {
+export function formatMessageAmount(value: string | null | undefined, currency?: 'USD' | 'LBP'): string {
   if (typeof value !== 'string' || value.trim() === '') return '';
-  const formatted = formatMoney(value);
+  const formatted = formatMoney(value, currency);
   // `formatMoney` returns its own placeholder for unusable input; an em dash in
   // a customer message is worse than dropping the line.
   return formatted === '—' ? '' : formatted;
@@ -148,8 +148,8 @@ export function resolveMessageDefaults({
   if (source.kind === 'DEBT' && source.id) {
     const debt = summary.debts.find((item) => item.id === source.id);
     if (debt) {
-      defaults.amount = formatMessageAmount(debt.remainingBalance);
-      defaults.remainingAmount = formatMessageAmount(debt.remainingBalance);
+      defaults.amount = formatMessageAmount(debt.remainingBalance, debt.currency);
+      defaults.remainingAmount = formatMessageAmount(debt.remainingBalance, debt.currency);
       defaults.dateAdded = formatMessageDate(debt.createdAt);
       defaults.dueDate = formatMessageDate(debt.dueDate);
       const overdue = summary.overdueItems.find(
@@ -163,8 +163,8 @@ export function resolveMessageDefaults({
     const plan = summary.installmentPlans.find((item) => item.id === source.id);
     if (plan) {
       const next = plan.scheduleSummary.nextInstallment;
-      defaults.amount = formatMessageAmount(next?.remainingAmount);
-      defaults.remainingAmount = formatMessageAmount(plan.remainingBalance);
+      defaults.amount = formatMessageAmount(next?.remainingAmount, plan.currency);
+      defaults.remainingAmount = formatMessageAmount(plan.remainingBalance, plan.currency);
       defaults.dateAdded = formatMessageDate(plan.startDate);
       defaults.dueDate = formatMessageDate(next?.dueDate ?? plan.nextDueDate);
       const overdue = summary.overdueItems.find(
@@ -182,7 +182,7 @@ export function resolveMessageDefaults({
     defaults.paymentDate = formatMessageDate(
       latestPayment?.paymentDate ?? summary.summary.lastPaymentDate
     );
-    if (latestPayment) defaults.amount = formatMessageAmount(latestPayment.totalAmount);
+    if (latestPayment) defaults.amount = formatMessageAmount(latestPayment.totalAmount, latestPayment.currency);
   }
 
   return defaults;

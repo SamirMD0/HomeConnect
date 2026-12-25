@@ -9,7 +9,7 @@ vi.mock('../services/api', () => ({ api }));
 vi.mock('react-hot-toast', () => ({ default: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import { formatDocumentMoney as formatMoney } from '../features/documents/components/DocumentMoney';
-import { mount, settle, waitFor } from '../features/customers/test-dom';
+import { click, findButton, mount, settle, waitFor } from '../features/customers/test-dom';
 import { buildPaymentChildView } from '../features/financial-ledger/components/LedgerPaymentChildRows';
 import { PaymentReceiptPage } from './PaymentReceiptPage';
 
@@ -95,6 +95,21 @@ describe('the receipt screen', () => {
     await open();
     expect(document.querySelector('.no-print header, header.no-print')!.textContent).toContain('Voided');
     expect(document.querySelector('.receipt-void-metadata')!.textContent).toContain('03/12/2026');
+  });
+
+  it('offers a retry when it could not load, but not for a payment that is gone', async () => {
+    data.fail = 404;
+    await open();
+    expect(text()).toContain('Receipt unavailable');
+    expect(findButton('Retry / إعادة المحاولة')).toBeUndefined();
+    view.unmount();
+    view = mount();
+    data.fail = 500;
+    await open();
+    await waitFor(() => expect(findButton('Retry / إعادة المحاولة')).toBeTruthy());
+    data.fail = 0;
+    await click('Retry / إعادة المحاولة');
+    await waitFor(() => expect(text()).toContain('Debt line a'));
   });
 
   it('keeps a loaded receipt when a refresh fails, and drops one that is gone', async () => {

@@ -58,17 +58,17 @@ export const InstallmentPlansList: React.FC<InstallmentPlansListProps> = ({
           ) }),
           { header: 'Total', align: 'end', accessor: (plan) => (
             <>
-              {formatMoney(plan.totalAmount)}
+              {formatMoney(plan.totalAmount, plan.currency)}
             </>
           ) },
           { header: 'Paid', align: 'end', accessor: (plan) => (
             <>
-              {formatMoney(plan.totalPaid)}
+              {formatMoney(plan.totalPaid, plan.currency)}
             </>
           ) },
           { header: 'Balance due', align: 'end', accessor: (plan) => (
             <>
-              <span className="font-semibold text-slate-900">{formatMoney(plan.remainingBalance)}</span>
+              <span className="font-semibold text-slate-900">{formatMoney(plan.remainingBalance, plan.currency)}</span>
             </>
           ) },
           { header: 'Start', accessor: (plan) => (

@@ -137,6 +137,8 @@ export interface OverdueFinancialItem {
   planId: string | null;
   description: string;
   dueDate: string;
+  /** The debt's or plan's currency, which the amounts below are in. */
+  currency?: 'USD' | 'LBP';
   originalDueAmount: string;
   paidAmount: string;
   remainingAmount: string;

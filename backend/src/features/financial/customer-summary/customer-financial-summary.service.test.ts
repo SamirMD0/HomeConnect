@@ -377,6 +377,7 @@ describe('CustomerFinancialSummaryService', () => {
     expect(result.summary.overdueInstallmentCount).toBe(1);
     expect(result.overdueItems.map((item) => item.type)).toEqual(['DEBT', 'INSTALLMENT']);
     expect(result.overdueItems[0].dueDate).toBe('2026-07-01');
+    expect(result.overdueItems.map((item) => item.currency)).toEqual(['USD', 'USD']);
     expect(result.nextDue?.date).toBe('2026-07-01');
     expect(result.nextDue?.totalAmount).toBe('50.00');
     expect(result.recentPayments).toHaveLength(2);

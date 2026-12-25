@@ -125,6 +125,7 @@ interface OverdueItemView {
   planId: string | null;
   description: string;
   dueDate: string;
+  currency: Currency;
   originalDueAmount: string;
   paidAmount: string;
   remainingAmount: string;
@@ -226,6 +227,7 @@ interface InstallmentComputation {
   installmentNumber: number;
   planId: string;
   planDescription: string;
+  currency: Currency;
   dueDate: BusinessDate;
   amountDue: Decimal;
   totalPaid: Decimal;
@@ -486,6 +488,7 @@ export class CustomerFinancialSummaryService {
         installmentNumber: installment.installmentNumber,
         planId: plan.id,
         planDescription: plan.description,
+        currency: plan.currency ?? 'USD',
         dueDate,
         amountDue: installment.amountDue,
         totalPaid: balance.totalPaid,
@@ -585,6 +588,7 @@ export class CustomerFinancialSummaryService {
         planId: null,
         description: debt.view.description,
         dueDate: debt.dueDate,
+        currency: debt.view.currency,
         originalDueAmount: debt.view.originalAmount,
         paidAmount: debt.view.totalPaid,
         remainingAmount: debt.view.remainingBalance,
@@ -598,6 +602,7 @@ export class CustomerFinancialSummaryService {
       planId: installment.planId,
       description: installment.planDescription,
       dueDate: installment.dueDate,
+      currency: installment.currency,
       originalDueAmount: moneyToApiString(installment.amountDue),
       paidAmount: moneyToApiString(installment.totalPaid),
       remainingAmount: moneyToApiString(installment.remainingAmount),

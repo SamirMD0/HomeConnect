@@ -1,8 +1,8 @@
-import { useId } from 'react';
+import { useId, useSyncExternalStore } from 'react';
 import { useTreasuryContext, useTreasuryQuery } from './hooks';
 import type { Currency, Destination } from './types';
 import { fieldClass } from './TreasuryUI';
-import { getRecordBranch } from '../branches/scope/branch-scope-store';
+import { getRecordBranch, subscribeRecordBranch } from '../branches/scope/branch-scope-store';
 export function DestinationField({
   method,
   currency = 'USD',
@@ -19,8 +19,9 @@ export function DestinationField({
   const { admin, user, enabled, scope } = useTreasuryContext();
   const id = useId();
   const query = useTreasuryQuery<Destination[]>('destinations', { currency });
+  const recordBranch = useSyncExternalStore(subscribeRecordBranch, getRecordBranch, getRecordBranch);
   const branchId =
-    getRecordBranch() ??
+    recordBranch ??
     (scope?.selection?.kind === 'branch' ? scope.selection.branchId : undefined);
   const boxes = (query.data ?? []).filter((box) => box.branchId === branchId);
   const bank = ['CARD', 'BANK_TRANSFER', 'CHECK', 'CHEQUE'].includes(method);
