@@ -88,7 +88,7 @@ Additional captures · [10 inventory](../../../dream%20erp%20references/10-inven
 - A move between shop floor and warehouse changes no branch total, cost or accounting entry, and keeps a history with who and when.
 - Every stock writer names a place: receiving, sale, return, adjustment, count, transfer out and in, missing stock, import. The default is the shop floor.
 - **Owner decision, 2026-12-25: the seller chooses.** When the shop floor does not have enough, New Sale never takes from the warehouse by itself. It shows what each place holds and the seller picks the place, on the PC and the phone. The server refuses a sale whose chosen place is short.
-- Open: who may move stock and create warehouses? Suggested: only admins create warehouses; accountants and employees move stock in their own branch.
+- **Owner decision, 2026-12-25: all staff may move stock** between the shop floor and a warehouse in their own branch, on the PC and the phone, with no approval step. Creating and editing warehouses is admin only (suggested to the owner, who did not object).
 
 **Release order.** The PC update goes first, because the phone needs its new routes. The phone update needs the owner's separate go-ahead. Older phones must keep working and see the branch total.
 
