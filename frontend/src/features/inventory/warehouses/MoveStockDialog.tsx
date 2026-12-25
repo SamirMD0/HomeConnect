@@ -45,8 +45,7 @@ export function MoveStockDialog({ branchId, product, fromWarehouseId, onClose }:
   const valid = Boolean(chosen && to && from !== to && /^\d+$/.test(quantity) && units > 0 && !tooMany && !held.blocked && !branch.blocked);
 
   const mutation = useMutation({ mutationFn: (input: Parameters<typeof warehousesApi.move>[1]) => warehousesApi.move(branchId, input) });
-  const submit = once(async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = () => once(async () => {
     if (!valid || !chosen) return;
     const move = { productId: chosen.id, quantity: units, fromWarehouseId: from === FLOOR ? null : from, toWarehouseId: to === FLOOR ? null : to };
     // A retry of the same move keeps its key, so it can never happen twice.
@@ -63,10 +62,10 @@ export function MoveStockDialog({ branchId, product, fromWarehouseId, onClose }:
     toast.success('Stock moved');
     void invalidateStockQueries(client);
     onClose();
-  });
+  })();
 
   return <GuardedModal isOpen onClose={onClose} busy={mutation.isPending} title="Move stock" description={product?.name}>
-    <form onSubmit={submit} noValidate className="space-y-4">
+    <form onSubmit={(event) => { event.preventDefault(); void submit(); }} noValidate className="space-y-4">
       <RecordBranchLine branchId={branchId} />
       {!product && <div className="space-y-1">
         <p className="text-sm font-semibold text-slate-700">Product</p>
@@ -78,7 +77,11 @@ export function MoveStockDialog({ branchId, product, fromWarehouseId, onClose }:
       <PlaceError places={branch} />
       {!branch.blocked && <PlaceError places={held} />}
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="From">{(field) => <Select {...field} value={from} onChange={(event) => setFrom(event.target.value)}>
+        <FormField label="From">{(field) => <Select {...field} value={from} onChange={(event) => {
+          const next = event.target.value;
+          setFrom(next);
+          if (next !== FLOOR && (!to || to === next)) setTo(FLOOR);
+        }}>
           {places.map((row) => <option key={row.id} value={row.id}>{row.name}{holds(row.id) === undefined ? '' : ` (${holds(row.id)})`}</option>)}
         </Select>}</FormField>
         <FormField label="To" error={to && from === to ? 'Choose two different places' : undefined}>{(field) => <Select {...field} value={to} onChange={(event) => setTo(event.target.value)}>

@@ -31,7 +31,10 @@ function useUrlState() {
   const [params, setParams] = useSearchParams();
   const set = (patch: Record<string, string>) => setParams((current) => {
     const next = new URLSearchParams(current);
-    for (const [name, value] of Object.entries(patch)) value ? next.set(name, value) : next.delete(name);
+    for (const [name, value] of Object.entries(patch)) {
+      if (value) next.set(name, value);
+      else next.delete(name);
+    }
     return next;
   }, { replace: true });
   const number = (name: string, fallback: number) => Math.max(1, Math.floor(Number(params.get(name)) || fallback));
