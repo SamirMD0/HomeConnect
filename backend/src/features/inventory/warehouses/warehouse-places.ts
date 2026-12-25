@@ -41,6 +41,18 @@ export async function activePlace(db: Db, warehouseId: string | null) {
   return (await db.warehouse.findUnique({ where: { id: warehouseId }, select: { isActive: true } }))?.isActive === false ? null : warehouseId;
 }
 
+/** A whole-branch count below what its warehouses hold: the shop floor would be under zero. */
+export function countBelowWarehouses(counted: number, total: number, warehouses: WarehouseQuantity[]) {
+  const places = describePlaces(total, warehouses);
+  const stored = warehouses.reduce((sum, row) => sum + row.quantity, 0);
+  return new AppError(
+    `The warehouses of this branch hold ${stored}, so the whole branch cannot be ${counted}. ${places.en}. Count the warehouse itself first, then the whole branch. / `
+      + `مستودعات هذا الفرع فيها ${stored}، فلا يمكن أن يكون الفرع كله ${counted}. ${places.ar}. اجرد المستودع نفسه أولًا ثم الفرع كله.`,
+    409,
+    'INSUFFICIENT_PLACE_STOCK',
+  );
+}
+
 export function placeShortage(name: string | null, have: number, total: number, warehouses: WarehouseQuantity[]) {
   const places = describePlaces(total, warehouses);
   return new AppError(

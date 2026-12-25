@@ -147,6 +147,27 @@ const branchQuantity = async (externalCode: string) => {
     await prisma.branch.update({ where: { id: second }, data: { isActive: false } });
   }, 90_000);
 
+  it('counts the file into one warehouse, shows what it holds, and refuses when a move changed it since', async () => {
+    const fourth = randomUUID();
+    await prisma.branch.create({ data: { id: fourth, code: `S4-${marker}`, name: `Fourth branch ${marker}`, createdById: adminId } });
+    const warehouse = await prisma.warehouse.create({ data: { branchId: fourth, name: 'Back store', createdById: adminId } });
+    const fan = await prisma.product.create({ data: { sku: `WHI-${marker}`, model: code('WHI1'), name: 'Queen Warehouse Juicer', brand: 'Queen', trackStock: true, createdById: adminId } });
+    const change = (quantity: number, warehouseId?: string) => runFinancialTransaction((tx) => BranchStockService.change(tx, { productId: fan.id, branchId: fourth, warehouseId, quantityChange: quantity, movementType: 'MANUAL_ADD', userId: adminId, reason: 'Test stock', valuation: { kind: 'AVERAGE' } }));
+    await runFinancialTransaction((tx) => BranchStockService.open(tx, { productId: fan.id, branchId: fourth, quantity: 8, userId: adminId, reason: 'Opening' }));
+    await change(2, warehouse.id);
+    const preview = await draft(`${header}\nSmall Appliances,Beverage Preparation,Citrus Juicers,Queen Warehouse Juicer,${code('WHI1')},4,Queen,,,,,,,,,,Source only,,SMALL,J,9`);
+    expect(preview.rows[0].matches[0].branchStock).toEqual([{ branchId: fourth, quantity: 10, counted: true, warehouses: [{ id: warehouse.id, quantity: 2 }] }]);
+    const send = (warehouseQuantity: number) => request(app).post(`/api/v1/products/imports/${preview.id}/commit`)
+      .set('Authorization', `Bearer ${jwt.sign({ userId: adminId, role: 'ADMIN' }, process.env.JWT_SECRET!)}`).set('X-Branch-Scope', fourth)
+      .send({ warehouseId: warehouse.id, decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: fan.id, inventoryAction: 'RECONCILE', expectedStock: { branchId: fourth, quantity: 10, counted: true, unassignedQuantity: 0, warehouseQuantity } }] });
+    const stale = await send(5);
+    expect([stale.status, stale.body.error?.code]).toEqual([409, 'IMPORT_STOCK_CHANGED']);
+    expect((await send(2)).status).toBe(200);
+    expect((await prisma.productBranchStock.findUniqueOrThrow({ where: { productId_branchId: { productId: fan.id, branchId: fourth } } })).quantity).toBe(12);
+    expect((await prisma.warehouseStock.findFirstOrThrow({ where: { productId: fan.id, warehouseId: warehouse.id } })).quantity).toBe(4);
+    await prisma.branch.update({ where: { id: fourth }, data: { isActive: false } });
+  }, 60_000);
+
   it('saves through the app route with the selected branch, and counts old unplaced stock there', async () => {
     const third = randomUUID();
     await prisma.branch.create({ data: { id: third, code: `S3-${marker}`, name: `Third branch ${marker}`, createdById: adminId } });

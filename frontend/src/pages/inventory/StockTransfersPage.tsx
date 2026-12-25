@@ -17,7 +17,7 @@ import { productsApi } from '../../features/products/api/products.api';
 import { ProductPicker } from '../../features/products/components/ProductPicker';
 import { useProduct } from '../../features/products/hooks/useProducts';
 import { createClientIdempotencyKey } from '../../features/customer-financial/utils/idempotency-key';
-import { PlaceError, PlaceField, knownPlaces, usePlaces } from '../../features/inventory/warehouses/places';
+import { PlaceError, PlaceField, knownPlaces, noPlaceHolds, usePlaces } from '../../features/inventory/warehouses/places';
 import { invalidateStockQueries, warehousesApi } from '../../features/inventory/warehouses/warehouses.api';
 
 const transferKey = ['inventory', 'transfers'] as const;
@@ -307,7 +307,7 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
       <ul className="space-y-3 text-sm">{availability.data?.map(line => <li key={line.id} className="space-y-1">
         <p><bdi className="font-semibold">{line.product.name}</bdi> · {line.available} available / {line.quantity} requested</p>
         <PlaceField compact ariaLabel={`Take from: ${line.product.name}`} places={line.places} value={sendFrom[line.id] ?? ''} onChange={(next) => setSendFrom(values => ({ ...values, [line.id]: next }))} />
-        {line.places.has && heldAt(line) < line.quantity && <p role="alert" className="text-red-700">{line.places.name(sendFrom[line.id])} holds {heldAt(line)}. Choose a place that holds {line.quantity}.</p>}
+        {line.places.has && heldAt(line) < line.quantity && <p role="alert" className="text-red-700">{line.places.name(sendFrom[line.id])} holds {heldAt(line)}. {noPlaceHolds(line.places, line.quantity) ? `No single place holds ${line.quantity}. Keep the draft, bring the stock together with Move stock on the Warehouses page, then send.` : `Choose a place that holds ${line.quantity}.`}</p>}
       </li>)}</ul>
     </Modal>
     <Modal isOpen={cancelling && canCancel} onClose={() => { if (!acting.current) setCancelling(false); }} title="Cancel transfer" description={row.number}

@@ -87,6 +87,9 @@ export function PlaceError({ places: state, bilingual = false }: { places: Place
   return null;
 }
 
+/** No single place holds enough: choosing another one cannot help, the pieces must be brought together first. */
+export const noPlaceHolds = (places: Places, needed: number) => places.has && ![undefined, ...places.warehouses.map((row) => row.id)].some((id) => (places.held(id) ?? needed) >= needed);
+
 interface PlaceFieldProps {
   places: Places;
   value: string;

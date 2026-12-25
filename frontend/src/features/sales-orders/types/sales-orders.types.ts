@@ -109,7 +109,8 @@ export interface SalesReturnRequest {
   branchId?: string;
   id: string; salesOrderId: string; orderNumber: string; customer: { id: string; name: string; phone: string } | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
-  lines: Array<{ productName: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null }>;
+  /** `warehouse` is the place asked for; absent for the shop floor. One switched off since takes nothing back. */
+  lines: Array<{ productName: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null; warehouse?: { name: string; isActive: boolean } }>;
   refundMethod: SalesReturnRefundMethod; approvalReasons: ReturnApprovalReason[]; reason: string;
   currency: Currency; totalIncVat: string; baseTotalIncVat: string;
   requestedByName: string; requestedByRole: string; requestedAt: string;

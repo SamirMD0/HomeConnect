@@ -5,7 +5,12 @@ export function branchCount(row: Row, decision: Decision | undefined, branchId?:
   return match?.branchStock?.find(stock => stock.branchId === branchId && stock.counted);
 }
 
-export function importStock(rows: Row[], decisions: Record<number, Decision>, branchId?: string) {
+/** What one warehouse holds of a counted product, from the branch row of the preview. */
+export const heldIn = (here: { warehouses?: Array<{ id: string; quantity: number }> } | undefined, warehouseId: string) =>
+  here?.warehouses?.find(row => row.id === warehouseId)?.quantity ?? 0;
+
+/** `warehouseId` is where the file's stock stands: its count then replaces that warehouse only, not the branch. */
+export function importStock(rows: Row[], decisions: Record<number, Decision>, branchId?: string, warehouseId?: string) {
   const byId = new Map(rows.map(row => [row.rowNumber, row]));
   const pendingPlacement: number[] = [];
   const groups = new Map<string, number[]>();
@@ -43,9 +48,11 @@ export function importStock(rows: Row[], decisions: Record<number, Decision>, br
     }
     if (!save && (merge || row.matches.length)) omitted.push(row);
     const now = here?.quantity ?? (merge ? 'Not counted' : '—');
-    const after = save ? Math.max(0, net) : now;
+    const held = warehouseId ? heldIn(here, warehouseId) : 0;
+    const after = save ? (warehouseId && here ? here.quantity - held : 0) + Math.max(0, net) : now;
+    const place = save && warehouseId && here ? { now: held, after: Math.max(0, net) } : undefined;
     const sum = parts.length > 1 ? parts.join(' + ') + ' = ' + net : '';
-    return [row.rowNumber, { now, after, sum, quantity: Math.max(0, net) }] as const;
+    return [row.rowNumber, { now, after, sum, quantity: Math.max(0, net), ...(place && { place }) }] as const;
   }));
   return { pendingPlacement, saved, skipped, omitted, details };
 }

@@ -44,7 +44,8 @@ export interface ProductImportMatch {
   hasOpeningBalance: boolean;
   /** Old stock that is in no branch yet. */
   unassignedQuantity: number;
-  branchStock: Array<{ branchId: string; quantity: number; counted: boolean }>;
+  /** `warehouses` holds only the places with stock; `quantity` stays the branch total. */
+  branchStock: Array<{ branchId: string; quantity: number; counted: boolean; warehouses?: Array<{ id: string; quantity: number }> }>;
   /** SAME or POSSIBLE; different products are listed in `differentFrom` instead. */
   bucket: 'SAME' | 'POSSIBLE';
   reasons: string[];
@@ -178,7 +179,7 @@ export class ProductImportService {
       if (draft.status === 'COMMITTED') return draft.result;
       assertDraft(draft);
 
-      await checkStockSnapshots(tx, branchId, input.decisions);
+      await checkStockSnapshots(tx, branchId, input.decisions, input.warehouseId);
       const preview = await buildPreview(draft, tx);
       const codeOwners = new Map<string, { id: string; model: string }>();
       const unlinked: Array<{ rowNumber: number; externalCode: string; productId: string }> = [];
@@ -596,6 +597,10 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
     select: { productId: true },
   }) : [];
   const openingSet = new Set(openingBalances.map((item) => item.productId));
+  const inWarehouses = matchedIds.size ? await client.warehouseStock.findMany({
+    where: { productId: { in: [...matchedIds] }, quantity: { gt: 0 } },
+    select: { productId: true, branchId: true, warehouseId: true, quantity: true },
+  }) : [];
 
   const previewRows: ProductImportPreviewRow[] = analysed.map(({ row, brand, issues, categoryId, conflicts, matchList, similarRows, differentFrom }) => {
     const matches: ProductImportMatch[] = matchList.map(({ product, result }) => ({
@@ -609,7 +614,10 @@ async function buildPreview(draft: ImportDraft, client: DbClient = prisma as unk
       stockQuantity: product.stockQuantity,
       hasOpeningBalance: openingSet.has(product.id),
       unassignedQuantity: product.unassignedQuantity ?? 0,
-      branchStock: (product.branchStock ?? []).map((stock) => ({ branchId: stock.branchId, quantity: stock.quantity, counted: Boolean(stock.openedAt) || stock.quantity > 0 })),
+      branchStock: (product.branchStock ?? []).map((stock) => {
+        const warehouses = inWarehouses.filter((row) => row.productId === product.id && row.branchId === stock.branchId).map((row) => ({ id: row.warehouseId, quantity: row.quantity }));
+        return { branchId: stock.branchId, quantity: stock.quantity, counted: Boolean(stock.openedAt) || stock.quantity > 0, ...(warehouses.length && { warehouses }) };
+      }),
       bucket: result.bucket === 'SAME' ? 'SAME' : 'POSSIBLE',
       reasons: result.reasons,
       similarity: result.similarity,
@@ -690,7 +698,7 @@ const productMatchSelect = {
 } as const;
 type MatchProduct = Prisma.ProductGetPayload<{ select: typeof productMatchSelect }>;
 
-async function checkStockSnapshots(tx: DbClient, branchId: string, decisions: CommitProductImportInput['decisions']) {
+async function checkStockSnapshots(tx: DbClient, branchId: string, decisions: CommitProductImportInput['decisions'], warehouseId?: string) {
   const writes = decisions.filter(d => d.action === 'MERGE' && d.inventoryAction && d.inventoryAction !== 'KEEP');
   if (!writes.length) return;
   const products = await tx.product.findMany({
@@ -698,13 +706,18 @@ async function checkStockSnapshots(tx: DbClient, branchId: string, decisions: Co
     select: { id: true, unassignedQuantity: true, branchStock: { where: { branchId }, select: { branchId: true, quantity: true, openedAt: true } } },
   });
   const byId = new Map(products.map(product => [product.id, product]));
+  // A move changes what a warehouse holds and not the branch total, so it is compared by itself.
+  const held = new Map(warehouseId && writes.some(d => d.expectedStock?.warehouseQuantity !== undefined)
+    ? (await tx.warehouseStock.findMany({ where: { warehouseId, productId: { in: [...byId.keys()] } }, select: { productId: true, quantity: true } })).map(row => [row.productId, row.quantity])
+    : []);
   const changedRows = writes.flatMap(decision => {
     const product = byId.get(decision.targetProductId!);
     const stock = product?.branchStock?.find(row => row.branchId === branchId);
     const current = { branchId, quantity: stock?.quantity ?? 0, counted: Boolean(stock?.openedAt || stock?.quantity), unassignedQuantity: product?.unassignedQuantity ?? 0 };
     const expected = decision.expectedStock;
     if (product && expected && expected.branchId === branchId && expected.quantity === current.quantity &&
-        expected.unassignedQuantity === current.unassignedQuantity && expected.counted === current.counted) return [];
+        expected.unassignedQuantity === current.unassignedQuantity && expected.counted === current.counted &&
+        (!warehouseId || expected.warehouseQuantity === undefined || expected.warehouseQuantity === (held.get(decision.targetProductId!) ?? 0))) return [];
     return [{ rowNumber: decision.rowNumber, expected, current: product ? current : null }];
   });
   if (changedRows.length) throw new AppError(

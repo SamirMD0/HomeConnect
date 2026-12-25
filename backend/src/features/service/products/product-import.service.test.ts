@@ -6,6 +6,7 @@ const { db } = vi.hoisted(() => ({ db: {
   product: { findMany: vi.fn() },
   category: { findMany: vi.fn() },
   stockMovement: { findMany: vi.fn() },
+  warehouseStock: { findMany: async () => [] },
 } }));
 vi.mock('../../../lib/prisma', () => ({ prisma: db }));
 

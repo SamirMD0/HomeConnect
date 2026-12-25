@@ -6,7 +6,7 @@ import { GuardedModal } from '../../../components/ui/GuardedModal';
 import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 import { RecordBranchLine } from '../../branches/scope/branch-ui';
 import { CHECK_ORDER, saveError } from '../utils/sales-errors';
-import { PlaceError, PlaceField, SHOP_FLOOR_BILINGUAL, usePlaces, useProductPlaces } from '../../inventory/warehouses/places';
+import { PlaceError, PlaceField, SHOP_FLOOR_BILINGUAL, noPlaceHolds, usePlaces, useProductPlaces } from '../../inventory/warehouses/places';
 import { useDeductSalesOrderStock, useRestoreSalesOrderStock } from '../hooks/useSalesOrders';
 import type { SalesOrder, SalesOrderInventoryState } from '../types/sales-orders.types';
 
@@ -167,7 +167,7 @@ function DeductPlace({ productId, branchId, quantity, label, value, onChange }: 
   const held = places.held(value);
   return <>
     <PlaceField compact ariaLabel={label} floorLabel={SHOP_FLOOR_BILINGUAL} places={places} value={value} onChange={onChange} />
-    {held !== undefined && places.has && held < quantity && <p role="alert" className="text-xs text-red-700">{value ? places.name(value) : SHOP_FLOOR_BILINGUAL}: {held} only. Choose a place that holds {quantity}. / اختر مكانًا فيه {quantity}.</p>}
+    {held !== undefined && places.has && held < quantity && <p role="alert" className="text-xs text-red-700">{value ? places.name(value) : SHOP_FLOOR_BILINGUAL}: {held} only. {noPlaceHolds(places, quantity) ? `No single place holds ${quantity}: bring the stock together with Move stock on the Warehouses page first. / لا يوجد مكان واحد فيه ${quantity}: اجمع البضاعة أولًا بنقل المخزون من صفحة المستودعات.` : `Choose a place that holds ${quantity}. / اختر مكانًا فيه ${quantity}.`}</p>}
   </>;
 }
 

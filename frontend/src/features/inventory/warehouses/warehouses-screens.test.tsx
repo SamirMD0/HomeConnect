@@ -45,11 +45,12 @@ const transfer = (status: 'DRAFT' | 'SENT') => ({
   id: 't1', number: 'ST-1', status, fromBranchId: 'b1', toBranchId: 'b2', fromBranch: { name: 'Saida' }, toBranch: { name: 'Tyre' },
   notes: null, shortReason: null, cancelReason: null, createdAt: '2026-12-01T00:00:00.000Z', sentAt: null, receivedAt: null, cancelledAt: null,
   createdBy: null, sentBy: null, receivedBy: null, cancelledBy: null,
-  items: [{ id: 'l1', productId: 'p1', quantity: 2, receivedQuantity: null, shortQuantity: null, product: { name: 'Fan', sku: 'HC-1' } }],
+  items: [{ id: 'l1', productId: 'p1', quantity: transferQuantity, receivedQuantity: null, shortQuantity: null, product: { name: 'Fan', sku: 'HC-1' } }],
 });
 
 let warehouses: unknown[];
 let failPlaces: boolean;
+let transferQuantity = 2;
 let transferStatus: 'DRAFT' | 'SENT';
 let view: ReturnType<typeof mount>;
 
@@ -69,6 +70,7 @@ beforeEach(() => {
   warehouses = [store];
   failPlaces = false;
   transferStatus = 'DRAFT';
+  transferQuantity = 2;
   view = mount();
   api.get.mockImplementation(async (url: string) => ({ data: { data: respond(url) } }));
   api.post.mockImplementation(async () => ({ data: { data: { id: 'x1', changed: true, posted: { id: 'r1' } }, message: 'Done' } }));
@@ -133,7 +135,8 @@ describe('warehouse page', () => {
 
   it('lists a warehouse’s products without any cost', async () => {
     await show(<WarehouseDetailPage />, { url: '/inventory/warehouses/w1', path: '/inventory/warehouses/:warehouseId' });
-    expect(text()).toContain('Fan');
+    // The list of products is read after the warehouse itself.
+    await waitFor(() => expect(text()).toContain('Fan'));
     expect(text()).not.toContain('12.34');
     expect(text().toLowerCase()).not.toContain('cost');
   });
@@ -275,6 +278,23 @@ describe('the place a change sends', () => {
     await type(byLabel('Take from: Fan'), 'w1');
     await press('Confirm goods have left');
     expect(sent()).toEqual(['/inventory/transfers/t1/send', { places: [{ lineId: 'l1', warehouseId: 'w1' }] }]);
+  });
+
+  it('says to bring the stock together when no single place holds a transfer', async () => {
+    transferQuantity = 4;
+    await show(<StockTransferDetailPage />, { url: '/inventory/transfers/t1', path: '/inventory/transfers/:transferId' });
+    await press('Send goods');
+    expect(text()).toContain('No single place holds 4. Keep the draft, bring the stock together with Move stock');
+    expect(text()).not.toContain('Choose a place that holds 4');
+  });
+
+  it('says the same when no single place holds an order line', async () => {
+    const large = { ...(order as unknown as { items: object[] }), items: (order as unknown as { items: object[] }).items.map((item) => ({ ...item, quantity: 4 })) } as never;
+    await show(<SalesOrderInventoryPanel order={large} isAdmin />);
+    await act(async () => (byLabel('Select Fan') as unknown as HTMLInputElement).click());
+    await click('Deduct Stock / إخراج من المخزون');
+    await settle(20);
+    expect(text()).toContain('No single place holds 4: bring the stock together');
   });
 
   it('on receiving a transfer', async () => {

@@ -2,7 +2,7 @@ import { CreditLimitWarning, useCreditLimitWarning } from '../../customer-financ
 import { useContext, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Minus, Plus, ShoppingCart } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Button, Card, FormField, Input, Modal, Textarea } from '../../../components/ui';
+import { Badge, Button, Card, FormField, Input, Modal, Select, Textarea } from '../../../components/ui';
 import { useAuth } from '../../../hooks/useAuth';
 import { businessLabels } from '../../../shared/labels/business-labels';
 import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
@@ -16,6 +16,8 @@ import type { Product } from '../../products/types/product.types';
 import type { SalesOrder } from '../types/sales-orders.types';
 import { useCreateSalesOrder } from '../hooks/useSalesOrders';
 import { useCheckout, useSaleBoxes, useSaleStock } from '../new-sale/new-sale.api';
+import { placeProblems } from '../new-sale/new-sale-model';
+import { SHOP_FLOOR_BILINGUAL, usePlaceChoice } from '../../inventory/warehouses/places';
 import { todayString } from '../utils/sales-order-dates';
 import {
   branchStockProblem,
@@ -83,11 +85,19 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
   const boxes = useSaleBoxes(viaCheckout ? sellingBranchId : null, currency, 'CASH');
   const boxId = (boxes.data?.find((box) => box.isDefault) ?? boxes.data?.[0])?.id ?? '';
   const stock = useSaleStock(viaCheckout && item?.trackStock ? [item.id] : []);
-  const hereQuantity = stock.data?.find((row) => row.productId === item?.id)?.branches.find((branch) => branch.id === sellingBranchId)?.quantity;
+  const branches = stock.data?.find((row) => row.productId === item?.id)?.branches;
+  const here = branches?.find((branch) => branch.id === sellingBranchId);
+  const hereQuantity = here?.quantity;
+  const warehouses = here?.warehouses ?? [];
+  // A warehouse belongs to one product's sale in one branch; anything else starts on the shop floor again.
+  const [warehouseId, setWarehouseId] = usePlaceChoice(`${item?.id}|${sellingBranchId}`);
+  const choosesPlace = viaCheckout && Boolean(item?.trackStock) && (warehouses.length > 0 || Boolean(warehouseId && here));
   const stockProblem = viaCheckout && item ? branchStockProblem(item, state.quantity, hereQuantity) : null;
+  const shortPlace = choosesPlace && item ? placeProblems([{ key: 'line', productId: item.id, name: item.name, sku: item.sku, trackStock: true, quantity: state.quantity, unitPrice: state.unitPrice, stockSource: 'HERE', stockBranchId: null, warehouseId: warehouseId || null }], sellingBranchId, () => branches).line : undefined;
+  const onePlaceHolds = Math.max(here?.shopFloor ?? hereQuantity ?? 0, ...warehouses.map((row) => row.quantity)) >= state.quantity;
   const branchProblem = viaCheckout && !sellingBranchId ? 'Choose the selling branch at the top of the screen' : null;
   const boxProblem = viaCheckout && sellingBranchId && boxes.isError ? quickOrderErrorMessage(boxes.error) : null;
-  const blocked = Boolean(stockProblem || branchProblem || boxProblem || (viaCheckout && sellingBranchId && !boxId));
+  const blocked = Boolean(stockProblem || shortPlace || branchProblem || boxProblem || (viaCheckout && sellingBranchId && !boxId));
 
   useEffect(() => {
     if (!isOpen || !item || initializedProductId.current === item.id) return;
@@ -118,6 +128,7 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
   };
 
   const close = () => { credit.reset();
+    setWarehouseId('');
     receiptKey.current = crypto.randomUUID();
     initializedProductId.current = null;
     setState(emptyState);
@@ -141,7 +152,7 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
     setServerError('');
     try {
       if (viaCheckout) {
-        const order = await checkout.mutateAsync(buildQuickCheckoutPayload({ product: item, state: { ...state, customerId: cash ? '' : state.customerId }, today, boxId, idempotencyKey: receiptKey.current }));
+        const order = await checkout.mutateAsync(buildQuickCheckoutPayload({ product: item, state: { ...state, customerId: cash ? '' : state.customerId }, today, boxId, idempotencyKey: receiptKey.current, warehouseId }));
         setCreatedOrder({ id: order.id, orderNumber: order.orderNumber });
         return;
       }
@@ -214,6 +225,24 @@ export function ScannerQuickOrderDialog({ productId, isOpen, onClose }: ScannerQ
                     ? <BranchStockBadge product={item} here={hereQuantity} problem={stockProblem} />
                     : <StockAdvice product={item} quantity={state.quantity} />}
                 </div>
+                {viaCheckout && item.trackStock && stock.isError && !here && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-700">
+                  <span>Could not read the stock. / تعذرت قراءة المخزون.</span>
+                  <Button size="sm" variant="secondary" onClick={() => void stock.refetch()}>Retry / إعادة المحاولة</Button>
+                </div>}
+                {choosesPlace && <FormField label="Take from / المكان">
+                  {(field) => <Select {...field} value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setServerError(''); }}>
+                    <option value="">{SHOP_FLOOR_BILINGUAL} ({here?.shopFloor ?? hereQuantity})</option>
+                    {warehouses.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.quantity})</option>)}
+                    {shortPlace?.gone && <option value={warehouseId}>Unavailable warehouse, choose again</option>}
+                  </Select>}
+                </FormField>}
+                {shortPlace && !stockProblem && <p role="alert" className="text-sm text-red-700">
+                  {shortPlace.gone
+                    ? 'This warehouse is no longer available: choose the place again. / هذا المستودع لم يعد متاحًا.'
+                    : <><bdi>{shortPlace.name ?? 'Shop floor'}</bdi> holds {shortPlace.held}; this sale needs {shortPlace.needed}. {onePlaceHolds
+                      ? 'Choose a place that holds enough. / اختر مكانًا فيه الكمية.'
+                      : 'No single place holds enough: use New Sale to take it from two places. / لا يوجد مكان واحد فيه الكمية: استخدم صفحة بيع جديد لأخذها من مكانين.'}</>}
+                </p>}
               </Card>
 
               <Card className="space-y-4">

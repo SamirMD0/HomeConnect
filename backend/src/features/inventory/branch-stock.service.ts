@@ -6,7 +6,7 @@ import { type BranchScope } from '../branches/branch-scope';
 import { assertIdempotentReplay, createIdempotencyFingerprint } from '../financial/infrastructure/idempotency';
 import { normalizeRequiredReason } from './inventory.validator';
 import {applyInventoryCost,currentCostShare,type CostBasis,type CostValuation} from './inventory-cost';
-import { assertWarehouse, describePlaces, placeShortage, shopFloorOf, warehouseQuantities } from './warehouses/warehouse-places';
+import { assertWarehouse, describePlaces, countBelowWarehouses, placeShortage, shopFloorOf, warehouseQuantities } from './warehouses/warehouse-places';
 
 type Tx = Prisma.TransactionClient;
 interface StockActor { userId: string; productId: string; reason: string }
@@ -135,6 +135,7 @@ export class BranchStockService {
     limit(after);
     const change = after - before;
     const placeAfter = placeBefore + change;
+    if (branchId !== null && placeAfter < 0 && !warehouse && input.targetQuantity !== undefined) throw countBelowWarehouses(input.targetQuantity, before, warehouses);
     if (branchId !== null && placeAfter < 0) throw placeShortage(warehouse?.name ?? null, placeBefore, before, warehouses);
     limit(product.stockQuantity + change);
     if (input.movementType === 'BRANCH_OPENING' && before !== 0) throw new ValidationError('Use a stock count to open a branch that already holds stock');

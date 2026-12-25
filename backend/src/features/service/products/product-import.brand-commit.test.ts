@@ -6,6 +6,7 @@ const { tx } = vi.hoisted(() => ({ tx: {
   productExternalIdentifier: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
   product: { findUnique: vi.fn(), update: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
   stockMovement: { findMany: vi.fn(), create: vi.fn() },
+  warehouseStock: { findMany: async () => [] },
   user: { findUniqueOrThrow: vi.fn() },
 } }));
 vi.mock('../../inventory/branch-stock.service', () => ({ BranchStockService: { writeBranch: () => 'branch-a', open: vi.fn(), change: vi.fn(), place: vi.fn() } }));

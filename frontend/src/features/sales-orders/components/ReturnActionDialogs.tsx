@@ -67,6 +67,16 @@ function ActionModal({ title, branchId, record, action, confirm, onClose, childr
 
 const requestLine = (request: SalesReturnRequest) => <><bdi>{request.orderNumber}</bdi> · <bdi>{request.customer?.name ?? 'Walk-in'}</bdi> · <bdi>{formatMoney(request.totalIncVat, request.currency)}</bdi></>;
 
+/** The warehouses a request asks the goods to go back to. Lines for the shop floor say nothing. */
+export function ReturnPlaces({ request }: { request: SalesReturnRequest }) {
+  const lines = request.lines.filter((line) => line.warehouse);
+  if (!lines.length) return null;
+  return <ul aria-label="Goes back to / تعود إلى" className="space-y-1 text-xs text-slate-600">{lines.map((line, index) => <li key={index}>
+    <bdi>{line.quantity} × {line.productName}</bdi> → <bdi className="font-semibold">{line.warehouse!.name}</bdi>
+    {!line.warehouse!.isActive && request.status === 'PENDING' && <span className="text-amber-800"> (switched off: goes to the shop floor / غير مفعّل: تعود إلى أرض المحل)</span>}
+  </li>)}</ul>;
+}
+
 export function ApproveReturnDialog({ request, onClose }: { request: SalesReturnRequest; onClose: () => void }) {
   const expired = request.approvalReasons.includes('WINDOW_EXPIRED');
   const [note, setNote] = useState('');
@@ -85,6 +95,7 @@ export function ApproveReturnDialog({ request, onClose }: { request: SalesReturn
   return <ActionModal title="Approve return / الموافقة على المرتجع" branchId={request.branchId} record={requestLine(request)} action={approve}
     confirm={{ label: 'Approve and post', blocked: shortNote || (override && overrideReason.trim().length < 5) }} onClose={onClose}>
     <p className="text-sm text-slate-600">The return is posted now: stock, debt and refund change together.</p>
+    <ReturnPlaces request={request} />
     <label className="block text-sm font-medium">Refund / الاسترداد<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={refundMethod} onChange={(event) => setRefundMethod(event.target.value as typeof refundMethod)}><option value="NONE">No payout — apply to balance / حسم من الرصيد</option><option value="CASH_OUT">Cash out / استرداد نقدي</option><option value="STORE_CREDIT">Store credit / رصيد للعميل</option></select></label>
     {refundMethod === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={request.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
     <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> The return window is over — allow it anyway / تجاوز مهلة الإرجاع</label>

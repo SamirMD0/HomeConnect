@@ -11,6 +11,7 @@ import { newSaleSchema } from '../../sales/new-sale/new-sale.validator';
 import { NewSaleService } from '../../sales/new-sale/new-sale.service';
 import { DamagedReturnRecoveryService } from '../../sales/returns/damaged-return-recovery.service';
 import { SalesReturnReversalsService } from '../../sales/returns/sales-return-reversals.service';
+import { SalesReturnRequestsService } from '../../sales/returns/sales-return-requests.service';
 import { SalesReturnsService } from '../../sales/returns/sales-returns.service';
 import { SalesOrderInventoryService } from '../../sales/sales-orders/sales-order-inventory.service';
 import { StockTransfersService } from '../../stock-transfers/stock-transfers.service';
@@ -291,6 +292,31 @@ database('B04C1 warehouses', () => {
     const old = newSaleSchema.parse({ idempotencyKey: `wh-${randomUUID()}`, mode: 'QUICK', orderDate: today, items: [{ productId: plain, quantity: 1, unitPrice: '10.00' }], payments: [{ method: 'CASH', currency: 'USD', amount: '10.00' }] });
     expect(old.items[0]).not.toHaveProperty('warehouseId');
   });
+
+  it('says to count the warehouse when a whole-branch count is below what it holds', async () => {
+    const productId = await product({ [a]: 10 });
+    await move(productId, 6, null, w1);
+    await expect(count(productId, 5)).rejects.toThrow(/warehouses of this branch hold 6, so the whole branch cannot be 5.*Count the warehouse itself first/);
+    expect(await places(productId)).toEqual([10, 4, 6, 0]);
+    await count(productId, 1, w1);
+    await count(productId, 5);
+    expect(await places(productId)).toEqual([5, 4, 1, 0]);
+  });
+
+  it('names the warehouse a return request asks for, and says when it no longer takes goods', async () => {
+    const productId = await product({ [a]: 5 });
+    const later = await WarehousesService.create({ name: `Request store ${randomUUID().slice(0, 6)}` }, admin, scope(a));
+    const sold = await sell(sale(productId, 2));
+    const line = await db.salesOrderItem.findFirstOrThrow({ where: { salesOrderId: sold.id } });
+    await SalesReturnRequestsService.submit(sold.id, {
+      idempotencyKey: `wh-${randomUUID()}`, items: [{ salesOrderItemId: line.id, quantity: 1, stockDisposition: 'SELLABLE', conditionNote: null, warehouseId: later.id }],
+      returnDeliveryFee: false, refundMethod: 'CASH_OUT', reason: 'Customer changed their mind', overrideReturnWindow: false, windowOverrideReason: null, accountPassword: FIXTURE_PASSWORD,
+    }, staff, context, scope(a));
+    const asked = async () => (await SalesReturnRequestsService.list('PENDING', admin, scope(a))).find((row) => row.salesOrderId === sold.id)!.lines;
+    expect(await asked()).toEqual([expect.objectContaining({ quantity: 1, warehouse: { name: later.name, isActive: true } })]);
+    await WarehousesService.update(later.id, { isActive: false }, admin, scope(a));
+    expect(await asked()).toEqual([expect.objectContaining({ warehouse: { name: later.name, isActive: false } })]);
+  }, 30_000);
 
   it('never takes from a warehouse by itself when a change names no place', async () => {
     const productId = await product({ [a]: 10 });

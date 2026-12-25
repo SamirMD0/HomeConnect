@@ -13,7 +13,7 @@ import { headerForSelection } from '../../features/branches/scope/branch-scope-s
 import { BranchRowLabel } from '../../features/branches/scope/branch-ui';
 import { formatMoney } from '../../features/customer-financial/utils/financial-format';
 import { salesReturnsApi } from '../../features/sales-orders/api/sales-orders.api';
-import { ApproveReturnDialog, RejectReturnDialog, ReverseReturnDialog } from '../../features/sales-orders/components/ReturnActionDialogs';
+import { ApproveReturnDialog, RejectReturnDialog, ReturnPlaces, ReverseReturnDialog } from '../../features/sales-orders/components/ReturnActionDialogs';
 import type { ReviewedSalesReturn, SalesReturnRequest } from '../../features/sales-orders/types/sales-orders.types';
 import { APPROVAL_REASON_LABELS, REFUND_LABELS, shopDateTime } from '../../features/sales-orders/utils/return-labels';
 import { CHECK_RETURNS, saveError } from '../../features/sales-orders/utils/sales-errors';
@@ -152,6 +152,7 @@ const requestColumns: Column<SalesReturnRequest>[] = [
     name: (row) => <div className="space-y-1">
       <p className="user-text font-semibold text-slate-900"><bdi>{row.customer?.name ?? 'Walk-in'}</bdi></p>
       <p className="user-text text-slate-700"><bdi>{row.lines.map((line) => `${line.quantity} × ${line.productName}`).join(', ')}</bdi></p>
+      <ReturnPlaces request={row} />
       <p className="user-text text-slate-600"><bdi>{row.reason}</bdi></p>
       {row.approvalReasons.length > 0 && <ul className="flex flex-wrap gap-1">{row.approvalReasons.map((reason) => <li key={reason} className="rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-900">{APPROVAL_REASON_LABELS[reason]}</li>)}</ul>}
       {row.decisionReason && <p className="text-xs text-slate-600">Decision / القرار: <span className="user-text" dir="auto">{row.decisionReason}</span></p>}

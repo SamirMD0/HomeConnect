@@ -127,7 +127,15 @@ Choices made:
 
 Left for B04C3: everything on the phone. Left for B04C4: capacity rings, sparklines, overview and the transfer display.
 
-Not checked: the installed app, a real phone or relay, the shop's data, speed with a large catalogue, a staff sign-in in the browser (tests only) and the full test suite. The browser look covered the warehouse page, one warehouse, the move dialog and New Sale with made-up data. The return approvals page does not name the requested warehouse.
+Not checked: the installed app, a real phone or relay, the shop's data, speed with a large catalogue, a staff sign-in in the browser (tests only) and the full test suite. The browser look covered the warehouse page, one warehouse, the move dialog and New Sale with made-up data.
+
+**B04C2 reviewed, 2026-12-25.** Five faults fixed:
+
+- Product import with a warehouse chosen showed the file's figure as the new branch total. It now shows the warehouse and the branch (10 → 12, Store A 2 → 4), and refuses if stock was moved in or out of that warehouse since the file was read.
+- The paid quick sale in Scanner Hub lets the seller choose the place. When no single place holds enough it points to New Sale, which can split the line.
+- A transfer or an order's stock deduction that no single place can cover now says to bring the stock together with Move stock.
+- The return approvals page and the approve window name the requested warehouse, and say when it is switched off and the goods will go to the shop floor.
+- A whole-branch count below what the warehouses hold says to count the warehouse first.
 
 **Checklist** (B04C1–B04C3 unless marked)
 

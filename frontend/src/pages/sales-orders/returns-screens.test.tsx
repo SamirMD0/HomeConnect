@@ -183,6 +183,19 @@ describe('returns list', () => {
     expect(branch).toBe('b2');
   });
 
+  it('names the warehouse a request asks for, in the list and before approving, and says when it is off', async () => {
+    const back = (isActive: boolean) => request({ lines: [{ productName: 'Fridge', quantity: 2, stockDisposition: 'SELLABLE', conditionNote: null, warehouse: { name: 'Store A', isActive } }] });
+    data.requests = [back(true)];
+    await openList('all');
+    expect(text()).toContain('2 × Fridge → Store A');
+    expect(text()).not.toContain('switched off');
+    data.requests = [back(false)];
+    await act(async () => findButton('Refresh')!.click());
+    await waitFor(() => expect(text()).toContain('switched off: goes to the shop floor'));
+    await rowAction(/^Approve/);
+    expect(box()!.textContent).toContain('→ Store A (switched off');
+  });
+
   it("shows the record branch's cash box under All branches, also when the dialog is reopened", async () => {
     data.requests = [request({ refundMethod: 'CASH_OUT' })];
     await openList('all');

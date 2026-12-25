@@ -79,7 +79,7 @@ const rows = [
   organizedRow({
     status: 'CONFLICT', matchBucket: 'SAME',
     conflicts: [{ kind: 'MODEL', productId: 'p1', message: 'A product with the same brand and model already exists' }],
-    matches: [{ id: 'p1', sku: 'HC-1', name: 'Midea AC', model: 'AC12', brand: 'Midea', isActive: true, trackStock: true, stockQuantity: 3, hasOpeningBalance: true, bucket: 'SAME', reasons: ['Same brand and model'] }],
+    matches: [{ id: 'p1', sku: 'HC-1', name: 'Midea AC', model: 'AC12', brand: 'Midea', isActive: true, trackStock: true, stockQuantity: 3, hasOpeningBalance: true, bucket: 'SAME', reasons: ['Same brand and model'], unassignedQuantity: 0, branchStock: [{ branchId: 'b1', quantity: 10, counted: true, warehouses: [{ id: 'w1', quantity: 2 }] }] }],
     suggestedDecision: { action: 'MERGE', targetProductId: 'p1', inventoryAction: 'KEEP' },
   }),
   organizedRow({
@@ -136,6 +136,10 @@ it('sends the warehouse the file’s quantities are in, and none while the shop 
     place.dispatchEvent(new Event('change', { bubbles: true }));
   });
   expect(container.textContent).toContain('replaces the count of this warehouse only');
+  expect(container.textContent).toContain('CSV quantities replace the count of Store A only');
+  expect(container.textContent).toContain('2 of them in Store A');
+  act(() => button('Change Store A to 2 (branch 10)').click());
+  expect(container.textContent).toContain('Store A: 2 → 2');
   await act(async () => button('Import products').click());
-  expect(commitImport.mock.calls[1]![0]).toMatchObject({ warehouseId: 'w1' });
+  expect(commitImport.mock.calls[1]![0]).toMatchObject({ warehouseId: 'w1', decisions: expect.arrayContaining([expect.objectContaining({ rowNumber: 1, expectedStock: expect.objectContaining({ quantity: 10, warehouseQuantity: 2 }) })]) });
 });

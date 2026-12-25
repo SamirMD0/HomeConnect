@@ -166,7 +166,19 @@ export class SalesReturnRequestsService {
       orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
-    return rows.map(serializeRequest);
+    // The place is read from the request as it was sent; its name and whether it still takes goods, as they are now.
+    const chosen = rows.map((row) => ((row.payload as { items?: Array<{ warehouseId?: string }> }).items ?? []).map((item) => item.warehouseId));
+    const ids = [...new Set(chosen.flat().filter((id) => id !== undefined))];
+    const warehouses = new Map(ids.length
+      ? (await prisma.warehouse.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, isActive: true } })).map((row) => [row.id, { name: row.name, isActive: row.isActive }])
+      : []);
+    return rows.map((row, index) => ({
+      ...serializeRequest(row),
+      lines: (row.lineSummary as Prisma.JsonObject[]).map((line, position) => {
+        const warehouse = warehouses.get(chosen[index]![position] ?? '');
+        return warehouse ? { ...line, warehouse } : line;
+      }),
+    }));
   }
 
   static async approve(
