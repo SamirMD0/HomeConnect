@@ -1,7 +1,28 @@
+import axios from 'axios';
+import { saveError } from '../../sales-orders/utils/sales-errors';
+
 export interface NormalizedFinancialError {
   message: string;
   fieldErrors: Record<string, string>;
   status?: number;
+}
+
+const CHECK_RECORD = { en: "Check the customer's records", ar: 'تحقق من سجلات الزبون' };
+
+/**
+ * For a save. With no answer, or a server that broke midway, it may have gone
+ * through, so never say it did not; and a refusal keeps the server's own reason.
+ */
+export function normalizeSaveError(error: unknown): NormalizedFinancialError {
+  const normalized = normalizeFinancialError(error);
+  if (axios.isAxiosError(error) && (!error.response || error.response.status >= 500)) {
+    return { ...normalized, message: saveError(error, CHECK_RECORD, normalized.message) };
+  }
+  if (normalized.status === 403) {
+    const data = (error as { response?: { data?: unknown } }).response?.data;
+    return { ...normalized, message: extractServerMessage(data) || normalized.message };
+  }
+  return normalized;
 }
 
 export function normalizeFinancialError(error: unknown): NormalizedFinancialError {

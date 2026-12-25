@@ -7,6 +7,8 @@ import { FinancialEmptyState } from './FinancialEmptyState';
 import { englishLabel } from '../../../shared/labels/business-labels';
 
 interface RecentPaymentsListProps {
+  /** The record's currency, which its allocations are in. */
+  currency?: 'USD' | 'LBP';
   payments: RecentFinancialPayment[];
   canMutate?: boolean;
   onVoidPayment?: (payment: RecentFinancialPayment) => void;
@@ -20,6 +22,7 @@ export const RecentPaymentsList: React.FC<RecentPaymentsListProps> = ({
   onVoidPayment,
   onEditPayment,
   onReallocatePayment,
+  currency,
 }) => {
   if (payments.length === 0) {
     return (
@@ -110,7 +113,7 @@ export const RecentPaymentsList: React.FC<RecentPaymentsListProps> = ({
                       </span>
                       <span className="user-text text-slate-500" dir="auto"> · {allocation.description || 'No description'}</span>
                     </div>
-                    <span className="font-semibold text-slate-900">{formatMoney(allocation.amount)}</span>
+                    <span className="font-semibold text-slate-900">{formatMoney(allocation.amount, allocation.currency ?? currency)}</span>
                   </li>
                 ))}
               </ul>

@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { useUpdateDebt } from '../hooks/useFinancialMutations';
 import { UpdateDebtFormValues, updateDebtSchema } from '../schemas/financial-mutation.schemas';
 import { DebtDetail, DebtSummaryItem } from '../types/customer-financial.types';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { formatMoney } from '../utils/financial-format';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
 import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
@@ -29,7 +29,11 @@ export const EditDebtDialog: React.FC<EditDebtDialogProps> = ({
     setError,
     formState: { errors },
   } = useForm<UpdateDebtFormValues>({
-    resolver: zodResolver(updateDebtSchema),
+    // The server refuses an amount under what was already paid; say so before sending it.
+    resolver: zodResolver(updateDebtSchema.refine((values) => !(Number(values.originalAmount) < Number(debt.totalPaid)), {
+      path: ['originalAmount'],
+      message: `Cannot be lower than the amount already paid (${formatMoney(debt.totalPaid, debt.currency)}) / لا يمكن أن يكون أقل من المبلغ المدفوع`,
+    })),
     defaultValues: {
       originalAmount: debt.originalAmount,
       description: debt.description,
@@ -50,7 +54,7 @@ export const EditDebtDialog: React.FC<EditDebtDialogProps> = ({
       });
       onSuccess();
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       if (normalized.fieldErrors.description) {
         setError('description', { message: normalized.fieldErrors.description });
@@ -72,8 +76,8 @@ export const EditDebtDialog: React.FC<EditDebtDialogProps> = ({
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
         <p className="user-text font-semibold text-slate-900" dir="auto">{debt.description}</p>
         <p className="mt-1">
-          Original {formatMoney(debt.originalAmount)} · Paid {formatMoney(debt.totalPaid)} · Remaining{' '}
-          {formatMoney(debt.remainingBalance)}
+          Original {formatMoney(debt.originalAmount, debt.currency)} · Paid {formatMoney(debt.totalPaid, debt.currency)} · Remaining{' '}
+          {formatMoney(debt.remainingBalance, debt.currency)}
         </p>
       </div>
 

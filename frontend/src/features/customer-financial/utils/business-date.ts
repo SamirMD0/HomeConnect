@@ -1,11 +1,16 @@
 export function todayAsBusinessDate(): string {
+  return businessDateOf(new Date());
+}
+
+/** The shop's calendar day of a moment, whatever zone the computer is in. */
+export function businessDateOf(moment: Date | string): string {
   const formatter = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Beirut',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   });
-  return formatter.format(new Date());
+  return formatter.format(new Date(moment));
 }
 
 export function isStrictBusinessDate(value: string): boolean {

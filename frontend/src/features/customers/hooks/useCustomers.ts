@@ -1,3 +1,4 @@
+import { saveError } from '../../sales-orders/utils/sales-errors';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CustomerListParams, customersApi } from '../api/customers.api';
 import toast from 'react-hot-toast';
@@ -40,7 +41,9 @@ export const useCreateCustomer = () => {
       queryClient.invalidateQueries({ queryKey: ['customers'] });
     },
     onError: (error: any) => {
-      const message = error.response?.data?.error?.message || error.response?.data?.message || 'Failed to create customer';
+      const message = !error.response || error.response.status >= 500
+        ? saveError(error, { en: 'Search for the customer', ar: 'ابحث عن الزبون' }, 'Failed to create customer')
+        : error.response.data?.error?.message || error.response.data?.message || 'Failed to create customer';
       toast.error(message);
     },
   });

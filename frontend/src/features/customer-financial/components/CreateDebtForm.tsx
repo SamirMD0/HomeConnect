@@ -7,7 +7,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useCreateDebt } from '../hooks/useFinancialMutations';
 import { CreateDebtFormValues, createDebtSchema } from '../schemas/financial-mutation.schemas';
 import { FinancialSummaryCustomer } from '../types/customer-financial.types';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { canonicalMoneyInput } from '../utils/money-input';
 import { businessLabels, englishLabel } from '../../../shared/labels/business-labels';
 import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
@@ -59,7 +59,7 @@ export const CreateDebtForm: React.FC<CreateDebtFormProps> = ({ customer, onBack
       onSuccess();
     } catch (error) {
       credit.capture(error);
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       applyServerFieldErrors(normalized.fieldErrors, setError);
     }

@@ -8,7 +8,7 @@ import {
   FinancialCorrectionSourceScreen,
   RecentFinancialPayment,
 } from '../types/customer-financial.types';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { formatBusinessDate, formatMoney } from '../utils/financial-format';
 import { paymentMethodLabels } from '../utils/financial-labels';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
@@ -57,7 +57,7 @@ export const VoidPaymentDialog: React.FC<VoidPaymentDialogProps> = ({
       });
       onSuccess();
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       if (normalized.fieldErrors.reason) {
         setError('reason', { message: normalized.fieldErrors.reason });
@@ -70,7 +70,7 @@ export const VoidPaymentDialog: React.FC<VoidPaymentDialogProps> = ({
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <p className="font-semibold">This will void the payment and remove its allocations from balances.</p>
         <p className="user-text mt-1" dir="auto">
-          {formatMoney(payment.totalAmount)} · {formatBusinessDate(payment.paymentDate)} ·{' '}
+          {formatMoney(payment.totalAmount, payment.currency)} · {formatBusinessDate(payment.paymentDate)} ·{' '}
           {englishLabel(paymentMethodLabels[payment.paymentMethod])}
           {payment.reference ? ` · ${payment.reference}` : ''}
         </p>

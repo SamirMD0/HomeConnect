@@ -78,6 +78,7 @@ export interface FinancialCancellationSummary {
 
 export interface DebtSummaryItem {
   id: string;
+  currency?: 'USD' | 'LBP';
   kind: DebtKind;
   description: string;
   originalAmount: string;
@@ -97,6 +98,7 @@ export interface DebtSummaryItem {
 
 export interface InstallmentPlanSummaryItem {
   id: string;
+  currency?: 'USD' | 'LBP';
   description: string;
   totalAmount: string;
   totalPaid: string;
@@ -182,6 +184,8 @@ export interface PaymentAllocationSummary {
   planId: string | null;
   description: string | null;
   amount: string;
+  /** The debt's or plan's currency, which `amount` is in. */
+  currency?: 'USD' | 'LBP';
   createdAt: string;
 }
 

@@ -8,7 +8,7 @@ import {
   CancelFinancialRecordFormValues,
   cancelFinancialRecordSchema,
 } from '../schemas/financial-mutation.schemas';
-import { normalizeFinancialError } from '../utils/financial-form-errors';
+import { normalizeSaveError } from '../utils/financial-form-errors';
 import { formatMoney } from '../utils/financial-format';
 import { canCancelDebt } from '../utils/financial-auth';
 import { inputClass, SubmitButton, TextField } from './CreateDebtForm';
@@ -50,7 +50,7 @@ export const CancelDebtDialog: React.FC<CancelDebtDialogProps> = ({
       });
       onSuccess();
     } catch (error) {
-      const normalized = normalizeFinancialError(error);
+      const normalized = normalizeSaveError(error);
       setServerError(normalized.message);
       if (normalized.fieldErrors.reason) setError('reason', { message: normalized.fieldErrors.reason });
     }
@@ -75,8 +75,8 @@ export const CancelDebtDialog: React.FC<CancelDebtDialogProps> = ({
           Cancellation preserves history
         </div>
         <p className="user-text" dir="auto">
-          This will cancel {debt.description}. Original amount {formatMoney(debt.originalAmount)},
-          remaining balance {formatMoney(debt.remainingBalance)}. No payment or obligation history is deleted.
+          This will cancel {debt.description}. Original amount {formatMoney(debt.originalAmount, debt.currency)},
+          remaining balance {formatMoney(debt.remainingBalance, debt.currency)}. No payment or obligation history is deleted.
         </p>
       </div>
       {serverError && (
