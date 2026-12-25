@@ -11,6 +11,8 @@ import {
   dueIn,
   money,
   paidTotal,
+  placeProblems,
+  lineStockBranch,
   depositTotal,
   dropAutoPayments,
   isEmptyAuto,
@@ -53,12 +55,19 @@ import {
   productStock,
   sourceLabel,
   sourceOptions,
+  withPlaces,
+  salePlaceRefs,
+  placeReadProblems,
+  splitLine,
+  withSource,
   type PhoneSale,
   type PhoneSalePayload,
   type SaleCustomer,
 } from './new-sale-phone';
 import { SaleDeposits, useSaleDeposits } from '../deposits/SaleDeposits';
 import { useNewSaleData, usePaymentBoxes } from './useNewSaleData';
+import { useProductPlaces, placeName } from '../stock/places';
+import { PlaceField } from '../stock/PlaceField';
 import {
   Avatar,
   BottomSheet,
@@ -109,6 +118,13 @@ export function NewSaleScreen() {
   ) as Record<string, string>;
   const sellingBranchId = data.branchId;
   const available = useSaleDeposits(sale?.customerId ?? null, sellingBranchId);
+  const placesOf = useProductPlaces(sale ? salePlaceRefs(sale.lines, sellingBranchId) : []);
+  // The sale as it is checked: the draft's stock with the places as they are now.
+  const placed = (value: PhoneSale) => withPlaces(value.stock ?? {}, value.lines, sellingBranchId, placesOf);
+  const saleStockProblems = (value: PhoneSale) => [
+    ...placeReadProblems(value.lines, sellingBranchId, placesOf),
+    ...phoneSaleProblems(value, data.lbpRate, data.canInvoice, placed(value), sellingBranchId),
+  ];
   const depositProblems = (value: PhoneSale) => (lostDeposits(value, available.rows).length ? ['Remove the deposit that can no longer be used.'] : []);
   const change = (patch: Partial<PhoneSale>) => {
     if (sale) draft.edit(followCash({ ...sale, ...patch }, data.lbpRate));
@@ -193,7 +209,9 @@ export function NewSaleScreen() {
   const paid = sale ? paidTotal(sale.payments, sale.currency, data.lbpRate) : 0;
   const fromDeposits = sale ? depositTotal(sale, data.lbpRate) : 0;
   const remaining = total - paid - fromDeposits;
-  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(sale, data.lbpRate, data.canInvoice, sale.stock ?? {}, sellingBranchId), ...(locked ? [] : depositProblems(sale))] : [];
+  const problems = sale ? [...(sellingBranchId ? [] : ['Choose a branch first.']), ...saleStockProblems(sale), ...(locked ? [] : depositProblems(sale))] : [];
+  const checked = sale ? placed(sale) : {};
+  const shortPlaces = sale ? placeProblems(sale.lines, sellingBranchId, (id) => checked[id]) : {};
   const editLine = (index: number, patch: Partial<SaleLine>) =>
     sale && change({ lines: sale.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
   const editPayment = (index: number, patch: Partial<SalePayment>) =>
@@ -206,7 +224,7 @@ export function NewSaleScreen() {
   const setMode = (mode: PhoneSale['mode']) => {
     if (!sale) return;
     // A quick sale leaves now: lines waiting or transferred first go back to here.
-    const lines = mode === 'QUICK' ? sale.lines.map((line) => (line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER' ? { ...line, stockSource: 'HERE' as const, stockBranchId: null } : line)) : sale.lines;
+    const lines = mode === 'QUICK' ? sale.lines.map((line) => (line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER' ? { ...line, stockSource: 'HERE' as const, stockBranchId: null, warehouseId: null } : line)) : sale.lines;
     const next = { ...sale, mode, lines, ...(mode === 'QUICK' ? { salesChannel: 'SHOP_DIRECT' as const, debtDueDate: '' } : {}) };
     // Quick starts the automatic cash payment again; an invoice never keeps one (it would be paid in full silently).
     draft.edit(followCash(mode === 'QUICK' ? startCash(next, Crypto.randomUUID(), data.lbpRate) : dropAutoPayments(next), data.lbpRate));
@@ -223,7 +241,7 @@ export function NewSaleScreen() {
   const submit = () =>
     draft.mutation.mutate({
       build: (value, key) => {
-        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...phoneSaleProblems(value, data.lbpRate, data.canInvoice, value.stock ?? {}, sellingBranchId), ...depositProblems(value)];
+        const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...saleStockProblems(value), ...depositProblems(value)];
         if (found.length) throw new Error(found[0]);
         // The sale happens when it is confirmed: today's date, with the rate the screen showed (kept on retry).
         return buildPhoneSalePayload({ ...value, orderDate: localDate() }, key, data.lbpRate);
@@ -359,6 +377,8 @@ export function NewSaleScreen() {
                 <FormBlock title={`Items · ${sale.lines.length}`} hint="Stock is shown per place. Not in the list? Ask an admin to add it.">
                   {sale.lines.map((line, index) => {
                     const stock = (line.productId && sale.stock?.[line.productId]) || [];
+                    const places = placesOf(line.productId, lineStockBranch(line, sellingBranchId));
+                    const short = shortPlaces[line.key];
                     return (
                       <View key={line.key} className="gap-2 rounded-xl border border-border p-3">
                         <View className="flex-row items-start gap-2">
@@ -403,10 +423,25 @@ export function NewSaleScreen() {
                                   key={`${option.stockSource}:${option.stockBranchId ?? ''}`}
                                   label={sourceLabel(option, branchNames)}
                                   selected={line.stockSource === option.stockSource && (line.stockBranchId ?? null) === option.stockBranchId}
-                                  onPress={() => editLine(index, option)}
+                                  onPress={() => editLine(index, withSource(line, option))}
                                 />
                               ))}
                             </View>
+                            {lineStockBranch(line, sellingBranchId) ? (
+                              <PlaceField places={places} value={line.warehouseId ?? ''} onChange={(warehouseId) => editLine(index, { warehouseId: warehouseId || null })} />
+                            ) : null}
+                            {short && !short.gone ? (
+                              <View className="gap-2">
+                                <Text accessibilityRole="alert" className="text-sm text-destructive" style={{ writingDirection: 'auto', textAlign: 'left' }}>
+                                  {`${short.name ?? 'Shop floor'} holds ${short.held}; ${short.lines > 1 ? `the ${short.lines} lines from it need` : 'this line needs'} ${short.needed}.`}
+                                </Text>
+                                {short.lines === 1 && short.held > 0 && sale.lines.length < 50 ? (
+                                  <View className="flex-row">
+                                    <ChoiceChip label="Split into two lines" selected={false} onPress={() => change({ lines: splitLine(sale.lines, line.key, short.held, Crypto.randomUUID()) })} />
+                                  </View>
+                                ) : null}
+                              </View>
+                            ) : null}
                           </>
                         ) : null}
                       </View>
@@ -536,6 +571,7 @@ export function NewSaleScreen() {
                   </Text>
                   <Text className="text-[13px] text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>
                     {`${line.quantity} × ${money(Math.round(Number(line.unitPrice || 0) * 100), sale.currency)} · ${sourceLabel(line, branchNames)}`}
+                    {placesOf(line.productId, lineStockBranch(line, sellingBranchId)).status === 'ready' ? ` · ${placeName(placesOf(line.productId, lineStockBranch(line, sellingBranchId)).data, line.warehouseId)}` : ''}
                   </Text>
                 </View>
               ))}
