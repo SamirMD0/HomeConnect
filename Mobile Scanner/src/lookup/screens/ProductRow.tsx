@@ -9,6 +9,7 @@ import { Pressable } from '../../ui/Pressable';
 import { cn } from '../../lib/utils';
 import { productCode } from '../../lib/product-code';
 import { useColors } from '../../theme/ThemeProvider';
+import { BranchPlaceLines } from '../../stock/PlaceField';
 import { branchStockSummary, productBranchQuantities, productExtraStock, shelfPrice, stockPill, type BranchStockSummary } from '../../stock/stock-model';
 
 const RTL_TEXT = { writingDirection: 'auto', textAlign: 'left' } as const;
@@ -43,17 +44,20 @@ function ExtraLine({ label, value }: { label: string; value: number }) {
   );
 }
 
-function BranchDropdown({ summary }: { summary: BranchStockSummary }) {
+function BranchDropdown({ productId, summary }: { productId: string; summary: BranchStockSummary }) {
   return (
     <View testID="branch-dropdown" className="mx-3 mb-3 ml-[72px] gap-1.5 rounded-xl bg-muted px-3 py-2.5">
       {summary.rows.map((row) => (
-        <View key={row.branchId} className="flex-row items-center justify-between gap-3">
-          <Text numberOfLines={1} className={cn('min-w-0 flex-1 text-[13px]', row.selected && 'font-sans-bold')} style={RTL_TEXT}>
-            {row.name}
-          </Text>
-          <Text className={cn('text-[13px]', row.selected ? 'font-sans-bold' : 'font-sans-semibold')} style={{ fontVariant: ['tabular-nums'] }}>
-            {row.counted ? row.quantity : '–'}
-          </Text>
+        <View key={row.branchId} className="gap-1">
+          <View className="flex-row items-center justify-between gap-3">
+            <Text numberOfLines={1} className={cn('min-w-0 flex-1 text-[13px]', row.selected && 'font-sans-bold')} style={RTL_TEXT}>
+              {row.name}
+            </Text>
+            <Text className={cn('text-[13px]', row.selected ? 'font-sans-bold' : 'font-sans-semibold')} style={{ fontVariant: ['tabular-nums'] }}>
+              {row.counted ? row.quantity : '–'}
+            </Text>
+          </View>
+          <BranchPlaceLines productId={productId} branchId={row.branchId} />
         </View>
       ))}
       {summary.unassigned > 0 ? <ExtraLine label="Not in a branch" value={summary.unassigned} /> : null}
@@ -143,7 +147,7 @@ export const ProductRow = memo(function ProductRow({ item, first, last, admin, s
           </View>
         </Pressable>
       ) : null}
-      {summary && expanded ? <BranchDropdown summary={summary} /> : null}
+      {summary && expanded ? <BranchDropdown productId={item.id} summary={summary} /> : null}
     </View>
   );
 });

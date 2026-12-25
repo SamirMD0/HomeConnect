@@ -3,7 +3,7 @@ import { productCode } from '../../lib/product-code';
 import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image, Modal, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
-import { ArrowLeftRight, ClipboardList, PackageOpen, Pencil, SlidersHorizontal, X } from 'lucide-react-native';
+import { ArrowLeftRight, ClipboardList, PackageOpen, Pencil, SlidersHorizontal, Warehouse, X } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import type { ProductRead } from '@shared/lookup-contracts';
 import { getProduct, getInventory, listMovements } from '../../api/catalog-api';
@@ -31,6 +31,8 @@ import {
 import { PriceCardBlock } from '../../cards/CardParts';
 import { ProductExceptionBlock } from '../../exceptions/ExceptionParts';
 import { branchStockSummary, productBranchQuantities, productExtraStock, movementLine, pricingReason, shelfPrice, stockGauge, stockPill } from '../../stock/stock-model';
+import { BranchPlaceLines } from '../../stock/PlaceField';
+import { usePlaces } from '../../stock/places';
 import { useFeature } from '../../navigation/useFeature';
 
 /**
@@ -58,6 +60,7 @@ export function ProductDetailScreen() {
   const photo = Math.min(width, 760) - 32;
 
   const available = useFeature();
+  const places = usePlaces(data?.trackStock ? id : null, session.branch.selected?.id);
   const actions: RowAction[] = [
     ...(stock?.trackStock && available('adjust')
       ? [{ label: 'Adjust', icon: SlidersHorizontal, onPress: () => router.push({ pathname: '/(tabs)/stock/adjust/[id]', params: { id } }) }]
@@ -68,6 +71,10 @@ export function ProductDetailScreen() {
     ...(session.mode === 'cloud' && data?.trackStock
       ? [{ label: 'Transfer', icon: ArrowLeftRight, tone: 'neutral' as const,
           onPress: () => router.push({ pathname: '/(tabs)/stock/transfer-new', params: { productId: id, productName: data.name } }) }]
+      : []),
+    ...(places.status === 'ready' && data
+      ? [{ label: 'Move', icon: Warehouse, tone: 'neutral' as const,
+          onPress: () => router.push({ pathname: '/(tabs)/stock/move', params: { productId: id, productName: data.name } }) }]
       : []),
     // Editing details, price and cost is for administrators only, as on the PC.
     ...(session.mode === 'cloud' && session.cloudPairing?.role === 'ADMIN'
@@ -173,9 +180,12 @@ export function ProductDetailScreen() {
                   {stock.trackStock && branches.length ? (
                     <View testID="branch-quantities" className="gap-1.5 border-t border-border pt-3">
                       {(branchSummary?.rows ?? []).map((branch) => (
-                        <View key={branch.branchId} className="flex-row items-center justify-between gap-3">
-                          <Text className={cn('min-w-0 flex-1 text-sm', branch.selected && 'font-sans-bold')} style={{ writingDirection: 'auto', textAlign: 'left' }}>{branch.name}</Text>
-                          <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branch.quantity}</Text>
+                        <View key={branch.branchId} className="gap-1">
+                          <View className="flex-row items-center justify-between gap-3">
+                            <Text className={cn('min-w-0 flex-1 text-sm', branch.selected && 'font-sans-bold')} style={{ writingDirection: 'auto', textAlign: 'left' }}>{branch.name}</Text>
+                            <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branch.quantity}</Text>
+                          </View>
+                          <BranchPlaceLines productId={data.id} branchId={branch.branchId} />
                         </View>
                       ))}
                       {branchSummary && branchSummary.unassigned > 0 ? (

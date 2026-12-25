@@ -4,6 +4,7 @@ import type { LocalDb, SqlValue } from './local-db';
 import { normalizeScanCode } from '@shared/scan-code';
 import { matchesSearch } from '@shared/search-fold';
 import { cloudReport, reportAtPath } from './cloud-figures';
+import { warehouseRead } from './warehouse-reads';
 
 const unavailable = () => new Error('This detail is available on the shop Wi-Fi.');
 const decimalCompare = (left: string, right: string) => {
@@ -102,6 +103,8 @@ export class CloudDataSource {
         month: q.get('month') ?? undefined,
       });
     }
+    const warehouses = warehouseRead(path, q, (entity, where, values) => query(entity, where, values, 'id'), branches);
+    if (warehouses) return warehouses;
     const search = q.get('search')?.trim() ?? '';
     const like = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
     const searchWhere = search

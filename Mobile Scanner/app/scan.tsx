@@ -25,7 +25,7 @@ export default function Scan() {
       onUseProduct={
         isScanPurpose(purpose)
           ? {
-              label: purpose === 'repair' ? 'Use for this repair' : purpose === 'transfer' ? 'Add to transfer' : 'Check this product',
+              label: purpose === 'repair' ? 'Use for this repair' : purpose === 'transfer' ? 'Add to transfer' : purpose === 'move' ? 'Move this product' : 'Check this product',
               use: (product) => {
                 handBack(purpose, { id: product.id, name: product.name, model: product.model || null, brand: product.brand, barcode: product.barcode });
                 router.back();
