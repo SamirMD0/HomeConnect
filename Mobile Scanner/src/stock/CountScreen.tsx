@@ -27,6 +27,10 @@ import { currentStock, postMovement, productForCode } from './stock-api';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { buildCloudMovementPayload } from './stock-logic';
 import { useStockDraft, type CountStore } from './stock-drafts';
+import { PlaceField } from './PlaceField';
+import { countBelowWarehouses, placeGone, placeHeld, useProductPlaces, type Places, PLACE_GONE } from './places';
+import { branchPlaces } from './warehouse-api';
+import { useWarehouses } from '../warehouses/WarehouseParts';
 import {
   addCountScan,
   countDifference,
@@ -71,6 +75,34 @@ export function CountScreen() {
 
   const store = draft.store,
     form = store?.current.form ?? null;
+  const warehouses = useWarehouses();
+  const active = warehouses.rows.filter((row) => row.isActive);
+  const counted = form?.warehouseId ?? '';
+  // The warehouses to count in, as the shared place picker reads them (names only: no one product yet).
+  const choices: Places = {
+    status: warehouses.isError ? 'error' : !warehouses.data ? 'loading' : active.length ? 'ready' : 'none',
+    data: { branchId: scope.branchId, branchName: '', total: 0, shopFloor: 0, warehouses: active.map((row) => ({ id: row.id, name: row.name, quantity: row.used })) },
+    retry: () => void warehouses.refetch(),
+  };
+  const countedName = warehouses.rows.find((row) => row.id === counted)?.name ?? 'the warehouse';
+  const placesOf = useProductPlaces((form?.lines ?? []).map((line) => ({ productId: line.productId, branchId: scope.branchId })));
+  const gone = placeGone(choices, counted);
+  /** Why a line cannot be sent from where this count stands, or ''. */
+  const lineProblem = (line: CountLine) => {
+    if (gone) return PLACE_GONE;
+    if (line.status === 'done' || line.status === 'matched') return '';
+    const places = placesOf(line.productId, scope.branchId);
+    if (places.status === 'loading') return 'Reading the places…';
+    if (places.status === 'error') return 'Could not load the places of this branch.';
+    return counted ? '' : countBelowWarehouses(places.data, line.counted);
+  };
+  /** What the PC holds where this count is counting. */
+  const nowAt = async (id: string) => {
+    if (!counted) return currentStock(client, id);
+    const held = placeHeld(await branchPlaces(client, id, scope.branchId), counted);
+    if (held === undefined) throw new Error(PLACE_GONE);
+    return held;
+  };
 
   const update = async (change: (current: CountForm) => CountForm) => {
     const latest = store?.current.form;
@@ -80,7 +112,9 @@ export function CountScreen() {
 
   const addProduct = async (product: Parameters<typeof addCountScan>[1]) => {
     try {
-      await update((current) => addCountScan(current, product));
+      const warehouseId = store?.current.form?.warehouseId;
+      const held = warehouseId ? placeHeld(await branchPlaces(client, product.id, scope.branchId), warehouseId) : undefined;
+      await update((current) => addCountScan(current, product, held));
       setLastId(product.id);
       setBanner({ tone: 'success', message: `Counted ${product.name}.` });
       return true;
@@ -131,7 +165,7 @@ export function CountScreen() {
     );
 
   const submit = async () => {
-    if (!store || !form) return;
+    if (!store || !form || linesToSubmit(form).some(lineProblem)) return;
     setSubmitting(true);
     setBanner(null);
     let saved = 0;
@@ -142,7 +176,7 @@ export function CountScreen() {
           countPayload(latest, line);
           const payload = buildCloudMovementPayload({
             productId: line.productId, type: 'STOCK_COUNT', quantity: String(line.counted),
-            reason: latest.reason, note: latest.note,
+            reason: latest.reason, note: latest.note, warehouseId: latest.warehouseId,
           });
           await enqueueCloudAction({
             type: 'stock_movement.create',
@@ -180,7 +214,7 @@ export function CountScreen() {
             return;
           }
           if (error.status === 400 && isStaleStockMessage(error.message)) {
-            const now = await currentStock(client, line.productId);
+            const now = await nowAt(line.productId);
             const resolved = resolveStale(current, now);
             await update((f) =>
               markLine(f, line.productId, { status: resolved.status, message: resolved.message })
@@ -255,6 +289,14 @@ export function CountScreen() {
       <View className="flex-1 bg-background">
         <ScrollView className="flex-1" keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 px-4 pb-8 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
           {banner ? <BannerLine banner={banner} /> : null}
+          {form.lines.length ? (
+            counted ? <Text className="font-sans-semibold text-sm" style={{ writingDirection: 'auto', textAlign: 'left' }}>{`Counting in ${countedName}`}</Text>
+              : choices.status === 'ready' ? <Text className="font-sans-semibold text-sm">Counting the whole branch</Text> : null
+          ) : (
+            <PlaceField places={choices} value={counted} hideCounts label="Count" floorLabel="Whole branch"
+              onChange={(warehouseId) => void update((f) => (f.lines.length ? f : { ...f, warehouseId }))} />
+          )}
+          {gone ? <InlineError message={`${PLACE_GONE}. Discard this count and start again.`} /> : null}
           {finished ? (
             <View className="gap-3">
               <View className="items-center gap-1 rounded-3xl border border-emerald-200 bg-emerald-50 px-4 py-6">
@@ -273,6 +315,8 @@ export function CountScreen() {
                 <CountCard
                   line={current}
                   locked={submitting || current.status === 'done' || current.status === 'matched'}
+                  place={counted ? countedName : ''}
+                  problem={lineProblem(current)}
                   onCount={(value) =>
                     void update((f) => setCounted(f, current.productId, value)).catch((e: Error) => setBanner({ tone: 'danger', message: e.message }))
                   }
@@ -307,7 +351,7 @@ export function CountScreen() {
               testID="count-submit"
               label={toSend ? `Submit ${toSend}` : 'Nothing to send'}
               loading={submitting}
-              disabled={!toSend || !form.reason.trim()}
+              disabled={!toSend || !form.reason.trim() || linesToSubmit(form).some((line) => Boolean(lineProblem(line)))}
               onPress={() => void submit()}
             />
           </>
@@ -321,13 +365,14 @@ export function CountScreen() {
                 key={line.productId}
                 first={index === 0}
                 line={line}
+                problem={lineProblem(line)}
                 locked={submitting || line.status === 'done' || line.status === 'matched'}
                 onCount={(value) =>
                   void update((f) => setCounted(f, line.productId, value)).catch((e: Error) => setBanner({ tone: 'danger', message: e.message }))
                 }
                 onRemove={() => void update((f) => removeCountLine(f, line.productId))}
                 onRebase={async () => {
-                  const now = await currentStock(client, line.productId);
+                  const now = await nowAt(line.productId);
                   await update((f) => rebaseCountLine(f, line.productId, now));
                 }}
               />
@@ -359,7 +404,7 @@ const statusTone: Record<CountLine['status'], KitTone> = {
 };
 
 /** The product just scanned: PC stock, the big counted stepper, the difference. */
-function CountCard({ line, locked, onCount }: { line: CountLine; locked: boolean; onCount: (value: number) => void }) {
+function CountCard({ line, locked, place, problem, onCount }: { line: CountLine; locked: boolean; place: string; problem: string; onCount: (value: number) => void }) {
   const difference = countDifference(line);
   return (
     <View testID="count-current" className="gap-3 rounded-3xl border border-border bg-card p-4">
@@ -370,7 +415,7 @@ function CountCard({ line, locked, onCount }: { line: CountLine; locked: boolean
         <Text className="text-[13px] text-muted-foreground">{productCode(line)}</Text>
       </View>
       <View className="flex-row items-center justify-between">
-        <Text className="text-sm text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>{`PC stock ${line.expected}`}</Text>
+        <Text className="text-sm text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>{place ? `In ${place} ${line.expected}` : `PC stock ${line.expected}`}</Text>
         <StatusPill label={difference === 0 ? 'Matches' : signed(difference)} tone={difference === 0 ? 'success' : 'warning'} />
       </View>
       {locked ? (
@@ -380,6 +425,7 @@ function CountCard({ line, locked, onCount }: { line: CountLine; locked: boolean
           <QuantityStepper value={line.counted} min={0} label={`Counted quantity for ${line.name}`} onChange={onCount} />
         </View>
       )}
+      {problem ? <Text accessibilityRole="alert" className="text-sm text-destructive">{problem}</Text> : null}
     </View>
   );
 }
@@ -387,6 +433,7 @@ function CountCard({ line, locked, onCount }: { line: CountLine; locked: boolean
 /** One line in the review sheet: PC → counted, difference, status, edit or remove. */
 function ReviewRow({
   line,
+  problem,
   locked,
   first,
   onCount,
@@ -394,6 +441,7 @@ function ReviewRow({
   onRebase,
 }: {
   line: CountLine;
+  problem: string;
   locked: boolean;
   first: boolean;
   onCount: (value: number) => void;
@@ -415,6 +463,7 @@ function ReviewRow({
       </View>
       {line.status !== 'pending' ? <StatusPill label={statusText[line.status]} tone={statusTone[line.status]} /> : null}
       {line.message ? <Text className="text-xs text-red-700">{line.message}</Text> : null}
+      {problem ? <Text className="text-xs text-red-700">{problem}</Text> : null}
       {!locked ? (
         <View className="flex-row items-center justify-between">
           <QuantityStepper size="compact" value={line.counted} min={0} label={`Counted quantity for ${line.name}`} onChange={onCount} />

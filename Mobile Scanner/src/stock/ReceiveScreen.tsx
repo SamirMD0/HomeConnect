@@ -27,6 +27,8 @@ import { createReceiving, productForCode, receivingDuplicateCheck } from './stoc
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { useStockDraft, type ReceiveStore } from './stock-drafts';
+import { PlaceField } from './PlaceField';
+import { placeBlocked, useProductPlaces } from './places';
 import {
   addReceiveScan,
   buildReceivingPayload,
@@ -77,6 +79,10 @@ export function ReceiveScreen() {
     queryFn: () => listSuppliers(client),
     enabled: mode === 'suppliers',
   });
+  const placesOf = useProductPlaces((form?.lines ?? []).map((line) => ({ productId: line.productId, branchId: scope.branchId })));
+  const placeUnknown = (form?.lines ?? []).some((line) => placeBlocked(placesOf(line.productId, scope.branchId), line.warehouseId));
+  const setPlace = (productId: string, warehouseId: string) =>
+    void update((f) => ({ ...f, lines: f.lines.map((line) => (line.productId === productId ? { ...line, warehouseId: warehouseId || undefined } : line)) }));
   const reference = form?.referenceNumber.trim() ?? '';
   const duplicate = useQuery({
     queryKey: key('receiving-duplicate', { supplierId: form?.supplierId, reference }),
@@ -132,7 +138,8 @@ export function ReceiveScreen() {
   }, [productId, store]);
 
   const submit = async () => {
-    if (!store) return;
+    // A retry of a saved receiving sends the same payload, places and all.
+    if (!store || (store.current.phase === 'editing' && placeUnknown)) return;
     setSubmitting(true);
     setBanner(null);
     try {
@@ -282,6 +289,8 @@ export function ReceiveScreen() {
                       onChange={(quantity) => void update((f) => setReceiveQuantity(f, last.productId, quantity))}
                     />
                   </View>
+                  <PlaceField places={placesOf(last.productId, scope.branchId)} value={last.warehouseId ?? ''} label="Put in"
+                    onChange={(warehouseId) => setPlace(last.productId, warehouseId)} />
                 </View>
               ) : (
                 <Text className="py-6 text-center text-sm text-muted-foreground">Search or type a code to add the first product</Text>
@@ -311,7 +320,7 @@ export function ReceiveScreen() {
               testID="receive-submit"
               label="Save"
               loading={submitting}
-              disabled={!current.lines.length}
+              disabled={!current.lines.length || placeUnknown}
               onPress={() => void submit()}
             />
           </>
@@ -346,6 +355,8 @@ export function ReceiveScreen() {
                     <Trash2 size={18} color={colors['red-600']} />
                   </Pressable>
                 </View>
+                <PlaceField places={placesOf(line.productId, scope.branchId)} value={line.warehouseId ?? ''} label="Put in"
+                  onChange={(warehouseId) => setPlace(line.productId, warehouseId)} />
               </View>
             ))}
           </View>

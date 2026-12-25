@@ -15,6 +15,8 @@ import {
   canReverse, conditionLabel, refundLabel, returnList, reversePayload, reviewedPayload,
   type ReturnRecord, type ReturnRequestRecord,
 } from './return-model';
+import { askedPlace } from './return-model';
+import { useWarehouses } from '../warehouses/WarehouseParts';
 import { returnMoney } from './ReturnParts';
 import { useReturns } from './useReturns';
 
@@ -131,6 +133,7 @@ function Posted({ record, approver }: { record: ReturnRecord; approver: boolean 
 
 function Request({ request }: { request: ReturnRequestRecord }) {
   const item = returnList([], [request])[0]!;
+  const warehouses = useWarehouses().data ?? null;
   return (
     <>
       <Stack.Screen options={{ title: request.salesOrder.orderNumber }} />
@@ -149,7 +152,7 @@ function Request({ request }: { request: ReturnRequestRecord }) {
           {request.lines.map((line, index) => (
             <View key={`${line.productName}-${index}`} className="gap-0.5 px-4 py-3">
               <Text className="font-sans-semibold text-[15px]" style={{ writingDirection: 'auto', textAlign: 'left' }}>{line.productName}</Text>
-              <Text className="text-[13px] text-muted-foreground">{[`${line.quantity} back`, conditionLabel(line.stockDisposition), line.conditionNote].filter(Boolean).join(' · ')}</Text>
+              <Text className="text-[13px] text-muted-foreground">{[`${line.quantity} back`, conditionLabel(line.stockDisposition), request.status === 'PENDING' ? askedPlace(line, warehouses) : '', line.conditionNote].filter(Boolean).join(' · ')}</Text>
             </View>
           ))}
         </RowGroup>

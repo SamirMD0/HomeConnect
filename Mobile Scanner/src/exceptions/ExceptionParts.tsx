@@ -12,6 +12,8 @@ import { QuantityStepper } from '../stock/QuantityStepper';
 import { queueReport } from './exception-actions';
 import { KIND_LABEL, exceptionCounts, exceptionPill, heldForProduct, reportPayload, type ExceptionKind, type ExceptionRecord } from './exception-model';
 import { useExceptions } from './useExceptions';
+import { PlaceField } from '../stock/PlaceField';
+import { takeProblem, usePlaces } from '../stock/places';
 
 export function ExceptionRow({ row, onPress }: { row: ExceptionRecord; onPress: () => void }) {
   const pill = exceptionPill(row);
@@ -94,13 +96,17 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const submission = useRef<Submission | null>(null);
+  const places = usePlaces(kind ? productId : null, branchId);
+  const [chosen, setChosen] = useState({ branchId, warehouseId: '' });
+  const warehouseId = chosen.branchId === branchId ? chosen.warehouseId : '';
+  const placeProblem = kind ? takeProblem(places, warehouseId, quantity) : '';
   const close = () => { setError(''); onClose(); };
   const save = async () => {
-    if (saving || !kind) return;
+    if (saving || !kind || placeProblem) return;
     setError('');
     let payload;
     try {
-      payload = reportPayload({ productId, kind, quantity, available, reason, notes, status });
+      payload = reportPayload({ productId, kind, quantity, available, reason, notes, status, warehouseId });
     } catch (failure) {
       setError((failure as Error).message);
       return;
@@ -111,7 +117,7 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
       submission.current = nextSubmission(submission.current, payload, randomUUID);
       const row = await queueReport(submission.current.key, payload, productName, branchId);
       submission.current = null;
-      setQuantity(1); setReason(''); setNotes('');
+      setQuantity(1); setReason(''); setNotes(''); setChosen({ branchId, warehouseId: '' });
       onQueued(row.id);
     } catch (failure) {
       setError((failure as Error).message);
@@ -132,6 +138,8 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
           <Text className="font-sans-semibold text-sm">{`Units · ${available} sellable here`}</Text>
           <QuantityStepper size="compact" min={1} label="Units" value={quantity} onChange={(value) => setQuantity(Math.max(1, Math.min(value, Math.max(available, 1))))} />
         </View>
+        <PlaceField places={places} value={warehouseId} label="Taken from" onChange={(next) => setChosen({ branchId, warehouseId: next })} />
+        {placeProblem && places.status === 'ready' ? <Text accessibilityRole="alert" className="text-sm text-destructive">{placeProblem}</Text> : null}
         {!missing ? (
           <ChoiceChips label="Status" value={status} onChange={setStatus}
             options={[{ value: 'WAITING_REPAIR', label: 'Waiting for repair' }, { value: 'SENT_TO_SUPPLIER', label: 'Sent to supplier' }]} />
@@ -139,7 +147,7 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
         <AppInput label="Reason" required testID="exception-reason" value={reason} onChangeText={setReason} maxLength={1000} />
         <AppInput label="Notes" testID="exception-notes" value={notes} onChangeText={setNotes} maxLength={2000} />
         {error ? <InlineError message={error} /> : null}
-        <PrimaryButton testID="exception-report" label={missing ? 'Report missing' : 'Mark not sellable'} icon={Check} tone={missing ? 'danger' : 'brand'} loading={saving} onPress={() => void save()} />
+        <PrimaryButton testID="exception-report" label={missing ? 'Report missing' : 'Mark not sellable'} icon={Check} tone={missing ? 'danger' : 'brand'} loading={saving} disabled={Boolean(placeProblem)} onPress={() => void save()} />
       </View>
     </BottomSheet>
   );

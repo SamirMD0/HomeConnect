@@ -20,6 +20,8 @@ import { postMovement } from './stock-api';
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { BigChip } from './BigChip';
+import { PlaceField } from './PlaceField';
+import { movementPlace, placeName, usePlaces } from './places';
 import { QuantityStepper } from './QuantityStepper';
 import { signed } from './stock-model';
 import {
@@ -72,22 +74,29 @@ export function AdjustScreen() {
     [queued, setQueued] = useState<string | null>(null);
   const cloud = session.mode === 'cloud';
 
-  const before = inventory.data?.product.stockQuantity;
+  const total = inventory.data?.product.stockQuantity;
+  const places = usePlaces(inventory.data?.product.trackStock === false ? null : id, scope.branchId);
+  // The place belongs to the branch it was chosen in.
+  const [chosen, setChosen] = useState({ branchId: scope.branchId, warehouseId: '' });
+  const place = chosen.branchId === scope.branchId ? chosen.warehouseId : '';
+  const at = movementPlace(places, place, type, total);
+  const before = at.now;
   const parsed = /^\d+$/.test(quantity.trim()) ? Number(quantity) : null;
   // The PC payload only carries the expected stock and the quantity, so the
   // "after" figure is the phone's existing preview (movementAfter), as before.
   const after = before !== undefined && parsed !== null ? movementAfter(type, before, parsed) : null;
   const difference = before !== undefined && after !== null ? after - before : null;
+  const placeProblem = at.problem(parsed ?? 0);
   const stockReady = hasBranchStockSnapshot(product.data);
-  const ready = stockReady && !((!cloud && before === undefined) || !quantity || !reason.trim());
+  const ready = stockReady && !placeProblem && !((!cloud && before === undefined) || !quantity || !reason.trim());
 
   const save = async () => {
-    if (!cloud && before === undefined) return;
+    if (placeProblem || (!cloud && before === undefined)) return;
     setSaving(true);
     setBanner(null);
     if (cloud) {
       try {
-        const payload = buildCloudMovementPayload({ productId: id, type, quantity, reason, note });
+        const payload = buildCloudMovementPayload({ productId: id, type, quantity, reason, note, warehouseId: place });
         const action = await enqueueCloudAction({
           type: 'stock_movement.create',
           branchId: scope.branchId,
@@ -106,7 +115,7 @@ export function AdjustScreen() {
       return;
     }
     try {
-      const payload = buildMovementPayload({ type, quantity, expectedBefore: before!, reason, note });
+      const payload = buildMovementPayload({ type, quantity, expectedBefore: before!, reason, note, warehouseId: place });
       const result = await postMovement(client, id, payload, scope.branchId);
       setQuantity('');
       setBanner({
@@ -160,6 +169,11 @@ export function AdjustScreen() {
             </View>
           ) : null}
 
+          {tracked === false ? null : (
+            <PlaceField places={places} value={place} onChange={(warehouseId) => setChosen({ branchId: scope.branchId, warehouseId })}
+              {...(type === 'STOCK_COUNT' ? { label: 'Count', floorLabel: 'Whole branch', floorHeld: total } : {})} />
+          )}
+          {placeProblem && places.status === 'ready' && parsed !== null ? <Text accessibilityRole="alert" className="text-sm text-destructive">{placeProblem}</Text> : null}
           {before !== undefined ? (
             <View testID="adjust-preview" className="gap-2 rounded-3xl border border-border bg-card p-4">
               <View className="flex-row items-center justify-between gap-3">
@@ -182,7 +196,9 @@ export function AdjustScreen() {
                   className="px-2.5 py-1"
                 />
               </View>
-              <Text className="text-xs text-muted-foreground">Shared stock · all branches</Text>
+              <Text className="text-xs text-muted-foreground">
+                {places.status === 'ready' && (place || type !== 'STOCK_COUNT') ? `Stock in ${placeName(places.data, place)}` : 'Shared stock · all branches'}
+              </Text>
             </View>
           ) : null}
 
@@ -265,6 +281,7 @@ export function AdjustScreen() {
           rows={[
             ['Product', name],
             ['Change', movementLabels[type]],
+            ['Place', places.status === 'ready' ? (type === 'STOCK_COUNT' && !place ? 'Whole branch' : placeName(places.data, place)) : null],
             [type === 'STOCK_COUNT' ? 'Counted total' : 'Quantity', quantity || '—'],
             ['Stock', before !== undefined ? `${before} → ${after ?? '—'}${difference !== null ? ` (${signed(difference)})` : ''}` : null],
             ['Reason', reason || '—'],

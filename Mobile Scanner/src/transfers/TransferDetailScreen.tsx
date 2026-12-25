@@ -14,10 +14,12 @@ import { QuantityStepper } from '../stock/QuantityStepper';
 import { NeedsCloud } from './TransferParts';
 import { queueCancel, queueReceive, queueSend } from './transfer-actions';
 import {
-  canCancel, canReceive, canSend, cancelPayload, countScan, missingUnits, receivePayload, transferStatus,
+  canCancel, canReceive, canSend, cancelPayload, countScan, linePlaces, missingUnits, receivePayload, transferStatus,
   type Counted, type TransferRecord,
 } from './transfer-model';
 import { useTransfers } from './useTransfers';
+import { PlaceField } from '../stock/PlaceField';
+import { placeBlocked, takeProblem, useProductPlaces } from '../stock/places';
 
 /** One transfer: send a draft, count and receive what arrived, or cancel. */
 export function TransferDetailScreen() {
@@ -56,6 +58,16 @@ function Transfer({ transfer, branchId, role }: { transfer: TransferRecord; bran
   const sending = canSend(transfer, branchId) && !queued.length;
   const cancellable = canCancel(transfer, branchId, role) && !queued.length;
   const missing = receiving ? missingUnits(transfer, counted) : 0;
+  const [places, setPlaces] = useState<Record<string, string>>({});
+  // Sending takes from the sending branch's places; receiving fills the receiving branch's.
+  const placeBranch = sending ? transfer.fromBranch.id : receiving ? transfer.toBranch.id : '';
+  const placesOf = useProductPlaces(placeBranch ? transfer.lines.map((line) => ({ productId: line.productId, branchId: placeBranch })) : []);
+  const problemOf = (line: TransferRecord['lines'][number]) => {
+    const found = placesOf(line.productId, placeBranch);
+    if (sending) return takeProblem(found, places[line.id], line.quantity);
+    return receiving && (placeBlocked(found, places[line.id])) ? takeProblem(found, places[line.id], 0) : '';
+  };
+  const blocked = (sending || receiving) && transfer.lines.some((line) => Boolean(problemOf(line)));
 
   const scan = async (code: string) => {
     const result = countScan(transfer, countedRef.current, code);
@@ -87,8 +99,8 @@ function Transfer({ transfer, branchId, role }: { transfer: TransferRecord; bran
       setSaving(false);
     }
   };
-  const receive = () => void queue(() => receivePayload(transfer, counted, role, shortReason), (key, payload) => queueReceive(key, payload, label));
-  const send = () => void queue(() => ({ send: transfer.id }), (key) => queueSend(key, transfer.id, label));
+  const receive = () => blocked ? undefined : void queue(() => receivePayload(transfer, counted, role, shortReason, places), (key, payload) => queueReceive(key, payload, label));
+  const send = () => blocked ? undefined : void queue(() => ({ send: transfer.id, places: linePlaces(transfer.lines, places) }), (key, value) => queueSend(key, transfer.id, label, value.places));
   const cancel = () => void queue(() => cancelPayload(transfer, reason, branchId, role), (key, payload) => queueCancel(key, payload, label));
 
   return (
@@ -128,6 +140,12 @@ function Transfer({ transfer, branchId, role }: { transfer: TransferRecord; bran
                     <PrimaryButton testID={`transfer-all-${index}`} label="All" variant="outline" onPress={() => setCounted((current) => ({ ...current, [line.id]: line.quantity }))} />
                   </View>
                 ) : null}
+                {placeBranch ? (
+                  <PlaceField places={placesOf(line.productId, placeBranch)} value={places[line.id] ?? ''} label={sending ? 'Send from' : 'Put in'}
+                    onChange={(warehouseId) => setPlaces((current) => ({ ...current, [line.id]: warehouseId }))} />
+                ) : null}
+                {problemOf(line) && placesOf(line.productId, placeBranch).status === 'ready'
+                  ? <Text accessibilityRole="alert" className="text-sm text-destructive">{problemOf(line)}</Text> : null}
               </View>
             ))}
           </View>
@@ -148,8 +166,8 @@ function Transfer({ transfer, branchId, role }: { transfer: TransferRecord; bran
         </ScrollView>
         {receiving || sending ? (
           <DockedBar>
-            {sending ? <PrimaryButton testID="transfer-send" label="Send" icon={Send} loading={saving} onPress={send} /> : null}
-            {receiving ? <PrimaryButton testID="transfer-receive" label={missing ? `Receive · ${missing} missing` : 'Receive'} icon={PackageCheck} loading={saving} onPress={receive} /> : null}
+            {sending ? <PrimaryButton testID="transfer-send" label="Send" icon={Send} loading={saving} disabled={blocked} onPress={send} /> : null}
+            {receiving ? <PrimaryButton testID="transfer-receive" label={missing ? `Receive · ${missing} missing` : 'Receive'} icon={PackageCheck} loading={saving} disabled={blocked} onPress={receive} /> : null}
           </DockedBar>
         ) : null}
       </View>

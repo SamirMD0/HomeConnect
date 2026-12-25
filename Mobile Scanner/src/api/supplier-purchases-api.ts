@@ -29,7 +29,7 @@ export interface PurchaseProduct {
 }
 
 export type PurchaseLineInput =
-  | { kind: 'EXISTING_PRODUCT'; productId: string; quantity: number; unitPrice: string; priceIncludesVat?: boolean }
+  | { kind: 'EXISTING_PRODUCT'; productId: string; quantity: number; unitPrice: string; priceIncludesVat?: boolean; warehouseId?: string }
   | { kind: 'MANUAL'; description: string; amount: string; priceIncludesVat?: boolean };
 
 export interface CreateSupplierPurchaseInput {

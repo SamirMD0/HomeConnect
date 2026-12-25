@@ -85,13 +85,21 @@ export function countScan(transfer: TransferRecord, counted: Counted, code: stri
 export const missingUnits = (transfer: TransferRecord, counted: Counted) =>
   transfer.lines.reduce((sum, line) => sum + (line.quantity - (counted[line.id] ?? 0)), 0);
 
-export interface ReceivePayload { transferId: string; items: { lineId: string; receivedQuantity: number; shortQuantity: number }[]; shortReason?: string }
+export interface ReceivePayload { transferId: string; items: { lineId: string; receivedQuantity: number; shortQuantity: number; warehouseId?: string }[]; shortReason?: string }
+
+/** The chosen warehouse of each line that has one; a line left on the shop floor is not named. */
+export const linePlaces = (lines: { id: string }[], chosen: Record<string, string>) =>
+  lines.flatMap((line) => (chosen[line.id] ? [{ lineId: line.id, warehouseId: chosen[line.id]! }] : []));
+/** The same before the PC has given the lines ids ("Send now" of a new transfer). */
+export const productPlaces = (lines: NewLine[], chosen: Record<string, string>) =>
+  lines.flatMap((line) => (chosen[line.productId] ? [{ productId: line.productId, warehouseId: chosen[line.productId]! }] : []));
 /** Every line is accounted for. Only an administrator may close a transfer short, with a reason. */
-export function receivePayload(transfer: TransferRecord, counted: Counted, role: string, shortReason: string): ReceivePayload {
+export function receivePayload(transfer: TransferRecord, counted: Counted, role: string, shortReason: string, places: Record<string, string> = {}): ReceivePayload {
   const items = transfer.lines.map((line) => {
     const received = counted[line.id] ?? 0;
     if (!Number.isInteger(received) || received < 0 || received > line.quantity) throw new Error(`${line.name}: count between 0 and ${line.quantity}.`);
-    return { lineId: line.id, receivedQuantity: received, shortQuantity: line.quantity - received };
+    return { lineId: line.id, receivedQuantity: received, shortQuantity: line.quantity - received,
+      ...(received > 0 && places[line.id] ? { warehouseId: places[line.id] } : {}) };
   });
   const short = items.some((item) => item.shortQuantity > 0);
   if (short && role !== 'ADMIN') throw new Error('Count every unit. Only an admin can receive a transfer short.');

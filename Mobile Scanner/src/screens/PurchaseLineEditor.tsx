@@ -17,11 +17,16 @@ import { BottomSheet, ChoiceChip, EntityRow, EntityRowSkeleton, InlineError, Row
 import { CheckRow } from './CheckRow';
 import { lineIssue, lineSubtotal, moneyText, PurchaseLineDraft } from './supplier-purchase-form';
 
+import { PlaceField } from '../stock/PlaceField';
+import type { Places } from '../stock/places-model';
+
 interface PurchaseLineEditorProps {
   line: PurchaseLineDraft;
   index: number;
   currency: PurchaseCurrency;
   receiveStock: boolean;
+  /** The product's places in this branch, when the line receives stock. */
+  places?: Places | null;
   usedProductIds: ReadonlySet<string>;
   client: AuthedClient;
   onSessionInvalid: () => Promise<void>;
@@ -35,6 +40,7 @@ export function PurchaseLineEditor({
   index,
   currency,
   receiveStock,
+  places,
   usedProductIds,
   client,
   onSessionInvalid,
@@ -130,6 +136,7 @@ export function PurchaseLineEditor({
               <AppInput label={`Unit cost (${currency})`} value={line.unitPrice} onChangeText={(unitPrice) => update({ unitPrice })} keyboardType="decimal-pad" />
             </View>
           </View>
+          {places ? <PlaceField places={places} value={line.warehouseId ?? ''} label="Put in" onChange={(warehouseId) => update({ warehouseId: warehouseId || undefined })} /> : null}
         </>
       ) : (
         <>

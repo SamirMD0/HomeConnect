@@ -17,7 +17,9 @@ import { takeScanned } from '../repairs/scan-handoff';
 import { QuantityStepper } from '../stock/QuantityStepper';
 import { NeedsCloud } from './TransferParts';
 import { queueTransfer } from './transfer-actions';
-import { addLine, createPayload, type NewLine } from './transfer-model';
+import { addLine, createPayload, productPlaces, type NewLine } from './transfer-model';
+import { PlaceField } from '../stock/PlaceField';
+import { takeProblem, useProductPlaces } from '../stock/places';
 import { useTransfers } from './useTransfers';
 
 /** A transfer from the selected branch: the PC only lets stock leave the branch you are working in. */
@@ -44,6 +46,12 @@ function NewTransfer() {
   const [saving, setSaving] = useState(false);
   const [queued, setQueued] = useState<string[] | null>(null);
   const submission = useRef<Submission | null>(null);
+  // Places belong to the sending branch: another branch starts them again.
+  const [chosen, setChosen] = useState<{ branchId: string; places: Record<string, string> }>({ branchId: query.branchId, places: {} });
+  const places = chosen.branchId === query.branchId ? chosen.places : {};
+  const placesOf = useProductPlaces(lines.map((line) => ({ productId: line.productId, branchId: query.branchId })));
+  const problemOf = (line: NewLine) => takeProblem(placesOf(line.productId, query.branchId), places[line.productId], line.quantity);
+  const blocked = lines.some((line) => Boolean(problemOf(line)));
   const add = (product: { id: string; name: string }) => setLines((current) => addLine(current, product));
   const destinations = (query.data?.branches ?? []).filter((branch) => branch.id !== query.branchId);
 
@@ -56,7 +64,8 @@ function NewTransfer() {
   );
 
   const save = async (sendNow: boolean) => {
-    if (saving) return;
+    // Saving a draft moves nothing; the places are only needed to send.
+    if (saving || (sendNow && blocked)) return;
     setError('');
     let payload;
     try {
@@ -68,9 +77,10 @@ function NewTransfer() {
     setSaving(true);
     try {
       const { randomUUID } = await import('expo-crypto');
-      submission.current = nextSubmission(submission.current, { payload, sendNow }, randomUUID);
+      const from = sendNow ? productPlaces(lines, places) : [];
+      submission.current = nextSubmission(submission.current, { payload, sendNow, from }, randomUUID);
       const to = destinations.find((branch) => branch.id === toBranchId)?.name ?? 'branch';
-      const rows = await queueTransfer(submission.current.key, payload, `${session.branch.selected?.name ?? ''} → ${to}`, sendNow);
+      const rows = await queueTransfer(submission.current.key, payload, `${session.branch.selected?.name ?? ''} → ${to}`, sendNow, from);
       setQueued(rows.map((row) => row.id));
     } catch (failure) {
       if (failure instanceof PartialQueueError) setQueued(failure.rows.map((row) => row.id));
@@ -123,6 +133,10 @@ function NewTransfer() {
                   </View>
                   <QuantityStepper size="compact" min={1} label={`Quantity, ${line.name}`} value={line.quantity}
                     onChange={(quantity) => setLines((current) => current.map((item) => (item.productId === line.productId ? { ...item, quantity } : item)))} />
+                  <PlaceField places={placesOf(line.productId, query.branchId)} value={places[line.productId] ?? ''} label="Send from"
+                    onChange={(warehouseId) => setChosen({ branchId: query.branchId, places: { ...places, [line.productId]: warehouseId } })} />
+                  {problemOf(line) && placesOf(line.productId, query.branchId).status === 'ready'
+                    ? <Text accessibilityRole="alert" className="text-sm text-destructive">{problemOf(line)}</Text> : null}
                 </View>
               ))}
             </View>
@@ -136,12 +150,13 @@ function NewTransfer() {
               <PrimaryButton testID="transfer-add" label="Add product" icon={Search} variant="outline" onPress={() => setPicking(true)} />
             </View>
           </View>
+          {Object.values(places).some(Boolean) ? <Text className="text-xs text-muted-foreground">A saved draft keeps no place: choose it when you send.</Text> : null}
           <AppInput label="Notes" multiline value={notes} onChangeText={setNotes} />
           {error ? <InlineError message={error} /> : null}
           <PrimaryButton testID="transfer-draft" label="Save draft" variant="outline" loading={saving} onPress={() => void save(false)} />
         </ScrollView>
         <DockedBar>
-          <PrimaryButton testID="transfer-send-now" label="Send now" icon={Send} loading={saving} onPress={() => void save(true)} />
+          <PrimaryButton testID="transfer-send-now" label="Send now" icon={Send} loading={saving} disabled={blocked} onPress={() => void save(true)} />
         </DockedBar>
       </View>
       <BottomSheet title="Products" visible={picking} onClose={() => setPicking(false)}>

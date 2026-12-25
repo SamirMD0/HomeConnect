@@ -48,6 +48,8 @@ export interface MovementPayload {
   expectedBefore: number;
   reason: string;
   note: string | null;
+  /** Only when a warehouse was chosen; `expectedBefore` then counts that warehouse. */
+  warehouseId?: string;
 }
 
 export function parseWholeQuantity(value: string, allowZero: boolean): number {
@@ -71,6 +73,7 @@ export function buildMovementPayload(input: {
   expectedBefore: number;
   reason: string;
   note: string;
+  warehouseId?: string;
 }): MovementPayload {
   const quantity = parseWholeQuantity(input.quantity, input.type === 'STOCK_COUNT');
   const reason = input.reason.trim();
@@ -88,6 +91,7 @@ export function buildMovementPayload(input: {
     expectedBefore: input.expectedBefore,
     reason,
     note: input.note.trim() || null,
+    ...(input.warehouseId ? { warehouseId: input.warehouseId } : {}),
   };
 }
 
@@ -103,6 +107,7 @@ export function buildCloudMovementPayload(input: {
   quantity: string;
   reason: string;
   note: string;
+  warehouseId?: string;
 }) {
   const quantity = parseWholeQuantity(input.quantity, input.type === 'STOCK_COUNT');
   const reason = input.reason.trim();
@@ -115,6 +120,7 @@ export function buildCloudMovementPayload(input: {
     quantity,
     reason,
     note: input.note.trim() || null,
+    ...(input.warehouseId ? { warehouseId: input.warehouseId } : {}),
   };
 }
 
@@ -150,6 +156,8 @@ export interface CountLine {
 }
 
 export interface CountForm {
+  /** The warehouse being counted; absent or '' counts the whole branch. Set before the first product. */
+  warehouseId?: string;
   reason: string;
   note: string;
   lines: CountLine[];
@@ -164,8 +172,11 @@ export function initialCount(): CountForm {
 /** A scan of a new product adds it with count 1; a repeat scan adds 1. */
 export function addCountScan(
   form: CountForm,
-  product: { id: string; name: string; sku: string; model?: string | null; stockQuantity: number; trackStock: boolean; branchQuantities?: unknown[]; stock?: unknown }
+  product: { id: string; name: string; sku: string; model?: string | null; stockQuantity: number; trackStock: boolean; branchQuantities?: unknown[]; stock?: unknown },
+  /** What the warehouse being counted holds of it. */
+  held?: number
 ): CountForm {
+  if (form.warehouseId && held === undefined) throw new Error('Could not read what that warehouse holds. Try again.');
   if (!product.trackStock) throw new Error(`${product.name} does not track stock.`);
   if (!hasBranchStockSnapshot(product)) throw new Error(STOCK_SYNC_MESSAGE);
   const existing = form.lines.find((line) => line.productId === product.id);
@@ -185,7 +196,7 @@ export function addCountScan(
         name: product.name,
         sku: product.sku,
         model: product.model ?? null,
-        expected: product.stockQuantity,
+        expected: form.warehouseId ? held! : product.stockQuantity,
         counted: 1,
         status: 'pending',
         message: null,
@@ -258,6 +269,7 @@ export function countPayload(form: CountForm, line: CountLine): MovementPayload 
     expectedBefore: line.expected,
     reason,
     note: form.note.trim() || null,
+    ...(form.warehouseId ? { warehouseId: form.warehouseId } : {}),
   };
 }
 
@@ -293,6 +305,8 @@ export interface ReceiveLine {
   sku: string;
   model?: string | null;
   quantity: number;
+  /** Absent is the shop floor. */
+  warehouseId?: string;
 }
 
 export interface ReceiveForm {
@@ -351,7 +365,7 @@ export interface ReceivingPayload {
   referenceNumber: string | null;
   note: string | null;
   receivedOn: string;
-  items: { productId: string; quantity: number }[];
+  items: { productId: string; quantity: number; warehouseId?: string }[];
 }
 
 /** Same shape as the desktop toCreateReceivingInput(). */
@@ -373,6 +387,6 @@ export function buildReceivingPayload(
     referenceNumber: form.referenceNumber.trim() || null,
     note: form.note.trim() || null,
     receivedOn: form.receivedOn,
-    items: form.lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+    items: form.lines.map((line) => ({ productId: line.productId, quantity: line.quantity, ...(line.warehouseId ? { warehouseId: line.warehouseId } : {}) })),
   };
 }
