@@ -9,29 +9,17 @@ import {
   FinancialLedgerDebtItem,
   FinancialLedgerPlanItem,
 } from '../types/financial-ledger.types';
+import { RefreshFailed } from '../../../components/ui/RefreshFailed';
+import { isRecordGone } from '../../../lib/record-gone';
 import { useLedgerRowPayments } from '../hooks/useLedgerRowPayments';
-
-interface LedgerPaymentChildRowsProps {
-  item: FinancialLedgerDebtItem | FinancialLedgerPlanItem;
-  regionId: string;
-}
-
-export const LedgerPaymentChildRows: React.FC<LedgerPaymentChildRowsProps> = ({ item, regionId }) => {
-  return (
-    <tr className="bg-slate-50/70">
-      <td colSpan={10} className="px-4 py-3">
-        <LedgerPaymentChildPanel item={item} regionId={regionId} className="border-l-2 border-slate-200 py-2 pl-10 pr-3" />
-      </td>
-    </tr>
-  );
-};
 
 export const LedgerPaymentChildPanel: React.FC<{
   item: FinancialLedgerDebtItem | FinancialLedgerPlanItem;
   regionId: string;
   className?: string;
 }> = ({ item, regionId, className = '' }) => {
-  const { payments, isLoading, isError, refetch } = useLedgerRowPayments(item, true);
+  const { payments, isLoading, isError, error, hasData, refetch } = useLedgerRowPayments(item, true);
+  const lost = isError && (!hasData || isRecordGone(error));
 
   return (
     <div
@@ -43,10 +31,13 @@ export const LedgerPaymentChildPanel: React.FC<{
     >
       {isLoading ? (
         <PaymentChildLoadingState />
-      ) : isError ? (
+      ) : lost ? (
         <PaymentChildErrorState onRetry={refetch} />
       ) : (
-        <PaymentChildContent item={item} payments={payments} />
+        <>
+          {isError && <RefreshFailed onRetry={refetch} />}
+          <PaymentChildContent item={item} payments={payments} />
+        </>
       )}
     </div>
   );
@@ -68,7 +59,7 @@ const PaymentChildContent: React.FC<{
       ) : (
         <div className="divide-y divide-slate-200/70 rounded-md border border-slate-200 bg-white">
           {paymentViews.map((paymentView) => (
-            <PaymentChildCard key={paymentView.payment.id} paymentView={paymentView} />
+            <PaymentChildCard key={paymentView.payment.id} item={item} paymentView={paymentView} />
           ))}
         </div>
       )}
@@ -76,7 +67,7 @@ const PaymentChildContent: React.FC<{
   );
 };
 
-const PaymentChildCard: React.FC<{ paymentView: LedgerPaymentChildView }> = ({ paymentView }) => {
+const PaymentChildCard: React.FC<{ item: FinancialLedgerDebtItem | FinancialLedgerPlanItem; paymentView: LedgerPaymentChildView }> = ({ item, paymentView }) => {
   const { payment, parentAmount, showTotalAmount, parentAllocations, showAllocationBreakdown } = paymentView;
   const isVoided = Boolean(payment.voidedAt);
 
@@ -101,28 +92,28 @@ const PaymentChildCard: React.FC<{ paymentView: LedgerPaymentChildView }> = ({ p
           {payment.notes && <p className="user-text mt-1 line-clamp-2 text-slate-500" dir="auto">{payment.notes}</p>}
           {payment.voidReason && <p className="user-text mt-1 text-amber-700" dir="auto">Void reason: {payment.voidReason}</p>}
           {showAllocationBreakdown && (
-            <ul className="mt-2 space-y-1 border-l border-slate-200 pl-3">
+            <ul className="mt-2 space-y-1 border-s border-slate-200 ps-3">
               {parentAllocations.map((allocation) => (
                 <li key={allocation.id} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                   <span className="text-slate-500">
                     <span className="font-medium text-slate-700">{allocationLabel(allocation)}</span>
                     {allocation.description && <span className="user-text" dir="auto"> · {allocation.description}</span>}
                   </span>
-                  <span className="font-semibold tabular-nums text-slate-900">{formatMoney(allocation.amount)}</span>
+                  <span className="font-semibold tabular-nums text-slate-900">{formatMoney(allocation.amount, item.currency)}</span>
                 </li>
               ))}
             </ul>
           )}
         </div>
         <p
-          className={`text-right font-semibold tabular-nums ${
+          className={`text-end font-semibold tabular-nums ${
             isVoided ? 'text-slate-400 line-through' : 'text-slate-900'
           }`}
         >
-          {formatMoney(parentAmount)}
+          <bdi dir="ltr">{formatMoney(parentAmount, parentAllocations.length ? item.currency : payment.currency)}</bdi>
           {showTotalAmount && (
             <span className="block text-xs font-normal text-slate-500">
-              of {formatMoney(payment.totalAmount)} total
+              of <bdi dir="ltr">{formatMoney(payment.totalAmount, payment.currency)}</bdi> total
             </span>
           )}
         </p>
@@ -170,7 +161,10 @@ export function buildPaymentChildView(
     payment,
     parentAmount,
     parentAllocations,
-    showTotalAmount: compareMoneyStrings(parentAmount, payment.totalAmount) !== 0,
+    // Pounds paid off a dollar debt, or the other way, are two figures: always show both.
+    showTotalAmount:
+      (parentAllocations.length > 0 && (item.currency ?? 'USD') !== (payment.currency ?? 'USD')) ||
+      compareMoneyStrings(parentAmount, payment.totalAmount) !== 0,
     showAllocationBreakdown:
       parentAllocations.length > 1 ||
       parentAllocations.some((allocation) => allocation.targetType === 'INSTALLMENT'),

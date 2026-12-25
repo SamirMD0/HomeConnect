@@ -15,7 +15,9 @@ import {
   canRecordInstallmentPlanPayment,
 } from '../../customer-financial/utils/financial-auth';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
-import { branchIdOf, useRecordBranch } from '../../branches/scope/branch-ui';
+import { branchIdOf, RecordBranchLine, useRecordBranch } from '../../branches/scope/branch-ui';
+import { RefreshFailed } from '../../../components/ui/RefreshFailed';
+import { isRecordGone } from '../../../lib/record-gone';
 import { AddDepositForm } from '../../deposits/AddDepositForm';
 import { CustomerPicker } from '../../customers/components/CustomerPicker';
 
@@ -45,36 +47,20 @@ export const GlobalReceivePaymentDialog: React.FC<GlobalReceivePaymentDialogProp
 
   // Under All branches the money goes to the customer's own branch.
   useRecordBranch(branchIdOf(selectedCustomer));
+  // A caller that passes the customer already names the branch itself.
+  const branchLine = initialCustomer ? null : <RecordBranchLine branchId={branchIdOf(selectedCustomer)} />;
 
   if (!selectedCustomer) {
     return <CustomerPicker selectedCustomer={null} onSelect={setSelectedCustomer} />;
   }
 
-  if (selectedTarget?.type === 'DEBT') {
-    return (
-      <RecordDebtPaymentDialog
-        customerId={selectedCustomer.id}
-        debt={selectedTarget.debt}
-        onSuccess={onSuccess}
-      />
-    );
-  }
-
-  if (selectedTarget?.type === 'INSTALLMENT_PLAN') {
-    return (
-      <RecordPlanPaymentDialog
-        customerId={selectedCustomer.id}
-        plan={selectedTarget.plan}
-        onSuccess={onSuccess}
-      />
-    );
-  }
-
-  if (selectedTarget?.type === 'DEPOSIT') {
-    return <AddDepositForm customer={selectedCustomer} onSuccess={onSuccess} />;
-  }
-
-  return (
+  const step = selectedTarget?.type === 'DEBT' ? (
+    <RecordDebtPaymentDialog customerId={selectedCustomer.id} debt={selectedTarget.debt} onSuccess={onSuccess} />
+  ) : selectedTarget?.type === 'INSTALLMENT_PLAN' ? (
+    <RecordPlanPaymentDialog customerId={selectedCustomer.id} plan={selectedTarget.plan} onSuccess={onSuccess} />
+  ) : selectedTarget?.type === 'DEPOSIT' ? (
+    <AddDepositForm customer={selectedCustomer} onSuccess={onSuccess} />
+  ) : (
     <EligibleObligationPicker
       customer={selectedCustomer}
       onChangeCustomer={() => setSelectedCustomer(null)}
@@ -83,6 +69,8 @@ export const GlobalReceivePaymentDialog: React.FC<GlobalReceivePaymentDialogProp
       onTakeDeposit={() => setSelectedTarget({ type: 'DEPOSIT' })}
     />
   );
+
+  return <>{branchLine}{step}</>;
 };
 
 interface EligibleObligationPickerProps {
@@ -100,7 +88,7 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
   onSelectPlan,
   onTakeDeposit,
 }) => {
-  const { data, isLoading, isError, refetch } = useCustomerFinancialSummary(customer.id, {
+  const { data, isLoading, isError, error, refetch } = useCustomerFinancialSummary(customer.id, {
     includeCancelled: false,
     includePayments: false,
     debtLimit: 100,
@@ -111,7 +99,7 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
     return <p className="py-8 text-center text-sm text-slate-500">Loading eligible obligations...</p>;
   }
 
-  if (isError || !data) {
+  if (!data || (isError && isRecordGone(error))) {
     return (
       <FinancialErrorState
         message="Eligible obligations could not be loaded."
@@ -129,6 +117,7 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
 
   return (
     <div className="space-y-4">
+      {isError && <RefreshFailed onRetry={() => void refetch()} />}
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Customer</p>
         <p className="user-text mt-1 font-semibold text-slate-900" dir="auto">{customer.name}</p>
@@ -149,14 +138,14 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
               key={debt.id}
               type="button"
               data-choice onClick={() => onSelectDebt(debt)}
-              className="block w-full rounded-lg border border-slate-200 bg-white p-3 text-left hover:bg-brand-50"
+              className="block w-full rounded-lg border border-slate-200 bg-white p-3 text-start hover:bg-brand-50"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="user-text font-semibold text-slate-900" dir="auto">{debt.description}</span>
                 <FinancialStatusBadge type="debt" status={debt.calculatedStatus} />
               </div>
               <p className="mt-1 text-sm text-slate-600">
-                Remaining {formatMoney(debt.remainingBalance)} · Due {formatBusinessDate(debt.dueDate)}
+                Remaining <bdi dir="ltr">{formatMoney(debt.remainingBalance, debt.currency)}</bdi> · Due {formatBusinessDate(debt.dueDate)}
               </p>
             </button>
           ))}
@@ -165,14 +154,14 @@ const EligibleObligationPicker: React.FC<EligibleObligationPickerProps> = ({
               key={plan.id}
               type="button"
               data-choice onClick={() => onSelectPlan(plan)}
-              className="block w-full rounded-lg border border-slate-200 bg-white p-3 text-left hover:bg-brand-50"
+              className="block w-full rounded-lg border border-slate-200 bg-white p-3 text-start hover:bg-brand-50"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="user-text font-semibold text-slate-900" dir="auto">{plan.description}</span>
                 <FinancialStatusBadge type="plan" status={plan.calculatedStatus} />
               </div>
               <p className="mt-1 text-sm text-slate-600">
-                Remaining {formatMoney(plan.remainingBalance)} · Next due {formatBusinessDate(plan.nextDueDate)}
+                Remaining <bdi dir="ltr">{formatMoney(plan.remainingBalance, plan.currency)}</bdi> · Next due {formatBusinessDate(plan.nextDueDate)}
               </p>
             </button>
           ))}
