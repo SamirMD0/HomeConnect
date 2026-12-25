@@ -10,13 +10,13 @@ This lock covers Chat, Calls → Voice and Video, Calendar, Email, File Manager,
 
 **Refreshed 2026-12-22 against 2.14.0** (`f7d93a21`). The first version was written against 2.8.0. Smart import, M8, M9, M10 and accounts have shipped since then. Sessions B03A, B03C, B04D, B04E and B05B1 now start by checking the shipped work and build only what is missing.
 
-**73 sequential build sessions · 30 in Stage A and 43 in Stage B.** Finish Stage A first. Work one session at a time in the order below. The full test suites run once, at the end of the plan (B16B). Lettered and numbered subdivisions are individual build sessions with targeted checks. No parallel builds.
+**76 sequential build sessions · 30 in Stage A and 46 in Stage B.** Finish Stage A first, with one exception: the warehouse sessions B04C1–B04C3 run right after A13. Work one session at a time in the order below. The full test suites run once, at the end of the plan (B16B). Lettered and numbered subdivisions are individual build sessions with targeted checks. No parallel builds.
 
 ## Stage A · Reorganize what exists
 
-A1–A28 change the desktop app only. A29–A30 restyle existing phone screens and the phone shell. Change presentation and navigation only. Keep every screen and action reachable for the same roles. Keep URLs, data, pricing, branch scope, stock effects, accounting, sync and business rules intact. No schema changes unless a display genuinely requires a missing read field. Document that exception and verify existing writes are unchanged. Complete the full existing screen inventory here.
+A1–A28 change the desktop app only. B04C1–B04C3, built early between A13 and A14, are the exception: they add a feature, change the schema and touch the phone. A29–A30 restyle existing phone screens and the phone shell. Change presentation and navigation only. Keep every screen and action reachable for the same roles. Keep URLs, data, pricing, branch scope, stock effects, accounting, sync and business rules intact. No schema changes unless a display genuinely requires a missing read field. Document that exception and verify existing writes are unchanged. Complete the full existing screen inventory here.
 
-**Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run only targeted tests before each merge, and start the next area from the merged code. Before each session, compare the screen map with the current router and add any new screen.
+**Merge after each area.** Merge into `develop` after A2, A6, A8, A13, B04C3, A17, A20, A22, A28 and A30. Run only targeted tests before each merge, and start the next area from the merged code. Before each session, compare the screen map with the current router and add any new screen.
 
 | Session | Area | Phase |
 |---|---|---|
@@ -33,6 +33,9 @@ A1–A28 change the desktop app only. A29–A30 restyle existing phone screens a
 | A11 | Sales · Orders and invoices | [02 · Screen map](02-ui/STAGE-A.md) |
 | A12 | Sales · Returns and refunds | [02 · Screen map](02-ui/STAGE-A.md) |
 | A13 | Sales · Ledger, payments and receipts | [02 · Screen map](02-ui/STAGE-A.md) |
+| **B04C1** | **High priority, owner 2026-12-25** · Warehouse logic, server and sync | [04 · Warehouses](04-inventory/README.md#b04c--warehouses-transfers-and-overview) |
+| **B04C2** | Warehouse on the PC | [04 · Warehouses](04-inventory/README.md#b04c--warehouses-transfers-and-overview) |
+| **B04C3** | Warehouse on the phone | [04 · Warehouses](04-inventory/README.md#b04c--warehouses-transfers-and-overview) |
 | A14 | Finance · Funds box and daily close | [02 · Screen map](02-ui/STAGE-A.md) |
 | A15 | Finance · Expenses, cheques and exchange | [02 · Screen map](02-ui/STAGE-A.md) |
 | A16 | Finance · Accounting | [02 · Screen map](02-ui/STAGE-A.md) |
@@ -60,7 +63,7 @@ Use the same Stage A layouts from the first implementation. Extend the current f
 | Phase | Sessions in order |
 |---|---|
 | [Users, permissions, settings and access](03-system/README.md) | **B03A** Access control and screen lock (accounts shipped)<br>**B03B** Profile and local settings<br>**B03C** M8 notifications (shipped, check the rest) |
-| [Catalog, inventory and warehouses](04-inventory/README.md) | **B04A** Catalog and immediate creation<br>**B04B** Branch inventory and adjustments<br>**B04C** Warehouses, transfers and overview<br>**B04D** M9 stock exceptions (shipped, check the rest)<br>**B04E** Smart import (shipped, check the rest) |
+| [Catalog, inventory and warehouses](04-inventory/README.md) | **B04A** Catalog and immediate creation<br>**B04B** Branch inventory and adjustments<br>**B04C1–B04C3** Warehouse (built early, after A13)<br>**B04C4** Transfers and overview<br>**B04D** M9 stock exceptions (shipped, check the rest)<br>**B04E** Smart import (shipped, check the rest) |
 | [Customers, sales documents and returns](05-sales/README.md) | **B05A** Customers, quotes, orders and shared editor<br>**B05B1** Cash sales and delivery (New sale shipped)<br>**B05B2** Credit notes, cancellation, returns and refunds<br>**B05C** Automatic recurring invoices<br>**B05D** Invoice templates and sales analytics |
 | [Purchasing, receiving and vendors](06-purchase/README.md) | **B06A** Vendor records and purchase orders<br>**B06B** Receiving and purchase VAT<br>**B06C** Purchase returns and performance |
 | [Finance, treasury, tax and reports](07-finance/README.md) | **B07A** Funds box forms and registers<br>**B07B** Budgets and VAT included in cost<br>**B07C** Statements and dashboard |
@@ -108,7 +111,7 @@ Reviewed the [Graphify report](../../graphify-out/GRAPH_REPORT.md) at commit `c9
 
 ## Phone and sync
 
-Keep existing phone behavior unchanged throughout Stage A. Preserve every phone endpoint, gateway rule, sync contract and role’s visibility. Whenever a shared backend path is touched, run the affected phone tests and `mobile-api-gateway.test.ts` alongside the targeted backend checks.
+Keep existing phone behavior unchanged throughout Stage A, except for the warehouse in B04C3. Preserve every phone endpoint, gateway rule, sync contract and role’s visibility. Whenever a shared backend path is touched, run the affected phone tests and `mobile-api-gateway.test.ts` alongside the targeted backend checks.
 
 **One phone release for A29 and A30.** An over-the-air update reaches every staff phone on the targeted app version and channel. Never publish these sessions separately. Test both parts together on a real phone using an APK or development build. When requesting the owner’s explicit go-ahead, name the exact app version, channel and affected staff phones. Publish both parts together as one update only after approval. If a native module changes, ship a new APK instead of an over-the-air update. The same testing and approval requirements apply.
 

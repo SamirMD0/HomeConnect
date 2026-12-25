@@ -70,18 +70,37 @@ Additional captures · [10 inventory](../../../dream%20erp%20references/10-inven
 
 ## B04C · Warehouses, transfers and overview
 
-**Owner decision, 2026-12-23.** A warehouse is not a branch. It is a storage place inside one branch, and its stock counts in that branch's total. Never set one up as a Branch record. New Sale still assumes the warehouse is a branch (`backend/src/features/sales/new-sale/new-sale.service.ts` and `new-sale.validator.ts`, and the wording in `NewSalePage.tsx`); correct that in this session.
+**Owner decision, 2026-12-23.** A warehouse is not a branch. It is a storage place inside one branch, and its stock counts in that branch's total. Never set one up as a Branch record. New Sale still assumes the warehouse is a branch (`backend/src/features/sales/new-sale/new-sale.service.ts` and `new-sale.validator.ts`, and the wording in `NewSalePage.tsx`); correct that in B04C1.
 
-**Checklist**
+**Owner decision, 2026-12-25. High priority.** Build the warehouse right after A13, from screens to logic, on the PC and the phone. It does not wait for the rest of Stage A or for B04A and B04B. It is split into four sessions; the fourth stays in its original place.
 
-- [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. For a branch using locations, assign all opening units to locations before activation. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.
+| Session | Scope | When |
+|---|---|---|
+| **B04C1** | Logic: warehouse records inside a branch, quantity per warehouse, moves, every stock writer, New Sale source, sync and gateway | After A13 is merged |
+| **B04C2** | PC: Warehouse page under Inventory, stock by place, moves, receiving, place in New Sale, returns and adjustments | After B04C1 |
+| **B04C3** | Phone: stock by place, moves, receiving where the phone has it, New Sale source, offline replay | After B04C2 |
+| **B04C4** | Interbranch transfer display, capacity rings, sparklines and overview | Stage B, after B04B |
+
+**Proposed design, to confirm with the owner before B04C1**
+
+- The branch total stays the authority. Only warehouse quantities are stored. Shop floor = branch total − its warehouses, so existing stock starts on the shop floor, nothing has to be split first, and a branch without a warehouse works as today.
+- No warehouse quantity goes below zero, and warehouses never add up to more than the branch total.
+- A move between shop floor and warehouse changes no branch total, cost or accounting entry, and keeps a history with who and when.
+- Every stock writer names a place: receiving, sale, return, adjustment, count, transfer out and in, missing stock, import. The default is the shop floor.
+- Open: does a sale take from the shop floor first and then from that branch's warehouse by itself, or does the seller choose? Who may move stock and create warehouses?
+
+**Release order.** The PC update goes first, because the phone needs its new routes. The phone update needs the owner's separate go-ahead. Older phones must keep working and see the branch total.
+
+**Checklist** (B04C1–B04C3 unless marked)
+
+- [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. Existing units start on the shop floor. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.
 - [ ] In one transaction, reconcile location quantities to ProductBranchStock on placement, receipt, deduction, reversal and transfer. Location moves leave the branch total unchanged. Never create a warehouse average cost.
-- [ ] Reuse the existing interbranch transfer flow. Display product, SKU, source, destination, quantity, date and status. Require distinct authorized branches, positive quantity and sufficient stock.
-- [ ] Show warehouse capacity rings, stock and value sparklines, category bars, stock levels, suppliers, value trend and recent stocks. Reuse the inventory dialog.
+- [ ] (B04C4) Reuse the existing interbranch transfer flow. Display product, SKU, source, destination, quantity, date and status. Require distinct authorized branches, positive quantity and sufficient stock.
+- [ ] (B04C4) Show warehouse capacity rings, stock and value sparklines, category bars, stock levels, suppliers, value trend and recent stocks. Reuse the inventory dialog.
 
 **Pass when** A branch of ten split six and four rejects a split of six and five. Moving one between locations leaves ten. Transferring four of ten leaves six and four with unchanged combined cost and average. Retrying has no additional effect.
 
-**Targeted tests** stock-transfers-db.integration.test.ts, inventory-cost-db.integration.test.ts and transfers-db.integration.test.ts.
+**Targeted tests** stock-transfers-db.integration.test.ts, inventory-cost-db.integration.test.ts, transfers-db.integration.test.ts, branch-stock-writers-db.integration.test.ts, new-sale-db.integration.test.ts, sync-db.integration.test.ts, worker-db.integration.test.ts and mobile-api-gateway.test.ts, plus the phone's sales and stock tests in B04C3.
 
 Additional captures · [11 inventory dashboard](../../../dream%20erp%20references/11-inventory-dashboard.png) · [12 warehouse](../../../dream%20erp%20references/12-warehouse.png)
 
