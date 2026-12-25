@@ -14,6 +14,7 @@ import {
 const legacyMovementInclude = {
   product: { select: { id: true, sku: true, name: true, trackStock: true, stockQuantity: true } },
   createdBy: { select: { id: true, fullName: true, username: true } },
+  warehouse: { select: { id: true, name: true } },
 } satisfies Prisma.StockMovementInclude;
 
 const movementInclude = {

@@ -8,7 +8,7 @@ const capacity = z.number().int().positive().max(2_147_483_647).nullable().optio
 const name = z.string().trim().min(1, 'A warehouse needs a name').max(120);
 const paging = { page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().positive().max(100).default(25) };
 
-export const createWarehouseSchema = z.object({ name, contact: text(120), phone: text(40), capacity }).strict();
+export const createWarehouseSchema = z.object({ name, contact: text(120), phone: text(40), capacity, isActive: z.boolean().optional() }).strict();
 export const updateWarehouseSchema = z.object({ name: name.optional(), contact: text(120), phone: text(40), capacity, isActive: z.boolean().optional() }).strict();
 /** A null place is the shop floor. */
 export const moveStockSchema = z.object({

@@ -48,6 +48,7 @@ export interface StockExceptionListInput {
 const include = {
   product: { select: { id: true, name: true, model: true, sku: true, barcode: true, averageCostUsd: true, costBasis: true } },
   branch: { select: { id: true, name: true } },
+  warehouse: { select: { name: true } },
   reportedBy: { select: { id: true, fullName: true } },
   closedBy: { select: { id: true, fullName: true } },
   salesOrder: { select: { id: true, orderNumber: true } },
@@ -67,7 +68,7 @@ function serialize(row: Row, admin: boolean, losses: Map<string, Prisma.Decimal>
     id: row.id, kind: row.kind, kindLabel: KIND_LABEL[row.kind as StockExceptionKind] ?? row.kind,
     status: row.status, statusLabel: STATUS_LABEL[row.status] ?? row.status, open,
     productId: row.productId, product: { id: row.product.id, name: row.product.name, model: row.product.model, sku: row.product.sku, barcode: row.product.barcode },
-    branchId: row.branchId, branchName: row.branch.name, warehouseId: row.warehouseId,
+    branchId: row.branchId, branchName: row.branch.name, warehouseId: row.warehouseId, warehouseName: row.warehouse?.name ?? null,
     quantity: row.quantity, heldQuantity: row.heldQuantity, source: row.source,
     reason: row.reason, notes: row.notes,
     reportedAt: row.reportedAt.toISOString(), reportedById: row.reportedById, reportedByName: row.reportedBy.fullName,

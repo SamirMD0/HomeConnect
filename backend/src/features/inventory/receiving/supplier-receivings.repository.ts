@@ -18,7 +18,7 @@ const detailInclude = {
   items: {
     include: {
       product: { select: { id: true, sku: true, model: true, name: true, stockQuantity: true } },
-      stockMovement: true,
+      stockMovement: { include: { warehouse: { select: { id: true, name: true } } } },
       reversalStockMovement: true,
       reversedBy: actorSelect,
     },

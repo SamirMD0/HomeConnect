@@ -38,7 +38,7 @@ export class WarehousesService {
     if (!branch?.isActive) throw new NotFoundError('Branch not found or inactive');
     const row = await prisma.warehouse.create({ data: {
       branchId, name: input.name, contact: input.contact ?? null, phone: input.phone ?? null,
-      capacity: input.capacity ?? null, createdById: user.userId,
+      capacity: input.capacity ?? null, isActive: input.isActive ?? true, createdById: user.userId,
     } }).catch(duplicateName);
     return serialize(row);
   }

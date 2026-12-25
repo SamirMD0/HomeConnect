@@ -85,7 +85,7 @@ export class StockReadService {
     };
     const page = input.page ?? 1, pageSize = input.pageSize ?? 25;
     const [items, total] = await Promise.all([
-      prisma.stockMovement.findMany({ where, include: { branch: { select: { id: true, name: true } }, product: { select: { id: true, sku: true, name: true } }, createdBy: { select: { id: true, fullName: true, username: true } }, supplierReceivingItem: receivingMovementRelation, supplierReceivingItemReversal: receivingMovementRelation, salesFulfillmentMovement: { select: { salesOrder: { select: { id: true, orderNumber: true } } } }, salesFulfillmentReversalMovement: { select: { salesOrder: { select: { id: true, orderNumber: true } } } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.stockMovement.findMany({ where, include: { warehouse: { select: { id: true, name: true } }, branch: { select: { id: true, name: true } }, product: { select: { id: true, sku: true, name: true } }, createdBy: { select: { id: true, fullName: true, username: true } }, supplierReceivingItem: receivingMovementRelation, supplierReceivingItemReversal: receivingMovementRelation, salesFulfillmentMovement: { select: { salesOrder: { select: { id: true, orderNumber: true } } } }, salesFulfillmentReversalMovement: { select: { salesOrder: { select: { id: true, orderNumber: true } } } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize }),
       prisma.stockMovement.count({ where }),
     ]);
     return { items: items.map(serializeMovement), total, page, pageSize };

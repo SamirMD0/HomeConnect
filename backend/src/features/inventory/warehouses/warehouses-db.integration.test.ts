@@ -19,6 +19,7 @@ import { createSupplierPurchaseSchema } from '../../suppliers/purchases/supplier
 import { buildSyncRecord } from '../../sync/sync-feed.service';
 import { sourcePage } from '../../sync/worker/worker-source';
 import { BranchStockService } from '../branch-stock.service';
+import { StockReadService } from '../stock-read.service';
 import { InventoryService } from '../inventory.service';
 import { SupplierReceivingsService } from '../receiving/supplier-receivings.service';
 import { StockExceptionsService } from '../stock-exceptions/stock-exceptions.service';
@@ -367,4 +368,24 @@ database('B04C1 warehouses', () => {
     await move(productId, 2, w1, null);
     expect(await buildSyncRecord({ entity: 'warehouse_stock', entityId: row.id, branchId: a }, scope(a))).toBeNull();
   });
+
+  it('names the place on stock history, receiving documents, transfers and reports, and can create a warehouse switched off', async () => {
+    const productId = await product({ [a]: 6, [b]: 0 });
+    await move(productId, 4, null, w1);
+    const name = (await db.warehouse.findUniqueOrThrow({ where: { id: w1 } })).name;
+    await addStock(productId, 1, w1);
+    const history = await StockReadService.movements({ productId }, admin, scope(a));
+    expect(history.items[0]).toMatchObject({ warehouse: { id: w1, name } });
+    expect((await InventoryService.getProductInventory(productId, admin, scope(a))).recentMovements[0]).toMatchObject({ warehouse: { name } });
+    const supplierId = (await db.supplier.create({ data: { name: `Made-up supplier ${randomUUID()}`, phone: '70000000', branchId: a, createdById: admin.userId } })).id;
+    const receipt = await SupplierReceivingsService.create({ idempotencyKey: `wh-${randomUUID()}`, supplierId, receivedOn: today, items: [{ productId, quantity: 1, warehouseId: w1 }] }, admin, scope(a));
+    expect((await SupplierReceivingsService.get(receipt.id, admin)).items[0]!.stockMovement).toMatchObject({ warehouse: { name } });
+    const draft = await StockTransfersService.create({ fromBranchId: a, toBranchId: b, items: [{ productId, quantity: 1 }], idempotencyKey: `wh-${randomUUID()}` }, admin, scope(a));
+    await StockTransfersService.send(draft.id, admin, scope(a), { places: [{ lineId: draft.items[0]!.id, warehouseId: w1 }] });
+    expect((await StockTransfersService.get(draft.id, admin, scope(a))).items[0]).toMatchObject({ outMovement: { warehouse: { name } }, inMovement: null });
+    const report = await StockExceptionsService.report({ productId, kind: 'MISSING', quantity: 1, reason: 'Made-up report', warehouseId: w1 }, admin, scope(a));
+    expect(report).toMatchObject({ warehouseName: name });
+    const off = await WarehousesService.create({ name: `Off ${randomUUID().slice(0, 8)}`, isActive: false }, admin, scope(a));
+    expect(off.isActive).toBe(false);
+  }, 30_000);
 });
