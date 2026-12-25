@@ -103,6 +103,7 @@ export const NAVIGATION: readonly NavigationSection[] = [
       { key: 'brands', label: { en: 'Brands', ar: 'الماركات' }, path: '/products/brands', icon: Tag },
       { key: 'inventory', label: { en: 'Stock Levels', ar: 'كميات المخزون' }, path: '/inventory', icon: Warehouse },
       { key: 'suppliers', label: { en: 'Suppliers', ar: 'المورّدون' }, path: '/suppliers', icon: Truck },
+      { key: 'warehouses', subgroup: 'stock', label: { en: 'Warehouses', ar: 'المستودعات' }, path: '/inventory/warehouses', icon: Warehouse },
       { key: 'place-stock', subgroup: 'stock', label: { en: 'Place Stock', ar: 'توزيع المخزون' }, path: '/inventory/place-stock', icon: PackagePlus },
       { key: 'adjustment', subgroup: 'stock', label: { en: 'Stock Adjustment', ar: 'تعديل المخزون' }, shortLabel: { en: 'Adjustment', ar: 'تعديل' }, path: '/inventory?view=adjustment', icon: SlidersHorizontal },
       { key: 'transfers', subgroup: 'stock', label: { en: 'Transfers', ar: 'نقل البضاعة' }, path: '/inventory/transfers', icon: ArrowLeftRight },

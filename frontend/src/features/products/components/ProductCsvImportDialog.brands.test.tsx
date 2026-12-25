@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ProductCsvImportDialog, ALL_BRANDS_VALUE } from './ProductCsvImportDialog';
 
+vi.mock('../../inventory/warehouses/places', async (original) => (await import('../../inventory/warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
 vi.mock('../../categories/categories', () => ({ useCategories: () => ({ data: [] }) }));
 vi.mock('../hooks/useProducts', () => ({
   useProductBrands: () => ({ data: [{ canonical: 'TCL' }, { canonical: 'DSP' }] }),

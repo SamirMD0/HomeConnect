@@ -15,6 +15,7 @@ import { StockMovementDialog } from './components/StockMovementDialog';
 import { validateOpeningCountForm, VerifyOpeningCountDialog } from './components/VerifyOpeningCountDialog';
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('./warehouses/places', async (original) => (await import('./warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
 vi.mock('../../services/api', () => ({ api: apiMock }));
 vi.mock('./hooks/useInventory', () => ({
   useStockMovements: () => ({ data: { items: [], pagination: { page: 1, totalPages: 1 } }, isLoading: false, isError: false }),

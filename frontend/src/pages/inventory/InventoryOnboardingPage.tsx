@@ -27,6 +27,7 @@ import {
 } from '../../features/inventory/utils/onboarding-batch';
 import { StockScopeNote, useStockBranch } from '../../features/inventory/components/BranchStock';
 import { useAuth } from '../../hooks/useAuth';
+import { PlaceField, usePlaceChoice, usePlaces } from '../../features/inventory/warehouses/places';
 
 interface PreviewSnapshot {
   result: BatchOnboardingDryRunResult;
@@ -56,9 +57,12 @@ export const InventoryOnboardingPage: React.FC = () => {
   // One preview or save at a time, however fast the button is pressed.
   const busy = useRef(false);
   useEffect(() => { setSelection(new Map()); setPreview(null); setWriteResult(null); setServerError(''); }, [scope.branchId]);
+  const places = usePlaces(scope.branchId, scope.canWrite && user?.role === 'ADMIN');
+  const [place, setPlace] = usePlaceChoice(scope.branchId);
+  const placeUnknown = places.blocked || places.gone(place);
   const counts = onboardingSelectionCounts(selection);
   const invalidIds = new Set(issues.map((issue) => issue.productId));
-  const currentPreview = preview && preview.branchId === scope.branchId && onboardingPreviewMatches(selection, preview.signature) ? preview : null;
+  const currentPreview = preview && preview.branchId === scope.branchId && onboardingPreviewMatches(selection, preview.signature, place) ? preview : null;
   const totalPages = worklist.data?.pagination.totalPages;
   if (totalPages !== undefined && page > Math.max(1, totalPages)) setPage(Math.max(1, totalPages));
 
@@ -93,10 +97,10 @@ export const InventoryOnboardingPage: React.FC = () => {
     setIssues(nextIssues);
     setServerError('');
     setWriteResult(null);
-    if (nextIssues.length || selection.size === 0 || busy.current) return;
+    if (nextIssues.length || selection.size === 0 || placeUnknown || busy.current) return;
     busy.current = true;
     const branchId = scope.branchId;
-    const items = buildOnboardingItems(selection);
+    const items = buildOnboardingItems(selection, place);
     try {
       const result = await previewMutation.mutateAsync({ dryRun: true, items });
       if (!result.dryRun) throw new Error('Expected a dry-run response');
@@ -111,8 +115,8 @@ export const InventoryOnboardingPage: React.FC = () => {
 
   const submitBatch = async (event: FormEvent) => {
     event.preventDefault();
-    if (!currentPreview || busy.current) return;
-    const currentSignature = onboardingItemsSignature(buildOnboardingItems(selection));
+    if (!currentPreview || placeUnknown || busy.current) return;
+    const currentSignature = onboardingItemsSignature(buildOnboardingItems(selection, place));
     if (currentSignature !== currentPreview.signature) {
       invalidatePreview();
       setServerError('The batch changed. Preview it again');
@@ -178,11 +182,12 @@ export const InventoryOnboardingPage: React.FC = () => {
     <Card>
       <CardHeader title="2. Check the selection" />
       <div className="space-y-3">
+        {(places.has || places.failed || places.gone(place)) && <PlaceField places={places} value={place} onChange={(next) => { setPlace(next); invalidatePreview(); }} label="Count into" hint="Applies to every product in this batch" className="max-w-xs" />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="font-semibold tabular-nums">{`${counts.selected} selected · ${counts.entered} counts entered · ${counts.incomplete} incomplete`}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" disabled={!selection.size} onClick={() => { if (window.confirm(`Set counts to zero for ${selection.size} selected products?`)) changeSelection(setAllOnboardingCountsToZero(selection)); }}>Set all selected to 0</Button>
-            <Button disabled={!selection.size} isLoading={previewMutation.isPending} onClick={previewBatch}>{previewMutation.isPending ? 'Previewing…' : 'Preview batch'}</Button>
+            <Button disabled={!selection.size || placeUnknown} isLoading={previewMutation.isPending} onClick={previewBatch}>{previewMutation.isPending ? 'Previewing…' : 'Preview batch'}</Button>
           </div>
         </div>
         {selectionMessage && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{selectionMessage}</p>}
@@ -200,7 +205,7 @@ export const InventoryOnboardingPage: React.FC = () => {
           <ShieldCheck className="h-5 w-5 text-brand-700" aria-hidden="true" />
           <div><h2 className="font-bold">3. Confirm batch</h2><p className="text-sm text-slate-600">Opening counts will be recorded for <bdi className="font-semibold">{scope.selectedBranch?.name}</bdi></p></div>
         </div>
-        <Button type="submit" isLoading={writeMutation.isPending} disabled={currentPreview.result.valid.length === 0}>{writeMutation.isPending ? 'Submitting…' : `Submit ${currentPreview.result.valid.length} products`}</Button>
+        <Button type="submit" isLoading={writeMutation.isPending} disabled={currentPreview.result.valid.length === 0 || placeUnknown}>{writeMutation.isPending ? 'Submitting…' : `Submit ${currentPreview.result.valid.length} products`}</Button>
       </form>
     </Card>}
   </div>;

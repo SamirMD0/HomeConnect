@@ -21,6 +21,8 @@ export interface PurchaseLineDraft {
   unitPrice: string;
   description: string;
   amount: string;
+  /** The warehouse the goods arrive in; absent for the shop floor. */
+  warehouseId?: string;
 }
 
 let sequence = 0;
@@ -35,6 +37,7 @@ export const emptyLine = (mode: PurchaseLineMode = 'EXISTING_PRODUCT'): Purchase
 /** Clears the fields that belong to the mode being left, so a switch cannot smuggle stale values through. */
 export const withMode = (line: PurchaseLineDraft, mode: PurchaseLineMode): PurchaseLineDraft => ({
   ...emptyLine(mode), key: line.key, quantity: line.quantity,
+  ...(mode !== 'MANUAL' && line.warehouseId && { warehouseId: line.warehouseId }),
 });
 
 const quantityOf = (line: PurchaseLineDraft): number => {
@@ -160,7 +163,7 @@ export function toApiLines(lines: PurchaseLineDraft[]): SupplierPurchaseLineInpu
     if (line.mode === 'MANUAL') {
       return { kind: 'MANUAL' as const, description: line.description.trim(), amount: canonicalMoneyInput(line.amount) };
     }
-    const shared = { quantity: Number.parseInt(line.quantity, 10), unitPrice: canonicalMoneyInput(line.unitPrice) };
+    const shared = { quantity: Number.parseInt(line.quantity, 10), unitPrice: canonicalMoneyInput(line.unitPrice), ...(line.warehouseId && { warehouseId: line.warehouseId }) };
     if (line.mode === 'NEW_PRODUCT') {
       return {
         kind: 'NEW_PRODUCT' as const,

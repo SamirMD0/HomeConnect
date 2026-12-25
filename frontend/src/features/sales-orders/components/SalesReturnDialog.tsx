@@ -14,11 +14,14 @@ import { salesOrdersApi } from '../api/sales-orders.api';
 import type { SalesOrder, SalesReturnRefundMethod, SalesReturnStockDisposition } from '../types/sales-orders.types';
 import { isReturnWindowExpired, returnLineBlocker, returnSubmitProblem } from '../utils/sales-return-form';
 import { DestinationField } from '../../treasury/DestinationField';
+import { PlaceError, PlaceField, SHOP_FLOOR_BILINGUAL, usePlaces } from '../../inventory/warehouses/places';
 
 interface LineState {
   quantity: number;
   disposition: SalesReturnStockDisposition;
   conditionNote: string;
+  /** Where a sellable item goes back to; absent for the shop floor. */
+  warehouseId?: string;
 }
 
 /** A line added while the dialog is open has nothing picked yet. */
@@ -49,6 +52,9 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
   const windowExpired = isReturnWindowExpired(order, settings.data?.returnWindowDays);
   const overrideActive = isAdmin && windowExpired && override;
   const selectedItems = order.items.filter((item) => lineOf(item.id).quantity > 0 && !returnLineBlocker(item));
+  const places = usePlaces(order.branchId);
+  const restocked = selectedItems.filter((item) => lineOf(item.id).disposition === 'SELLABLE');
+  const placeUnknown = restocked.length > 0 && (places.blocked || restocked.some((item) => places.gone(lineOf(item.id).warehouseId)));
   const submitProblem = returnSubmitProblem({
     selectedQuantity: selectedItems.reduce((total, item) => total + lineOf(item.id).quantity, 0),
     reason, password, needsPassword: !isAdmin, override: overrideActive, overrideReason,
@@ -61,6 +67,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
         quantity: lineOf(item.id).quantity,
         stockDisposition: lineOf(item.id).disposition,
         conditionNote: lineOf(item.id).conditionNote || null,
+        ...(lineOf(item.id).disposition === 'SELLABLE' && lineOf(item.id).warehouseId && { warehouseId: lineOf(item.id).warehouseId }),
       })),
       returnDeliveryFee,
       refundMethod: method,
@@ -105,6 +112,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
         <FormField label="Return quantity / كمية الإرجاع">{(field) => <Input {...field} type="number" disabled={Boolean(returnLineBlocker(item))} min={0} max={item.remainingReturnableQuantity ?? item.quantity} value={lineOf(item.id).quantity} onChange={(event) => setLine(item.id, { quantity: Number(event.target.value) })} />}</FormField>
         <label className="text-sm font-medium">Disposition / الحالة<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={lineOf(item.id).disposition} onChange={(event) => setLine(item.id, { disposition: event.target.value as SalesReturnStockDisposition })}><option value="SELLABLE">Sellable / صالح للبيع</option><option value="DAMAGED">Damaged / تالف</option><option value="QUARANTINE">Quarantine / قيد الفحص</option></select></label>
         <FormField className="sm:col-span-2" label="Condition note / ملاحظة الحالة">{(field) => <Input {...field} userText value={lineOf(item.id).conditionNote} onChange={(event) => setLine(item.id, { conditionNote: event.target.value })} />}</FormField>
+        {lineOf(item.id).disposition === 'SELLABLE' && lineOf(item.id).quantity > 0 && (places.has || places.gone(lineOf(item.id).warehouseId)) && <PlaceField className="sm:col-span-2" label="Goes back to / تعود إلى" floorLabel={SHOP_FLOOR_BILINGUAL} places={places} value={lineOf(item.id).warehouseId ?? ''} onChange={(warehouseId) => setLine(item.id, { warehouseId: warehouseId || undefined })} />}
       </div>)}
       <label className="block text-sm font-medium">Refund destination / وجهة الاسترداد<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={method} onChange={(event) => setMethod(event.target.value as SalesReturnRefundMethod)}><option value="NONE">No payout — apply to outstanding / حسم من الرصيد</option><option value="CASH_OUT">Cash out / استرداد نقدي</option><option value="STORE_CREDIT">Store credit / رصيد للعميل</option></select></label>
       {method === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={order.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
@@ -113,9 +121,10 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
       {overrideActive && <FormField label="Override reason / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
       <FormField label="Return reason / سبب الإرجاع" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
       {!isAdmin && <FormField label="Account password / كلمة مرور الحساب" required>{(field) => <Input {...field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />}</FormField>}
+      {restocked.length > 0 && <PlaceError places={places} bilingual />}
       {submitProblem && <p className="text-sm text-slate-500">{submitProblem}</p>}
       {failure && <p role="alert" dir="auto" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{failure}</p>}
-      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={onClose}>Cancel</Button><Button isLoading={mutation.isPending} disabled={Boolean(submitProblem)} title={submitProblem ?? undefined} onClick={() => void submit()}>{isAdmin ? 'Post return / تسجيل المرتجع' : user?.role === 'ACCOUNTANT' ? 'Submit return / إرسال المرتجع' : 'Request return / طلب إرجاع'}</Button></div>
+      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={onClose}>Cancel</Button><Button isLoading={mutation.isPending} disabled={Boolean(submitProblem) || placeUnknown} title={submitProblem ?? undefined} onClick={() => void submit()}>{isAdmin ? 'Post return / تسجيل المرتجع' : user?.role === 'ACCOUNTANT' ? 'Submit return / إرسال المرتجع' : 'Request return / طلب إرجاع'}</Button></div>
     </div>
   </GuardedModal>;
 }

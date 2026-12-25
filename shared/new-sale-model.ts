@@ -7,7 +7,8 @@ export type SaleCurrency = 'USD' | 'LBP';
 export type StockSource = 'HERE' | 'FROM_BRANCH' | 'TRANSFER' | 'WAITING';
 export type PaymentMethod = 'CASH' | 'CARD' | 'BANK_TRANSFER' | 'CHECK';
 
-export interface BranchStock { id: string; name: string; code?: string; quantity: number }
+/** `quantity` is the branch total. `shopFloor` and `warehouses` say where it is; an older PC sends neither. */
+export interface BranchStock { id: string; name: string; code?: string; quantity: number; shopFloor?: number; warehouses?: { id: string; name: string; quantity: number }[] }
 export interface SaleLine {
   key: string;
   productId: string | null;
@@ -22,6 +23,8 @@ export interface SaleLine {
   stockBranchId: string | null;
   /** Set once the page has picked the best stock place from the figures. */
   placed?: boolean;
+  /** The warehouse the seller chose, in the branch the stock comes from. Absent = the shop floor. */
+  warehouseId?: string | null;
 }
 export interface ChequeDraft { number: string; bankName: string; partyName: string; issueDate: string; dueDate: string }
 export interface SalePayment {
@@ -72,6 +75,57 @@ export function suggestSource(quantity: number, sellingBranchId: string, stock: 
   const elsewhere = stock.filter((branch) => branch.id !== sellingBranchId && branch.quantity >= quantity).sort((left, right) => right.quantity - left.quantity)[0];
   if (elsewhere) return { stockSource: 'FROM_BRANCH', stockBranchId: elsewhere.id };
   return { stockSource: 'WAITING', stockBranchId: null };
+}
+
+/** A place of one branch that does not hold what the lines take from it. */
+export interface PlaceProblem {
+  /** The warehouse; '' is the shop floor. */
+  warehouseId: string;
+  /** Its name; null for the shop floor, and for a warehouse no longer offered. */
+  name: string | null;
+  gone: boolean;
+  held: number;
+  /** Pieces of every line of this product taken from this place. */
+  needed: number;
+  lines: number;
+}
+
+/** The branch a line's goods leave from now; null when they do not leave now. */
+export const lineStockBranch = (line: Pick<SaleLine, 'stockSource' | 'stockBranchId'>, sellingBranchId: string | null): string | null =>
+  line.stockSource === 'HERE' ? sellingBranchId : line.stockSource === 'FROM_BRANCH' ? line.stockBranchId : null;
+
+/**
+ * Lines whose chosen place is short, by line key. Lines of one product from one
+ * place are counted together. Only branches with a warehouse are looked at: the
+ * others behave as before. Nothing is ever taken from a warehouse unless chosen.
+ */
+export function placeProblems(lines: SaleLine[], sellingBranchId: string | null, stockFor: (productId: string) => BranchStock[] | undefined): Record<string, PlaceProblem> {
+  const groups = new Map<string, { problem: PlaceProblem; keys: string[] }>();
+  for (const line of lines) {
+    if (!line.productId || !line.trackStock) continue;
+    const branchId = lineStockBranch(line, sellingBranchId);
+    const branch = stockFor(line.productId)?.find((row) => row.id === branchId);
+    if (!branch || (!branch.warehouses?.length && !line.warehouseId)) continue;
+    const warehouseId = line.warehouseId ?? '';
+    const warehouse = branch.warehouses?.find((row) => row.id === warehouseId);
+    const id = `${line.productId}|${branch.id}|${warehouseId}`;
+    const group = groups.get(id) ?? {
+      problem: {
+        warehouseId, name: warehouse?.name ?? null, gone: Boolean(warehouseId) && !warehouse,
+        held: warehouseId ? warehouse?.quantity ?? 0 : branch.shopFloor ?? branch.quantity, needed: 0, lines: 0,
+      },
+      keys: [],
+    };
+    group.problem.needed += line.quantity;
+    group.problem.lines += 1;
+    group.keys.push(line.key);
+    groups.set(id, group);
+  }
+  const problems: Record<string, PlaceProblem> = {};
+  for (const { problem, keys } of groups.values()) {
+    if (problem.gone || problem.needed > problem.held) for (const key of keys) problems[key] = problem;
+  }
+  return problems;
 }
 
 /** A unit price in the sale currency from the product's own price and currency. */
@@ -237,6 +291,7 @@ export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lb
       unitPrice: line.unitPrice,
       stockSource: line.productId && line.trackStock ? line.stockSource : 'HERE',
       stockBranchId: line.productId && line.trackStock && (line.stockSource === 'FROM_BRANCH' || line.stockSource === 'TRANSFER') ? line.stockBranchId : null,
+      ...(line.productId && line.trackStock && line.warehouseId && (line.stockSource === 'HERE' || line.stockSource === 'FROM_BRANCH') ? { warehouseId: line.warehouseId } : {}),
     })),
     ...(deposits.length ? { deposits: deposits.map((deposit) => ({ advanceId: deposit.advanceId, amount: fromCents(deposit.cents, draft.currency) })) } : {}),
     payments: payments.map((payment) => ({

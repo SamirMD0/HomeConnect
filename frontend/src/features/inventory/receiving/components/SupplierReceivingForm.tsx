@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { Plus, Trash2 } from 'lucide-react';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ProductPicker } from '../../../products/components/ProductPicker';
 import { useSuppliers } from '../../../suppliers/hooks/useSuppliers';
@@ -9,8 +9,9 @@ import type { CreateSupplierReceivingInput } from '../types/supplier-receiving.t
 import { createClientIdempotencyKey } from '../../../customer-financial/utils/idempotency-key';
 import { Button, Input, Textarea } from '../../../../components/ui';
 import { useStockBranch } from '../../components/BranchStock';
+import { PlaceError, PlaceField, SHOP_FLOOR_BILINGUAL, usePlaces } from '../../warehouses/places';
 
-interface FormLine { key: number; productId: string; quantity: string }
+interface FormLine { key: number; productId: string; quantity: string; warehouseId?: string }
 export interface ReceivingFormValues { supplierId: string; referenceNumber: string; receivedOn: string; note: string; items: FormLine[] }
 let nextLineKey = 1;
 const newLine = (): FormLine => ({ key: nextLineKey++, productId: '', quantity: '1' });
@@ -49,7 +50,7 @@ export function toCreateReceivingInput(
     referenceNumber: values.referenceNumber.trim() || null,
     receivedOn: values.receivedOn,
     note: values.note.trim() || null,
-    items: values.items.map((line) => ({ productId: line.productId, quantity: Number(line.quantity) })),
+    items: values.items.map((line) => ({ productId: line.productId, quantity: Number(line.quantity), ...(line.warehouseId && { warehouseId: line.warehouseId }) })),
   };
 }
 
@@ -103,6 +104,10 @@ export const SupplierReceivingForm: React.FC<{ prefill?: ReceivingPrefill | null
   const suppliers = useSuppliers({ search: supplierSearch || undefined, isActive: true, pageSize: 10, sortBy: 'name' });
   const create = useCreateSupplierReceiving();
   const duplicate = useSupplierReceivingDuplicate(values.supplierId, values.referenceNumber);
+  const places = usePlaces(scope.branchId, scope.canWrite);
+  const placeUnknown = places.blocked || values.items.some((line) => places.gone(line.warehouseId));
+  // A place belongs to one branch, so a switch forgets every chosen one.
+  useEffect(() => { setValues((current) => ({ ...current, items: current.items.map(({ warehouseId: _forgotten, ...line }) => line) })); }, [scope.branchId]);
 
   const chooseSupplier = (id: string, name: string, branchId?: string) => {
     setValues((current) => ({ ...current, supplierId: id }));
@@ -122,7 +127,7 @@ export const SupplierReceivingForm: React.FC<{ prefill?: ReceivingPrefill | null
     const nextErrors = validateReceivingForm(values);
     setErrors(nextErrors);
     setServerError('');
-    if (Object.keys(nextErrors).length || posting.current) return;
+    if (Object.keys(nextErrors).length || placeUnknown || posting.current) return;
     posting.current = true;
     try {
       const receiving = await create.mutateAsync(toCreateReceivingInput(values, idempotencyKeyRef.current));
@@ -186,15 +191,19 @@ export const SupplierReceivingForm: React.FC<{ prefill?: ReceivingPrefill | null
             /></div>
             {errors[`items.${index}.productId`] && <span className="mt-1 block text-xs text-red-700">{errors[`items.${index}.productId`]}</span>}
           </div>
-          <label className="self-start text-sm font-semibold">Quantity / الكمية
-            <Input aria-label={`Quantity line ${index + 1}`} type="number" inputMode="numeric" min={1} max={100000} step={1} value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: event.target.value })} className="mt-1 font-normal tabular-nums" />
-            {errors[`items.${index}.quantity`] && <span className="mt-1 block text-xs text-red-700">{errors[`items.${index}.quantity`]}</span>}
-          </label>
+          <div className="min-w-0 self-start space-y-2">
+            <label className="block text-sm font-semibold">Quantity / الكمية
+              <Input aria-label={`Quantity line ${index + 1}`} type="number" inputMode="numeric" min={1} max={100000} step={1} value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: event.target.value })} className="mt-1 font-normal tabular-nums" />
+              {errors[`items.${index}.quantity`] && <span className="mt-1 block text-xs text-red-700">{errors[`items.${index}.quantity`]}</span>}
+            </label>
+            {(places.has || places.gone(line.warehouseId)) && <PlaceField compact ariaLabel={`Place line ${index + 1}`} floorLabel={SHOP_FLOOR_BILINGUAL} places={places} value={line.warehouseId ?? ''} onChange={(warehouseId) => updateLine(line.key, { warehouseId })} />}
+          </div>
           <button aria-label={`Remove product line ${index + 1}`} type="button" disabled={values.items.length === 1} onClick={() => setValues((current) => ({ ...current, items: current.items.filter((item) => item.key !== line.key) }))} className="self-start rounded-lg p-2.5 text-red-700 hover:bg-red-50 disabled:opacity-30 md:mt-5"><Trash2 className="h-5 w-5" /></button>
         </div>)}
       </div>
       <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => setValues((current) => ({ ...current, items: [...current.items, newLine()] }))}>Add line / إضافة سطر</Button>
       {errors.items && <p role="alert" className="text-sm text-red-700">{errors.items}</p>}
+      <PlaceError places={places} bilingual />
     </section>
 
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -210,7 +219,7 @@ export const SupplierReceivingForm: React.FC<{ prefill?: ReceivingPrefill | null
     {serverError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{serverError}</div>}
     <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
       <Button variant="secondary" onClick={() => navigate('/inventory/receiving')}>Cancel / إلغاء</Button>
-      <Button type="submit" isLoading={create.isPending}>{create.isPending ? 'Saving… / جارٍ الحفظ…' : 'Receive Stock / إدخال إلى المخزون'}</Button>
+      <Button type="submit" disabled={placeUnknown} isLoading={create.isPending}>{create.isPending ? 'Saving… / جارٍ الحفظ…' : 'Receive Stock / إدخال إلى المخزون'}</Button>
     </div>
   </form>;
 };

@@ -5,6 +5,7 @@ import { GuardedModal } from '../../../components/ui/GuardedModal';
 import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 import { useAuth } from '../../../hooks/useAuth';
 import { useStockBranch } from '../../inventory/components/BranchStock';
+import { PlaceField, SHOP_FLOOR_BILINGUAL, usePlaces } from '../../inventory/warehouses/places';
 import { salesReturnsApi } from '../api/sales-orders.api';
 import type { SalesReturn } from '../types/sales-orders.types';
 import { CHECK_RETURN, saveError } from '../utils/sales-errors';
@@ -34,8 +35,11 @@ function RecoveryDialog({salesReturn, item, allowed, onClose}: {salesReturn: Sal
   const [reason, setReason] = useState(''), [validation, setValidation] = useState('');
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const once = useSingleSubmit();
+  const places = usePlaces(salesReturn.branchId);
+  const [place, setPlace] = useState('');
+  const placeUnknown = places.blocked || places.gone(place);
   const action = useMutation({
-    mutationFn: () => salesReturnsApi.returnToStock(salesReturn.id, item.id, reason.trim()),
+    mutationFn: () => place ? salesReturnsApi.returnToStock(salesReturn.id, item.id, reason.trim(), place) : salesReturnsApi.returnToStock(salesReturn.id, item.id, reason.trim()),
     onSuccess: async updated => {
       client.setQueryData(['sales-returns', salesReturn.id], updated);
       await client.invalidateQueries();
@@ -50,13 +54,14 @@ function RecoveryDialog({salesReturn, item, allowed, onClose}: {salesReturn: Sal
   })();
   const error = validation || (action.isError ? saveError(action.error, CHECK_RETURN, 'Could not return stock. Try again. / تعذرت إعادة المخزون. أعد المحاولة.') : '');
   return <GuardedModal isOpen onClose={onClose} busy={action.isPending} title="Return to stock / إعادة إلى المخزون">
-    <form id={formId} className="space-y-4" onSubmit={event => {event.preventDefault(); if (!allowed || action.isPending) return; if (!reason.trim()) {setValidation('Enter a reason / أدخل السبب'); reasonRef.current?.focus(); return;} setValidation(''); void save();}}>
+    <form id={formId} className="space-y-4" onSubmit={event => {event.preventDefault(); if (!allowed || placeUnknown || action.isPending) return; if (!reason.trim()) {setValidation('Enter a reason / أدخل السبب'); reasonRef.current?.focus(); return;} setValidation(''); void save();}}>
       <p className="text-sm text-slate-700"><bdi className="font-semibold">{item.productNameSnapshot}</bdi> · <bdi>{item.quantity}</bdi> units / وحدات</p>
       <p className="text-sm text-slate-600">The full returned quantity enters its original branch at the saved cost and reduces its damage loss. / <span lang="ar" dir="rtl">تعود الكمية كاملة إلى فرعها الأصلي بالتكلفة المحفوظة وتُخفض خسارة التلف.</span></p>
+      <PlaceField places={places} value={place} onChange={setPlace} label="Put it in / المكان" floorLabel={SHOP_FLOOR_BILINGUAL} />
       <div><label htmlFor={reasonId} className="mb-1 block text-sm font-semibold">Reason / السبب</label><Textarea ref={reasonRef} id={reasonId} name="recoveryReason" userText required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} aria-invalid={Boolean(validation)} aria-describedby={error ? errorId : undefined} /></div>
       {error && <p id={errorId} role="alert" className="text-sm text-red-800">{error}</p>}
       {action.isPending && <p role="status" className="text-sm text-slate-600">Returning stock… / جارٍ إعادة المخزون…</p>}
-      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><Button type="button" variant="secondary" data-discards disabled={action.isPending} onClick={onClose}>Cancel / إلغاء</Button><Button type="submit" disabled={!allowed} isLoading={action.isPending}>Return to stock / إعادة إلى المخزون</Button></div>
+      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4"><Button type="button" variant="secondary" data-discards disabled={action.isPending} onClick={onClose}>Cancel / إلغاء</Button><Button type="submit" disabled={!allowed || placeUnknown} isLoading={action.isPending}>Return to stock / إعادة إلى المخزون</Button></div>
     </form>
   </GuardedModal>;
 }

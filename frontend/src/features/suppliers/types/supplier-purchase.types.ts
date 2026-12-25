@@ -10,6 +10,7 @@ export interface ExistingProductLineInput {
   productId: string;
   quantity: number;
   unitPrice: string;
+  warehouseId?: string;
 }
 export interface NewProductLineInput {
   kind: 'NEW_PRODUCT';
@@ -20,6 +21,7 @@ export interface NewProductLineInput {
   sellingPrice?: string | null;
   quantity: number;
   unitPrice: string;
+  warehouseId?: string;
 }
 export interface ManualLineInput {
   kind: 'MANUAL';

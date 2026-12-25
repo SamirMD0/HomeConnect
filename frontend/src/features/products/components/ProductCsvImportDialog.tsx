@@ -11,6 +11,7 @@ import type { ImportRowEdit } from '../types/product.types';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { BranchScopeContext } from '../../branches/scope/BranchScopeProvider';
+import { PlaceField, usePlaceChoice, usePlaces } from '../../inventory/warehouses/places';
 import { useCategories } from '../../categories/categories';
 import type { Category } from '../../categories/categories';
 import {
@@ -171,6 +172,9 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const [decisions, setDecisions] = useState<Record<number, ProductImportDecision>>({});
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const places = usePlaces(branchScope?.selectedBranch?.id, open);
+  const [place, setPlace] = usePlaceChoice(branchScope?.selectedBranch?.id);
+  const placeUnknown = places.blocked || places.gone(place);
 
   const [edits, setEdits] = useState<Record<number, ImportRowEdit>>({});
   const [selected, setSelected] = useState<number[]>([]);
@@ -208,6 +212,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     setDecisions({});
     setError('');
     setClassificationDirty(false);
+    setPlace('');
   };
   const close = () => {
     if (!refreshing && !createImport.isPending && !updateImport.isPending && !commitImport.isPending) {
@@ -279,7 +284,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const invalidResolved = invalidRows.every((row) =>
     invalidRowResolved(row, decisions[row.rowNumber])
   );
-  const canCommit = Boolean(!stock.pendingPlacement.length && !refreshing && preview && invalidResolved && allConflictsResolved && (!branchScope || branchScope.selectedBranch));
+  const canCommit = Boolean(!stock.pendingPlacement.length && !refreshing && preview && invalidResolved && allConflictsResolved && (!branchScope || branchScope.selectedBranch) && !placeUnknown);
   const rowError = /^Row (\d+): ([\s\S]+)$/.exec(error);
   const errorRow = rowError && conflictRows.some((row) => row.rowNumber === Number(rowError[1])) ? Number(rowError[1]) : null;
   useEffect(() => {
@@ -292,6 +297,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     try {
       const result = await commitImport.mutateAsync({
         id: preview.id,
+        ...(place && { warehouseId: place }),
         decisions: preview.rows.flatMap(row => {
           const decision = decisions[row.rowNumber];
           if (!decision) return [];
@@ -400,6 +406,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
         {branchScope && (branchScope.selectedBranch
           ? <p className="text-sm text-slate-700">Stock goes to <strong dir="auto">{branchScope.selectedBranch.name}</strong>. Close this and change the branch at the top of the app if the file belongs to another one.</p>
           : <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Choose one branch at the top of the app before importing, so the stock goes to the right place.</p>)}
+        {(places.has || places.failed || places.gone(place)) && <PlaceField places={places} value={place} onChange={setPlace} label="The file's quantities are in" className="max-w-sm" hint={place ? 'A quantity from the file replaces the count of this warehouse only.' : 'A quantity from the file replaces the count of the whole branch.'} />}
         {error && errorRow === null && (
           <p
             role="alert"

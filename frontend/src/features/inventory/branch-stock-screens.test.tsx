@@ -8,6 +8,7 @@ import { AuthContext } from '../../context/AuthContext';
 import { BranchScopeContext } from '../branches/scope/BranchScopeProvider';
 
 const { get, post, auth } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), auth: { role: 'ADMIN' } }));
+vi.mock('./warehouses/places', async (original) => (await import('./warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
 vi.mock('../../services/api', () => ({ api: { get, post } }));
 vi.mock('../scanner/hooks/useScannerEvents', () => ({ useScannerEvents: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));

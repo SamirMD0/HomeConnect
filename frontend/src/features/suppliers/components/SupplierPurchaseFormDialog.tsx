@@ -29,10 +29,11 @@ import {
 } from '../utils/supplier-purchase-form';
 import { PurchaseLineRow } from './PurchaseLineRow';
 import { DestinationField } from '../../treasury/DestinationField';
+import { PlaceError, usePlaces } from '../../inventory/warehouses/places';
 
 interface Props {
   open: boolean;
-  supplier: Pick<Supplier, 'id' | 'name' | 'phone'>;
+  supplier: Pick<Supplier, 'id' | 'name' | 'phone'> & Partial<Pick<Supplier, 'branchId'>>;
   onClose: () => void;
 }
 
@@ -77,6 +78,9 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
     (key: keyof ReturnType<typeof emptyForm>) =>
     (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setForm((current) => ({ ...current, [key]: event.target.value }));
+
+  const places = usePlaces(supplier.branchId, open && form.receiveStock);
+  const placeUnknown = form.receiveStock && (places.blocked || lines.some((line) => places.gone(line.warehouseId)));
 
   const takenProductIds = useMemo(
     () => new Set(lines.map((line) => line.productId).filter((id): id is string => Boolean(id))),
@@ -153,6 +157,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
       toast.error(blocker);
       return;
     }
+    if (placeUnknown) return;
     try {
       await create.mutateAsync({
         supplierId: supplier.id,
@@ -176,7 +181,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
                 ...(treasuryBoxId ? { treasuryBoxId } : {}),
               }
             : {}),
-          lines: toApiLines(lines),
+          lines: toApiLines(form.receiveStock ? lines : lines.map(({ warehouseId: _unused, ...line }) => line)),
         },
       });
       close();
@@ -253,6 +258,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
           {lines.map((line, index) => (
             <PurchaseLineRow
               key={line.key}
+              places={places}
               line={line}
               index={index}
               takenProductIds={new Set([...takenProductIds].filter((id) => id !== line.productId))}
@@ -268,6 +274,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
               }}
             />
           ))}
+          {form.receiveStock && <PlaceError places={places} bilingual />}
         </section>
 
         {stockLineCount > 0 && (
@@ -525,7 +532,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
 
         <button
           type="submit"
-          disabled={create.isPending || Boolean(blocker)}
+          disabled={create.isPending || Boolean(blocker) || placeUnknown}
           className="w-full rounded-md bg-brand-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50"
         >
           {create.isPending ? 'Saving... / جارٍ الحفظ' : 'Save purchase / حفظ الفاتورة'}

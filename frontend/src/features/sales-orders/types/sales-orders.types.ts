@@ -78,7 +78,7 @@ export interface SalesOrderSummary {
 export interface ReturnSalesOrderInput {
   treasuryBoxId?: string;
   idempotencyKey: string;
-  items: Array<{ salesOrderItemId: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote?: string | null }>;
+  items: Array<{ salesOrderItemId: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote?: string | null; warehouseId?: string }>;
   returnDeliveryFee: boolean;
   refundMethod: SalesReturnRefundMethod;
   reason: string;
@@ -134,7 +134,7 @@ export interface SalesOrderFilters {
   sort?: 'createdDesc' | 'createdAsc' | 'customerAsc' | 'totalDesc'; page?: number; pageSize?: number;
   awaitingStockDeduction?: boolean;
 }
-export interface DeductSalesOrderStockInput { itemIds: string[]; note?: string | null }
+export interface DeductSalesOrderStockInput { itemIds: string[]; note?: string | null; places?: Array<{ itemId: string; warehouseId: string }> }
 export interface RestoreSalesOrderStockInput { fulfillmentIds: string[]; reason: string; note?: string | null }
 export interface SalesOrderStockActionResult {
   message: string;

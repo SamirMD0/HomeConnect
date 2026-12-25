@@ -64,7 +64,7 @@ export interface CreateSupplierReceivingInput {
   referenceNumber?: string | null;
   note?: string | null;
   receivedOn?: string;
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{ productId: string; quantity: number; warehouseId?: string }>;
 }
 
 /** Reference and note only. Quantity, product, and date are history — correcting those is a void plus a new receiving. */

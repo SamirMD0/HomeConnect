@@ -32,7 +32,7 @@ const columns: Column<StockMovement>[] = [
       </div>;
     },
   },
-  { header: 'Branch', accessor: (row) => <bdi>{movementBranchName(row)}</bdi> },
+  { header: 'Branch', accessor: (row) => <div><bdi>{movementBranchName(row)}</bdi>{row.warehouse && <bdi className="block text-xs text-slate-500">{row.warehouse.name}</bdi>}</div> },
   { header: 'Before', align: 'end', accessor: 'quantityBefore' },
   {
     header: 'Change',

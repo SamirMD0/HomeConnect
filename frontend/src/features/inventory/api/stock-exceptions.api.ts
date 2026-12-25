@@ -18,6 +18,8 @@ export interface StockException {
   product: { id: string; name: string; model: string | null; sku: string; barcode: string | null };
   branchId: string;
   branchName: string;
+  warehouseId?: string | null;
+  warehouseName?: string | null;
   quantity: number;
   heldQuantity: number;
   source: 'REPORT' | 'IMPORT';
@@ -44,7 +46,7 @@ export interface StockExceptionSummary { heldUnits: number; openMissing: number;
 export interface HeldForProduct { heldQuantity: number; branchId: string; kind: StockExceptionKind; quantity: number; entries: number }
 export interface SaleCandidate { id: string; orderNumber: string; orderDate: string; total: string; currency: string; customerName: string | null }
 export interface StockExceptionFilters { kind: StockExceptionKind; status?: string; branchId?: string; productId?: string; olderThanDays?: number; page?: number; pageSize?: number }
-export interface ReportStockExceptionInput { productId: string; kind: StockExceptionKind; quantity: number; reason: string; notes?: string | null; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'; idempotencyKey: string }
+export interface ReportStockExceptionInput { productId: string; kind: StockExceptionKind; quantity: number; reason: string; notes?: string | null; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'; idempotencyKey: string; warehouseId?: string }
 
 const data = async <T>(promise: Promise<{ data: { data: T } }>) => (await promise).data.data;
 const base = '/inventory/stock-exceptions';

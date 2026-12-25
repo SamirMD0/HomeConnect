@@ -68,22 +68,25 @@ export function validateOnboardingSelection(selection: OnboardingSelection): Onb
   return issues;
 }
 
-export function buildOnboardingItems(selection: OnboardingSelection): BatchOpeningCountItem[] {
+/** `warehouseId` is where the whole batch is counted; left out, the shop floor. */
+export function buildOnboardingItems(selection: OnboardingSelection, warehouseId?: string): BatchOpeningCountItem[] {
   return [...selection.values()].map(({ product, count, note }) => ({
     productId: product.productId,
     openingCount: count === '' ? Number.NaN : count,
     note: note.trim() || null,
+    ...(warehouseId && { warehouseId }),
   }));
 }
 
 export function onboardingItemsSignature(items: BatchOpeningCountItem[]): string {
-  return JSON.stringify(items.map(({ productId, openingCount, note }) => ({
+  return JSON.stringify(items.map(({ productId, openingCount, note, warehouseId }) => ({
     productId,
+    warehouseId,
     openingCount,
     note: note ?? null,
   })));
 }
 
-export function onboardingPreviewMatches(selection: OnboardingSelection, previewSignature: string): boolean {
-  return onboardingItemsSignature(buildOnboardingItems(selection)) === previewSignature;
+export function onboardingPreviewMatches(selection: OnboardingSelection, previewSignature: string, warehouseId?: string): boolean {
+  return onboardingItemsSignature(buildOnboardingItems(selection, warehouseId)) === previewSignature;
 }

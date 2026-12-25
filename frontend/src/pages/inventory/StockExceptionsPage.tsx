@@ -53,6 +53,7 @@ export function exceptionExportColumns(admin: boolean): ExportColumn<StockExcept
     { header: 'Model', value: (row) => row.product.model, text: true },
     { header: 'SKU', value: (row) => row.product.sku, text: true },
     { header: 'Branch', value: (row) => row.branchName },
+    { header: 'Place', value: (row) => row.warehouseName ?? '' },
     { header: 'Units', value: (row) => row.quantity },
     ...(admin ? [{ header: 'Value held (USD)', value: heldValue }] : []),
     { header: 'Reason', value: (row) => row.reason },
@@ -116,7 +117,7 @@ export function StockExceptionsPage() {
   };
   const columns: Column<StockException>[] = [
     titleColumn({ header: 'Product', wrap: 'min-w-[9rem]', text: (row) => row.product.name, name: (row) => <bdi className="font-semibold text-slate-900">{row.product.name}</bdi>, note: (row) => row.product.model && <span className="block text-xs text-slate-500" dir="ltr">{row.product.model}</span> }),
-    { header: 'Branch', accessor: (row) => <bdi>{row.branchName}</bdi> },
+    { header: 'Branch', accessor: (row) => <div><bdi>{row.branchName}</bdi>{row.warehouseName && <bdi className="block text-xs text-slate-500">{row.warehouseName}</bdi>}</div> },
     { header: 'Units', align: 'end', accessor: (row) => <div className={`font-semibold ${row.kind === 'MISSING' ? 'text-red-700' : ''}`}>{row.quantity}{heldValue(row) && <span className="block text-xs font-normal text-slate-500">{formatUsdCost(heldValue(row)!)}</span>}</div> },
     { header: 'Reason', accessor: (row) => <bdi dir="auto" className="line-clamp-2 max-w-[16rem]">{row.reason}</bdi> },
     { header: 'Reported', accessor: (row) => <div className="text-xs text-slate-600">{row.source === 'IMPORT' ? 'From import' : <bdi>{row.reportedByName}</bdi>}<span className="block text-slate-500">{day(row.reportedAt)}</span></div> },
@@ -251,7 +252,7 @@ function EntryModal({ row, onClose }: { row: StockExceptionDetail; onClose: () =
   const held = row.heldQuantity;
 
   return <Modal isOpen onClose={onClose} size="lg" title={row.product.name}
-    description={`${row.product.model ? `${row.product.model} · ` : ''}${row.branchName} · ${kindLabels[row.kind]}`}
+    description={`${row.product.model ? `${row.product.model} · ` : ''}${row.branchName}${row.warehouseName ? ` · ${row.warehouseName}` : ''} · ${kindLabels[row.kind]}`}
     footer={canAct && inBranch
       ? <><Button variant="secondary" icon={<X />} onClick={onClose}>Cancel</Button>
         <Button variant={picked?.tone === 'bad' ? 'danger' : 'primary'} icon={<Check />} disabled={!valid} isLoading={mutation.isPending} onClick={confirm}>{picked ? (picked.id === 'SALE' ? 'Link sale' : picked.id === 'BACK_TO_STOCK' || picked.id === 'FOUND' ? 'Return to stock' : picked.tone === 'bad' ? 'Write off' : 'Save status') : 'Confirm'}</Button></>

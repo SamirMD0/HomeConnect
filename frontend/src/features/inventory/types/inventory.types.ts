@@ -25,6 +25,8 @@ export interface StockMovement {
   productId: string;
   branchId?: string | null;
   branch?: { id: string; name: string } | null;
+  /** The warehouse the change was made in; absent for the shop floor. */
+  warehouse?: { id: string; name: string } | null;
   movementType: StockMovementType;
   quantityChange: number;
   quantityBefore: number;
@@ -94,9 +96,11 @@ export interface CreateStockMovementInput {
   note?: string | null;
   referenceType?: string | null;
   referenceId?: string | null;
+  warehouseId?: string;
 }
 
 export interface VerifyOpeningCountInput {
+  warehouseId?: string;
   verifiedCount: number;
   reason: string;
   note?: string | null;
@@ -144,6 +148,7 @@ export interface BatchOpeningCountItem {
   productId: string;
   openingCount: number;
   note?: string | null;
+  warehouseId?: string;
 }
 
 export interface BatchOnboardingInput {

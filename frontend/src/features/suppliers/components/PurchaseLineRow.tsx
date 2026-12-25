@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui';
 import { sanitizeMoneyInput } from '../../customer-financial/utils/money-input';
 import { ProductPicker } from '../../products/components/ProductPicker';
 import type { Product } from '../../products/types/product.types';
+import { PlaceField, SHOP_FLOOR_BILINGUAL, type Places } from '../../inventory/warehouses/places';
 import type { PurchaseLineMode } from '../types/supplier-purchase.types';
 import { lineProblem, lineTotal, withMode, type PurchaseLineDraft } from '../utils/supplier-purchase-form';
 
@@ -17,6 +18,8 @@ interface Props {
   canRemove: boolean;
   onChange: (line: PurchaseLineDraft) => void;
   onRemove: () => void;
+  /** The warehouses of the supplier's branch. */
+  places: Places;
 }
 
 const MODES: Array<{ value: PurchaseLineMode; label: string }> = [
@@ -25,7 +28,7 @@ const MODES: Array<{ value: PurchaseLineMode; label: string }> = [
   { value: 'MANUAL', label: 'Description only / وصف فقط' },
 ];
 
-export const PurchaseLineRow: React.FC<Props> = ({ line, index, takenProductIds, requireOpeningCount, canRemove, onChange, onRemove }) => {
+export const PurchaseLineRow: React.FC<Props> = ({ line, index, takenProductIds, requireOpeningCount, canRemove, onChange, onRemove, places }) => {
   const set = <K extends keyof PurchaseLineDraft>(key: K, value: PurchaseLineDraft[K]) => onChange({ ...line, [key]: value });
   const problem = lineProblem(line);
   const total = lineTotal(line);
@@ -100,6 +103,10 @@ export const PurchaseLineRow: React.FC<Props> = ({ line, index, takenProductIds,
             <strong className="tabular-nums text-slate-900">{total ?? '—'}</strong>
           </div>
         </div>}
+
+    {line.mode !== 'MANUAL' && requireOpeningCount && (places.has || places.gone(line.warehouseId)) && <div className="max-w-xs">
+      <PlaceField compact ariaLabel={`Place line ${index + 1}`} floorLabel={SHOP_FLOOR_BILINGUAL} places={places} value={line.warehouseId ?? ''} onChange={(warehouseId) => set('warehouseId', warehouseId || undefined)} />
+    </div>}
 
     <div className="flex items-center justify-between gap-3">
       {problem

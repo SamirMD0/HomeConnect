@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../services/api';
 import { salesOrderKeys } from '../hooks/useSalesOrders';
 import type { SalesOrder } from '../types/sales-orders.types';
@@ -27,6 +27,8 @@ export const useSaleRate = () => useQuery({ queryKey: ['new-sale', 'rate'], quer
 
 export const useSaleStock = (productIds: string[]) => useQuery({
   queryKey: ['new-sale', 'stock', [...productIds].sort().join(',')], queryFn: () => newSaleApi.stock(productIds), enabled: productIds.length > 0,
+  // Adding a product keeps the figures of the lines already there.
+  placeholderData: keepPreviousData,
 });
 
 /** Saves the sale; balances, boxes, stock and the bell refresh at once (M8). */

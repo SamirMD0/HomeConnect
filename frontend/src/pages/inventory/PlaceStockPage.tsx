@@ -10,6 +10,8 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { branchStockApi, type UnassignedProduct } from '../../features/inventory/api/branch-stock.api';
 import { BranchStockBreakdown, StockError, StockScopeNote, useStockBranch } from '../../features/inventory/components/BranchStock';
+import { PlaceField, usePlaceChoice, usePlaces } from '../../features/inventory/warehouses/places';
+import { invalidateStockQueries } from '../../features/inventory/warehouses/warehouses.api';
 import { createClientIdempotencyKey } from '../../features/customer-financial/utils/idempotency-key';
 
 export const unassignedExportColumns: ExportColumn<UnassignedProduct>[] = [
@@ -33,6 +35,9 @@ export function PlaceStockPage() {
   const [quantity, setQuantity] = useState('');
   const [reason, setReason] = useState('');
   const [saved, setSaved] = useState(false);
+  const places = usePlaces(scope.branchId, user?.role === 'ADMIN');
+  const [place, setPlace] = usePlaceChoice(scope.branchId);
+  const placeUnknown = places.blocked || places.gone(place);
   const request = useRef<{ signature: string; key: string } | null>(null);
   const products = useQuery({ queryKey: ['inventory', 'unassigned'], queryFn: branchStockApi.unassigned, enabled: user?.role === 'ADMIN' });
   const product = products.data?.find(row => row.id === productId);
@@ -43,7 +48,7 @@ export function PlaceStockPage() {
   const { search, page, pageSize } = list.query;
   const mutation = useMutation({ mutationFn: branchStockApi.place.bind(null, kind), onSettled: release, onSuccess: async () => {
     request.current = null; setQuantity(''); setReason(''); setSaved(true);
-    await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] })]);
+    await invalidateStockQueries(client);
   } });
   const [preview, setPreview] = useState<{ branchId: string; rows: Array<{ productId: string; name: string; quantity: number; checked: boolean }> }>();
   const allKey = useRef('');
@@ -53,15 +58,15 @@ export function PlaceStockPage() {
     onSuccess: async () => {
     setPreview(undefined);
     allKey.current = ''; setProductId(''); setSaved(true);
-    await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] })]);
+    await invalidateStockQueries(client);
   } });
   const selected = preview?.branchId === scope.branchId ? preview?.rows.filter(row => row.checked) ?? [] : [];
   const confirmAll = () => {
-    if (!scope.canWrite || !selected.length || saving.current) return;
+    if (!scope.canWrite || !selected.length || placeUnknown || saving.current) return;
     saving.current = true;
     allKey.current ||= createClientIdempotencyKey('place-all');
     setSaved(false);
-    placeAll.mutate({ idempotencyKey: allKey.current, items: selected.map(({ productId, quantity }) => ({ productId, quantity })) });
+    placeAll.mutate({ idempotencyKey: allKey.current, ...(place && { warehouseId: place }), items: selected.map(({ productId, quantity }) => ({ productId, quantity })) });
   };
   const matches = unassignedMatches(products.data ?? [], search);
   const totalPages = Math.max(1, Math.ceil(matches.length / pageSize));
@@ -69,11 +74,12 @@ export function PlaceStockPage() {
   if (user?.role !== 'ADMIN') return <Card role="alert">Only administrators can place or write off unassigned stock.</Card>;
   const choose = (id: string) => { setProductId(id); setSaved(false); };
   const submit = (event: React.FormEvent) => {
-    event.preventDefault(); if (!scope.canWrite || !product || saving.current) return;
+    event.preventDefault(); if (!scope.canWrite || !product || (kind === 'place' && placeUnknown) || saving.current) return;
+    const into = kind === 'place' ? place : '';
     saving.current = true;
-    const signature = JSON.stringify([kind, productId, quantity, reason.trim(), scope.branchId]);
+    const signature = JSON.stringify([kind, productId, quantity, reason.trim(), scope.branchId, into]);
     if (request.current?.signature !== signature) request.current = { signature, key: createClientIdempotencyKey('place') };
-    setSaved(false); mutation.mutate({ productId, quantity: Number(quantity), reason: reason.trim(), idempotencyKey: request.current.key });
+    setSaved(false); mutation.mutate({ productId, quantity: Number(quantity), reason: reason.trim(), idempotencyKey: request.current.key, ...(into && { warehouseId: into }) });
   };
   const columns: Column<UnassignedProduct>[] = [
     titleColumn({
@@ -124,9 +130,10 @@ export function PlaceStockPage() {
           <bdi className="flex-1">{row.name}</bdi><strong>{row.quantity} units</strong>
         </label>)}
       </fieldset>
+      {(places.has || places.failed || places.gone(place)) && <div className="mb-3 max-w-xs"><PlaceField places={places} value={place} onChange={(next) => { allKey.current = ''; setPlace(next); }} label="Place into" disabled={placeAll.isPending} /></div>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="secondary" disabled={placeAll.isPending} onClick={() => setPreview(undefined)}>Cancel</Button>
-        <Button onClick={confirmAll} disabled={!selected.length} isLoading={placeAll.isPending}>
+        <Button onClick={confirmAll} disabled={!selected.length || placeUnknown} isLoading={placeAll.isPending}>
           Place {selected.reduce((sum, row) => sum + row.quantity, 0)} units across {selected.length} products
         </Button>
       </div>
@@ -156,14 +163,15 @@ export function PlaceStockPage() {
           <FormSection title="Branch allocation">
             <FormField label="Product" required wide>{field => <Select {...field} required value={productId} onChange={e => choose(e.target.value)}><option value="">Choose a product</option>{products.data?.map(row => <option key={row.id} value={row.id}>{row.name} · {displayModel(row)} · {row.stock.unassigned}</option>)}</Select>}</FormField>
             <FormField label="Action" wide>{field => <Select {...field} value={kind} onChange={e => setKind(e.target.value as typeof kind)}><option value="place">Place in selected branch</option><option value="write-off">Write off what cannot be found</option></Select>}</FormField>
+            {kind === 'place' && (places.has || places.failed || places.gone(place)) && <div className="sm:col-span-2"><PlaceField places={places} value={place} onChange={(next) => { allKey.current = ''; setPlace(next); }} label="Place into" /></div>}
             <FormField label="Quantity" required wide hint={product ? `Unassigned: ${product.stock.unassigned}` : undefined}>{field => <Input {...field} type="number" min={1} max={Math.min(product?.stock.unassigned ?? 100000, 100000)} step={1} required value={quantity} onChange={e => setQuantity(e.target.value)} />}</FormField>
             <FormField label="Reason" required wide>{field => <Textarea {...field} dir="auto" maxLength={1000} required value={reason} onChange={e => setReason(e.target.value)} />}</FormField>
           </FormSection>
           {kind === 'write-off' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This removes missing goods from unassigned stock and lowers the on-hand total.</p>}
           {mutation.isError && <StockError error={mutation.error} />}
-          <div className="flex justify-end"><Button type="submit" variant={kind === 'write-off' ? 'danger' : 'primary'} disabled={!scope.canWrite || !product || !quantity || !reason.trim()} isLoading={mutation.isPending}>{kind === 'write-off' ? 'Confirm write-off' : scope.canWrite ? `Confirm placement in ${scope.selectedBranch?.name}` : 'Confirm placement'}</Button></div>
+          <div className="flex justify-end"><Button type="submit" variant={kind === 'write-off' ? 'danger' : 'primary'} disabled={!scope.canWrite || !product || !quantity || !reason.trim() || (kind === 'place' && placeUnknown)} isLoading={mutation.isPending}>{kind === 'write-off' ? 'Confirm write-off' : scope.canWrite ? `Confirm placement in ${scope.selectedBranch?.name}` : 'Confirm placement'}</Button></div>
         </form></Card>
-        {product && <BranchStockBreakdown stock={product.stock} />}
+        {product && <BranchStockBreakdown stock={product.stock} productId={product.id} />}
       </div>
     </div>}
     {saved && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-800">Stock recorded. Balances are updated.</p>}

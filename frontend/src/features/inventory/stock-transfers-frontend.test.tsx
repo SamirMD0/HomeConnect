@@ -9,6 +9,8 @@ import { BranchScopeContext } from '../branches/scope/BranchScopeProvider';
 import { productKeys } from '../products/hooks/useProducts';
 
 const { get, post, auth } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), auth: { role: 'ADMIN' } }));
+vi.mock('./warehouses/places', async (original) => (await import('./warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
+vi.mock('./warehouses/warehouses.api', async (original) => ({ ...(await original<object>()), warehousesApi: { productPlaces: async () => ({ branches: [] }) } }));
 vi.mock('../../services/api', () => ({ api: { get, post } }));
 
 import { NewStockTransferPage, StockTransferDetailPage, StockTransfersPage } from '../../pages/inventory/StockTransfersPage';

@@ -25,6 +25,7 @@ const { apiMock, mutation, capturedProductFilters } = vi.hoisted(() => ({
   capturedProductFilters: [] as unknown[],
 }));
 
+vi.mock('./warehouses/places', async (original) => (await import('./warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
 vi.mock('../../services/api', () => ({ api: apiMock }));
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { role: 'ADMIN' } }) }));
 vi.mock('./hooks/useInventory', () => ({
