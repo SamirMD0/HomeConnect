@@ -92,6 +92,25 @@ Additional captures · [10 inventory](../../../dream%20erp%20references/10-inven
 
 **Release order.** The PC update goes first, because the phone needs its new routes. The phone update needs the owner's separate go-ahead. Older phones must keep working and see the branch total.
 
+**B04C1 built, 2026-12-25.** Logic only, no new screen on the PC or the phone.
+
+- Added: warehouses inside a branch (name, contact, phone, optional capacity, on/off), quantity per warehouse, moves with history, routes under `/api/v1/inventory/warehouses`, an optional warehouse on every stock writer and New Sale line, phone sync records (`warehouse`, `warehouse_stock`, `warehouse_move`), the queued phone action `warehouse.move`, and a maintenance check that warehouses never exceed their branch. One migration that only adds.
+- The live relay does not need a deploy. Older phones ignore the new records and keep seeing branch totals.
+
+Choices made where an action names no place or a place is short:
+
+- Nothing comes out of a warehouse unless it is named. Sale, manual removal, damage, Missing report and transfer send use the shop floor. If the floor holds too little, the whole action is refused and the message lists what each place holds.
+- A count with no warehouse counts the whole branch, as before. It changes the shop floor and is refused below what the warehouses hold. A count or import that names a warehouse counts that warehouse only.
+- Voiding a receiving and reversing a return take the goods from the place they were put in, and are refused if they have since moved.
+- Cancelling a sale or a sent transfer gives the goods back to the place they left. A customer return, a repaired unit and a received transfer go to the shop floor unless a warehouse is named. If the original warehouse has been switched off, goods go to the shop floor.
+- An older phone that sends a sale, transfer or report while the floor is short gets a failed action with the same message.
+- Capacity is information only. Going over it is not refused.
+- A sale from another branch that is later cancelled stays on the selling branch's shop floor, as before.
+
+Left for B04C2 and B04C3: every screen, showing places in existing lists, and sending a warehouse from the pages and the phone. Putting a repaired unit into a warehouse is not yet a phone action.
+
+Not checked: the live or any real relay, a real phone, the running app, speed with a large catalogue, the migration on a copy of the shop's data, and the full test suite. No test names a warehouse in the product import or when placing old unassigned stock.
+
 **Checklist** (B04C1–B04C3 unless marked)
 
 - [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. Existing units start on the shop floor. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.
