@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Eye, FileText, RotateCcw, Undo2, X } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import {
@@ -8,7 +8,6 @@ import {
   type BadgeTone, type Column,
 } from '../../components/ui';
 import { RefreshFailed } from '../../components/ui/RefreshFailed';
-import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { BranchScopeContext } from '../../features/branches/scope/BranchScopeProvider';
 import { headerForSelection } from '../../features/branches/scope/branch-scope-store';
 import { BranchRowLabel } from '../../features/branches/scope/branch-ui';
@@ -31,6 +30,7 @@ type Action = { kind: 'approve' | 'reject'; request: SalesReturnRequest } | { ki
 const link = 'font-semibold text-brand-700 hover:underline';
 /** The longest thing in the row's text block decides whether it gets its own line. */
 const longest = (...values: Array<string | null | undefined>) => values.reduce<string>((best, value) => ((value?.length ?? 0) > best.length ? value! : best), '');
+const withCount = (label: string, waiting: number | undefined) => (waiting ? `${label} (${waiting})` : label);
 const matches = (search: string, ...values: Array<string | null | undefined>) => values.some((value) => value?.toLocaleLowerCase().includes(search));
 
 export function ReturnApprovalsPage() {
@@ -41,20 +41,30 @@ export function ReturnApprovalsPage() {
   const list = useListQuery({
     listKey: 'sales-returns', userId: user?.id,
     scope: { branch: selection ? headerForSelection(selection) ?? undefined : undefined, role: user?.role },
-    defaults: { filters: { tab: 'requests', waiting: 'yes' } },
+    defaults: { filters: { tab: '', waiting: 'yes' } },
   });
   const { query } = list;
-  const tab = isAdmin && query.filters.tab === 'posted' ? 'posted' : 'requests';
+  // The dashboard counts both kinds, so the tab without work must not read as "nothing waits".
+  const counts = useQuery({ queryKey: ['sales-returns', 'counts'], queryFn: salesReturnsApi.counts, enabled: isAdmin });
+  // Until a tab is picked, open the one with work. Decided once, so finishing the work never moves the page.
+  const [firstTab, setFirstTab] = useState<'requests' | 'posted' | null>(null);
+  if (!firstTab && counts.data && !counts.isFetching) setFirstTab(!counts.data.pendingRequests && counts.data.awaitingReview ? 'posted' : 'requests');
+  const tab = isAdmin && (query.filters.tab || firstTab) === 'posted' ? 'posted' : 'requests';
   const pendingOnly = query.filters.waiting !== 'no';
   const setFilter = (name: string, value: string) => list.update({ filters: { ...query.filters, [name]: value } });
   const [action, setAction] = useState<Action>(null);
   const requests = useQuery({ queryKey: ['sales-returns', 'requests', pendingOnly], queryFn: () => salesReturnsApi.requests(pendingOnly ? 'PENDING' : undefined) });
   const review = useQuery({ queryKey: ['sales-returns', 'review', pendingOnly], queryFn: () => salesReturnsApi.reviewList(pendingOnly ? 'PENDING_REVIEW' : undefined), enabled: isAdmin });
-  const refresh = () => { void requests.refetch(); if (isAdmin) void review.refetch(); };
+  const refresh = () => { void requests.refetch(); if (isAdmin) { void review.refetch(); void counts.refetch(); } };
 
-  const once = useSingleSubmit();
+  // Per return: a double click sends once, while another return can be marked during the refresh.
+  const marking = useRef(new Set<string>());
+  const [markingIds, setMarkingIds] = useState<string[]>([]);
   const markReviewed = useMutation({ mutationFn: (row: ReviewedSalesReturn) => salesReturnsApi.markReviewed(row.id) });
-  const mark = (row: ReviewedSalesReturn) => once(async () => {
+  const mark = async (row: ReviewedSalesReturn) => {
+    if (marking.current.has(row.id)) return;
+    marking.current.add(row.id);
+    setMarkingIds([...marking.current]);
     try {
       await markReviewed.mutateAsync(row);
       toast.success('Marked as reviewed / تمت المراجعة');
@@ -62,8 +72,10 @@ export function ReturnApprovalsPage() {
       toast.error(saveError(error, CHECK_RETURNS, 'Unable to mark it / تعذر التنفيذ'));
     } finally {
       await Promise.all([client.invalidateQueries({ queryKey: ['sales-returns'] }), client.invalidateQueries({ queryKey: ['dashboard'] })]);
+      marking.current.delete(row.id);
+      setMarkingIds([...marking.current]);
     }
-  })();
+  };
 
   const search = query.search.trim().toLocaleLowerCase();
   const requestRows = (requests.data ?? []).filter((row) => !search
@@ -89,15 +101,15 @@ export function ReturnApprovalsPage() {
       {current.isLoading ? <SkeletonTable rows={4} columns={6} />
         : current.isError && !current.data ? <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{tab === 'posted' ? 'Returns could not be loaded.' : 'Requests could not be loaded.'}<Button variant="link" onClick={refresh}>Retry</Button></div>
         : !total ? (search ? <EmptyState title="No matches / لا نتائج" description="Change or clear the search." />
-          : tab === 'posted' ? <EmptyState title="Nothing to review / لا شيء للمراجعة" description="Accountant returns appear here." />
-          : <EmptyState title="No requests / لا طلبات" description="Nothing is waiting for approval." />)
+          : tab === 'posted' ? <EmptyState title={pendingOnly ? 'Nothing to review / لا شيء للمراجعة' : 'No returns / لا مرتجعات'} description="Accountant returns appear here." />
+          : <EmptyState title="No requests / لا طلبات" description={pendingOnly ? 'Nothing is waiting for approval.' : 'Return requests appear here.'} />)
         : tab === 'posted'
           ? <Table framed={false} data={paged(reviewRows)} keyExtractor={(row) => row.id} columns={reviewColumns}
               rowActionsLabel={(row) => `Actions for ${row.returnNumber}`}
               rowActions={(row) => [
                 { label: 'View return', icon: Eye, to: `/sales-returns/${row.id}` },
                 { label: 'View order', icon: FileText, to: `/sales-orders/${row.salesOrder.id}` },
-                ...(!row.reversal && row.reviewStatus === 'PENDING_REVIEW' ? [{ label: 'Mark reviewed / مراجعة', icon: Check, disabled: markReviewed.isPending, onSelect: () => void mark(row) }] : []),
+                ...(!row.reversal && row.reviewStatus === 'PENDING_REVIEW' ? [{ label: 'Mark reviewed / مراجعة', icon: Check, disabled: markingIds.includes(row.id), onSelect: () => void mark(row) }] : []),
                 ...(!row.reversal ? [{ label: 'Reverse / عكس', icon: Undo2, tone: 'danger' as const, onSelect: () => setAction({ kind: 'reverse' as const, salesReturn: row }) }] : []),
               ]} />
           : <Table framed={false} data={paged(requestRows)} keyExtractor={(row) => row.id} columns={requestColumns}
@@ -118,8 +130,8 @@ export function ReturnApprovalsPage() {
     <PageHeader title="Returns / المرتجعات" description={isAdmin ? 'Requests waiting for you, and returns an accountant posted.' : 'Your return requests.'} icon={<RotateCcw />} />
     {isAdmin
       ? <Tabs label="Returns" value={tab} onChange={(id) => setFilter('tab', id)} tabs={[
-          { id: 'requests', label: 'Return requests / طلبات الإرجاع', content: panel },
-          { id: 'posted', label: 'Posted by an accountant / سجّلها محاسب', content: panel },
+          { id: 'requests', label: withCount('Return requests / طلبات الإرجاع', counts.data?.pendingRequests), content: panel },
+          { id: 'posted', label: withCount('Posted by an accountant / سجّلها محاسب', counts.data?.awaitingReview), content: panel },
         ]} />
       : panel}
     {action?.kind === 'approve' && <ApproveReturnDialog request={action.request} onClose={close} />}

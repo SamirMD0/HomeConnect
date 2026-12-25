@@ -20,12 +20,12 @@ export function ReturnBreakdown({ salesReturn }: { salesReturn: SalesReturn }) {
         </div>)}
       </dl>
     </section>}
-    <section aria-label="Item condition" className="rounded-xl border border-slate-200 bg-white p-4">
-      <h2 className="font-semibold text-slate-900">Item condition / حالة الأصناف</h2>
+    <section aria-label={salesReturn.reversesReturn ? 'Items reversed' : 'Item condition'} className="rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="font-semibold text-slate-900">{salesReturn.reversesReturn ? 'Items reversed / الأصناف المعكوسة' : 'Item condition / حالة الأصناف'}</h2>
       <ul className="mt-2 divide-y divide-slate-100">{salesReturn.items.map((item) => <li key={item.id} className="py-2 text-sm">
         <p className="user-text font-medium text-slate-900"><bdi>{item.productNameSnapshot}</bdi></p>
         <div className="flex flex-wrap items-center gap-2 text-slate-600">
-          <bdi className="tabular-nums">× {item.quantity}</bdi>
+          <bdi className="tabular-nums">× {Math.abs(item.quantity)}</bdi>
           <Badge tone={item.stockDisposition === 'SELLABLE' ? 'neutral' : 'warning'}>{DISPOSITION_LABELS[item.stockDisposition]}</Badge>
           {item.conditionNote && <bdi className="user-text">{item.conditionNote}</bdi>}
         </div>

@@ -47,7 +47,7 @@ const posted: SalesReturn = {
 };
 const business = { id: 'primary', shopName: 'Home Connect', address: 'Beirut', phone: '01', taxNumber: 'V', logoUrl: null, email: null, returnWindowDays: 14 };
 
-const data = { requests: [request()], review: [reviewed()], posted: posted as SalesReturn, fail: {} as Record<string, number> };
+const data = { requests: [request()], review: [reviewed()], posted: posted as SalesReturn, counts: undefined as unknown, fail: {} as Record<string, number> };
 const httpError = (status: number, message = 'Server says no') => new AxiosError('failed', 'ERR', undefined, {}, { status, data: { error: { message } } } as never);
 const lost = () => new AxiosError('Network Error', 'ERR_NETWORK');
 const ok = (value: unknown) => Promise.resolve({ data: { data: value } });
@@ -56,6 +56,7 @@ function get(url: string) {
   if (data.fail[url]) return Promise.reject(httpError(data.fail[url]!));
   if (url === '/sales-returns/requests') return ok(data.requests);
   if (url === '/sales-returns/review') return ok(data.review);
+  if (url === '/sales-returns/counts') return ok(data.counts ?? { pendingRequests: 0, awaitingReview: 0, total: 0 });
   if (url === '/sales-returns/s1') return ok(data.posted);
   if (url === '/treasury/destinations') return ok([{ id: 'box1', branchId: 'b2', kind: 'BRANCH_CASH', name: 'Tyre drawer' }]);
   if (url.includes('business')) return ok(business);
@@ -68,7 +69,7 @@ beforeAll(() => { process.env.TZ = 'UTC'; });
 afterAll(() => { process.env.TZ = originalZone; });
 beforeEach(() => {
   auth.role = 'ADMIN';
-  Object.assign(data, { requests: [request()], review: [reviewed()], posted, fail: {} });
+  Object.assign(data, { requests: [request()], review: [reviewed()], posted, counts: undefined, fail: {} });
   apiMock.get.mockReset().mockImplementation(get);
   apiMock.post.mockReset().mockImplementation(() => ok({}));
   toastMock.success.mockReset();
@@ -229,7 +230,80 @@ describe('returns list', () => {
   });
 });
 
+describe('what waits for the admin', () => {
+  const tabs = () => Array.from(document.querySelectorAll('[role="tab"]')).map((element) => `${element.getAttribute('aria-selected')} ${element.textContent}`);
+  const markRow = async (index: number) => {
+    await act(async () => document.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]')[index]!.click());
+    await settle(10);
+    await act(async () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((element) => /^Mark reviewed/.test(element.textContent ?? ''))!.click());
+    await settle(20);
+  };
+
+  it('opens the tab that has work, counts it, and stays there once the work is done', async () => {
+    data.requests = [];
+    data.counts = { pendingRequests: 0, awaitingReview: 1, total: 1 };
+    await screen.render(app('/sales-returns'), branchScope('b1'));
+    await waitFor(() => expect(text()).toContain('SO-1-R1'));
+    expect(tabs()).toEqual(['false Return requests / طلبات الإرجاع', 'true Posted by an accountant / سجّلها محاسب (1)']);
+    data.review = [];
+    data.counts = { pendingRequests: 1, awaitingReview: 0, total: 1 };
+    await markRow(0);
+    await waitFor(() => expect(tabs()).toEqual(['false Return requests / طلبات الإرجاع (1)', 'true Posted by an accountant / سجّلها محاسب']));
+  });
+
+  it('keeps the tab the admin picked, whatever waits in the other one', async () => {
+    data.counts = { pendingRequests: 0, awaitingReview: 1, total: 1 };
+    await screen.render(app('/sales-returns'), branchScope('b1'));
+    await waitFor(() => expect(tabs()[1]).toMatch(/^true/));
+    await act(async () => document.querySelectorAll<HTMLElement>('[role="tab"]')[0]!.click());
+    screen.unmount();
+    screen = mount();
+    await screen.render(app('/sales-returns'), branchScope('b1'));
+    await waitFor(() => expect(tabs()[1]).toContain('(1)'));
+    expect(tabs()[0]).toMatch(/^true/);
+  });
+
+  it('marks a second return while the list is still refreshing from the first', async () => {
+    data.review = [reviewed(), reviewed({ id: 's9', returnNumber: 'SO-9-R1' })];
+    await openList();
+    await click('Posted by an accountant / سجّلها محاسب');
+    apiMock.get.mockImplementation(() => new Promise(() => undefined));
+    await markRow(0);
+    await markRow(1);
+    expect(postsTo('/sales-returns/s1/review')).toHaveLength(1);
+    expect(postsTo('/sales-returns/s9/review')).toHaveLength(1);
+  });
+
+  it('does not say "waiting" when every request is asked for', async () => {
+    data.requests = [];
+    await screen.render(app('/sales-returns'), branchScope('b1'));
+    await waitFor(() => expect(text()).toContain('Nothing is waiting for approval.'));
+    await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await waitFor(() => expect(text()).toContain('Return requests appear here.'));
+    expect(text()).not.toContain('Nothing is waiting');
+  });
+
+  it('stops a note the server would refuse, and allows none', async () => {
+    await openList();
+    await rowAction(/^Approve/);
+    const note = Array.from(box()!.querySelectorAll<HTMLInputElement>('input')).pop()!;
+    await type(note, 'ok');
+    expect((buttonIn(/^Approve/) as HTMLButtonElement).disabled).toBe(true);
+    expect(box()!.textContent).toContain('Write at least 5 letters');
+    await type(note, '');
+    expect((buttonIn(/^Approve/) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
 describe('return document page', () => {
+  it('shows a reversal with plain quantities', async () => {
+    data.posted = { ...posted, returnNumber: 'SO-1-R1-REV', items: [{ ...line, quantity: -1 }], cashRefund: null, reversesReturn: { id: 's0', returnNumber: 'SO-1-R1' } } as SalesReturn;
+    await openDetail();
+    const items = document.querySelector('[aria-label="Items reversed"]')!;
+    expect(items.textContent).toContain('× 1');
+    expect(items.textContent).not.toContain('-1');
+  });
+
   it('splits the refund into debt, cash and store credit, and shows the item condition', async () => {
     await openDetail();
     const split = document.querySelector('[aria-label="Refund breakdown"]')!;

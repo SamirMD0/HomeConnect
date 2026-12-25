@@ -74,6 +74,7 @@ export function ApproveReturnDialog({ request, onClose }: { request: SalesReturn
   const [overrideReason, setOverrideReason] = useState('');
   const [refundMethod, setRefundMethod] = useState(request.refundMethod);
   const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
+  const shortNote = note.trim().length > 0 && note.trim().length < 5;
   useDialogBranch(request.branchId);
   const approve = useReturnAction(() => salesReturnsApi.approve(request.id, {
     ...(note.trim() ? { reason: note.trim() } : {}),
@@ -82,13 +83,13 @@ export function ApproveReturnDialog({ request, onClose }: { request: SalesReturn
     ...(refundMethod === 'CASH_OUT' && treasuryBoxId ? { treasuryBoxId } : {}),
   }), 'Return approved and posted / تمت الموافقة وتسجيل المرتجع', onClose);
   return <ActionModal title="Approve return / الموافقة على المرتجع" branchId={request.branchId} record={requestLine(request)} action={approve}
-    confirm={{ label: 'Approve and post', blocked: override && overrideReason.trim().length < 5 }} onClose={onClose}>
+    confirm={{ label: 'Approve and post', blocked: shortNote || (override && overrideReason.trim().length < 5) }} onClose={onClose}>
     <p className="text-sm text-slate-600">The return is posted now: stock, debt and refund change together.</p>
     <label className="block text-sm font-medium">Refund / الاسترداد<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={refundMethod} onChange={(event) => setRefundMethod(event.target.value as typeof refundMethod)}><option value="NONE">No payout — apply to balance / حسم من الرصيد</option><option value="CASH_OUT">Cash out / استرداد نقدي</option><option value="STORE_CREDIT">Store credit / رصيد للعميل</option></select></label>
     {refundMethod === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={request.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
     <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> The return window is over — allow it anyway / تجاوز مهلة الإرجاع</label>
     {override && <FormField label="Why is it allowed? / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
-    <FormField label="Note (optional, 5+ letters) / ملاحظة">{(field) => <Input {...field} userText value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>
+    <FormField label="Note (optional, 5+ letters) / ملاحظة" error={shortNote ? 'Write at least 5 letters, or leave it empty / ٥ أحرف على الأقل أو اتركها فارغة' : undefined}>{(field) => <Input {...field} userText value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>
   </ActionModal>;
 }
 
