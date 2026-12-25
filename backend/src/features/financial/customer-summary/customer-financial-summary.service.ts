@@ -61,6 +61,7 @@ interface CustomerView {
 interface DebtSummaryView {
   id: string;
   kind: DebtKind;
+  currency: 'USD' | 'LBP';
   description: string;
   originalAmount: string;
   totalPaid: string;
@@ -79,6 +80,7 @@ interface DebtSummaryView {
 
 interface InstallmentPlanSummaryView {
   id: string;
+  currency: 'USD' | 'LBP';
   description: string;
   totalAmount: string;
   totalPaid: string;
@@ -412,6 +414,7 @@ export class CustomerFinancialSummaryService {
         id: debt.id,
         kind: debt.kind,
         description: debt.description,
+        currency: debt.currency ?? 'USD',
         originalAmount: moneyToApiString(debt.originalAmount),
         totalPaid: moneyToApiString(balance.totalPaid),
         remainingBalance: moneyToApiString(balance.remainingBalance),
@@ -525,6 +528,7 @@ export class CustomerFinancialSummaryService {
       view: {
         id: plan.id,
         description: plan.description,
+        currency: plan.currency ?? 'USD',
         totalAmount: moneyToApiString(plan.totalAmount),
         totalPaid: moneyToApiString(totalPaid),
         remainingBalance: moneyToApiString(remainingBalance),

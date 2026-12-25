@@ -231,6 +231,24 @@ describe('FinancialLedgerService', () => {
     vi.clearAllMocks();
   });
 
+  it('says which currency each debt, plan and allocation is in, so pounds are not shown as dollars', async () => {
+    mockRecordSet({
+      debts: [makeDebt({ currency: 'LBP' })],
+      plans: [makePlan({ currency: 'LBP' })],
+      payments: [makePayment({ allocations: [
+        { id: 'a1', debtId: makeDebt().id, installmentId: null, amount: new Decimal('10'), createdAt: new Date(), debt: { id: makeDebt().id, description: 'Television', currency: 'LBP' }, installment: null },
+        { id: 'a2', debtId: null, installmentId: 'i1', amount: new Decimal('5'), createdAt: new Date(), debt: null, installment: { id: 'i1', installmentPlanId: 'p1', installmentPlan: { id: 'p1', description: 'Fridge', currency: 'USD' } } },
+      ] })],
+    });
+
+    const result = await FinancialLedgerService.getFinancialLedger(baseQuery({ includeCompleted: true }), phase3bScope);
+
+    const byType = Object.fromEntries(result.items.map((item) => [item.type, item]));
+    expect(byType.DEBT).toMatchObject({ currency: 'LBP' });
+    expect(byType.INSTALLMENT_PLAN).toMatchObject({ currency: 'LBP' });
+    expect((byType.PAYMENT as { allocations: Array<{ currency: string }> }).allocations.map((row) => row.currency)).toEqual(['LBP', 'USD']);
+  });
+
   it('returns zero summary and empty pagination without financial data', async () => {
     mockRecordSet();
 

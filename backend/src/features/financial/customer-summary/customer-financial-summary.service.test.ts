@@ -220,6 +220,17 @@ describe('CustomerFinancialSummaryService', () => {
     vi.clearAllMocks();
   });
 
+  it('says which currency each debt and plan is in', async () => {
+    mockRecordSet({ debts: [makeDebt({ currency: 'LBP' })], plans: [makePlan({ currency: 'LBP' })] });
+
+    const result = await CustomerFinancialSummaryService.getCustomerFinancialSummary(customerId, {
+      includeCancelled: false, includePayments: false, paymentLimit: 20, debtLimit: 50, planLimit: 50,
+    });
+
+    expect(result.debts[0]).toMatchObject({ currency: 'LBP' });
+    expect(result.installmentPlans[0]).toMatchObject({ currency: 'LBP' });
+  });
+
   it('returns 404 when the customer does not exist', async () => {
     mockRecordSet({ customer: null });
 

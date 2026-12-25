@@ -65,6 +65,7 @@ const paymentInclude = {
         select: {
           id: true,
           description: true,
+          currency: true,
         },
       },
       installment: {
@@ -75,6 +76,7 @@ const paymentInclude = {
             select: {
               id: true,
               description: true,
+              currency: true,
             },
           },
         },

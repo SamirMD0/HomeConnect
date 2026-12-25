@@ -218,6 +218,7 @@ export class FinancialLedgerService {
       branchId: debt.branchId,
         customer: debt.customer,
         description: debt.description,
+        currency: debt.currency ?? 'USD',
         originalAmount: moneyToApiString(debt.originalAmount),
         totalPaid: moneyToApiString(balance.totalPaid),
         remainingBalance: moneyToApiString(balance.remainingBalance),
@@ -318,6 +319,7 @@ export class FinancialLedgerService {
       branchId: plan.branchId,
         customer: plan.customer,
         description: plan.description,
+        currency: plan.currency ?? 'USD',
         totalAmount: moneyToApiString(plan.totalAmount),
         totalPaid: moneyToApiString(totalPaid),
         remainingBalance: moneyToApiString(remainingBalance),
@@ -405,6 +407,7 @@ export class FinancialLedgerService {
           planId: allocation.installment?.installmentPlanId ?? null,
           description:
             allocation.debt?.description ?? allocation.installment?.installmentPlan.description ?? null,
+          currency: allocation.debt?.currency ?? allocation.installment?.installmentPlan.currency ?? 'USD',
           amount: moneyToApiString(allocation.amount),
           createdAt: allocation.createdAt.toISOString(),
         };

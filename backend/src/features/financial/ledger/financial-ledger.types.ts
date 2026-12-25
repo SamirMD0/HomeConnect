@@ -46,6 +46,7 @@ export interface FinancialLedgerDebtItem {
   kind: DebtKind;
   id: string;
   customer: FinancialLedgerCustomerView;
+  currency: 'USD' | 'LBP';
   description: string;
   originalAmount: string;
   totalPaid: string;
@@ -71,6 +72,7 @@ export interface FinancialLedgerPlanItem {
   type: 'INSTALLMENT_PLAN';
   id: string;
   customer: FinancialLedgerCustomerView;
+  currency: 'USD' | 'LBP';
   description: string;
   totalAmount: string;
   totalPaid: string;
@@ -137,6 +139,7 @@ export interface FinancialLedgerPaymentItem {
     debtId: string | null;
     installmentId: string | null;
     planId: string | null;
+    currency: 'USD' | 'LBP';
     description: string | null;
     amount: string;
     createdAt: string;
