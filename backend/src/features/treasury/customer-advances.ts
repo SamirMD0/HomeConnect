@@ -8,7 +8,7 @@ import { settlementCredits, summarizeAdvances } from '../financial/domain/settle
 import { splitPaymentAmounts } from '../financial/domain/currency-allocation';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
 import { PaymentsService } from '../financial/payments/payments.service';
-import { activeBox, treasuryFingerprint } from './treasury-posting';
+import { activeBox, boxClosedOn, treasuryFingerprint } from './treasury-posting';
 import { DEPOSIT_REFUND_CASH_MESSAGE, staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
@@ -51,6 +51,12 @@ export async function advanceFromPayment(tx: TreasuryTx, payment: Payment, amoun
     businessDate: payment.paymentDate, paymentId: payment.id, requestId: payment.id, createdById: payment.createdById } });
 }
 
+/** The box that took this receipt is closed for the day. */
+async function receivedInBoxClosedOn(tx: TreasuryTx, paymentId: string | null, date: string) {
+  const receipt = paymentId && await tx.treasuryVoucher.findFirst({ where: { sourceId: paymentId, type: 'RECEIPT' }, include: { toBox: true } });
+  return Boolean(receipt && receipt.toBox && boxClosedOn(receipt.toBox, date));
+}
+
 export interface ReceiveAdvanceCommand { branchId: string; userId: string; customerId: string; amount: string; currency: Currency;
   businessDate: string; paymentMethod: PaymentMethod; requestId: string; boxId?: string; note?: string; cheque?: ChequeDetails;
   /** An undelivered sale of this customer: the deposit is taken off it at once, or reserved while it is a draft. */
@@ -68,8 +74,10 @@ export async function recordCustomerAdvance(tx: TreasuryTx, input: ReceiveAdvanc
   const fingerprint = fingerprintOn(date);
   const previous = await tx.customerAdvance.findUnique({ where: { requestId: input.requestId } });
   if (previous) {
-    // Staff money is always dated today, so a repeat after midnight differs only by its date.
-    if (previous.requestFingerprint !== (actor.role === 'ADMIN' ? fingerprint : fingerprintOn(prismaDateToBusinessDate(previous.businessDate)))) throw new AppError('This advance request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
+    // Staff money is always dated today, so a repeat after midnight differs only by its date. So does an
+    // admin's deposit for a day that is closed: it could only be saved on a later one.
+    const sameButDate = previous.requestFingerprint === fingerprintOn(prismaDateToBusinessDate(previous.businessDate));
+    if (previous.requestFingerprint !== fingerprint && !(sameButDate && (actor.role !== 'ADMIN' || await receivedInBoxClosedOn(tx, previous.paymentId, date)))) throw new AppError('This advance request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
     return previous;
   }
   if (input.salesOrderId) await depositOrder(tx, { salesOrderId: input.salesOrderId, customerId: customer.id, branchId: input.branchId });
@@ -88,7 +96,9 @@ export async function recordCustomerAdvance(tx: TreasuryTx, input: ReceiveAdvanc
 }
 
 export interface ApplyAdvanceCommand { advanceId: string; customerId: string; branchId: string; userId: string;
-  debtId?: string; installmentId?: string; salesOrderId?: string; amount: string; requestId: string }
+  debtId?: string; installmentId?: string; salesOrderId?: string; amount: string; requestId: string;
+  /** USD to LBP rate already checked for this sale; today's rate when left out. */
+  lbpRate?: string }
 type Target = { debtId?: string; installmentId?: string; planId?: string; currency: Currency; rate: Prisma.Decimal; remaining: Prisma.Decimal; cancelled: boolean };
 const obligationInclude = { returnAllocations: true, advanceApplications: true, paymentAllocations: { include: { payment: true } } } as const;
 type TargetInput = Pick<ApplyAdvanceCommand, 'customerId' | 'branchId' | 'debtId' | 'installmentId' | 'salesOrderId'>;
@@ -145,7 +155,7 @@ export async function applyCustomerAdvance(tx: TreasuryTx, input: ApplyAdvanceCo
   if (amount.gt(eligible.reduce((sum, target) => sum.plus(target.remaining), new Prisma.Decimal(0)))) throw new ValidationError('Advance application exceeds the open obligation balance');
   const date = todayInBusinessTimezone(), cross = advance.currency !== currency;
   if (businessDateToPrisma(date) < advance.businessDate) throw new ValidationError('An advance cannot be applied before its receipt date');
-  const rate = cross ? await ExchangeRatesService.snapshotFor(Currency.LBP, businessDateToPrisma(date), tx)
+  const rate = cross ? input.lbpRate ? new Prisma.Decimal(input.lbpRate) : await ExchangeRatesService.snapshotFor(Currency.LBP, businessDateToPrisma(date), tx)
     : currency === 'LBP' ? advance.exchangeRate : new Prisma.Decimal(1);
   const converted = !cross ? amount : advance.currency === 'USD' ? toBaseAmount(amount, Currency.LBP, rate, Prisma.Decimal.ROUND_HALF_UP)
     : fromBaseAmount(amount, Currency.LBP, rate, Prisma.Decimal.ROUND_HALF_UP);

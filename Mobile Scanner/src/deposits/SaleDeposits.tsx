@@ -7,20 +7,20 @@ import { formatMoney } from '@shared/money-format';
 import { Text } from '../components/ui/text';
 import { PrimaryButton } from '../kit';
 import { useLookup } from '../lookup/useLookup';
-import { useOutbox } from '../offline/useOutbox';
 import { lostDeposits } from '../sales/new-sale-phone';
-import { busyDeposits, depositOffer, usableDeposits } from './deposit-model';
+import { depositOffer, usableDeposits } from './deposit-model';
 import { listDeposits } from './deposit-reads';
+import { useBusyDeposits } from './useBusyDeposits';
 
 /** The customer's deposits a sale may use now. `rows` is undefined until they are loaded. */
 export function useSaleDeposits(customerId: string | null, branchId: string): { rows: DepositRow[] | undefined; failed: boolean; retry: () => void } {
-  const { client, key, session } = useLookup();
+  const { client, key } = useLookup();
   const deposits = useQuery({
     queryKey: key('deposits', { status: 'HELD', customerId, sale: true }), enabled: Boolean(customerId),
     queryFn: () => listDeposits(client, { status: 'HELD', customerId: customerId!, page: 1 }),
   });
-  const outbox = useOutbox(false, session.mode === 'cloud');
-  const rows = customerId && deposits.data ? usableDeposits(deposits.data.items, { customerId, branchId, busy: busyDeposits(outbox.data ?? []) }) : undefined;
+  const busy = useBusyDeposits();
+  const rows = customerId && deposits.data ? usableDeposits(deposits.data.items, { customerId, branchId, busy }) : undefined;
   return { rows, failed: deposits.isError, retry: () => void deposits.refetch() };
 }
 

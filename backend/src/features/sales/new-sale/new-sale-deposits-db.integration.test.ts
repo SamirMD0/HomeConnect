@@ -107,6 +107,20 @@ describe.runIf(treasuryDbEnabled)('paying a New sale with a held deposit', () =>
     await expect(checkout(request('100', { deposits: [{ advanceId: other.id, amount: '100' }] }))).rejects.toMatchObject({ statusCode: 400, code: 'DEPOSIT_CHANGED' });
   });
 
+  it('keeps the rate the screen used for a deposit in the other currency after the rate changed during the day', async () => {
+    const deposit = await f.receive('8900000', { currency: 'LBP' });
+    await f.db.exchangeRate.create({ data: { fromCurrency: 'USD', toCurrency: 'LBP', rate: '89000', effectiveFrom: new Date(), createdById: f.admin.id } });
+    const sale = (paymentRate?: string) => request('100', { deposits: [{ advanceId: deposit.id, amount: '100' }], ...(paymentRate ? { paymentRate } : {}) });
+    await expect(checkout(sale('91000'))).rejects.toThrow(/was not in force/);
+    // Without the screen's rate, the day's opening 89,500 asks for more than the deposit holds.
+    await expect(checkout(sale())).rejects.toMatchObject({ code: 'DEPOSIT_CHANGED' });
+    const order = await checkout(sale('89000'));
+    expect((await debt(order.id))?.status).toBe('PAID');
+    const use = await f.db.customerAdvanceApplication.findFirstOrThrow({ where: { advanceId: deposit.id } });
+    expect([use.exchangeRate.toFixed(0), use.advanceAmount.toFixed(0), use.baseUsd.toFixed(2)]).toEqual(['89000', '8900000', '100.00']);
+    expect(await f.heldUnused('LBP')).toMatch(/^0(\.00)?$/);
+  });
+
   it('replays the same request without using the deposit twice', async () => {
     const deposit = await f.receive('100');
     const input = request('100', { deposits: [{ advanceId: deposit.id, amount: '60' }], payments: [cash('40')] });

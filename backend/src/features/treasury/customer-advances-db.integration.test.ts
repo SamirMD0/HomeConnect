@@ -51,6 +51,20 @@ describe.runIf(treasuryDbEnabled)('customer advances without duplicate money mov
     expect(await f.db.customerAdvance.count({ where: { customerId } })).toBe(1);
   });
 
+  it("answers an admin's repeat for a day closed since with the deposit saved on a later day", async () => {
+    const saved = today(), asked = new Date(Date.parse(`${saved}T00:00:00Z`) - 86400000);
+    const input = { branchId: f.branch.id, userId: f.admin.id, customerId, amount: '50', currency: 'USD' as const, paymentMethod: 'CASH' as const, requestId: randomUUID() };
+    const save = (extra: { businessDate?: string; amount?: string } = {}) => runFinancialTransaction(tx => recordCustomerAdvance(tx, { ...input, businessDate: asked.toISOString().slice(0, 10), ...extra }));
+    const first = await save({ businessDate: saved });
+    // The day is still open, so a different date is a different request.
+    await expect(save()).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    const { toBoxId } = await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceId: first.paymentId! } });
+    await f.db.cashBox.update({ where: { id: toBoxId! }, data: { closedThrough: asked } });
+    expect((await save()).id).toBe(first.id);
+    await expect(save({ amount: '51' })).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    expect(await f.db.customerAdvance.count({ where: { customerId } })).toBe(1);
+  });
+
   it('splits $100 against $70 into a settled debt and a $30 advance with one $100 voucher, then applies it without a new voucher', async () => {
     const first = await debt('70');
     const input = { amount: '100', currency: 'USD' as const, paymentDate: today(), paymentMethod: 'CASH' as const,

@@ -26,14 +26,21 @@ describe('deposits with work still waiting', () => {
   it('counts each kind of action until the PC has answered', () => {
     const rows = [queued('deposit.use', { depositId: 'a' }), queued('deposit.release', { depositId: 'b' }, 'claimed'), queued('deposit.cancel', { depositId: 'c' }, 'sent'),
       queued('deposit.cancel_old', { prepaidId: 'd' }), queued('deposit.create', { customerId: 'e' })];
-    expect([...busyDeposits(rows)].sort()).toEqual(['a', 'b', 'c', 'd']);
-    expect(busyDeposits([queued('deposit.use', { depositId: 'a' }, 'applied'), queued('deposit.cancel', { depositId: 'c' }, 'refused')]).size).toBe(0);
+    expect([...busyDeposits(rows, null)].sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(busyDeposits([queued('deposit.use', { depositId: 'a' }, 'applied'), queued('deposit.cancel', { depositId: 'c' }, 'refused')], null).size).toBe(0);
+  });
+  it("keeps a deposit waiting after the PC answered, until the phone has read its new figures", () => {
+    const answered = [{ ...(queued('deposit.cancel', { depositId: 'c' }, 'applied') as object), updated_at: '2026-12-25T10:00:00.000Z' }] as never;
+    expect([...busyDeposits(answered, null)]).toEqual(['c']);
+    // This sync brought the answer; the PC sends the changed deposit a moment later.
+    expect([...busyDeposits(answered, '2026-12-25T10:00:01.000Z')]).toEqual(['c']);
+    expect(busyDeposits(answered, '2026-12-25T10:00:20.000Z').size).toBe(0);
   });
   it('counts a deposit inside a waiting sale, and frees it when the sale is refused', () => {
     const sale = { deposits: [{ advanceId: 'a', amount: '50' }] };
-    expect([...busyDeposits([queued('sales_order.new_sale', sale)])]).toEqual(['a']);
-    expect(busyDeposits([queued('sales_order.new_sale', sale, 'refused')]).size).toBe(0);
-    expect(busyDeposits([queued('sales_order.new_sale', { items: [] })]).size).toBe(0);
+    expect([...busyDeposits([queued('sales_order.new_sale', sale)], null)]).toEqual(['a']);
+    expect(busyDeposits([queued('sales_order.new_sale', sale, 'refused')], null).size).toBe(0);
+    expect(busyDeposits([queued('sales_order.new_sale', { items: [] })], null).size).toBe(0);
   });
 });
 

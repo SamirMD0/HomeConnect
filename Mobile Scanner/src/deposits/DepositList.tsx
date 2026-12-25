@@ -10,11 +10,11 @@ import { EntityRow, EntityRowSkeleton, InlineError, KpiStrip, PrimaryButton, Row
 import { useDebouncedSearch } from '../lookup/FilterControls';
 import { useLookup } from '../lookup/useLookup';
 import { SentRows } from '../offline/SentRows';
-import { useOutbox } from '../offline/useOutbox';
 import type { DepositActionType } from './deposit-actions';
-import { busyDeposits, depositView } from './deposit-model';
+import { depositView } from './deposit-model';
 import { listDeposits } from './deposit-reads';
 import { DepositSheet } from './DepositSheets';
+import { useBusyDeposits } from './useBusyDeposits';
 
 const FILTERS: { value: DepositFilter; label: string }[] = [
   { value: 'HELD', label: 'Held' }, { value: 'USED', label: 'Used' }, { value: 'REFUNDED', label: 'Refunded' }, { value: 'ALL', label: 'All' },
@@ -23,13 +23,12 @@ const ACTIONS: DepositActionType[] = ['deposit.create', 'deposit.use', 'deposit.
 
 /** Deposits, newest first. On a customer's page: all of theirs, without the totals, search and filters. */
 export function DepositList({ customerId }: { customerId?: string }) {
-  const { client, key, session } = useLookup();
+  const { client, key } = useLookup();
   const [search, setSearch] = useState(''), term = useDebouncedSearch(search);
   const [filter, setFilter] = useState<DepositFilter>('HELD');
   const [open, setOpen] = useState<DepositRow | null>(null);
   const status = customerId ? 'ALL' : filter;
-  const outbox = useOutbox(false, session.mode === 'cloud');
-  const busy = busyDeposits(outbox.data ?? []);
+  const busy = useBusyDeposits();
   const deposits = useInfiniteQuery({
     queryKey: key('deposits', { status, search: term, customerId }),
     queryFn: ({ pageParam }) => listDeposits(client, { status, page: pageParam, ...(term ? { search: term } : {}), ...(customerId ? { customerId } : {}) }),

@@ -205,14 +205,15 @@ export function saleProblems(draft: SaleDraft, lbpRate: number, canInvoice: bool
 
 /**
  * The request the PC's New sale route takes (see the backend's new-sale.validator).
- * `lbpRate` is the rate the screen converted split payments with: sent as
+ * `lbpRate` is the rate the screen converted split payments and deposits with: sent as
  * `paymentRate` so a sale saved later (a queued phone sale) keeps what the
  * customer was asked to pay, when that rate was in force that day.
  */
 export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lbpRate = 0) {
   const payments = draft.payments.filter((payment) => !isEmptyAuto(draft, payment));
   const deposits = depositAmounts(draft, lbpRate).filter((deposit) => deposit.cents > 0);
-  const crossCurrency = payments.some((payment) => payment.currency !== draft.currency);
+  const paying = (draft.deposits ?? []).filter((deposit) => deposits.some((paid) => paid.advanceId === deposit.advanceId));
+  const crossCurrency = [...payments, ...paying].some((money) => money.currency !== draft.currency);
   const delivery = draft.mode === 'INVOICE' && draft.salesChannel !== 'SHOP_DIRECT';
   return {
     idempotencyKey,
