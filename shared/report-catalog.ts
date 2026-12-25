@@ -116,7 +116,7 @@ export const REPORT_CATALOG = [
     id: 'customers-not-paid',
     title: 'Customers Who Did Not Pay',
     description:
-      'Customers who still owe and paid nothing in the chosen month.',
+      'Customers who owed before the chosen month, have paid nothing since it began, and still owe today. New customers appear from the next month.',
     category: 'customers',
     kind: 'rows',
     slice: 'customers-not-paid',

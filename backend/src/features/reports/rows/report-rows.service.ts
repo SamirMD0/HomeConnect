@@ -71,7 +71,7 @@ export class ReportRowsService {
     const generatedAt = (options.generatedAt ?? new Date()).toISOString();
     const payload = slice === 'suppliers-aging'
       ? { ...await SupplierPayablesService.get(businessDate, scope), operationalSnapshot: true }
-      : await this.load(slice, period, scope);
+      : await this.load(slice, period, scope, businessDate);
     const classifications = CATEGORY_REPORTS.has(slice) && payload.rows.length
       ? await ReportRowsRepository.productCategories([...new Set(payload.rows.map((row) => reportProductId(row)).filter((id): id is string => Boolean(id)))])
       : [];
@@ -124,19 +124,21 @@ export class ReportRowsService {
       includeCancelled: false, overdueOnly: false, page: 1, limit: 10000,
       sortBy: 'OUTSTANDING' as const, sortOrder: 'DESC' as const,
     };
-    const [opening, closing, activity] = await Promise.all([
+    const [opening, closing, activity, handedBack] = await Promise.all([
       MonthlyDebtsService.getDebtReportForRange(snapshotQuery, dayBeforePeriod, dayBeforePeriod, scope),
       MonthlyDebtsService.getDebtReportForRange(snapshotQuery, period.from, period.to, scope),
       MonthlyDebtsService.getFinancialActivityForRange(
         { month: period.from.slice(0, 7), page: 1, limit: 10000 }, period.from, period.to, scope),
+      ReportRowsRepository.depositsHandedBack(period, scope),
     ]);
 
+    const handedBackIds = new Set(handedBack);
     const openingByCustomer = new Map(opening.rows.map((row) => [row.customer.id, row]));
     const closingByCustomer = new Map(closing.rows.map((row) => [row.customer.id, row]));
     const emptyMovement = () => ({ newDebt: ZERO_MONEY, paid: ZERO_MONEY, paymentCount: 0, returnCredits: ZERO_MONEY, advanceReceived: ZERO_MONEY, advancesApplied: ZERO_MONEY });
     const activityByCustomer = new Map<string, ReturnType<typeof emptyMovement>>();
     for (const item of activity.items) {
-      if (!item.customer) continue;
+      if (!item.customer || (item.type === 'PAYMENT_RECEIVED' && handedBackIds.has(item.id))) continue;
       const entry = activityByCustomer.get(item.customer.id) ?? emptyMovement();
       if (item.type === 'PAYMENT_RECEIVED') {
         entry.paid = sumMoney([entry.paid, new Decimal(item.amount)]);
@@ -166,7 +168,8 @@ export class ReportRowsService {
       const entry = activityByCustomer.get(customerId) ?? emptyMovement();
       const openingBalance = new Decimal(openingRow?.totalOutstanding ?? '0.00');
       const closingBalance = new Decimal(closingRow?.totalOutstanding ?? '0.00');
-      const lastPaymentDate = closingRow?.lastPaymentDate ?? openingRow?.lastPaymentDate ?? null;
+      // Without a payment that counts in this period, the last one is from before it.
+      const lastPaymentDate = (entry.paymentCount > 0 ? closingRow?.lastPaymentDate : null) ?? openingRow?.lastPaymentDate ?? null;
       const daysSinceLastPayment = lastPaymentDate ? differenceInDays(lastPaymentDate, period.to) : null;
 
       // A customer with nothing owed and no activity is not part of this story.
@@ -199,6 +202,30 @@ export class ReportRowsService {
       || left.customer.name.localeCompare(right.customer.name));
   }
 
+  /**
+   * Who still has to be chased for this period: they owed before it began (so
+   * someone added during it waits for the next one), have paid nothing from
+   * its first day until now, and still owe today. Nobody is here and in Who paid.
+   */
+  private static async customersWhoDidNotPay(period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope, businessDate: string) {
+    const today = parseBusinessDate(businessDate);
+    const [movements, payers, owingNow] = await Promise.all([
+      this.customerMovements(period, scope),
+      ReportRowsRepository.customersPaidSince(period.from, scope),
+      // A period still running already ends with today's balances.
+      period.to >= today ? null : MonthlyDebtsService.getDebtReportForRange({
+        month: today.slice(0, 7), mode: 'SNAPSHOT', includeZero: false, includeCancelled: false,
+        overdueOnly: false, page: 1, limit: 10000, sortBy: 'OUTSTANDING', sortOrder: 'DESC',
+      }, today, today, scope),
+    ]);
+    const paid = new Set(payers);
+    const owing = owingNow && new Set(owingNow.rows.map((row) => row.customer.id));
+    return movements.filter((row) => row.paymentCount === 0 && !paid.has(row.customer.id)
+      && new Decimal(row.openingBalance).greaterThan(ZERO_MONEY)
+      && new Decimal(row.closingBalance).greaterThan(ZERO_MONEY)
+      && (!owing || owing.has(row.customer.id)));
+  }
+
   /** Old summary keys for phones on the pre-7419b4d8 bundle (OTA on hold); remove after the next OTA. */
   private static legacyMovementSummary(slice: ReportSlice, rows: CustomerMovementRow[]) {
     const total = (key: keyof CustomerMovementRow) =>
@@ -217,7 +244,7 @@ export class ReportRowsService {
     };
   }
 
-  private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope) {
+  private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope, businessDate: string) {
     if (slice === 'management-profit-loss') return managementProfit(period, scope);
     if (slice === 'collections-follow-up') return CollectionsService.monthlyReport(period.from, period.to, scope);
     if (isErpReportSlice(slice)) return loadErpReport(slice, period, scope);
@@ -259,9 +286,10 @@ export class ReportRowsService {
     }
 
     if (slice === 'customers-not-paid' || slice === 'customers-paid') {
-      const movements = await this.customerMovements(period, scope);
+      const movements = slice === 'customers-paid'
+        ? (await this.customerMovements(period, scope)).filter(row => row.paymentCount > 0)
+        : await this.customersWhoDidNotPay(period, scope, businessDate);
       const rows = movements
-        .filter(row => slice === 'customers-paid' ? row.paymentCount > 0 : row.paymentCount === 0 && new Decimal(row.closingBalance).greaterThan(ZERO_MONEY))
         .map(row => {
           const paid = new Decimal(row.paidInPeriod);
           const remaining = Decimal.max(new Decimal(row.closingBalance), ZERO_MONEY);

@@ -15,6 +15,8 @@ export interface MonthlyReviewSales extends ReportsSalesPeriodMetrics {
 }
 
 export interface MonthlyReviewCustomers extends ReportsCustomerMetrics {
+  didNotPayCount: number;
+  didNotPay: Array<{ id: string; name: string; phone: string }>;
   movement: MonthEndData['customers'];
   operationalSnapshot: {
     generatedAt: string;

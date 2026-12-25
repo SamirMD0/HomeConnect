@@ -10,6 +10,7 @@ const { services } = vi.hoisted(() => ({
     inventory: vi.fn(),
     risk: vi.fn(),
     profit: vi.fn(),
+    rows: vi.fn(),
   },
 }));
 
@@ -20,6 +21,7 @@ vi.mock('../../dashboard/supplier/supplier-analytics.service', () => ({ Supplier
 vi.mock('../../dashboard/sales/sales-analytics.service', () => ({ SalesAnalyticsService: { get: services.sales } }));
 vi.mock('../../inventory/inventory.service', () => ({ InventoryService: { getInventorySummary: services.inventory } }));
 vi.mock('../../dashboard/alerts/dashboard-alerts.service', () => ({ DashboardAlertsService: { get: services.risk } }));
+vi.mock('../rows/report-rows.service', () => ({ ReportRowsService: { calculateGet: services.rows } }));
 vi.mock('../shared/period-profit', () => ({getPeriodProfit: services.profit}));
 
 import { MonthlyReviewService } from './monthly-review.service';
@@ -48,6 +50,14 @@ describe('MonthlyReviewService', () => {
     expect(report.data.suppliers.movement.closing).toBe('40.00');
     expect(report.data.inventory.operationalSnapshot.generatedAt).toBe(report.meta.generatedAt);
     expect(report.data.risk.operationalSnapshotAt).toBe(report.meta.generatedAt);
+  });
+
+  it('counts the same customers as the did-not-pay report', async () => {
+    arrangeServices();
+    const query = { period: 'lastMonth' as const };
+    const report = await MonthlyReviewService.get(query, { businessDate: '2026-08-17' }, phase3cScope);
+    expect(services.rows).toHaveBeenCalledWith('customers-not-paid', query, { businessDate: '2026-08-17' }, phase3cScope);
+    expect(report.data.customers).toMatchObject({ didNotPayCount: 1, didNotPay: [{ id: 'c9', name: 'Nour', phone: '9' }] });
   });
 
   it('passes the exact cutoff to point-in-time movement and CP-R3 metrics', async () => {
@@ -96,8 +106,9 @@ function arrangeServices() {
       orderCount: 2, totalAmount: '300.00', paidAmount: '200.00',
       unpaidAmount: '100.00', averageOrderValue: '150.00',
     },
-    customers: { newCustomers: 1, activeCustomers: 3, paidCount: 2, didNotPayCount: 1, didNotPay: [] },
+    customers: { newCustomers: 1, activeCustomers: 3, paidCount: 2 },
   });
+  services.rows.mockResolvedValue({ data: { summary: {}, rows: [{ customer: { id: 'c9', name: 'Nour', phone: '9' }, remaining: '40.00' }] } });
   services.customer.mockResolvedValue({ ageDistribution: [], topDebtors: [] });
   services.supplier.mockResolvedValue({ totals: { owed: '40.00', suppliersWithBalance: 1 }, topBalances: [] });
   services.sales.mockResolvedValue({

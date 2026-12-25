@@ -10,6 +10,7 @@ import { SupplierAnalyticsService } from '../../dashboard/supplier/supplier-anal
 import { todayInBusinessTimezone } from '../../financial';
 import { InventoryService } from '../../inventory/inventory.service';
 import { ReportsMetricsService } from '../metrics/reports-metrics.service';
+import { ReportRowsService } from '../rows/report-rows.service';
 import { resolveReportsPeriod } from '../shared/reports-period';
 import { getPeriodProfit } from '../shared/period-profit';
 import { buildCsv } from '../shared/csv';
@@ -43,7 +44,7 @@ export class MonthlyReviewService {
       includeArchived: false,
     }, businessDate);
 
-    const [monthEnd, metrics, customer, supplier, sales, inventory, risk, profit] = await Promise.all([
+    const [monthEnd, metrics, customer, supplier, sales, inventory, risk, profit, notPaid] = await Promise.all([
       MonthEndService.get({ from: period.from, to: period.to }, scope),
       ReportsMetricsService.get(period, scope),
       CustomerAnalyticsService.get(dashboardRange, {
@@ -60,7 +61,12 @@ export class MonthlyReviewService {
         businessDate,
       }, scope),
       getPeriodProfit(period, scope),
+      ReportRowsService.calculateGet('customers-not-paid', query, options, scope),
     ]);
+
+    // The same list as the report, so the count and the page can never disagree.
+    const didNotPay = (notPaid.data.rows as Array<{ customer: { id: string; name: string; phone: string } }>)
+      .map(({ customer: { id, name, phone } }) => ({ id, name, phone }));
 
     return {
       meta: {
@@ -84,6 +90,8 @@ export class MonthlyReviewService {
         },
         customers: {
           ...metrics.customers,
+          didNotPayCount: didNotPay.length,
+          didNotPay,
           movement: monthEnd.customers,
           operationalSnapshot: {
             generatedAt,
