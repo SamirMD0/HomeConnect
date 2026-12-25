@@ -134,7 +134,9 @@ const transferCreate = z.object({ fromBranchId: id, toBranchId: id, notes: z.str
 /** A follow-up ("create and send") names the create action; a draft the PC has is named by id. */
 /** B04C1: a phone may name the warehouse a line leaves; older phones send no places. */
 const transferPlaces = z.array(z.object({ lineId: id, warehouseId: id }).strict()).max(100).optional();
-const transferSend = z.union([z.object({ transferActionId: id }).strict(), z.object({ transferId: id, places: transferPlaces }).strict()]);
+/** B04C3: "create and send" queued offline has no line ids yet, so it names the places by product. */
+const newTransferPlaces = z.array(z.object({ productId: id, warehouseId: id }).strict()).max(100).optional();
+const transferSend = z.union([z.object({ transferActionId: id, places: newTransferPlaces }).strict(), z.object({ transferId: id, places: transferPlaces }).strict()]);
 const transferReceive = z.object({ transferId: id, shortReason: text(1000).optional(),
   items: z.array(z.object({ lineId: id, receivedQuantity: units, shortQuantity: units, warehouseId: id.optional() }).strict()).min(1).max(100) }).strict();
 /** `fromStatus`: what the phone saw. A draft that was sent since is not cancelled on the draft's terms. */

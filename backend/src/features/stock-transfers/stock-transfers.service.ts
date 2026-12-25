@@ -18,7 +18,7 @@ export interface CreateTransferInput { fromBranchId: string; toBranchId: string;
 export const TRANSFER_STATUSES = ['DRAFT', 'SENT', 'RECEIVED', 'CANCELLED'] as const;
 export interface TransferListFilters { status?: (typeof TRANSFER_STATUSES)[number]; dateFrom?: string; dateTo?: string }
 /** The warehouse each line leaves; a line left out comes off the shop floor. */
-export interface SendTransferInput { places?: Array<{ lineId: string; warehouseId: string }> }
+export interface SendTransferInput { places?: Array<{ lineId?: string; productId?: string; warehouseId: string }> }
 export interface ReceiveTransferInput { items: Array<{ lineId: string; receivedQuantity: number; shortQuantity: number; warehouseId?: string | null }>; shortReason?: string | null }
 const actor = { select: { id: true, fullName: true } };
 const include = {
@@ -83,9 +83,12 @@ export class StockTransfersService {
       if (document.status !== 'DRAFT') throw conflict('Only a draft transfer can be sent');
       const changed = await tx.stockTransfer.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'SENT', sentAt: new Date(), sentById: user.userId } });
       if (changed.count !== 1) throw conflict('This transfer changed. Refresh and try again.');
-      if (input.places?.some((place) => !document.items.some((line) => line.id === place.lineId))) throw new ValidationError('A place names a line that is not on this transfer');
+      // A transfer holds each product once, so a product names its line.
+      const names = (place: { lineId?: string; productId?: string }, line: { id: string; productId: string }) =>
+        place.lineId ? place.lineId === line.id : place.productId === line.productId;
+      if (input.places?.some((place) => !document.items.some((line) => names(place, line)))) throw new ValidationError('A place names a line that is not on this transfer');
       for (const line of document.items) {
-        const warehouseId = input.places?.find((place) => place.lineId === line.id)?.warehouseId;
+        const warehouseId = input.places?.find((place) => names(place, line))?.warehouseId;
         const result = await BranchStockService.change(tx, { productId: line.productId, branchId: document.fromBranchId, warehouseId, quantityChange: -line.quantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_OUT', userId: user.userId, reason: `Sent transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id });
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { outMovementId: result.movement!.id } });
       }

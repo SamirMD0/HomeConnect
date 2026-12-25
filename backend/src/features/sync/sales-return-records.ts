@@ -103,12 +103,16 @@ export async function loadReturnRequest(id: string, scope: BranchScope, now = ne
   if (!row) return null;
   if (!scope.branchIds.includes(row.salesOrder.branchId)) return null;
   if (row.status !== SalesReturnRequestStatus.PENDING && (!row.decidedAt || row.decidedAt < salesReturnCutoff(now))) return null;
-  const payload = row.payload as { refundMethod?: string; items?: { salesOrderItemId: string; quantity: number }[] };
+  const payload = row.payload as { refundMethod?: string; items?: { salesOrderItemId: string; quantity: number; warehouseId?: string }[] };
   return {
     id: row.id, branchId: row.salesOrder.branchId, requestedById: row.requestedById, status: row.status,
     salesOrder: { id: row.salesOrder.id, orderNumber: row.salesOrder.orderNumber },
     customer: row.salesOrder.customer,
-    lines: row.lineSummary, refundMethod: payload.refundMethod ?? null, reason: row.reason,
+    // The warehouse asked for, by position as the PC's own list does; the phone names it from its warehouse records.
+    lines: (row.lineSummary as Prisma.JsonObject[]).map((line, position) => {
+      const warehouseId = payload.items?.[position]?.warehouseId;
+      return warehouseId ? { ...line, warehouseId } : line;
+    }), refundMethod: payload.refundMethod ?? null, reason: row.reason,
     approvalReasons: row.approvalReasons, approvalMessages: row.approvalReasons.map(approvalReasonWords),
     // Past the return window an admin needs a reason of their own to approve it.
     windowExpired: row.approvalReasons.includes('WINDOW_EXPIRED'),
