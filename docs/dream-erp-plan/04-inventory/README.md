@@ -137,6 +137,18 @@ Not checked: the installed app, a real phone or relay, the shop's data, speed wi
 - The return approvals page and the approve window name the requested warehouse, and say when it is switched off and the goods will go to the shop floor.
 - A whole-branch count below what the warehouses hold says to count the warehouse first.
 
+**B04C3 built, 2026-12-25.** The warehouse on the phone. Not yet reviewed, not published.
+
+- **Stock by place** on the product screen, lookup, price check: shop floor and each warehouse under the branch total. A branch without a warehouse looks as before.
+- **Warehouses screen** for all staff (Stock tab): list, one warehouse with its products, search and recent moves. **Move stock** for all staff works offline; each move has one id. A waiting or refused move shows on the Move screen.
+- **Place choice** (default Shop floor) on New Sale lines, receiving, supplier invoice with received stock, add/remove stock, count, transfer send and receive, customer return (sellable items), Missing and Not sellable. An action sends a warehouse only when one was chosen. Return approvals show the warehouse asked for.
+- **Choices made:** creating and editing a warehouse is offered only to an admin phone connected to the PC on shop Wi-Fi; there is no offline action for it. That admin also sees the Warehouses tile before the branch has any warehouse. A transfer saved as a draft keeps no place; it is chosen when sending. Phone figures are those of the last sync and are not lowered by the phone's own unsent actions, the same as branch stock today.
+- **PC changes that go out with it:** a queued "create and send" transfer can name places by product (`stock-transfers.routes.ts`, `stock-transfers.service.ts`, `worker-actions.ts`), and a return request sent to phones names the warehouse asked for (`sales-return-records.ts`). No migration, no relay deploy.
+- **Delivery:** update the PC first. The phone part is JavaScript only, so an over-the-air update is enough; no new app file is needed. A phone updated before the PC has its queued send with places refused.
+- **No re-reading needed:** the phone already stores record kinds it does not know, so warehouses received before the update appear after it.
+- **Left for B04C4:** capacity rings, sparklines, overview, transfer display. Putting a repaired unit back into a warehouse stays PC only, because the phone has no such action.
+- **Not checked:** no screen was looked at (no browser preview, emulator or real phone); the live relay was not used; the full test suite was not run.
+
 **Checklist** (B04C1–B04C3 unless marked)
 
 - [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. Existing units start on the shop floor. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.
