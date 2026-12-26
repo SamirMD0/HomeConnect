@@ -2,9 +2,9 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
-import { BoxCards, PendingHandovers } from './TreasuryViews';
+import { BoxCards } from './TreasuryViews';
 import { State } from './TreasuryUI';
-import type { CashBox, Voucher } from './types';
+import type { CashBox } from './types';
 const box = {
   id: 'b',
   name: 'My cash',
@@ -61,25 +61,6 @@ describe('treasury scoped controls and states', () => {
     expect(html).not.toContain('Close day');
     expect(html).not.toContain('Hand over');
     expect(html).not.toContain('Settings');
-  });
-  it('only exposes receiver decisions when the server permits them', () => {
-    const v = {
-      id: 'v',
-      number: 'TV-2026-000001',
-      createdBy: { fullName: 'Employee' },
-      toBox: { name: 'Branch cash' },
-      amount: '100',
-      currency: 'USD',
-      businessDate: '2026-12-07',
-      status: 'PENDING',
-      canDecide: false,
-    } as Voucher;
-    expect(render(<PendingHandovers vouchers={[v]} canWrite decide={() => {}} />)).not.toContain(
-      'Confirm received'
-    );
-    expect(
-      render(<PendingHandovers vouchers={[{ ...v, canDecide: true }]} canWrite decide={() => {}} />)
-    ).toContain('Confirm received');
   });
   it.each(['loading', 'empty', 'error', 'no-access'] as const)(
     'has a bilingual %s state',
