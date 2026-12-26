@@ -7,6 +7,7 @@ import { Pagination } from '../../components/ui/Pagination';
 import { Table } from '../../components/ui/Table';
 import { TablePanel, TableToolbar } from '../../components/ui/TableToolbar';
 import { titleColumn } from '../../components/ui/title-column';
+import { isRecordGone } from '../../lib/record-gone';
 import { Loaded } from './Loaded';
 import { Money, VoucherLink } from './TreasuryUI';
 import { kindLabels, treasuryDate, typeLabels } from './treasury-format';
@@ -57,7 +58,9 @@ export function BoxStatement({
   useEffect(() => {
     clampPage(totalPages);
   }, [clampPage, totalPages, page]);
-  const shown = data?.box ?? box;
+  // Removed, or not in this branch: nothing already read of it stays on screen.
+  const gone = statement.isError && isRecordGone(statement.error);
+  const shown = gone ? undefined : (data?.box ?? box);
   return (
     <div className="min-w-0 space-y-4">
       <DetailHeader
@@ -81,9 +84,9 @@ export function BoxStatement({
         }
       />
       <TablePanel
-        toolbar={<TableToolbar dateRange={{ from, to, onChange: onDates }} />}
+        toolbar={!gone && <TableToolbar dateRange={{ from, to, onChange: onDates }} />}
         footer={
-          data && data.total > 0 ? (
+          !gone && data && data.total > 0 ? (
             <>
               <p className="px-1 text-xs text-slate-500">{data.total} entries / حركة</p>
               <Pagination
@@ -97,7 +100,12 @@ export function BoxStatement({
           ) : undefined
         }
       >
-        {from > to ? (
+        {gone ? (
+          <EmptyState
+            title="This box is not available here / هذا الصندوق غير متاح هنا"
+            description="It was removed, or it belongs to another branch. Go back to the funds box. / أُزيل الصندوق أو يتبع فرعاً آخر. ارجع إلى الصندوق."
+          />
+        ) : from > to ? (
           <p role="alert" className="text-sm text-red-700">
             Start date must come first / تاريخ البداية يجب أن يسبق النهاية
           </p>

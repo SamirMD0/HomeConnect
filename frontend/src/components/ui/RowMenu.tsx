@@ -12,6 +12,8 @@ export interface RowMenuItem {
   tone?: 'default' | 'primary' | 'danger';
   /** Navigates instead of running `onSelect`. */
   to?: string;
+  /** Router state for `to`, such as where Back should return. */
+  state?: unknown;
   onSelect?: () => void;
   /** Shown but not run; `title` says why. */
   disabled?: boolean;
@@ -87,7 +89,7 @@ export const RowMenuList: React.FC<{
           </>
         );
         return item.to ? (
-          <Link key={text} role="menuitem" to={item.to} onClick={onPick} className={classes}>{content}</Link>
+          <Link key={text} role="menuitem" to={item.to} state={item.state} onClick={onPick} className={classes}>{content}</Link>
         ) : (
           <button
             key={text}

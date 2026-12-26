@@ -253,7 +253,7 @@ describe('custody, balances and close counts agree per currency and branch', () 
     const cash = document.querySelector('[data-testid="funds-tile-cash"]')!.textContent;
     expect(cash).toContain('150.00 USD');
     expect(cash).toContain('4,500,000 LBP');
-    expect(text()).toContain('Boxes / الصناديق (2)');
+    expect(text()).toContain('Boxes / الصناديق (2 to do)');
     expect(text()).toContain('2 past days not closed in 1 box');
     expect(text()).toContain('Handovers / التسليمات (1)');
     expect(text()).toContain('Staff shortages / عجز الموظفين (1)');
@@ -648,5 +648,150 @@ describe('request bodies', () => {
       'boxes/cash-usd/close-days',
       { through: '2026-12-16' },
     ]);
+  });
+});
+
+describe('A14 review', () => {
+  const params = (path: string) => get.mock.calls.filter((call) => call[0] === path).at(-1)?.[1];
+  const refused = () =>
+    Object.assign(new Error('x'), { isAxiosError: true, response: { status: 404 } });
+  const refetch = async () => {
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['treasury'] });
+    });
+    await flush();
+  };
+  const pages = (
+    <Routes>
+      <Route path="/treasury" element={<TreasuryPage />} />
+      <Route path="/treasury/vouchers/:voucherId/print" element={<TreasuryVoucherPage />} />
+    </Routes>
+  );
+
+  it('keeps To on the shop day when only From was picked', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T10:00:00Z'));
+    await show(<TreasuryPage />, '/treasury?tab=closes');
+    await type(document.querySelector('[aria-label="From date"]')!, '2026-12-05');
+    await flush();
+    vi.setSystemTime(new Date('2026-12-16T10:00:00Z'));
+    await act(async () => root.unmount());
+    client.clear();
+    root = createRoot(host);
+    await show(<TreasuryPage />, '/treasury?boxId=cash-usd');
+    expect(params('boxes/cash-usd/statement')).toMatchObject({
+      from: '2026-12-05',
+      to: '2026-12-16',
+    });
+    await type(document.querySelector('[aria-label="To date"]')!, '2026-12-10');
+    await flush();
+    expect(params('boxes/cash-usd/statement')).toMatchObject({
+      from: '2026-12-05',
+      to: '2026-12-10',
+    });
+  });
+
+  it.each(['', '&group=cash'])('shows days not closed above the money (%s)', async (group) => {
+    await show(<TreasuryPage />, `/treasury?tab=boxes&branch=barja${group}`);
+    const line = document.querySelector('[data-testid="unclosed-line"]')!;
+    const money = group
+      ? document.querySelector('#funds-group-title')!
+      : document.querySelector('[data-testid="funds-tile-cash"]')!;
+    expect(line.compareDocumentPosition(money) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('asks for a note only where it is saved', async () => {
+    const voucher = { id: 'v', number: 'TV-7', amount: '5', currency: 'USD' } as Voucher;
+    await show(<MoneyDialog target={{ action: 'confirm', voucher }} onClose={() => {}} />);
+    expect(document.querySelector('textarea')).toBeNull();
+    await show(<MoneyDialog key="s" target={{ action: 'settle', shortage }} onClose={() => {}} />);
+    expect(document.querySelector('textarea')).toBeNull();
+    await show(
+      <MoneyDialog key="r" target={{ action: 'reject', voucher }} onClose={() => {}} />
+    );
+    expect(document.querySelector('textarea')).not.toBeNull();
+    await show(
+      <MoneyDialog key="h" target={{ action: 'handover', box: boxes[1]! }} onClose={() => {}} />
+    );
+    expect(document.querySelector('textarea')).not.toBeNull();
+  });
+
+  it('leaves the statement when the new branch does not have its box', async () => {
+    await show(<TreasuryPage />, '/treasury?tab=boxes&boxId=cash-usd&branch=barja&group=cash');
+    data.boxes = [box({ id: 'other', branchId: 'jadra', branch: branch('jadra', 'Jadra') })];
+    await show(<TreasuryPage />, address, { kind: 'branch', branchId: 'jadra' });
+    expect(address).toBe('/treasury?tab=boxes');
+    expect(document.querySelector('[data-testid="funds-tile-cash"]')).not.toBeNull();
+  });
+  it('stays on the statement when the new view still has its box', async () => {
+    await show(<TreasuryPage />, '/treasury?boxId=cash-usd');
+    await show(<TreasuryPage />, address, { kind: 'all' });
+    expect(address).toBe('/treasury?boxId=cash-usd');
+    expect(text()).toContain('TV-1');
+  });
+  it('shows nothing of a box the server no longer gives', async () => {
+    await show(<TreasuryPage />, '/treasury?boxId=cash-usd');
+    get.mockImplementation(async (path: string) => {
+      if (path.includes('statement')) throw refused();
+      return data[path];
+    });
+    await refetch();
+    expect(text()).toContain('This box is not available here');
+    expect(text()).not.toContain('Cash USD');
+    expect(text()).not.toContain('100.00');
+    expect(text()).not.toContain('entries');
+  });
+
+  it('keeps the opening count consistent when money moves, and lets it be counted again', async () => {
+    data.boxes = [box({ openedAt: null })];
+    await show(<TreasuryPage />, '/treasury?tab=boxes&branch=barja&group=cash');
+    await click('Open box');
+    await type(amountInput(), '100');
+    data.boxes = [box({ openedAt: null, balance: '150.00', version: 4 })];
+    await refetch();
+    const form = () => document.querySelector('form')!.textContent!;
+    expect(form()).toContain('المتوقع قبل الافتتاح: 100.00 USD');
+    expect(form()).toContain('Money moved in this box');
+    await click('Refresh and recount');
+    expect(form()).toContain('المتوقع قبل الافتتاح: 150.00 USD');
+    expect(form()).not.toContain('Money moved in this box');
+    await type(amountInput(), '150');
+    await submit();
+    expect(write.mock.calls[0]![1]).toMatchObject({ countedBalance: '150', expectedVersion: 4 });
+  });
+
+  it.each([
+    ['/treasury?tab=handovers', 'Actions for TV-9'],
+    ['/treasury?tab=shortages&includeSettled=true', 'Actions for Rami'],
+  ])('Print voucher goes back to %s', async (from, menu) => {
+    const voucher = {
+      id: 'v9',
+      number: 'TV-9',
+      type: 'TRANSFER',
+      status: 'PENDING',
+      businessDate: '2026-12-18',
+      currency: 'USD',
+      amount: '5.00',
+      baseUsd: '5.00',
+      exchangeRate: '1.000000',
+      branch: { name: 'Barja', code: 'B' },
+      createdBy: { fullName: 'Sara' },
+      sourceType: 'BOX_TRANSFER',
+      sourceId: 'q',
+      toBox: { name: 'Cash USD' },
+      canDecide: true,
+    };
+    data.handovers = [voucher];
+    data.shortages = [{ ...shortage, settledAt: '2026-12-21', settledVoucherId: 'v9' }];
+    data['vouchers/v9'] = voucher;
+    await show(pages, from);
+    await act(async () =>
+      document.querySelector<HTMLElement>(`[aria-label="${menu}"]`)!.click()
+    );
+    await flush();
+    await click('Print voucher');
+    expect(address).toBe('/treasury/vouchers/v9/print');
+    await click('Back');
+    expect(address).toBe(from);
   });
 });

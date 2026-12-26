@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, RefreshCw, Wallet } from 'lucide-react';
@@ -55,6 +55,21 @@ import type {
 export function TreasuryPage() {
   const context = useTreasuryContext();
   const boxes = useTreasuryQuery<CashBox[]>('boxes');
+  const [params, setParams] = useSearchParams();
+  const view = context.key.join(':');
+  const shownView = useRef<string>(undefined);
+  // Changing branch leaves a statement whose box the new branch does not have.
+  // A link that opens the page on such a box is not a change, and says so instead.
+  useEffect(() => {
+    if (!boxes.data) return;
+    const changed = shownView.current !== undefined && shownView.current !== view;
+    shownView.current = view;
+    const boxId = params.get('boxId');
+    if (!changed || !boxId || boxes.data.some((box) => box.id === boxId)) return;
+    const next = new URLSearchParams(params);
+    for (const key of ['boxId', 'branch', 'group']) next.delete(key);
+    setParams(next, { replace: true });
+  }, [boxes.data, view, params, setParams]);
   const noAccess = !context.allowed || context.scope?.selection?.kind === 'none';
   if (noAccess) return <State kind="no-access" />;
   if (!context.enabled || (boxes.isPending && !boxes.data)) return <State kind="loading" />;
@@ -62,7 +77,7 @@ export function TreasuryPage() {
   if (!boxes.data || (boxes.isError && isRecordGone(boxes.error)))
     return <State kind="error" retry={() => void boxes.refetch()} />;
   // Keyed by user and branch: changing either drops every open dialog with the old branch's box.
-  return <TreasuryContent key={context.key.join(':')} boxes={boxes.data} stale={boxes.isError} />;
+  return <TreasuryContent key={view} boxes={boxes.data} stale={boxes.isError} />;
 }
 
 /** Page rows of a list the server sends whole. */
@@ -91,9 +106,14 @@ function TreasuryContent({ boxes, stale }: { boxes: CashBox[]; stale: boolean })
     defaults: { pageSize: 25 },
   });
   // An untouched date follows the shop day; only a picked one is kept.
-  const from = list.query.dateFrom || `${today.slice(0, 8)}01`;
+  const monthStart = `${today.slice(0, 8)}01`;
+  const from = list.query.dateFrom || monthStart;
   const to = list.query.dateTo || today;
-  const setDates = (dateFrom: string, dateTo: string) => list.update({ dateFrom, dateTo });
+  const setDates = (dateFrom: string, dateTo: string) =>
+    list.update({
+      dateFrom: dateFrom === monthStart ? '' : dateFrom,
+      dateTo: dateTo === today ? '' : dateTo,
+    });
   const [target, setTarget] = useState<MoneyTarget>();
   const [settings, setSettings] = useState<string | 'create'>();
   const [closeAll, setCloseAll] = useState<CloseAllTarget>();
@@ -204,11 +224,11 @@ function TreasuryContent({ boxes, stale }: { boxes: CashBox[]; stale: boolean })
     context.admin && badges.data
       ? (badges.data.unclosed?.length ?? 0) + (badges.data.uncounted?.length ?? 0)
       : 0;
-  const counted = (label: string, count: number | undefined) =>
-    count ? `${label}\u200E (${count})` : label;
+  const counted = (label: string, count: number | undefined, unit = '') =>
+    count ? `${label}\u200E (${count}${unit})` : label;
   const tabs = [
     { id: 'my-cash', label: 'My cash / عهدتي' },
-    { id: 'boxes', label: counted('Boxes / الصناديق', unclosedCount) },
+    { id: 'boxes', label: counted('Boxes / الصناديق', unclosedCount, ' to do') },
     { id: 'handovers', label: counted('Handovers / التسليمات', badges.data?.pendingHandovers) },
     { id: 'closes', label: 'Daily closes / الإقفال اليومي' },
     ...(context.admin
@@ -261,6 +281,25 @@ function TreasuryContent({ boxes, stale }: { boxes: CashBox[]; stale: boolean })
     <div className="space-y-4">
       {tab === 'boxes' && (
         <>
+          {context.admin && badges.data && !(badges.isError && isRecordGone(badges.error)) && (
+            <UnclosedDaysPanel
+              rows={badges.data.unclosed ?? []}
+              uncounted={badges.data.uncounted}
+              canWrite={context.canWrite}
+              onClose={(row) => {
+                const box = boxes.find((b) => b.id === row.boxId);
+                if (box) setTarget({ action: 'close', box, businessDate: row.businessDate });
+              }}
+              onCount={(id) => {
+                const box = boxes.find((b) => b.id === id);
+                if (box) setTarget({ action: 'open', box });
+              }}
+              onCloseAll={(id, through, count) => {
+                const box = boxes.find((b) => b.id === id);
+                if (box) setCloseAll({ box, through, count });
+              }}
+            />
+          )}
           {!group && (
             <section aria-label="Funds by branch / الأموال حسب الفرع" className="space-y-4">
               <BranchPicker
@@ -315,25 +354,6 @@ function TreasuryContent({ boxes, stale }: { boxes: CashBox[]; stale: boolean })
                 </p>
               )}
             </section>
-          )}
-          {context.admin && badges.data && !(badges.isError && isRecordGone(badges.error)) && (
-            <UnclosedDaysPanel
-              rows={badges.data.unclosed ?? []}
-              uncounted={badges.data.uncounted}
-              canWrite={context.canWrite}
-              onClose={(row) => {
-                const box = boxes.find((b) => b.id === row.boxId);
-                if (box) setTarget({ action: 'close', box, businessDate: row.businessDate });
-              }}
-              onCount={(id) => {
-                const box = boxes.find((b) => b.id === id);
-                if (box) setTarget({ action: 'open', box });
-              }}
-              onCloseAll={(id, through, count) => {
-                const box = boxes.find((b) => b.id === id);
-                if (box) setCloseAll({ box, through, count });
-              }}
-            />
           )}
         </>
       )}
@@ -463,7 +483,7 @@ function TreasuryContent({ boxes, stale }: { boxes: CashBox[]; stale: boolean })
             </Loaded>
           </Panel>
           <TreasuryMovements from={from} to={to} />
-          {context.admin && <TreasuryReconciliationView from={from} to={to} />}
+          {context.admin && <TreasuryReconciliationView from={from} to={to} linkState={linkState} />}
         </>
       )}
     </div>

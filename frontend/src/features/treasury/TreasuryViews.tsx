@@ -256,6 +256,7 @@ export function PendingHandovers({
           label: 'Print voucher / طباعة السند',
           icon: Printer,
           to: `/treasury/vouchers/${v.id}/print`,
+          state: linkState,
         },
       ]}
     />
@@ -421,6 +422,7 @@ export function ShortageList({
               label: 'Print voucher / طباعة السند',
               icon: Printer,
               to: `/treasury/vouchers/${row.settledVoucherId}/print`,
+              state: linkState,
             },
           ];
         if (!canWrite) return [];

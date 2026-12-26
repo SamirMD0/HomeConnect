@@ -73,7 +73,15 @@ const sourceName = (row: Reconciliation['rows'][number]) =>
     RETURN_REVERSAL: 'Recovered refund / استرداد مبلغ مرتجع',
   })[row.sourceType as string] ?? row.sourceType;
 
-export function TreasuryReconciliationView({ from, to }: { from: string; to: string }) {
+export function TreasuryReconciliationView({
+  from,
+  to,
+  linkState,
+}: {
+  from: string;
+  to: string;
+  linkState?: unknown;
+}) {
   const { admin } = useTreasuryContext();
   const query = useTreasuryQuery<Reconciliation>(
     'reports/reconciliation',
@@ -189,7 +197,9 @@ export function TreasuryReconciliationView({ from, to }: { from: string; to: str
                     accessor: (row) =>
                       row.voucherIds.map((id, index) => (
                         <div key={id}>
-                          <VoucherLink id={id}>Voucher / سند {index + 1}</VoucherLink>
+                          <VoucherLink id={id} state={linkState}>
+                            Voucher / سند {index + 1}
+                          </VoucherLink>
                         </div>
                       )),
                   },
@@ -201,7 +211,9 @@ export function TreasuryReconciliationView({ from, to }: { from: string; to: str
                 <p>Missing source references / مراجع مصادر مفقودة</p>
                 {data.missingSourceReferences.map((v) => (
                   <div key={v.voucherId}>
-                    <VoucherLink id={v.voucherId}>{v.number}</VoucherLink>
+                    <VoucherLink id={v.voucherId} state={linkState}>
+                      {v.number}
+                    </VoucherLink>
                   </div>
                 ))}
               </div>

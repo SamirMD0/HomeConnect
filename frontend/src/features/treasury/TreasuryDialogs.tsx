@@ -110,6 +110,10 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
     // Closing a day never asks for a reason (the PC records a fixed one for a difference).
     (target.action === 'open' && difference !== null && !/^0\.00$/.test(difference));
   const closing = target.action === 'close';
+  // Receiving money has no note on the server, so none is asked for.
+  const takesNote = !closing && target.action !== 'confirm' && target.action !== 'settle';
+  /** The opening count was typed against a figure that has since changed; the server would refuse it. */
+  const moved = target.action === 'open' && !!countSnapshot && countSnapshot.version !== box?.version;
   const overdraft = box?.kind === 'BANK' && box.allowNegative;
   /** No cash to count: the day closes with the next one that has enough money. */
   const belowZero = closing && !overdraft && !!preview.data?.expectedBalance.startsWith('-');
@@ -390,10 +394,30 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
             )
           ))}
         {target.action === 'open' && (
-          <p className="rounded-lg bg-slate-50 p-4 text-sm">
-            Expected before opening / المتوقع قبل الافتتاح:{' '}
-            <Money value={box!.balance} currency={currency} />
-          </p>
+          <div className="space-y-2 rounded-lg bg-slate-50 p-4 text-sm">
+            <p>
+              Expected before opening / المتوقع قبل الافتتاح:{' '}
+              <Money value={expected ?? box!.balance} currency={currency} />
+            </p>
+            {moved && (
+              <>
+                <p role="status" className="text-amber-900">
+                  Money moved in this box while you were counting. Count it again. / تحرّك المال في
+                  الصندوق أثناء العد. أعد العد.
+                </p>
+                <Button
+                  variant="link"
+                  onClick={() => {
+                    setAmount('');
+                    setCountSnapshot(undefined);
+                    setError('');
+                  }}
+                >
+                  Refresh and recount / تحديث وإعادة العد
+                </Button>
+              </>
+            )}
+          </div>
         )}
         {enterAmount && (
           <Field
@@ -501,7 +525,7 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
             />
           </>
         )}
-        {!closing && (
+        {takesNote && (
           <Field
             label={
               needsReason
