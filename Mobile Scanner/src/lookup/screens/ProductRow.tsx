@@ -57,7 +57,7 @@ function BranchDropdown({ productId, summary }: { productId: string; summary: Br
               {row.counted ? row.quantity : '–'}
             </Text>
           </View>
-          <BranchPlaceLines productId={productId} branchId={row.branchId} />
+          {row.closed ? null : <BranchPlaceLines productId={productId} branchId={row.branchId} />}
         </View>
       ))}
       {summary.unassigned > 0 ? <ExtraLine label="Not in a branch" value={summary.unassigned} /> : null}

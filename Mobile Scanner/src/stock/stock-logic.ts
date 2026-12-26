@@ -71,6 +71,8 @@ export function buildMovementPayload(input: {
   type: MovementType;
   quantity: string;
   expectedBefore: number;
+  /** What the place holds, when that is less than the branch total the PC compares (a change on the shop floor). */
+  available?: number;
   reason: string;
   note: string;
   warehouseId?: string;
@@ -79,10 +81,11 @@ export function buildMovementPayload(input: {
   const reason = input.reason.trim();
   if (!reason) throw new Error('Reason is required.');
   if (reason.length > 1000) throw new Error('Reason is too long.');
-  const after = movementAfter(input.type, input.expectedBefore, quantity);
+  const held = input.available ?? input.expectedBefore;
+  const after = movementAfter(input.type, held, quantity);
   if (after < 0)
-    throw new Error(`Cannot remove ${quantity}; only ${input.expectedBefore} in stock.`);
-  if (input.type === 'STOCK_COUNT' && after === input.expectedBefore)
+    throw new Error(`Cannot remove ${quantity}; only ${held} in stock.`);
+  if (input.type === 'STOCK_COUNT' && after === held)
     throw new Error('The count matches the current stock. Nothing to change.');
   return {
     stockScope: 'BRANCH' as const,

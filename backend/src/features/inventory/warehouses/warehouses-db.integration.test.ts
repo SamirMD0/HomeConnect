@@ -242,6 +242,12 @@ database('B04C1 warehouses', () => {
     expect(view.branches).toEqual([expect.objectContaining({ branchId: a, total: 10, shopFloor: 4, warehouses: expect.arrayContaining([expect.objectContaining({ id: w1, quantity: 6 })]) })]);
     const stockedIn = await WarehousesService.products(w1, { search: 'warehouse fridge' }, staff, scope(a));
     expect(stockedIn.items).toEqual(expect.arrayContaining([expect.objectContaining({ productId, quantity: 6 })]));
+    // Arabic spelling differences and words in another order still find it.
+    await db.product.update({ where: { id: productId }, data: { name: 'مروحة أرضية' } });
+    for (const search of ['مروحه ارضيه', 'ارضية مروحة', productId]) {
+      expect((await WarehousesService.products(w1, { search }, staff, scope(a))).items.map((row) => row.productId)).toContain(productId);
+    }
+    expect((await WarehousesService.products(w1, { search: 'zz-nothing' }, staff, scope(a))).total).toBe(0);
     expect(JSON.stringify([listed, view, stockedIn])).not.toMatch(/cost/i);
     await expect(WarehousesService.products(wb, {}, staff, scope(a))).rejects.toThrow(/Warehouse not found/);
     const [selling] = await NewSaleService.stock([productId]);
@@ -293,6 +299,14 @@ database('B04C1 warehouses', () => {
     expect(old.items[0]).not.toHaveProperty('warehouseId');
   });
 
+  it('a change on the shop floor is checked against the branch total', async () => {
+    const productId = await product({ [a]: 10 });
+    await move(productId, 6, null, w1);
+    const add = (expectedBefore: number) => InventoryService.addStock(productId, { quantity: 1, reason: 'Phone add', expectedBefore }, admin, context);
+    await expect(add(4)).rejects.toThrow(/Stock changed/);
+    await add(10);
+    expect(await places(productId)).toEqual([11, 5, 6, 0]);
+  });
   it('says to count the warehouse when a whole-branch count is below what it holds', async () => {
     const productId = await product({ [a]: 10 });
     await move(productId, 6, null, w1);

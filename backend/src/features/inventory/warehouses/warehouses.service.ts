@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { matchesSearch } from '../../../../../shared/search-fold';
 import { requireCurrentAdmin } from '../../../lib/admin-verification';
 import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
 import { prisma } from '../../../lib/prisma';
@@ -77,11 +78,17 @@ export class WarehousesService {
   static async products(warehouseId: string, input: WarehouseProductsInput, user: User, scope: BranchScope) {
     await visibleWarehouse(warehouseId, user, scope);
     const page = input.page ?? 1, pageSize = input.pageSize ?? 25;
-    const text = input.search ? { contains: input.search, mode: 'insensitive' as const } : undefined;
-    const where: Prisma.WarehouseStockWhereInput = {
-      warehouseId, quantity: { gt: 0 },
-      ...(text ? { branchStock: { product: { OR: [{ name: text }, { model: text }, { sku: text }, { barcode: text }] } } } : {}),
-    };
+    const here: Prisma.WarehouseStockWhereInput = { warehouseId, quantity: { gt: 0 } };
+    let where = here;
+    if (input.search?.trim()) {
+      // The same Arabic-tolerant match as the phone's own copy, over what this one warehouse holds.
+      const held = await prisma.warehouseStock.findMany({
+        where: here, select: { id: true, branchStock: { select: { product: { select: { name: true, model: true, sku: true, barcode: true } } } } },
+      });
+      where = { id: { in: held.filter(({ branchStock: { product } }) => matchesSearch(input.search!, {
+        name: product.name, code: [product.model, product.sku, product.barcode].filter(Boolean).join(' '),
+      })).map((row) => row.id) } };
+    }
     const [rows, total] = await Promise.all([
       prisma.warehouseStock.findMany({
         where, skip: (page - 1) * pageSize, take: pageSize,

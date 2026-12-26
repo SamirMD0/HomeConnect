@@ -4,6 +4,7 @@
  * Records of these kinds were kept by older app versions too (the record store
  * takes any entity), so an update reads them without another copy from the PC.
  */
+import { matchesSearch } from '@shared/search-fold';
 import type { BranchPlaces, Warehouse, WarehouseMoveRow, WarehouseProduct } from '../stock/warehouse-api';
 
 const SHOP_FLOOR = 'Shop floor';
@@ -75,7 +76,7 @@ async function warehouseProductList(warehouseId: string, params: URLSearchParams
   const stock: Stock[] = await query('warehouse_stock', "json_extract(data,'$.warehouseId')=?", [warehouseId]);
   const ids = stock.map((row) => row.productId);
   const products = ids.length ? await query('product', `id IN (${ids.map(() => '?').join(',')})`, ids) : [];
-  const search = params.get('search')?.trim().toLowerCase() ?? '';
+  const search = params.get('search') ?? '';
   const items = stock
     .flatMap((row): WarehouseProduct[] => {
       const product = products.find((item) => item.id === row.productId);
@@ -84,7 +85,7 @@ async function warehouseProductList(warehouseId: string, params: URLSearchParams
       return [{ productId: row.productId, name: product.name, model: product.model ?? null, sku: product.sku ?? null,
         barcode: product.barcode ?? null, quantity: row.quantity, branchTotal: total }];
     })
-    .filter((item) => !search || [item.name, item.model, item.sku, item.barcode].some((value) => value?.toLowerCase().includes(search)))
+    .filter((item) => matchesSearch(search, { name: item.name, code: [item.model, item.sku, item.barcode].filter(Boolean).join(' ') }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return page(items, params);
 }

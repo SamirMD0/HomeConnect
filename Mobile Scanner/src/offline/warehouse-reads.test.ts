@@ -57,6 +57,11 @@ describe('warehouse records synced before the update', () => {
     expect(found.items).toEqual([{ productId: 'fan', name: 'Desk fan', model: 'F1', sku: 'FAN', barcode: '1', quantity: 6, branchTotal: 10 }]);
     expect((await read('/inventory/warehouses/w1/products?search=zzz', 'a')).total).toBe(0);
   });
+  it('searches with Arabic spelling differences and words in any order', async () => {
+    await change('product', { id: 'fan', name: 'مروحة أرضية', model: 'F1', sku: 'FAN', barcode: '1', trackStock: true, stockQuantity: 10, branchQuantities: [{ branchId: 'a', quantity: 10 }] });
+    for (const search of ['مروحه', 'ارضيه مروحه', 'fan', 'F1 مروحة'])
+      expect((await read(`/inventory/warehouses/w1/products?search=${encodeURIComponent(search)}`, 'a')).total).toBe(1);
+  });
   it('lists moves newest first with the shop floor named', async () => {
     const move = (id: string, createdAt: string, from: string | null, to: string | null) => ({ id, branchId: 'a', productId: 'fan', name: 'Desk fan', quantity: 1,
       fromWarehouseId: from, toWarehouseId: to, fromName: from && 'Back store', toName: to && 'Back store', createdByName: 'Sara', createdAt });

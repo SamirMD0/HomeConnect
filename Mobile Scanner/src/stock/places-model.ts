@@ -64,6 +64,11 @@ export function movementPlace(places: Places, warehouseId: string, type: string,
     : !counting && places.status === 'ready' ? places.data!.shopFloor : total;
   return {
     now,
+    /**
+     * What the PC compares before it saves: the warehouse when one is chosen,
+     * otherwise the branch total, also for a change on the shop floor.
+     */
+    expectedBefore: warehouseId ? now : total,
     problem(quantity: number): string {
       if (places.status === 'loading') return 'Reading the places…';
       if (places.status === 'error') return PLACES_FAILED;

@@ -54,6 +54,15 @@ describe('what each action sends', () => {
     expect(buildMovementPayload({ ...movement, expectedBefore: 5, warehouseId: '' })).not.toHaveProperty('warehouseId');
     expect(buildMovementPayload({ ...movement, expectedBefore: 5, warehouseId: 'w1' })).toMatchObject({ warehouseId: 'w1', expectedBefore: 5 });
   });
+  it('a change on the shop floor is checked by the PC against the branch total', () => {
+    const at = movementPlace(ready, '', 'MANUAL_REMOVE', 10);
+    expect([at.now, at.expectedBefore]).toEqual([3, 10]);
+    const send = (quantity: string) => buildMovementPayload({ ...movement, type: 'MANUAL_REMOVE', quantity, available: at.now, expectedBefore: at.expectedBefore!, warehouseId: '' });
+    expect(send('3').expectedBefore).toBe(10);
+    expect(() => send('4')).toThrow('only 3 in stock');
+    expect(movementPlace(ready, 'w1', 'MANUAL_ADD', 10).expectedBefore).toBe(5);
+    expect(movementPlace(none, '', 'MANUAL_ADD', 10).expectedBefore).toBe(10);
+  });
   it('count of a warehouse starts from what that warehouse holds', () => {
     const product = { id: 'p', name: 'Fan', sku: 'F1', stockQuantity: 10, trackStock: true, branchQuantities: [] };
     const whole = addCountScan(initialCount(), product);

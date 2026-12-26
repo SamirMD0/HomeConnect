@@ -88,10 +88,10 @@ export function AdjustScreen() {
   const difference = before !== undefined && after !== null ? after - before : null;
   const placeProblem = at.problem(parsed ?? 0);
   const stockReady = hasBranchStockSnapshot(product.data);
-  const ready = stockReady && !placeProblem && !((!cloud && before === undefined) || !quantity || !reason.trim());
+  const ready = stockReady && !placeProblem && !((!cloud && (before === undefined || at.expectedBefore === undefined)) || !quantity || !reason.trim());
 
   const save = async () => {
-    if (placeProblem || (!cloud && before === undefined)) return;
+    if (placeProblem || (!cloud && (before === undefined || at.expectedBefore === undefined))) return;
     setSaving(true);
     setBanner(null);
     if (cloud) {
@@ -115,7 +115,7 @@ export function AdjustScreen() {
       return;
     }
     try {
-      const payload = buildMovementPayload({ type, quantity, expectedBefore: before!, reason, note, warehouseId: place });
+      const payload = buildMovementPayload({ type, quantity, available: before!, expectedBefore: at.expectedBefore!, reason, note, warehouseId: place });
       const result = await postMovement(client, id, payload, scope.branchId);
       setQuantity('');
       setBanner({

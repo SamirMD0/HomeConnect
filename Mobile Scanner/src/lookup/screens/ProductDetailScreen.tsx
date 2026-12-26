@@ -185,7 +185,7 @@ export function ProductDetailScreen() {
                             <Text className={cn('min-w-0 flex-1 text-sm', branch.selected && 'font-sans-bold')} style={{ writingDirection: 'auto', textAlign: 'left' }}>{branch.name}</Text>
                             <Text className="font-sans-bold text-sm" style={{ fontVariant: ['tabular-nums'] }}>{branch.quantity}</Text>
                           </View>
-                          <BranchPlaceLines productId={data.id} branchId={branch.branchId} />
+                          {branch.closed ? null : <BranchPlaceLines productId={data.id} branchId={branch.branchId} />}
                         </View>
                       ))}
                       {branchSummary && branchSummary.unassigned > 0 ? (
