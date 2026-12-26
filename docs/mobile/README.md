@@ -92,4 +92,4 @@ Before any build or update, run the [release checklist](release-checklist.md).
 
 - **Phone app:** `version` and `android.versionCode` in `Mobile Scanner/app.json`. Raise `versionCode` by one for every build.
 - **Minimum phone version the PC accepts:** `MIN_MOBILE_VERSION` in `backend/src/features/system/system.routes.ts`.
-- **PC version the phone needs for every feature:** `REQUIRED_API_VERSION` in `Mobile Scanner/src/api/system-api.ts` (currently 2.15.0).
+- **PC version the phone needs for every feature:** `REQUIRED_API_VERSION` in `Mobile Scanner/src/api/system-api.ts` (currently 2.16.0).
