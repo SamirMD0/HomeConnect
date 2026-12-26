@@ -103,9 +103,19 @@ export function Status({ status }: { status: string }) {
     </span>
   );
 }
-export function VoucherLink({ id, children }: { id: string; children?: ReactNode }) {
+/** `state` lets the voucher page go back to the list or statement it was opened from. */
+export function VoucherLink({
+  id,
+  children,
+  state,
+}: {
+  id: string;
+  children?: ReactNode;
+  state?: unknown;
+}) {
   return (
     <Link
+      state={state}
       className="rounded text-brand-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
       to={`/treasury/vouchers/${id}/print`}
     >

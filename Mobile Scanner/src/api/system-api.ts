@@ -8,8 +8,8 @@ import { compareVersions } from '../utils/version';
  * stock routes, the gateway deny-list, the refresh header). Older PCs still
  * work for the basics but show a warning.
  */
-/** PC 2.15.0 added deposits. */
-export const REQUIRED_API_VERSION = '2.15.0';
+/** PC 2.16.0 added warehouses inside a branch. */
+export const REQUIRED_API_VERSION = '2.16.0';
 export interface CompatibilityState {
   blocked: boolean;
   warning: string | null;
