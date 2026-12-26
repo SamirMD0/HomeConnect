@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Wallet, RefreshCw, Plus, ArrowLeft } from 'lucide-react';
-import { Button } from '../components/ui/Button';
-import { Modal } from '../components/ui/Modal';
-import {
-  useTreasuryContext,
-  useTreasuryMutation,
-  useTreasuryQuery,
-} from '../features/treasury/hooks';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Plus, RefreshCw, Wallet } from 'lucide-react';
+import { Button, buttonClasses } from '../components/ui/Button';
+import { Tabs } from '../components/ui/Disclosure';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Pagination } from '../components/ui/Pagination';
+import { RefreshFailed } from '../components/ui/RefreshFailed';
+import { TablePanel, TableToolbar } from '../components/ui/TableToolbar';
+import { useListQuery } from '../components/ui/useListQuery';
+import { isRecordGone } from '../lib/record-gone';
+import { useTreasuryContext, useTreasuryQuery } from '../features/treasury/hooks';
 import {
   BranchPicker,
   branchesOf,
@@ -17,7 +20,6 @@ import {
   UnclosedDaysPanel,
   type FundsGroup,
 } from '../features/treasury/FundsOverview';
-import { normalizeFinancialError } from '../features/customer-financial/utils/financial-form-errors';
 import {
   BoxCards,
   CloseHistory,
@@ -27,19 +29,15 @@ import {
 } from '../features/treasury/TreasuryViews';
 import {
   BoxSettingsDialog,
+  CloseAllDialog,
   MoneyDialog,
+  type CloseAllTarget,
   type MoneyDialog as MoneyTarget,
 } from '../features/treasury/TreasuryDialogs';
-import {
-  Field,
-  fieldClass,
-  Money,
-  Panel,
-  State,
-  tableClass,
-  VoucherLink,
-} from '../features/treasury/TreasuryUI';
-import { treasuryDate, typeLabels } from '../features/treasury/treasury-format';
+import { BoxStatement } from '../features/treasury/BoxStatement';
+import { Loaded } from '../features/treasury/Loaded';
+import { Money, Panel, State } from '../features/treasury/TreasuryUI';
+import { treasuryDate } from '../features/treasury/treasury-format';
 import {
   TreasuryMovements,
   TreasuryReconciliationView,
@@ -51,12 +49,33 @@ import type {
   CashBox,
   DailyClose,
   Shortage,
-  Statement,
   Voucher,
 } from '../features/treasury/types';
 
 export function TreasuryPage() {
   const context = useTreasuryContext();
+  const boxes = useTreasuryQuery<CashBox[]>('boxes');
+  const noAccess = !context.allowed || context.scope?.selection?.kind === 'none';
+  if (noAccess) return <State kind="no-access" />;
+  if (!context.enabled || (boxes.isPending && !boxes.data)) return <State kind="loading" />;
+  // A failed background refresh keeps the boxes already on screen.
+  if (!boxes.data || (boxes.isError && isRecordGone(boxes.error)))
+    return <State kind="error" retry={() => void boxes.refetch()} />;
+  // Keyed by user and branch: changing either drops every open dialog with the old branch's box.
+  return <TreasuryContent key={context.key.join(':')} boxes={boxes.data} stale={boxes.isError} />;
+}
+
+/** Page rows of a list the server sends whole. */
+function paged<T>(rows: T[], page: number, pageSize: number) {
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const current = Math.min(page, totalPages);
+  return { rows: rows.slice((current - 1) * pageSize, current * pageSize), totalPages, current };
+}
+
+function TreasuryContent({ boxes, stale }: { boxes: CashBox[]; stale: boolean }) {
+  const context = useTreasuryContext();
+  const client = useQueryClient();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const today = todayAsBusinessDate();
   const tab = params.get('tab') ?? (context.admin ? 'boxes' : 'my-cash');
@@ -64,21 +83,20 @@ export function TreasuryPage() {
   const group = (['cash', 'wallet', 'bank'] as const).find(
     (value) => value === params.get('group')
   );
-  const [closeAll, setCloseAll] = useState<{
-    boxId: string;
-    boxName: string;
-    through: string;
-    count: number;
-  }>();
-  const [closeAllError, setCloseAllError] = useState('');
-  const closeDays = useTreasuryMutation();
-  const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
-  const [to, setTo] = useState(today);
-  const [page, setPage] = useState(1);
+  const includeSettled = params.get('includeSettled') === 'true';
+  const list = useListQuery({
+    listKey: 'treasury',
+    userId: context.user?.id,
+    scope: { view: `${context.key.join(':')}:${tab}:${boxId ?? ''}:${includeSettled}` },
+    defaults: { pageSize: 25 },
+  });
+  // An untouched date follows the shop day; only a picked one is kept.
+  const from = list.query.dateFrom || `${today.slice(0, 8)}01`;
+  const to = list.query.dateTo || today;
+  const setDates = (dateFrom: string, dateTo: string) => list.update({ dateFrom, dateTo });
   const [target, setTarget] = useState<MoneyTarget>();
-  const [settings, setSettings] = useState<CashBox | 'create'>();
-  const [includeSettled, setIncludeSettled] = useState(params.get('includeSettled') === 'true');
-  const boxes = useTreasuryQuery<CashBox[]>('boxes');
+  const [settings, setSettings] = useState<string | 'create'>();
+  const [closeAll, setCloseAll] = useState<CloseAllTarget>();
   const pending = useTreasuryQuery<Voucher[]>(
     'handovers',
     undefined,
@@ -86,388 +104,169 @@ export function TreasuryPage() {
   );
   const badges = useTreasuryQuery<Badges>('badges');
   const balances = useTreasuryQuery<Balances>('reports/balances', undefined, tab === 'reports');
-  const closes = useTreasuryQuery<DailyClose[]>('reports/closes', { from, to }, tab === 'closes');
+  const closes = useTreasuryQuery<DailyClose[]>(
+    'reports/closes',
+    { from, to },
+    tab === 'closes' && from <= to
+  );
+  // Admins see how many shortages are open from any tab.
+  const openShortages = useTreasuryQuery<Shortage[]>(
+    'shortages',
+    { includeSettled: false },
+    context.admin
+  );
   const shortages = useTreasuryQuery<Shortage[]>(
     'shortages',
     { includeSettled },
     tab === 'shortages' && context.admin
   );
-  const statement = useTreasuryQuery<Statement>(
-    `boxes/${boxId}/statement`,
-    { from, to, page, pageSize: 25 },
-    !!boxId
-  );
-  const branches = branchesOf(boxes.data ?? []);
+  const branches = branchesOf(boxes);
   const branchId = branches.find((b) => b.id === params.get('branch'))?.id ?? branches[0]?.id ?? '';
-  const branchBoxes = (boxes.data ?? []).filter((b) => b.branchId === branchId);
-  const scopeKey = context.key.join(':');
-  useEffect(() => {
+  const branchBoxes = boxes.filter((b) => b.branchId === branchId);
+  const custody = boxes.filter((b) => b.kind === 'CUSTODY' && b.ownerUserId === context.user?.id);
+  const linkState = { back: `${location.pathname}${location.search}` };
+  const refresh = () => void client.invalidateQueries({ queryKey: ['treasury'] });
+
+  /** The address with these parts changed; the open box and group close unless named. */
+  function address(patch: Record<string, string | undefined>) {
+    const next = new URLSearchParams(params);
+    next.delete('boxId');
+    next.delete('group');
+    for (const [key, value] of Object.entries(patch))
+      if (value) next.set(key, value);
+      else next.delete(key);
+    return next;
+  }
+  const go = (patch: Record<string, string | undefined>, replace = false) =>
+    setParams(address(patch), { replace });
+  // A save whose answer was lost still shows up once its dialog is closed.
+  function closeDialogs() {
     setTarget(undefined);
     setSettings(undefined);
-    setPage(1);
-  }, [scopeKey]);
+    setCloseAll(undefined);
+    refresh();
+  }
   function boxAction(action: BoxAction, box: CashBox) {
-    if (action === 'settings') setSettings(box);
+    if (action === 'settings') setSettings(box.id);
     else setTarget({ action, box });
   }
-  function navigate(next: string) {
-    setParams({ tab: next });
-    setPage(1);
-  }
-  const state =
-    !context.allowed || context.scope?.selection?.kind === 'none'
-      ? 'no-access'
-      : !context.enabled || boxes.isPending
-        ? 'loading'
-        : boxes.isError
-          ? 'error'
-          : null;
-  if (state)
+  const liveTarget =
+    target && 'box' in target
+      ? { ...target, box: boxes.find((b) => b.id === target.box.id) ?? target.box }
+      : target;
+  const settingsBox = boxes.find((b) => b.id === settings);
+  const selection = context.scope?.selection;
+  const branchName =
+    selection?.kind === 'branch'
+      ? context.scope?.branches.find((b) => b.id === selection.branchId)?.name
+      : undefined;
+  const dialogs = (
+    <>
+      {liveTarget && context.canWrite && (
+        <MoneyDialog
+          key={`${liveTarget.action}-${'box' in liveTarget ? liveTarget.box.id : 'voucher' in liveTarget ? liveTarget.voucher.id : liveTarget.shortage.id}`}
+          target={liveTarget}
+          onClose={closeDialogs}
+        />
+      )}
+      {closeAll && context.admin && context.canWrite && (
+        <CloseAllDialog target={closeAll} onClose={closeDialogs} />
+      )}
+      {(settings === 'create' || settingsBox) && context.admin && context.canWrite && (
+        <BoxSettingsDialog box={settingsBox} branchName={branchName} onClose={closeDialogs} />
+      )}
+    </>
+  );
+
+  if (boxId)
     return (
-      <State kind={state} retry={state === 'error' ? () => void boxes.refetch() : undefined} />
+      <div data-treasury-screen className="min-w-0 space-y-4 text-slate-900">
+        {stale && <RefreshFailed onRetry={refresh} />}
+        <BoxStatement
+          boxId={boxId}
+          box={boxes.find((b) => b.id === boxId)}
+          backTo={`/treasury?${address({ group })}`}
+          from={from}
+          to={to}
+          page={list.query.page}
+          pageSize={list.query.pageSize}
+          onDates={setDates}
+          onPage={list.setPage}
+          onPageSize={(pageSize) => list.update({ pageSize })}
+          clampPage={list.clampPage}
+          onRefresh={refresh}
+          linkState={linkState}
+        />
+      </div>
     );
+
+  const unclosedCount =
+    context.admin && badges.data
+      ? (badges.data.unclosed?.length ?? 0) + (badges.data.uncounted?.length ?? 0)
+      : 0;
+  const counted = (label: string, count: number | undefined) =>
+    count ? `${label} (${count})` : label;
   const tabs = [
-    ['boxes', 'Boxes / الصناديق'],
-    ['my-cash', 'My cash / عهدتي'],
-    ['handovers', 'Handovers / التسليمات'],
-    ['closes', 'Daily closes / الإقفال اليومي'],
-    ...(context.admin ? [['shortages', 'Staff shortages / عجز الموظفين']] : []),
-    ['reports', 'Reports / التقارير'],
+    { id: 'my-cash', label: 'My cash / عهدتي' },
+    { id: 'boxes', label: counted('Boxes / الصناديق', unclosedCount) },
+    { id: 'handovers', label: counted('Handovers / التسليمات', badges.data?.pendingHandovers) },
+    { id: 'closes', label: 'Daily closes / الإقفال اليومي' },
+    ...(context.admin
+      ? [
+          {
+            id: 'shortages',
+            label: counted('Staff shortages / عجز الموظفين', openShortages.data?.length),
+          },
+        ]
+      : []),
+    { id: 'reports', label: 'Reports / التقارير' },
   ];
-  return (
-    <div
-      data-treasury-screen
-      className="min-w-0 space-y-6 text-slate-900 [&_button]:max-w-full [&_button]:h-auto [&_button]:min-h-9 [&_button]:whitespace-normal [&_button]:py-2"
-    >
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="flex flex-wrap items-center gap-3 text-2xl font-bold tracking-tight">
-            <Wallet className="h-7 w-7 text-brand-600" aria-hidden="true" />
-            Funds box <span className="text-slate-500">/</span> الصندوق
-          </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Cash, custody and confirmed handovers / النقد والعهدة والتسليمات المؤكدة
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="secondary"
-            icon={<RefreshCw />}
-            onClick={() => {
-              void boxes.refetch();
-              void badges.refetch();
-              void pending.refetch();
-              void balances.refetch();
-            }}
-          >
-            Refresh / تحديث
-          </Button>
-          {context.admin && context.canWrite && (
-            <Button icon={<Plus />} onClick={() => setSettings('create')}>
-              Create box / إنشاء صندوق
-            </Button>
-          )}
-        </div>
-      </header>
-      <nav className="flex flex-wrap gap-3" aria-label="Treasury records / سجلات الصندوق">
-        {(context.admin || context.user?.role === 'ACCOUNTANT') && (
-          <Link
-            className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
-            to="/treasury/expenses"
-          >
-            Expenses / المصاريف
-          </Link>
+  const dateToolbar = <TableToolbar dateRange={{ from, to, onChange: setDates }} />;
+  const badDates = from > to && (
+    <p role="alert" className="text-sm text-red-700">
+      Start date must come first / تاريخ البداية يجب أن يسبق النهاية
+    </p>
+  );
+  const footer = (total: number, page: number, totalPages: number) =>
+    total > 0 && (
+      <Pagination
+        currentPage={page}
+        totalPages={totalPages}
+        onPageChange={list.setPage}
+        pageSize={list.query.pageSize}
+        onPageSizeChange={(pageSize) => list.update({ pageSize })}
+      />
+    );
+  const closeRows = paged(closes.data ?? [], list.query.page, list.query.pageSize);
+  const shortageRows = paged(shortages.data ?? [], list.query.page, list.query.pageSize);
+  const handovers = (
+    <TablePanel>
+      <h2 className="text-base font-semibold text-slate-900">
+        Pending handovers / التسليمات المعلّقة
+      </h2>
+      <Loaded query={pending}>
+        {(vouchers) => (
+          <PendingHandovers
+            vouchers={vouchers}
+            canWrite={context.canWrite}
+            linkState={linkState}
+            decide={(voucher, decision) => setTarget({ action: decision, voucher })}
+          />
         )}
-        {context.admin && (
-          <>
-            <Link
-              className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
-              to="/treasury/cheques"
-            >
-              Cheques / الشيكات
-            </Link>
-            <Link
-              className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
-              to="/treasury/exchanges"
-            >
-              Currency exchange / صرف العملات
-            </Link>
-            <Link
-              className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 bg-white px-4 text-sm font-semibold text-brand-700"
-              to="/reports/management-profit-loss"
-            >
-              Profit and loss / الربح والخسارة
-            </Link>
-          </>
-        )}
-      </nav>
-      {!context.canWrite && (
-        <p
-          role="status"
-          className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-brand-800"
-        >
-          All branches is read-only. Select one branch to record money. / عرض كل الفروع للقراءة فقط.
-          اختر فرعاً لتسجيل حركة مالية.
-        </p>
-      )}
-      <nav
-        aria-label="Funds box views / أقسام الصندوق"
-        className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
-      >
-        {tabs.map(([key, label]) => (
-          <Button
-            key={key}
-            variant={tab === key && !boxId ? 'primary' : 'ghost'}
-            aria-current={tab === key && !boxId ? 'page' : undefined}
-            onClick={() => navigate(key)}
-          >
-            {label}
-            {key === 'handovers' && !badges.isError && !!badges.data?.pendingHandovers && (
-              <span className="rounded bg-white/80 px-1.5 text-brand-800">
-                {badges.data.pendingHandovers}
-              </span>
-            )}
-          </Button>
-        ))}
-      </nav>
-      {(boxId || tab === 'closes' || tab === 'reports') && (
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <Field label="From / من">
-              <input
-                type="date"
-                className={fieldClass}
-                value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </Field>
-          </div>
-          <div>
-            <Field label="To / إلى">
-              <input
-                type="date"
-                className={fieldClass}
-                value={to}
-                onChange={(e) => {
-                  setTo(e.target.value);
-                  setPage(1);
-                }}
-              />
-            </Field>
-          </div>
-          {from > to && (
-            <p role="alert" className="text-sm text-red-700">
-              Start date must come first / تاريخ البداية يجب أن يسبق النهاية
-            </p>
-          )}
-        </div>
-      )}
-      {boxId ? (
-        <Panel
-          title={statement.data?.box.name ?? 'Box statement / كشف الصندوق'}
-          action={
-            <Button
-              variant="secondary"
-              onClick={() => {
-                const back: Record<string, string> = { tab };
-                const branchParam = params.get('branch');
-                const groupParam = params.get('group');
-                if (branchParam) back.branch = branchParam;
-                if (groupParam) back.group = groupParam;
-                setParams(back);
-                setPage(1);
-              }}
-            >
-              Back / رجوع
-            </Button>
-          }
-        >
-          {statement.isPending ? (
-            <State kind="loading" />
-          ) : statement.isError ? (
-            <State kind="error" retry={() => void statement.refetch()} />
-          ) : (
-            statement.data && (
-              <>
-                <div className="mb-4 flex flex-wrap gap-6 text-sm">
-                  <p>
-                    Opening / الافتتاح:{' '}
-                    <Money
-                      value={statement.data.openingBalance}
-                      currency={statement.data.box.currency}
-                    />
-                  </p>
-                  <p>
-                    Closing / الختام:{' '}
-                    <Money
-                      value={statement.data.closingBalance}
-                      currency={statement.data.box.currency}
-                    />
-                  </p>
-                </div>
-                {!statement.data.entries.length ? (
-                  <State kind="empty" />
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className={tableClass}>
-                      <thead>
-                        <tr>
-                          {[
-                            'Date / التاريخ',
-                            'Voucher / السند',
-                            'Type / النوع',
-                            'Movement / الحركة',
-                            'Running balance / الرصيد الجاري',
-                            'Recorded by / المسجّل',
-                            'Reason / السبب',
-                          ].map((label) => (
-                            <th key={label}>{label}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {statement.data.entries.map((row) => (
-                          <tr key={row.id}>
-                            <td>
-                              <bdi>{treasuryDate(row.businessDate)}</bdi>
-                            </td>
-                            <td>
-                              {row.voucher.canView === false ? (
-                                <span>{row.voucher.number}</span>
-                              ) : (
-                                <VoucherLink id={row.voucher.id}>{row.voucher.number}</VoucherLink>
-                              )}
-                            </td>
-                            <td>{typeLabels[row.voucher.type]}</td>
-                            <td>
-                              <Money
-                                value={row.amount}
-                                currency={statement.data.box.currency}
-                                className={!row.amount.startsWith('-') ? 'text-emerald-800' : ''}
-                              />
-                            </td>
-                            <td>
-                              <Money
-                                value={row.runningBalance}
-                                currency={statement.data.box.currency}
-                              />
-                            </td>
-                            <td>
-                              <bdi dir="auto">{row.voucher.createdBy.fullName}</bdi>
-                            </td>
-                            <td>
-                              <bdi dir="auto">{row.voucher.reason ?? '—'}</bdi>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-sm text-slate-600">
-                    {statement.data.total} entries / حركة · Page / صفحة {page}
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      disabled={page === 1}
-                      onClick={() => setPage((p) => p - 1)}
-                    >
-                      Previous / السابق
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      disabled={page * 25 >= statement.data.total}
-                      onClick={() => setPage((p) => p + 1)}
-                    >
-                      Next / التالي
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )
-          )}
-        </Panel>
-      ) : (
+      </Loaded>
+    </TablePanel>
+  );
+
+  const panel = (
+    <div className="space-y-4">
+      {tab === 'boxes' && (
         <>
-          {tab === 'reports' && (
-            <Panel title="Balances by currency / الأرصدة حسب العملة">
-              {balances.isPending ? (
-                <State kind="loading" />
-              ) : balances.isError ? (
-                <State kind="error" retry={() => void balances.refetch()} />
-              ) : (
-                balances.data && (
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <div className="rounded-lg bg-slate-50 p-4">
-                      <p className="mb-2 text-sm text-slate-600">USD balances / أرصدة الدولار</p>
-                      <Money value={balances.data.nativeTotals.USD} currency="USD" />
-                    </div>
-                    <div className="rounded-lg bg-slate-50 p-4">
-                      <p className="mb-2 text-sm text-slate-600">LBP balances / أرصدة الليرة</p>
-                      <Money value={balances.data.nativeTotals.LBP} currency="LBP" />
-                    </div>
-                    <div className="rounded-lg bg-brand-50 p-4">
-                      <p className="mb-2 text-sm text-brand-800">
-                        USD equivalent at today’s rate / ما يعادل بالدولار بسعر اليوم
-                      </p>
-                      {balances.data.usdTotalAtTodaysRate ? (
-                        <Money value={balances.data.usdTotalAtTodaysRate} currency="USD" />
-                      ) : (
-                        <p className="text-sm text-red-800">
-                          Exchange rate missing / سعر الصرف غير متوفر
-                        </p>
-                      )}
-                      <p className="mt-2 text-xs text-slate-600">
-                        <bdi>{treasuryDate(balances.data.valuationDate)}</bdi>
-                        {balances.data.todayUsdLbpRate && (
-                          <>
-                            {' '}
-                            · 1 USD = <bdi>{balances.data.todayUsdLbpRate}</bdi> LBP
-                          </>
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                )
-              )}
-            </Panel>
-          )}
-          {tab === 'boxes' && context.admin && !badges.isError && badges.data && (
-            <UnclosedDaysPanel
-              key={scopeKey}
-              rows={badges.data.unclosed ?? []}
-              uncounted={badges.data.uncounted}
-              canWrite={context.canWrite}
-              onClose={(row) => {
-                const box = boxes.data?.find((b) => b.id === row.boxId);
-                if (box) setTarget({ action: 'close', box, businessDate: row.businessDate });
-              }}
-              onCount={(id) => {
-                const box = boxes.data?.find((b) => b.id === id);
-                if (box) setTarget({ action: 'open', box });
-              }}
-              onCloseAll={(id, through, count) => {
-                setCloseAllError('');
-                setCloseAll({
-                  boxId: id,
-                  through,
-                  count,
-                  boxName: boxes.data?.find((b) => b.id === id)?.name ?? '',
-                });
-              }}
-            />
-          )}
-          {tab === 'boxes' && !group && (
+          {!group && (
             <section aria-label="Funds by branch / الأموال حسب الفرع" className="space-y-4">
               <BranchPicker
                 branches={branches}
                 value={branchId}
-                onChange={(id) => setParams({ tab, branch: id })}
+                onChange={(id) => go({ tab, branch: id })}
               />
               {branches.length === 1 && (
                 <p className="text-sm font-semibold text-slate-700">
@@ -477,20 +276,20 @@ export function TreasuryPage() {
               {branches.length ? (
                 <FundsTiles
                   boxes={branchBoxes}
-                  onOpen={(next: FundsGroup) => setParams({ tab, branch: branchId, group: next })}
+                  onOpen={(next: FundsGroup) => go({ tab, branch: branchId, group: next })}
                 />
               ) : (
                 <State kind="empty" />
               )}
             </section>
           )}
-          {tab === 'boxes' && group && (
+          {group && (
             <section aria-labelledby="funds-group-title" className="space-y-4">
               <div className="flex flex-wrap items-center gap-3">
                 <Button
                   variant="secondary"
-                  icon={<ArrowLeft />}
-                  onClick={() => setParams({ tab, branch: branchId })}
+                  icon={<ArrowLeft className="rtl:rotate-180" />}
+                  onClick={() => go({ tab, branch: branchId })}
                 >
                   All funds / كل الأموال
                 </Button>
@@ -506,10 +305,7 @@ export function TreasuryPage() {
                 userId={context.user?.id}
                 canWrite={context.canWrite}
                 onAction={boxAction}
-                onStatement={(box) => {
-                  setParams({ tab, branch: branchId, group, boxId: box.id });
-                  setPage(1);
-                }}
+                onStatement={(box) => go({ tab, branch: branchId, group, boxId: box.id })}
               />
               {group === 'cash' && (
                 <p className="text-xs text-slate-500">
@@ -520,165 +316,217 @@ export function TreasuryPage() {
               )}
             </section>
           )}
-          {tab === 'my-cash' && (
-            <>
-              <BoxCards
-                boxes={(boxes.data ?? []).filter(
-                  (b) => b.kind === 'CUSTODY' && b.ownerUserId === context.user?.id
-                )}
-                admin={context.admin}
-                userId={context.user?.id}
-                canWrite={context.canWrite}
-                onAction={boxAction}
-                onStatement={(box) => {
-                  setParams({ tab, boxId: box.id });
-                  setPage(1);
-                }}
-              />
-              {tab === 'my-cash' &&
-                !(boxes.data ?? []).some(
-                  (b) => b.kind === 'CUSTODY' && b.ownerUserId === context.user?.id
-                ) && (
-                  <p className="text-sm text-slate-600">
-                    Your custody box appears when you first record money. / تظهر عهدتك عند تسجيل أول
-                    حركة نقدية.
-                  </p>
-                )}
-            </>
+          {context.admin && badges.data && !(badges.isError && isRecordGone(badges.error)) && (
+            <UnclosedDaysPanel
+              rows={badges.data.unclosed ?? []}
+              uncounted={badges.data.uncounted}
+              canWrite={context.canWrite}
+              onClose={(row) => {
+                const box = boxes.find((b) => b.id === row.boxId);
+                if (box) setTarget({ action: 'close', box, businessDate: row.businessDate });
+              }}
+              onCount={(id) => {
+                const box = boxes.find((b) => b.id === id);
+                if (box) setTarget({ action: 'open', box });
+              }}
+              onCloseAll={(id, through, count) => {
+                const box = boxes.find((b) => b.id === id);
+                if (box) setCloseAll({ box, through, count });
+              }}
+            />
           )}
-          {(tab === 'my-cash' || tab === 'handovers') &&
-            (pending.isPending ? (
-              <State kind="loading" />
-            ) : pending.isError ? (
-              <State kind="error" retry={() => void pending.refetch()} />
-            ) : (
-              <PendingHandovers
-                vouchers={pending.data ?? []}
-                canWrite={context.canWrite}
-                decide={(voucher, decision) => setTarget({ action: decision, voucher })}
-              />
-            ))}
-          {tab === 'closes' && (
-            <Panel
-              title="Daily close history / سجل الإقفال اليومي"
-              action={
-                <Button variant="secondary" onClick={() => navigate('boxes')}>
-                  Choose box to close / اختر صندوقاً للإقفال
-                </Button>
-              }
-            >
-              {closes.isPending ? (
-                <State kind="loading" />
-              ) : closes.isError ? (
-                <State kind="error" retry={() => void closes.refetch()} />
-              ) : (
-                <CloseHistory rows={closes.data ?? []} />
-              )}
-            </Panel>
+        </>
+      )}
+      {tab === 'my-cash' && (
+        <>
+          {custody.length ? (
+            <BoxCards
+              boxes={custody}
+              admin={context.admin}
+              userId={context.user?.id}
+              canWrite={context.canWrite}
+              onAction={boxAction}
+              onStatement={(box) => go({ tab, boxId: box.id })}
+            />
+          ) : (
+            <p className="text-sm text-slate-600">
+              Your custody box appears when you first record money. / تظهر عهدتك عند تسجيل أول حركة
+              نقدية.
+            </p>
           )}
-          {tab === 'shortages' &&
-            (context.admin ? (
-              <Panel
-                title="Staff shortages / عجز الموظفين"
-                action={
-                  <label className="flex min-h-11 items-center gap-2 text-sm">
+          {handovers}
+        </>
+      )}
+      {tab === 'handovers' && handovers}
+      {tab === 'closes' && (
+        <TablePanel
+          toolbar={dateToolbar}
+          footer={footer(closes.data?.length ?? 0, closeRows.current, closeRows.totalPages)}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-slate-900">
+              Daily close history / سجل الإقفال اليومي
+            </h2>
+            <Button variant="secondary" onClick={() => go({ tab: 'boxes' })}>
+              Choose box to close / اختر صندوقاً للإقفال
+            </Button>
+          </div>
+          {badDates || (
+            <Loaded query={closes}>
+              {() => <CloseHistory rows={closeRows.rows} linkState={linkState} />}
+            </Loaded>
+          )}
+        </TablePanel>
+      )}
+      {tab === 'shortages' &&
+        (context.admin ? (
+          <TablePanel
+            toolbar={
+              <TableToolbar
+                actions={
+                  <label className="flex items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={includeSettled}
-                      onChange={(e) => setIncludeSettled(e.target.checked)}
+                      onChange={(e) =>
+                        go({ tab, includeSettled: e.target.checked ? 'true' : undefined }, true)
+                      }
                     />
                     Include settled / عرض المسدّد
                   </label>
                 }
-              >
-                {shortages.isPending ? (
-                  <State kind="loading" />
-                ) : shortages.isError ? (
-                  <State kind="error" retry={() => void shortages.refetch()} />
-                ) : (
-                  <ShortageList
-                    rows={shortages.data ?? []}
-                    canWrite={context.canWrite}
-                    settle={(shortage) => setTarget({ action: 'settle', shortage })}
-                    writeOff={(shortage) => setTarget({ action: 'write-off', shortage })}
-                  />
-                )}
-              </Panel>
-            ) : (
-              <State kind="no-access" />
-            ))}
-          {tab === 'reports' && (
-            <>
-              <TreasuryMovements from={from} to={to} />
-              {context.admin && <TreasuryReconciliationView from={from} to={to} />}
-            </>
-          )}
+              />
+            }
+            footer={footer(
+              shortages.data?.length ?? 0,
+              shortageRows.current,
+              shortageRows.totalPages
+            )}
+          >
+            <h2 className="text-base font-semibold text-slate-900">
+              Staff shortages / عجز الموظفين
+            </h2>
+            <Loaded query={shortages}>
+              {() => (
+                <ShortageList
+                  rows={shortageRows.rows}
+                  canWrite={context.canWrite}
+                  includeSettled={includeSettled}
+                  linkState={linkState}
+                  settle={(shortage) => setTarget({ action: 'settle', shortage })}
+                  writeOff={(shortage) => setTarget({ action: 'write-off', shortage })}
+                />
+              )}
+            </Loaded>
+          </TablePanel>
+        ) : (
+          <State kind="no-access" />
+        ))}
+      {tab === 'reports' && (
+        <>
+          <TablePanel toolbar={dateToolbar}>{badDates}</TablePanel>
+          <Panel title="Balances by currency / الأرصدة حسب العملة">
+            <Loaded query={balances}>
+              {(data) => (
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="rounded-lg bg-slate-50 p-4">
+                    <p className="mb-2 text-sm text-slate-600">USD balances / أرصدة الدولار</p>
+                    <Money value={data.nativeTotals.USD} currency="USD" />
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-4">
+                    <p className="mb-2 text-sm text-slate-600">LBP balances / أرصدة الليرة</p>
+                    <Money value={data.nativeTotals.LBP} currency="LBP" />
+                  </div>
+                  <div className="rounded-lg bg-brand-50 p-4">
+                    <p className="mb-2 text-sm text-brand-800">
+                      USD equivalent at today’s rate / ما يعادل بالدولار بسعر اليوم
+                    </p>
+                    {data.usdTotalAtTodaysRate ? (
+                      <Money value={data.usdTotalAtTodaysRate} currency="USD" />
+                    ) : (
+                      <p className="text-sm text-red-800">
+                        Exchange rate missing / سعر الصرف غير متوفر
+                      </p>
+                    )}
+                    <p className="mt-2 text-xs text-slate-600">
+                      <bdi>{treasuryDate(data.valuationDate)}</bdi>
+                      {data.todayUsdLbpRate && (
+                        <>
+                          {' '}
+                          · 1 USD = <bdi>{data.todayUsdLbpRate}</bdi> LBP
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </Loaded>
+          </Panel>
+          <TreasuryMovements from={from} to={to} />
+          {context.admin && <TreasuryReconciliationView from={from} to={to} />}
         </>
       )}
-      {target && context.canWrite && (
-        <MoneyDialog
-          key={`${scopeKey}-${target.action}-${'box' in target ? target.box.id : 'voucher' in target ? target.voucher.id : target.shortage.id}`}
-          target={target}
-          onClose={() => setTarget(undefined)}
-        />
-      )}
-      {closeAll && context.admin && context.canWrite && (
-        <Modal
-          isOpen
-          onClose={() => {
-            if (!closeDays.isPending) setCloseAll(undefined);
-          }}
-          title={`Close ${closeAll.count === 1 ? '1 day' : `${closeAll.count} days`}? / إقفال الأيام؟`}
-          description={closeAll.boxName}
-        >
-          <div className="space-y-4 text-sm">
-            <p>
-              Every unclosed day of this box up to <bdi>{treasuryDate(closeAll.through)}</bdi> is
-              closed with the cash counted as the app expected. Use this only if the money matched
-              on each of those days. / تُقفل كل الأيام على أن النقد طابق المتوقع.
-            </p>
-            {closeAllError && (
-              <p
-                role="alert"
-                className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800"
-              >
-                {closeAllError}
-              </p>
+    </div>
+  );
+
+  const records = [
+    ...(context.admin || context.user?.role === 'ACCOUNTANT'
+      ? [['/treasury/expenses', 'Expenses / المصاريف']]
+      : []),
+    ...(context.admin
+      ? [
+          ['/treasury/cheques', 'Cheques / الشيكات'],
+          ['/treasury/exchanges', 'Currency exchange / صرف العملات'],
+          ['/reports/management-profit-loss', 'Profit and loss / الربح والخسارة'],
+        ]
+      : []),
+  ];
+
+  return (
+    <div data-treasury-screen className="min-w-0 space-y-5 text-slate-900">
+      <PageHeader
+        title="Funds box / الصندوق"
+        description="Cash, custody and confirmed handovers / النقد والعهدة والتسليمات المؤكدة"
+        icon={<Wallet />}
+        actions={
+          <>
+            <Button variant="secondary" icon={<RefreshCw />} onClick={refresh}>
+              Refresh / تحديث
+            </Button>
+            {context.admin && context.canWrite && (
+              <Button icon={<Plus />} onClick={() => setSettings('create')}>
+                Create box / إنشاء صندوق
+              </Button>
             )}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                variant="secondary"
-                disabled={closeDays.isPending}
-                onClick={() => setCloseAll(undefined)}
-              >
-                Cancel / إلغاء
-              </Button>
-              <Button
-                isLoading={closeDays.isPending}
-                onClick={async () => {
-                  try {
-                    await closeDays.mutateAsync({
-                      path: `boxes/${closeAll.boxId}/close-days`,
-                      body: { through: closeAll.through },
-                    });
-                    setCloseAll(undefined);
-                  } catch (e) {
-                    setCloseAllError(normalizeFinancialError(e).message);
-                  }
-                }}
-              >
-                Close {closeAll.count === 1 ? '1 day' : `${closeAll.count} days`} / إقفال
-              </Button>
-            </div>
-          </div>
-        </Modal>
+          </>
+        }
+      />
+      {records.length > 0 && (
+        <nav className="flex flex-wrap gap-2" aria-label="Treasury records / سجلات الصندوق">
+          {records.map(([to_, label]) => (
+            <Link key={to_} to={to_} className={buttonClasses('secondary')}>
+              {label}
+            </Link>
+          ))}
+        </nav>
       )}
-      {settings && context.admin && context.canWrite && (
-        <BoxSettingsDialog
-          box={settings === 'create' ? undefined : settings}
-          onClose={() => setSettings(undefined)}
-        />
+      {!context.canWrite && (
+        <p
+          role="status"
+          className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-brand-800"
+        >
+          All branches is read-only. Select one branch to record money. / عرض كل الفروع للقراءة فقط.
+          اختر فرعاً لتسجيل حركة مالية.
+        </p>
       )}
+      {stale && <RefreshFailed onRetry={refresh} />}
+      <Tabs
+        label="Funds box views / أقسام الصندوق"
+        value={tab}
+        onChange={(next) => go({ tab: next })}
+        tabs={tabs.map((item) => ({ ...item, content: panel }))}
+      />
+      {dialogs}
     </div>
   );
 }

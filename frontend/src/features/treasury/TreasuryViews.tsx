@@ -1,6 +1,11 @@
+import { ArrowRight, Check, Printer, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Table, type Column } from '../../components/ui/Table';
+import { titleColumn } from '../../components/ui/title-column';
+import { businessDateOf } from '../customer-financial/utils/business-date';
 import { kindLabels, treasuryDate } from './treasury-format';
-import { Money, Panel, State, Status, VoucherLink, tableClass } from './TreasuryUI';
+import { Money, State, Status, VoucherLink } from './TreasuryUI';
 import type { CashBox, DailyClose, Shortage, Voucher } from './types';
 
 /** Same rule as the PC: these boxes cannot be closed before their first count. */
@@ -179,107 +184,142 @@ export function PendingHandovers({
   vouchers,
   canWrite,
   decide,
+  linkState,
 }: {
   vouchers: Voucher[];
   canWrite: boolean;
   decide: (voucher: Voucher, decision: 'confirm' | 'reject') => void;
+  linkState?: unknown;
 }) {
+  const names = (v: Voucher) => `${v.createdBy.fullName} → ${v.toBox?.name ?? ''}`;
   return (
-    <Panel title="Pending handovers / التسليمات المعلّقة">
-      {!vouchers.length ? (
-        <State kind="empty" />
-      ) : (
-        <ul className="divide-y divide-slate-100">
-          {vouchers.map((v) => (
-            <li key={v.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <VoucherLink id={v.id}>{v.number}</VoucherLink>
-                  <Status status={v.status} />
-                </div>
-                <p className="break-words text-sm text-slate-700">
-                  <bdi dir="auto">{v.createdBy.fullName}</bdi> →{' '}
-                  <bdi dir="auto">{v.toBox?.name}</bdi>
-                </p>
-                <p className="text-xs text-slate-500">{treasuryDate(v.businessDate)}</p>
-              </div>
-              <Money value={v.amount} currency={v.currency} />
-              <div className="flex flex-wrap gap-2">
-                {canWrite && v.canDecide && (
-                  <>
-                    <Button onClick={() => decide(v, 'confirm')}>
-                      Confirm received / تأكيد الاستلام
-                    </Button>
-                    <Button variant="secondary" onClick={() => decide(v, 'reject')}>
-                      Reject / رفض
-                    </Button>
-                  </>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
+    <Table
+      framed={false}
+      data={vouchers}
+      keyExtractor={(v) => v.id}
+      emptyState={
+        <EmptyState
+          title="No handovers are waiting / لا تسليمات بانتظار الاستلام"
+          description="A handover stays here until the receiver confirms or rejects it. / يبقى التسليم هنا حتى يؤكده المستلم أو يرفضه."
+        />
+      }
+      columns={[
+        {
+          header: 'Voucher / السند',
+          accessor: (v) => (
+            <span className="flex flex-wrap items-center gap-2">
+              <VoucherLink id={v.id} state={linkState}>
+                {v.number}
+              </VoucherLink>
+              <Status status={v.status} />
+            </span>
+          ),
+        },
+        titleColumn<Voucher>({
+          header: 'From → To / من ← إلى',
+          text: names,
+          name: (v) => (
+            <span className="inline-flex flex-wrap items-center gap-1 break-words font-semibold text-slate-900">
+              <bdi dir="auto">{v.createdBy.fullName}</bdi>
+              <ArrowRight className="size-3.5 shrink-0 rtl:rotate-180" aria-label="to" />
+              <bdi dir="auto">{v.toBox?.name}</bdi>
+            </span>
+          ),
+        }),
+        { header: 'Box branch / الفرع', accessor: (v) => <bdi dir="auto">{v.branch?.name}</bdi> },
+        { header: 'Date / التاريخ', accessor: (v) => <bdi>{treasuryDate(v.businessDate)}</bdi> },
+        {
+          header: 'Amount / المبلغ',
+          align: 'end',
+          accessor: (v) => <Money value={v.amount} currency={v.currency} />,
+        },
+      ]}
+      rowActionsLabel={(v) => `Actions for ${v.number}`}
+      rowActions={(v) => [
+        ...(canWrite && v.canDecide
+          ? [
+              {
+                label: 'Confirm received / تأكيد الاستلام',
+                icon: Check,
+                tone: 'primary' as const,
+                onSelect: () => decide(v, 'confirm'),
+              },
+              {
+                label: 'Reject / رفض',
+                icon: X,
+                tone: 'danger' as const,
+                onSelect: () => decide(v, 'reject'),
+              },
+            ]
+          : []),
+        {
+          label: 'Print voucher / طباعة السند',
+          icon: Printer,
+          to: `/treasury/vouchers/${v.id}/print`,
+        },
+      ]}
+    />
   );
 }
-export function CloseHistory({ rows }: { rows: DailyClose[] }) {
-  return !rows.length ? (
-    <State kind="empty" />
-  ) : (
-    <div className="overflow-x-auto">
-      <table className={tableClass}>
-        <caption className="sr-only">Daily close history / سجل الإقفال</caption>
-        <thead>
-          <tr>
-            {[
-              'Date / التاريخ',
-              'Box / الصندوق',
-              'Expected / المتوقع',
-              'Counted / المعدود',
-              'Difference / الفرق',
-              'Closed by / أقفله',
-              'Reason / السبب',
-            ].map((v) => (
-              <th key={v}>{v}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td>
-                <bdi>{treasuryDate(row.businessDate)}</bdi>
-              </td>
-              <td>
-                <bdi dir="auto">{row.box.name}</bdi>
-              </td>
-              <td>
-                <Money value={row.expectedBalance} currency={row.currency} />
-              </td>
-              <td>
-                <Money value={row.countedBalance} currency={row.currency} />
-              </td>
-              <td>
-                {row.adjustmentVoucherId ? (
-                  <VoucherLink id={row.adjustmentVoucherId}>
-                    <Money value={row.difference} currency={row.currency} />
-                  </VoucherLink>
-                ) : (
-                  <Money value={row.difference} currency={row.currency} />
-                )}
-              </td>
-              <td>
-                <bdi dir="auto">{row.closedBy.fullName}</bdi>
-              </td>
-              <td className="min-w-48">
-                <bdi dir="auto">{row.reason ?? '—'}</bdi>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+export function CloseHistory({ rows, linkState }: { rows: DailyClose[]; linkState?: unknown }) {
+  const columns: Column<DailyClose>[] = [
+    { header: 'Date / التاريخ', accessor: (row) => <bdi>{treasuryDate(row.businessDate)}</bdi> },
+    titleColumn<DailyClose>({
+      header: 'Box / الصندوق',
+      text: (row) => row.box.name,
+      name: (row) => (
+        <bdi dir="auto" className="break-words font-semibold text-slate-900">
+          {row.box.name}
+        </bdi>
+      ),
+    }),
+    {
+      header: 'Expected / المتوقع',
+      align: 'end',
+      accessor: (row) => <Money value={row.expectedBalance} currency={row.currency} />,
+    },
+    {
+      header: 'Counted / المعدود',
+      align: 'end',
+      accessor: (row) => <Money value={row.countedBalance} currency={row.currency} />,
+    },
+    {
+      header: 'Difference / الفرق',
+      align: 'end',
+      accessor: (row) =>
+        row.adjustmentVoucherId ? (
+          <VoucherLink id={row.adjustmentVoucherId} state={linkState}>
+            <Money value={row.difference} currency={row.currency} />
+          </VoucherLink>
+        ) : (
+          <Money value={row.difference} currency={row.currency} />
+        ),
+    },
+    {
+      header: 'Closed by / أقفله',
+      accessor: (row) => <bdi dir="auto">{row.closedBy.fullName}</bdi>,
+    },
+  ];
+  return (
+    <Table
+      framed={false}
+      data={rows}
+      columns={columns}
+      keyExtractor={(row) => row.id}
+      detail={(row) =>
+        row.reason && (
+          <p className="user-text text-xs text-slate-600">
+            Reason / السبب: <bdi dir="auto">{row.reason}</bdi>
+          </p>
+        )
+      }
+      emptyState={
+        <EmptyState
+          title="No days closed in these dates / لا إقفال في هذه التواريخ"
+          description="Change the From and To dates to see earlier closes. / غيّر تاريخي البداية والنهاية لعرض إقفالات أقدم."
+        />
+      }
+    />
   );
 }
 export function ShortageList({
@@ -287,56 +327,114 @@ export function ShortageList({
   canWrite,
   settle,
   writeOff,
+  includeSettled = false,
+  linkState,
 }: {
   rows: Shortage[];
   canWrite: boolean;
   settle: (row: Shortage) => void;
   writeOff?: (row: Shortage) => void;
+  includeSettled?: boolean;
+  linkState?: unknown;
 }) {
-  return !rows.length ? (
-    <State kind="empty" />
-  ) : (
-    <ul className="divide-y divide-slate-100">
-      {rows.map((row) => (
-        <li key={row.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
-          <div className="min-w-0">
-            <p className="font-semibold">
-              <bdi dir="auto">{row.user.fullName}</bdi> · <bdi dir="auto">{row.branch.name}</bdi>
-            </p>
-            <p className="mt-1 text-sm text-slate-600">
-              <bdi dir="auto">{row.reason}</bdi>
-            </p>
-            <p className="text-xs text-slate-500">
-              {row.source === 'DAILY_CLOSE'
-                ? 'Daily close / إقفال يومي'
-                : 'Unrecovered refund / مبلغ مرتجع غير مسترد'}{' '}
-              · {treasuryDate(row.createdAt)}
-            </p>
-          </div>
-          <Money value={row.amount} currency={row.currency} className="text-red-700" />
-          {row.writeOff ? (
-            <div className="text-sm text-slate-600">
-              <p className="font-semibold">
+  return (
+    <Table
+      framed={false}
+      data={rows}
+      keyExtractor={(row) => row.id}
+      emptyState={
+        includeSettled ? (
+          <EmptyState
+            title="No staff shortages / لا يوجد عجز"
+            description="Nothing has been recorded for this branch. / لم يُسجّل أي عجز لهذا الفرع."
+          />
+        ) : (
+          <EmptyState
+            title="No open shortages / لا عجز مفتوح"
+            description="Tick Include settled to see paid and written-off ones. / فعّل عرض المسدّد لرؤية المدفوع والمشطوب."
+          />
+        )
+      }
+      columns={[
+        titleColumn<Shortage>({
+          header: 'Staff / الموظف',
+          text: (row) => row.user.fullName,
+          name: (row) => (
+            <bdi dir="auto" className="break-words font-semibold text-slate-900">
+              {row.user.fullName}
+            </bdi>
+          ),
+        }),
+        { header: 'Branch / الفرع', accessor: (row) => <bdi dir="auto">{row.branch.name}</bdi> },
+        {
+          header: 'From / المصدر',
+          accessor: (row) =>
+            row.source === 'DAILY_CLOSE'
+              ? 'Daily close / إقفال يومي'
+              : 'Unrecovered refund / مبلغ مرتجع غير مسترد',
+        },
+        {
+          header: 'Recorded / سُجّل',
+          accessor: (row) => <bdi>{treasuryDate(businessDateOf(row.createdAt))}</bdi>,
+        },
+        {
+          header: 'Amount / المبلغ',
+          align: 'end',
+          accessor: (row) => (
+            <Money value={row.amount} currency={row.currency} className="text-red-700" />
+          ),
+        },
+        {
+          header: 'State / الحالة',
+          accessor: (row) =>
+            row.writeOff ? (
+              <span className="text-slate-600">
                 Written off / مشطوب · {treasuryDate(row.writeOff.businessDate)}
-              </p>
-              <p dir="auto">{row.writeOff.reason}</p>
-            </div>
-          ) : row.settledVoucherId ? (
-            <VoucherLink id={row.settledVoucherId}>Settled / مسدّد</VoucherLink>
-          ) : (
-            canWrite && (
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={() => settle(row)}>Receive settlement / قبض التسديد</Button>
-                {writeOff && (
-                  <Button variant="ghost" onClick={() => writeOff(row)}>
-                    Write off / شطب
-                  </Button>
-                )}
-              </div>
-            )
+              </span>
+            ) : row.settledVoucherId ? (
+              <VoucherLink id={row.settledVoucherId} state={linkState}>
+                Settled / مسدّد
+              </VoucherLink>
+            ) : (
+              <span className="text-amber-900">Open / مفتوح</span>
+            ),
+        },
+      ]}
+      detail={(row) => (
+        <div className="user-text text-xs text-slate-600">
+          <p>
+            <bdi dir="auto">{row.reason}</bdi>
+          </p>
+          {row.writeOff && (
+            <p>
+              Write-off reason / سبب الشطب: <bdi dir="auto">{row.writeOff.reason}</bdi>
+            </p>
           )}
-        </li>
-      ))}
-    </ul>
+        </div>
+      )}
+      rowActionsLabel={(row) => `Actions for ${row.user.fullName}`}
+      rowActions={(row) => {
+        if (row.writeOff) return [];
+        if (row.settledVoucherId)
+          return [
+            {
+              label: 'Print voucher / طباعة السند',
+              icon: Printer,
+              to: `/treasury/vouchers/${row.settledVoucherId}/print`,
+            },
+          ];
+        if (!canWrite) return [];
+        return [
+          {
+            label: 'Receive settlement / قبض التسديد',
+            tone: 'primary' as const,
+            onSelect: () => settle(row),
+          },
+          ...(writeOff
+            ? [{ label: 'Write off / شطب', tone: 'danger' as const, onSelect: () => writeOff(row) }]
+            : []),
+        ];
+      }}
+    />
   );
 }
