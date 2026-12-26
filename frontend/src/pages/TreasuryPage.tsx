@@ -205,7 +205,7 @@ function TreasuryContent({ boxes, stale }: { boxes: CashBox[]; stale: boolean })
       ? (badges.data.unclosed?.length ?? 0) + (badges.data.uncounted?.length ?? 0)
       : 0;
   const counted = (label: string, count: number | undefined) =>
-    count ? `${label} (${count})` : label;
+    count ? `${label}\u200E (${count})` : label;
   const tabs = [
     { id: 'my-cash', label: 'My cash / عهدتي' },
     { id: 'boxes', label: counted('Boxes / الصناديق', unclosedCount) },

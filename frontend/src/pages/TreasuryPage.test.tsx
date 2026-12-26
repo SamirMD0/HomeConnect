@@ -166,7 +166,7 @@ async function show(
   });
   await flush();
 }
-const text = () => document.body.textContent ?? '';
+const text = () => (document.body.textContent ?? '').replaceAll('\u200E', '');
 const buttons = (label: string) =>
   [...document.querySelectorAll<HTMLElement>('button, a, [role="tab"], [role="menuitem"]')].filter(
     (b) => b.textContent?.includes(label)
@@ -413,6 +413,12 @@ describe('statement and voucher', () => {
 });
 
 describe('money dialogs', () => {
+  it('shows no limit for a bank that may overdraw', async () => {
+    const bank = box({ id: 'bank', kind: 'BANK', allowNegative: true, spendableBalance: '-10.00' });
+    await show(<MoneyDialog target={{ action: 'transfer', box: bank }} onClose={() => {}} />);
+    expect(text()).not.toContain('Can leave this box now');
+  });
+
   const handover = () => (
     <MoneyDialog target={{ action: 'handover', box: boxes[1]! }} onClose={() => {}} />
   );
@@ -521,6 +527,26 @@ describe('request bodies', () => {
     expect(await run(dialog({ action: 'reject', voucher }), reason)).toEqual([
       'handovers/v9/reject',
       { reason: 'why' },
+    ]);
+  });
+  it('handover', async () => {
+    expect(
+      await run(dialog({ action: 'handover', box: boxes[1]! }), async () => {
+        await day();
+        await type(amountInput(), '5');
+        await type(document.querySelector('select')!, 'cash-usd');
+        await reason();
+      })
+    ).toEqual([
+      'handovers',
+      {
+        fromBoxId: 'custody',
+        toBoxId: 'cash-usd',
+        amount: '5',
+        businessDate: date,
+        requestId: uuid,
+        reason: 'why',
+      },
     ]);
   });
   it('transfer', async () => {

@@ -319,7 +319,7 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
             )}
           </div>
         )}
-        {transfer && box && (
+        {transfer && box && !overdraft && (
           <p className="rounded-lg bg-slate-50 p-4 text-sm">
             Can leave this box now / المتاح للإخراج:{' '}
             <Money value={box.spendableBalance} currency={currency} />
