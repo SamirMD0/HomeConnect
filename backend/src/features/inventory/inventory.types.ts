@@ -40,6 +40,8 @@ export interface StockMovementBaseInput {
   idempotencyKey?: string;
   quantity: number;
   expectedBefore?: number;
+  /** A warehouse of the branch; absent is the shop floor. */
+  warehouseId?: string | null;
   reason: string;
   note?: string | null;
   referenceType?: string | null;
@@ -52,6 +54,7 @@ export interface StockCountInput extends Omit<StockMovementBaseInput, 'quantity'
 
 export interface VerifyOpeningCountInput {
   verifiedCount: number;
+  warehouseId?: string | null;
   reason: string;
   note?: string | null;
 }

@@ -92,6 +92,63 @@ Additional captures · [10 inventory](../../../dream%20erp%20references/10-inven
 
 **Release order.** The PC update goes first, because the phone needs its new routes. The phone update needs the owner's separate go-ahead. Older phones must keep working and see the branch total.
 
+**B04C1 built, 2026-12-25.** Logic only, no new screen on the PC or the phone.
+
+- Added: warehouses inside a branch (name, contact, phone, optional capacity, on/off), quantity per warehouse, moves with history, routes under `/api/v1/inventory/warehouses`, an optional warehouse on every stock writer and New Sale line, phone sync records (`warehouse`, `warehouse_stock`, `warehouse_move`), the queued phone action `warehouse.move`, and a maintenance check that warehouses never exceed their branch. One migration that only adds.
+- The live relay does not need a deploy. Older phones ignore the new records and keep seeing branch totals.
+
+Choices made where an action names no place or a place is short:
+
+- Nothing comes out of a warehouse unless it is named. Sale, manual removal, damage, Missing report and transfer send use the shop floor. If the floor holds too little, the whole action is refused and the message lists what each place holds.
+- A count with no warehouse counts the whole branch, as before. It changes the shop floor and is refused below what the warehouses hold. A count or import that names a warehouse counts that warehouse only.
+- Voiding a receiving and reversing a return take the goods from the place they were put in, and are refused if they have since moved.
+- Cancelling a sale or a sent transfer gives the goods back to the place they left. A customer return, a repaired unit and a received transfer go to the shop floor unless a warehouse is named. If the original warehouse has been switched off, goods go to the shop floor.
+- An older phone that sends a sale, transfer or report while the floor is short gets a failed action with the same message.
+- A return request that names a warehouse is checked when it is made. If the warehouse is switched off before approval, the goods go to the shop floor.
+- A warehouse name is unique in its branch, whatever the capital letters.
+- Capacity is information only. Going over it is not refused.
+- A sale from another branch that is later cancelled stays on the selling branch's shop floor, as before.
+
+Left for B04C2 and B04C3: every screen, showing places in existing lists, and sending a warehouse from the pages and the phone. Putting a repaired unit into a warehouse is not yet a phone action.
+
+Not checked: the live or any real relay, a real phone, the running app, speed with a large catalogue, the migration on a copy of the shop's data, and the full test suite. No test names a warehouse in the product import or when placing old unassigned stock.
+
+**B04C2 built, 2026-12-25.** PC screens only; the phone app is unchanged.
+
+- Added: Inventory > Warehouses (list, admin Add and Edit, a warehouse's products and move history), the Move stock dialog for all staff, Shop floor and warehouses under each branch total, and one shared place choice on every stock screen, including New Sale with a "Split into two lines" button. History and documents name the warehouse used.
+- Server: small additive reads (warehouse names) and `isActive` when creating a warehouse. No new migration.
+- A branch without a warehouse looks and sends as before.
+
+Choices made:
+
+- A count starts on "Whole branch"; every other change starts on the shop floor.
+- Opening counts done as a batch, and product import, use one place for the whole batch or file.
+- The warehouse list keeps its filters in the browser link.
+
+Left for B04C3: everything on the phone. Left for B04C4: capacity rings, sparklines, overview and the transfer display.
+
+Not checked: the installed app, a real phone or relay, the shop's data, speed with a large catalogue, a staff sign-in in the browser (tests only) and the full test suite. The browser look covered the warehouse page, one warehouse, the move dialog and New Sale with made-up data.
+
+**B04C2 reviewed, 2026-12-25.** Five faults fixed:
+
+- Product import with a warehouse chosen showed the file's figure as the new branch total. It now shows the warehouse and the branch (10 → 12, Store A 2 → 4), and refuses if stock was moved in or out of that warehouse since the file was read.
+- The paid quick sale in Scanner Hub lets the seller choose the place. When no single place holds enough it points to New Sale, which can split the line.
+- A transfer or an order's stock deduction that no single place can cover now says to bring the stock together with Move stock.
+- The return approvals page and the approve window name the requested warehouse, and say when it is switched off and the goods will go to the shop floor.
+- A whole-branch count below what the warehouses hold says to count the warehouse first.
+
+**B04C3 built, 2026-12-25.** The warehouse on the phone. Not yet reviewed, not published.
+
+- **Stock by place** on the product screen, lookup, price check: shop floor and each warehouse under the branch total. A branch without a warehouse looks as before.
+- **Warehouses screen** for all staff (Stock tab): list, one warehouse with its products, search and recent moves. **Move stock** for all staff works offline; each move has one id. A waiting or refused move shows on the Move screen.
+- **Place choice** (default Shop floor) on New Sale lines, receiving, supplier invoice with received stock, add/remove stock, count, transfer send and receive, customer return (sellable items), Missing and Not sellable. An action sends a warehouse only when one was chosen. Return approvals show the warehouse asked for.
+- **Choices made:** creating and editing a warehouse is offered only to an admin phone connected to the PC on shop Wi-Fi; there is no offline action for it. That admin also sees the Warehouses tile before the branch has any warehouse. A transfer saved as a draft keeps no place; it is chosen when sending. Phone figures are those of the last sync and are not lowered by the phone's own unsent actions, the same as branch stock today.
+- **PC changes that go out with it:** a queued "create and send" transfer can name places by product (`stock-transfers.routes.ts`, `stock-transfers.service.ts`, `worker-actions.ts`), and a return request sent to phones names the warehouse asked for (`sales-return-records.ts`). No migration, no relay deploy.
+- **Delivery:** update the PC first. The phone part is JavaScript only, so an over-the-air update is enough; no new app file is needed. A phone updated before the PC has its queued send with places refused.
+- **No re-reading needed:** the phone already stores record kinds it does not know, so warehouses received before the update appear after it.
+- **Left for B04C4:** capacity rings, sparklines, overview, transfer display. Putting a repaired unit back into a warehouse stays PC only, because the phone has no such action.
+- **Not checked:** no screen was looked at (no browser preview, emulator or real phone); the live relay was not used; the full test suite was not run.
+
 **Checklist** (B04C1–B04C3 unless marked)
 
 - [ ] Build 030 as optional locations inside each branch. Show name, contact, phone, creation date, capacity in pieces, used pieces, utilization and status. Match the paired add and edit dialogs. Existing units start on the shop floor. Reject unbalanced allocations. A branch without locations keeps direct branch counts. Capacity is a count of pieces, with no separate location cost pool.

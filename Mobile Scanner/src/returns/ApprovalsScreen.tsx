@@ -15,9 +15,10 @@ import { queueHandoverDecision } from '../funds/funds-actions';
 import { rejectPayload as handoverRejectPayload, type HandoverFigure } from '../funds/funds-model';
 import { NeedsCloud } from '../transfers/TransferParts';
 import { queueReview, returnLabel } from './return-actions';
-import { approvePayload, rejectReturnPayload, reviewedPayload, conditionLabel, type ReturnRecord, type ReturnRequestRecord } from './return-model';
+import { approvePayload, askedPlace, rejectReturnPayload, reviewedPayload, conditionLabel, type ReturnRecord, type ReturnRequestRecord } from './return-model';
 import { returnMoney } from './ReturnParts';
 import { useReturns } from './useReturns';
+import { useWarehouses } from '../warehouses/WarehouseParts';
 
 /** The admin's inbox: late returns to approve or reject, accountant returns to review, handovers, and open shortages (read-only). */
 export function ApprovalsScreen() {
@@ -33,6 +34,7 @@ type Sheet = { kind: 'approve' | 'reject'; request: ReturnRequestRecord } | { ki
 function Inbox() {
   const colors = useColors(), router = useRouter();
   const query = useReturns();
+  const warehouses = useWarehouses().data ?? null;
   const outbox = useOutbox();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [reason, setReason] = useState('');
@@ -99,7 +101,7 @@ function Inbox() {
                       <Text className="font-sans-semibold text-base" style={{ writingDirection: 'auto', textAlign: 'left' }}>{request.customer?.name ?? 'Walk-in customer'}</Text>
                       <Text className="text-xs text-muted-foreground">{[request.salesOrder.orderNumber, `${request.requestedByName}`, displayDate(request.requestedAt)].join(' · ')}</Text>
                       {request.lines.map((line, index) => (
-                        <Text key={index} className="text-xs text-muted-foreground" style={{ writingDirection: 'auto' }}>{`${line.quantity} × ${line.productName} · ${conditionLabel(line.stockDisposition)}`}</Text>
+                        <Text key={index} className="text-xs text-muted-foreground" style={{ writingDirection: 'auto' }}>{[`${line.quantity} × ${line.productName}`, conditionLabel(line.stockDisposition), askedPlace(line, warehouses)].filter(Boolean).join(' · ')}</Text>
                       ))}
                       <Text className="text-xs text-muted-foreground" style={{ writingDirection: 'auto' }}>{request.reason}</Text>
                       {request.approvalMessages.map((message) => <Text key={message} className="text-xs text-amber-700">{message}</Text>)}

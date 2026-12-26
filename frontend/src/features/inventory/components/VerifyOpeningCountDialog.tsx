@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { StockScopeNote, useStockBranch } from './BranchStock';
 import { Button, FormField, Input, Modal, Textarea } from '../../../components/ui';
 import { useVerifyOpeningCount } from '../hooks/useInventory';
+import { PlaceField, usePlaceChoice, usePlaces } from '../warehouses/places';
 
 interface Props {
   productId: string;
@@ -31,6 +32,9 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
+  const places = usePlaces(scope.branchId, open);
+  const [place, setPlace] = usePlaceChoice(scope.branchId);
+  const placeUnknown = places.blocked || places.gone(place);
 
   useEffect(() => {
     if (!open) return;
@@ -39,12 +43,13 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
     setNote('');
     setErrors({});
     setServerError('');
-  }, [open]);
+    setPlace('');
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!open) return null;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!scope.canWrite) return;
+    if (!scope.canWrite || placeUnknown) return;
     const parsedCount = verifiedCount === '' ? Number.NaN : verifiedCount;
     const nextErrors = validateOpeningCountForm(parsedCount, reason);
     setErrors(nextErrors);
@@ -56,6 +61,7 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
         verifiedCount: parsedCount,
         reason: reason.trim(),
         note: note.trim() || null,
+        ...(place && { warehouseId: place }),
       } });
       toast.success('Opening count verified');
       onClose();
@@ -69,11 +75,12 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
   };
 
   return <Modal isOpen onClose={onClose} title="Verify Opening Count" description={productName}
-    footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="opening-count-form" disabled={!scope.canWrite} isLoading={mutation.isPending}>{mutation.isPending ? 'Verifying…' : 'Verify Opening Count'}</Button></>}>
+    footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="opening-count-form" disabled={!scope.canWrite || placeUnknown} isLoading={mutation.isPending}>{mutation.isPending ? 'Verifying…' : 'Verify Opening Count'}</Button></>}>
     <form id="opening-count-form" onSubmit={submit} noValidate className="space-y-4">
       <StockScopeNote />
       {serverError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" dir="auto">{serverError}</p>}
       <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">Physically count this product before confirming. Zero is valid for an empty shelf</p>
+      <PlaceField places={places} value={place} onChange={setPlace} label="Count into" />
       <FormField label="Verified count" required error={errors.verifiedCount}>{field => <Input {...field} type="number" min="0" step="1" value={verifiedCount} onChange={(event) => setVerifiedCount(event.target.value === '' ? '' : Number(event.target.value))} />}</FormField>
       <dl className="grid grid-cols-2 gap-3 rounded-lg border border-brand-200 bg-brand-50 p-3 text-center text-brand-800">
         <div><dt className="text-xs">Now</dt><dd className="text-lg font-bold tabular-nums">0</dd></div>

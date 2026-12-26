@@ -4,7 +4,7 @@ import {
 } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const tx = { id: 'tx', productBranchStock: { findUnique: vi.fn() }, stockMovement: { findUniqueOrThrow: vi.fn() } };
+const tx = { id: 'tx', productBranchStock: { findUnique: vi.fn() }, stockMovement: { findUniqueOrThrow: vi.fn(), findUnique: vi.fn(async () => null) }, warehouseStock: { findMany: vi.fn(async () => []) } };
 const { receivingRepository, inventoryRepository, requireCurrentAdmin } = vi.hoisted(() => ({
   receivingRepository: {
     findSupplier: vi.fn(), create: vi.fn(), createItem: vi.fn(), findById: vi.fn(), findByIdempotencyKey: vi.fn(), findDuplicate: vi.fn(), list: vi.fn(),
@@ -105,7 +105,7 @@ describe('SupplierReceivingsService', () => {
       note: 'Shelf delivery',
       receivedOn: new Date('2026-08-14T00:00:00.000Z'),
       receivedById: user.userId,
-      items: [{ productId: firstId, quantity: 2 }],
+      items: [{ productId: firstId, quantity: 2, stockMovement: { warehouseId: null } }],
     });
 
     const replay = await SupplierReceivingsService.create({
@@ -138,7 +138,7 @@ describe('SupplierReceivingsService', () => {
     receivingRepository.findByIdempotencyKey.mockResolvedValueOnce({
       id: receivingId, idempotencyKey, supplierId, referenceNumber: 'INV-9', note: null,
       receivedOn: new Date('2026-08-14T00:00:00.000Z'), receivedById: user.userId,
-      items: [{ productId: firstId, quantity: 2 }],
+      items: [{ productId: firstId, quantity: 2, stockMovement: { warehouseId: null } }],
     });
     const result = await SupplierReceivingsService.create({
       idempotencyKey, supplierId, referenceNumber: 'INV-9', receivedOn: '2026-08-14', items: [{ productId: firstId, quantity: 2 }],

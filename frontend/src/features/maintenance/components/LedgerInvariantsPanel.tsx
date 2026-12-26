@@ -39,6 +39,7 @@ const CHECK_LABELS: Record<string, string> = {
   IN_TRANSIT_EQUALS_MOVEMENTS: 'Goods in transit match transfer history / البضاعة قيد النقل تطابق سجل التحويلات',
   TRANSFER_HAS_MOVEMENTS: 'Every transfer has its stock movements / لكل تحويل حركات مخزون مطابقة',
   EXCEPTION_HELD_EQUALS_MOVEMENTS: 'Held exception units match their history / الوحدات المحجوزة تطابق سجل حركاتها',
+  WAREHOUSE_STOCK_WITHIN_BRANCH: 'Warehouses hold no more than their branch / المستودعات لا تتجاوز مخزون فرعها',
   UNASSIGNED_STOCK_REMAINS: 'Stock still needs a branch / مخزون يحتاج إلى توزيع على الفروع',
 };
 

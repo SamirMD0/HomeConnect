@@ -60,8 +60,8 @@ export function heldForProduct(rows: ExceptionRecord[], productId: string) {
 export const canCloseMissing = (row: ExceptionRecord, role: string, branchId: string) =>
   row.kind === 'MISSING' && row.open && role === 'ADMIN' && row.branchId === branchId;
 
-export interface ReportPayload { productId: string; kind: ExceptionKind; quantity: number; reason: string; notes?: string; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER' }
-export function reportPayload(input: { productId: string; kind: ExceptionKind; quantity: number; available: number; reason: string; notes: string; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER' }): ReportPayload {
+export interface ReportPayload { productId: string; kind: ExceptionKind; quantity: number; reason: string; notes?: string; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'; warehouseId?: string }
+export function reportPayload(input: { productId: string; kind: ExceptionKind; quantity: number; available: number; reason: string; notes: string; status?: 'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'; warehouseId?: string }): ReportPayload {
   if (!input.productId) throw new Error('Choose a product.');
   if (!Number.isInteger(input.quantity) || input.quantity < 1) throw new Error('Enter at least one unit.');
   if (input.quantity > input.available) throw new Error(`Only ${input.available} sellable here.`);
@@ -70,7 +70,8 @@ export function reportPayload(input: { productId: string; kind: ExceptionKind; q
   if (reason.length > 1000) throw new Error('Reason is too long.');
   const notes = input.notes.trim();
   return { productId: input.productId, kind: input.kind, quantity: input.quantity, reason, ...(notes ? { notes: notes.slice(0, 2000) } : {}),
-    ...(input.kind === 'NOT_SELLABLE' ? { status: input.status ?? 'WAITING_REPAIR' } : {}) };
+    ...(input.kind === 'NOT_SELLABLE' ? { status: input.status ?? 'WAITING_REPAIR' } : {}),
+    ...(input.warehouseId ? { warehouseId: input.warehouseId } : {}) };
 }
 
 export interface ClosePayload { exceptionId: string; reason: 'FOUND' | 'LOST'; note?: string }

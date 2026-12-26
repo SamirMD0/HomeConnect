@@ -43,6 +43,7 @@ export type ActionType =
   | 'stock_transfer.send'
   | 'stock_transfer.receive'
   | 'stock_transfer.cancel'
+  | 'warehouse.move'
   | 'product.create'
   | 'product.update'
   | 'product.pricing'

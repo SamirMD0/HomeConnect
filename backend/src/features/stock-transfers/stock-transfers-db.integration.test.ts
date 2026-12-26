@@ -44,6 +44,19 @@ database('stock transfers without money effects', () => {
     await expect(transfers.cancel(document.id, { reason: 'Cannot edit received goods' }, admin, scope(a))).rejects.toThrow();
     expect((await (await import('../maintenance/invariants/branch-stock-invariants.js')).branchStockChecks(db, undefined, [productId])).every(check => check.count === 0)).toBe(true);
   });
+  it('sends from the warehouse named by product, as a phone that queued create and send does', async () => {
+    const { document, productId, transfers } = await draft();
+    const warehouse = await db.warehouse.create({ data: { branchId: a, name: `Store ${randomUUID()}`, createdById: admin.userId } });
+    const { WarehousesService } = await import('../inventory/warehouses/warehouses.service.js');
+    await WarehousesService.move({ productId, quantity: 3, fromWarehouseId: null, toWarehouseId: warehouse.id, idempotencyKey: `move-${randomUUID()}` }, sender, scope(a));
+    const held = async () => (await db.warehouseStock.findUnique({ where: { warehouseId_productId: { warehouseId: warehouse.id, productId } } }))?.quantity ?? 0;
+    // Everything is stored, so the shop floor cannot send; a product that is not on the transfer is refused.
+    await expect(transfers.send(document.id, sender, scope(a))).rejects.toThrow();
+    await expect(transfers.send(document.id, sender, scope(a), { places: [{ productId: randomUUID(), warehouseId: warehouse.id }] })).rejects.toThrow();
+    await transfers.send(document.id, sender, scope(a), { places: [{ productId, warehouseId: warehouse.id }] });
+    expect(await held()).toBe(1);
+    expect(await quantity(productId, a)).toBe(1);
+  });
   it('requires an actual admin and a reason for short goods, and keeps shortages in history', async () => {
     const { document, productId, transfers } = await draft(); await transfers.send(document.id,sender,scope(a));
     const input = { items: [{ lineId: document.items[0].id, receivedQuantity: 1, shortQuantity: 1 }], shortReason: 'One unit was missing' };

@@ -105,6 +105,12 @@ describe('return request records', () => {
     expect((record as { data: { approvalMessages: string[] } }).data.approvalMessages).toHaveLength(2);
   });
 
+  it('names the warehouse asked for on its own line, and adds nothing to a line without one', async () => {
+    const lines = [{ productName: 'Washer', quantity: 1 }, { productName: 'Dryer', quantity: 1 }];
+    mocks.db.salesReturnRequest.findUnique.mockResolvedValueOnce({ ...requestRow(), lineSummary: lines, payload: { items: [{}, { warehouseId: 'w-1' }] } });
+    expect((await loadReturnRequest('req-1', scope))!.lines).toEqual([lines[0], { ...lines[1], warehouseId: 'w-1' }]);
+  });
+
   it('sends every request to administrators only, with no owner', async () => {
     const record = await buildSyncRecord(change('sales_return_request_all', 'req-1'), scope);
     expect(record).toMatchObject({ entity: 'sales_return_request_all', id: 'req-1', branchId: 'branch-a', minRole: 'ADMIN' });

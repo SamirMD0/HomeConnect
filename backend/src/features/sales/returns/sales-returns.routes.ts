@@ -104,9 +104,9 @@ salesReturnsRoutes.get('/:salesReturnId', validate(paramsSchema, 'params'), asyn
 });
 
 salesReturnsRoutes.post('/:salesReturnId/items/:itemId/return-to-stock', requireSalesAdmin,
-  validate(itemParamsSchema, 'params'), validate(z.object({reason}).strict()), async (req: Request<z.infer<typeof itemParamsSchema>>, res: Response, next: NextFunction) => {
+  validate(itemParamsSchema, 'params'), validate(z.object({reason, warehouseId: databaseUuidSchema().optional().nullable()}).strict()), async (req: Request<z.infer<typeof itemParamsSchema>>, res: Response, next: NextFunction) => {
     try {
       res.status(201).json({success: true, data: await DamagedReturnRecoveryService.recover(req.params.salesReturnId,
-        req.params.itemId, req.body.reason, req.user!, context(req), req.branchScope!)});
+        req.params.itemId, req.body.reason, req.user!, context(req), req.branchScope!, req.body.warehouseId)});
     } catch (error) { next(error); }
   });

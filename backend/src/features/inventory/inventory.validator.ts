@@ -24,6 +24,7 @@ export const stockMovementSchema = z.object({
   movementType: wiredMovementSchema,
   quantity: z.number().int('Quantity must be a whole number').min(0).max(INVENTORY_QUANTITY_LIMIT),
   expectedBefore: expectedBeforeSchema,
+  warehouseId: uuidSchema.optional().nullable(),
   reason: reasonSchema,
   note: optionalText,
   referenceType: z.string().trim().max(100).optional().nullable(),
@@ -36,6 +37,7 @@ export const stockMovementSchema = z.object({
 });
 
 export const verifyOpeningCountSchema = z.object({
+  warehouseId: uuidSchema.optional().nullable(),
   verifiedCount: z.number().int('Verified count must be a whole number').min(0, 'Verified count cannot be negative').max(INVENTORY_QUANTITY_LIMIT),
   reason: reasonSchema,
   note: optionalText,
@@ -68,6 +70,7 @@ export const onboardingWorklistSchema = z.object({
 
 const batchOpeningCountItemSchema = z.object({
   productId: uuidSchema,
+  warehouseId: uuidSchema.optional().nullable(),
   openingCount: z.number().int('Opening count must be a whole number')
     .min(0, 'Opening count cannot be negative')
     .max(INVENTORY_QUANTITY_LIMIT),

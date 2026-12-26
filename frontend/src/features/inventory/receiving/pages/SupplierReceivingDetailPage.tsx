@@ -115,6 +115,7 @@ const itemColumns: Column<SupplierReceivingItem>[] = [
   { header: 'Quantity / الكمية', accessor: (item) => <span className="font-bold">+{item.quantity}</span>, align: 'end' },
   { header: 'Stock change / تغير المخزون', align: 'end', accessor: (item) => <>
     <bdi dir="ltr">{item.stockMovement.quantityBefore} → {item.stockMovement.quantityAfter}</bdi>
+    {item.stockMovement.warehouse && <bdi className="mt-0.5 block text-xs text-slate-500">{item.stockMovement.warehouse.name}</bdi>}
     {reversed(item) && item.reversalStockMovement && <span className="mt-0.5 block text-xs text-red-700">Reversed / معكوس: <bdi dir="ltr">{item.reversalStockMovement.quantityBefore} → {item.reversalStockMovement.quantityAfter}</bdi></span>}
   </> },
   { header: 'Line status / حالة البند', accessor: (item) => <Badge tone={reversed(item) ? 'danger' : 'success'}>{reversed(item) ? 'Reversed / معكوس' : 'Active / نشط'}</Badge> },

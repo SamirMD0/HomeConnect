@@ -78,7 +78,7 @@ export interface SalesOrderSummary {
 export interface ReturnSalesOrderInput {
   treasuryBoxId?: string;
   idempotencyKey: string;
-  items: Array<{ salesOrderItemId: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote?: string | null }>;
+  items: Array<{ salesOrderItemId: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote?: string | null; warehouseId?: string }>;
   returnDeliveryFee: boolean;
   refundMethod: SalesReturnRefundMethod;
   reason: string;
@@ -109,7 +109,8 @@ export interface SalesReturnRequest {
   branchId?: string;
   id: string; salesOrderId: string; orderNumber: string; customer: { id: string; name: string; phone: string } | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
-  lines: Array<{ productName: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null }>;
+  /** `warehouse` is the place asked for; absent for the shop floor. One switched off since takes nothing back. */
+  lines: Array<{ productName: string; quantity: number; stockDisposition: SalesReturnStockDisposition; conditionNote: string | null; warehouse?: { name: string; isActive: boolean } }>;
   refundMethod: SalesReturnRefundMethod; approvalReasons: ReturnApprovalReason[]; reason: string;
   currency: Currency; totalIncVat: string; baseTotalIncVat: string;
   requestedByName: string; requestedByRole: string; requestedAt: string;
@@ -134,7 +135,7 @@ export interface SalesOrderFilters {
   sort?: 'createdDesc' | 'createdAsc' | 'customerAsc' | 'totalDesc'; page?: number; pageSize?: number;
   awaitingStockDeduction?: boolean;
 }
-export interface DeductSalesOrderStockInput { itemIds: string[]; note?: string | null }
+export interface DeductSalesOrderStockInput { itemIds: string[]; note?: string | null; places?: Array<{ itemId: string; warehouseId: string }> }
 export interface RestoreSalesOrderStockInput { fulfillmentIds: string[]; reason: string; note?: string | null }
 export interface SalesOrderStockActionResult {
   message: string;

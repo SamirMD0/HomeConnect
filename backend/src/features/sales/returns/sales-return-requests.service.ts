@@ -15,6 +15,7 @@ import { businessDateToPrisma, prismaDateToBusinessDate } from '../../financial/
 import { moneyToApiString } from '../../financial/domain/money';
 import { assertIdempotentReplay, normalizeIdempotencyKey } from '../../financial/infrastructure/idempotency';
 import { runFinancialTransaction } from '../../financial/infrastructure/transaction';
+import { activePlace, assertWarehouse } from '../../inventory/warehouses/warehouse-places';
 import { assertSalesAdmin } from '../authorization/sales-policy';
 import { SalesConflictError } from '../domain/sales-errors';
 import type { SalesMutationUser, SalesRequestContext } from '../domain/sales-types';
@@ -104,6 +105,10 @@ export class SalesReturnRequestsService {
         if (previous) return previous;
 
         const prepared = await prepareReturn(salesOrderId, input, user, scope, { enforceWindow: false }, tx);
+        // Checked now, not first when an admin approves: a request must name a place that exists in its branch.
+        for (const line of prepared.preparedLines) {
+          if (line.warehouseId) await assertWarehouse(tx, line.warehouseId, writeBranch(scope));
+        }
         const reasons = await approvalReasons(prepared, user.userId, tx);
         if (!reasons.length) {
           return { outcome: 'POSTED', salesReturn: await postReturn(prepared, input, user, context, { idempotencyKey, fingerprint }, tx) };
@@ -115,7 +120,7 @@ export class SalesReturnRequestsService {
           data: {
             salesOrderId,
             payload: {
-              items: input.items.map((item) => ({ salesOrderItemId: item.salesOrderItemId, quantity: item.quantity, stockDisposition: item.stockDisposition, conditionNote: item.conditionNote ?? null })),
+              items: input.items.map((item) => ({ salesOrderItemId: item.salesOrderItemId, quantity: item.quantity, stockDisposition: item.stockDisposition, conditionNote: item.conditionNote ?? null, ...(item.warehouseId ? { warehouseId: item.warehouseId } : {}) })),
               returnDeliveryFee: input.returnDeliveryFee,
               refundMethod: input.refundMethod,
               reason: input.reason,
@@ -161,7 +166,19 @@ export class SalesReturnRequestsService {
       orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
-    return rows.map(serializeRequest);
+    // The place is read from the request as it was sent; its name and whether it still takes goods, as they are now.
+    const chosen = rows.map((row) => ((row.payload as { items?: Array<{ warehouseId?: string }> }).items ?? []).map((item) => item.warehouseId));
+    const ids = [...new Set(chosen.flat().filter((id) => id !== undefined))];
+    const warehouses = new Map(ids.length
+      ? (await prisma.warehouse.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, isActive: true } })).map((row) => [row.id, { name: row.name, isActive: row.isActive }])
+      : []);
+    return rows.map((row, index) => ({
+      ...serializeRequest(row),
+      lines: (row.lineSummary as Prisma.JsonObject[]).map((line, position) => {
+        const warehouse = warehouses.get(chosen[index]![position] ?? '');
+        return warehouse ? { ...line, warehouse } : line;
+      }),
+    }));
   }
 
   static async approve(
@@ -185,6 +202,8 @@ export class SalesReturnRequestsService {
         overrideReturnWindow: Boolean(input.windowOverrideReason),
         windowOverrideReason: input.windowOverrideReason ?? null,
       });
+      // The request may have waited: a warehouse switched off meanwhile must not block the approval.
+      for (const item of returnInput.items) item.warehouseId = await activePlace(tx, item.warehouseId ?? null);
       const prepared = await prepareReturn(request.salesOrderId, returnInput, user, scope, { enforceWindow: true }, tx);
       const salesReturn = await postReturn(prepared, returnInput, user, context, {
         idempotencyKey, fingerprint: returnFingerprint(request.salesOrderId, returnInput),

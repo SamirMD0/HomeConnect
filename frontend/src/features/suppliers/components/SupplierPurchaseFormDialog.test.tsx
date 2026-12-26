@@ -9,6 +9,7 @@ const { hooks } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('../../inventory/warehouses/places', async (original) => (await import('../../inventory/warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
 vi.mock('../hooks/useSupplierPurchases', () => ({
   useCreateSupplierPurchase: () => hooks.create,
 }));

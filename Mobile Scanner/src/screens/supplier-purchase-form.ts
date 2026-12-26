@@ -9,6 +9,8 @@ export interface PurchaseLineDraft {
   description: string;
   amount: string;
   priceIncludesVat: boolean;
+  /** Where the goods are put when stock is received; absent is the shop floor. */
+  warehouseId?: string;
 }
 
 export function newPurchaseLine(key: string): PurchaseLineDraft {
@@ -103,11 +105,12 @@ export function issueForInvoice(
   return null;
 }
 
-export function toApiLine(line: PurchaseLineDraft, currency: PurchaseCurrency): PurchaseLineInput {
+export function toApiLine(line: PurchaseLineDraft, currency: PurchaseCurrency, receiveStock = false): PurchaseLineInput {
   if (line.kind === 'MANUAL') {
     return { kind: 'MANUAL', description: line.description.trim(),
       amount: moneyText(moneyMinorUnits(line.amount, currency)!, currency), priceIncludesVat: line.priceIncludesVat };
   }
   return { kind: 'EXISTING_PRODUCT', productId: line.product!.id, quantity: Number(line.quantity),
-    unitPrice: moneyText(moneyMinorUnits(line.unitPrice, currency)!, currency), priceIncludesVat: line.priceIncludesVat };
+    unitPrice: moneyText(moneyMinorUnits(line.unitPrice, currency)!, currency), priceIncludesVat: line.priceIncludesVat,
+    ...(receiveStock && line.warehouseId ? { warehouseId: line.warehouseId } : {}) };
 }

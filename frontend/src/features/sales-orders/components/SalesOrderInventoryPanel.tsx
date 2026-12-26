@@ -6,6 +6,7 @@ import { GuardedModal } from '../../../components/ui/GuardedModal';
 import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 import { RecordBranchLine } from '../../branches/scope/branch-ui';
 import { CHECK_ORDER, saveError } from '../utils/sales-errors';
+import { PlaceError, PlaceField, SHOP_FLOOR_BILINGUAL, noPlaceHolds, usePlaces, useProductPlaces } from '../../inventory/warehouses/places';
 import { useDeductSalesOrderStock, useRestoreSalesOrderStock } from '../hooks/useSalesOrders';
 import type { SalesOrder, SalesOrderInventoryState } from '../types/sales-orders.types';
 
@@ -43,6 +44,10 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
   const deduct = useDeductSalesOrderStock(order.id);
   const restore = useRestoreSalesOrderStock(order.id);
   const once = useSingleSubmit();
+  const places = usePlaces(order.branchId, dialog === 'deduct');
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const selectedItems = order.items.filter((item) => selectedItemIds.includes(item.id));
+  const placeUnknown = places.blocked || selectedItems.some((item) => places.gone(chosen[item.id]));
 
   useEffect(() => {
     setSelectedItemIds((current) => current.filter((id) => eligibleItems.some((item) => item.id === id)));
@@ -59,13 +64,16 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
     setNote('');
     setReason('');
     setServerError(null);
+    setChosen({});
   };
 
   const submit = once(async () => {
+    if (dialog === 'deduct' && placeUnknown) return;
     setServerError(null);
+    const from = selectedItemIds.filter((id) => chosen[id]).map((id) => ({ itemId: id, warehouseId: chosen[id] }));
     try {
       const result = dialog === 'deduct'
-        ? await deduct.mutateAsync({ itemIds: selectedItemIds, note: note || null })
+        ? await deduct.mutateAsync({ itemIds: selectedItemIds, note: note || null, ...(from.length && { places: from }) })
         : await restore.mutateAsync({ fulfillmentIds: selectedFulfillmentIds, reason, note: note || null });
       toast.success(result.message);
       setSelectedItemIds([]);
@@ -136,8 +144,13 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
 
     <GuardedModal isOpen={dialog === 'deduct'} onClose={close} busy={deduct.isPending} title="Deduct Stock / إخراج من المخزون">
       <RecordBranchLine branchId={order.branchId} />
+      <PlaceError places={places} bilingual />
+      {places.has && <ul className="mb-4 space-y-3">{selectedItems.map((item) => <li key={item.id} className="space-y-1 text-sm">
+        <p className="user-text font-medium" dir="auto">{item.productNameSnapshot} <span className="text-slate-500">× {item.quantity}</span></p>
+        <DeductPlace productId={item.productId} branchId={order.branchId} quantity={item.quantity} label={`Take from: ${item.productNameSnapshot}`} value={chosen[item.id] ?? ''} onChange={(warehouseId) => setChosen((current) => ({ ...current, [item.id]: warehouseId }))} />
+      </li>)}</ul>}
       <SalesOrderStockActionFields action="deduct" note={note} reason={reason} serverError={serverError} onNote={setNote} onReason={setReason} />
-      <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={deduct.isPending} disabled={selectedItemIds.length === 0} onClick={submit}>Confirm</Button></div>
+      <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={deduct.isPending} disabled={selectedItemIds.length === 0 || placeUnknown} onClick={submit}>Confirm</Button></div>
     </GuardedModal>
 
     <GuardedModal isOpen={dialog === 'restore'} onClose={close} busy={restore.isPending} title="Restore Stock / إرجاع إلى المخزون">
@@ -146,6 +159,16 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
       <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={restore.isPending} disabled={!reason.trim() || selectedFulfillmentIds.length === 0} onClick={submit}>Confirm</Button></div>
     </GuardedModal>
   </Card>;
+}
+
+/** Where one order line is taken from, with what each place holds of it. */
+function DeductPlace({ productId, branchId, quantity, label, value, onChange }: { productId: string | null | undefined; branchId: string | undefined; quantity: number; label: string; value: string; onChange: (warehouseId: string) => void }) {
+  const places = useProductPlaces(productId, branchId);
+  const held = places.held(value);
+  return <>
+    <PlaceField compact ariaLabel={label} floorLabel={SHOP_FLOOR_BILINGUAL} places={places} value={value} onChange={onChange} />
+    {held !== undefined && places.has && held < quantity && <p role="alert" className="text-xs text-red-700">{value ? places.name(value) : SHOP_FLOOR_BILINGUAL}: {held} only. {noPlaceHolds(places, quantity) ? `No single place holds ${quantity}: bring the stock together with Move stock on the Warehouses page first. / لا يوجد مكان واحد فيه ${quantity}: اجمع البضاعة أولًا بنقل المخزون من صفحة المستودعات.` : `Choose a place that holds ${quantity}. / اختر مكانًا فيه ${quantity}.`}</p>}
+  </>;
 }
 
 export function SalesOrderStockActionFields(props: {

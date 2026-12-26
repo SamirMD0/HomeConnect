@@ -8,6 +8,8 @@ import type { DepositRow } from '@shared/deposits';
 import type { ProductRead } from '@shared/lookup-contracts';
 import {
   buildNewSalePayload,
+  lineStockBranch,
+  placeProblems,
   saleProblems,
   startCash,
   type BranchStock,
@@ -18,6 +20,7 @@ import {
   type SaleLine,
 } from '@shared/new-sale-model';
 import type { TreasuryBox } from '../funds/funds-model';
+import type { Places } from '../stock/places-model';
 
 export interface BoxChoice { id: string; name: string; isDefault: boolean }
 export interface BoxContext { userId: string; userName: string; role: string; branchId: string }
@@ -66,6 +69,54 @@ export function productStock(product: Pick<ProductRead, 'stock' | 'branchQuantit
   return rows.map((row) => ({ id: row.branchId, name: names[row.branchId] ?? row.name ?? 'Branch', quantity: Math.max(0, row.quantity) }));
 }
 
+/** The branches whose places the sale needs: where each line's goods leave from now. */
+export const salePlaceRefs = (lines: SaleLine[], sellingBranchId: string) =>
+  lines.flatMap((line) => {
+    const branchId = lineStockBranch(line, sellingBranchId);
+    return line.productId && line.trackStock && branchId ? [{ productId: line.productId, branchId }] : [];
+  });
+
+/**
+ * The stock the draft was built with, plus where it stands now. A branch without
+ * a warehouse keeps its figures exactly; one with warehouses takes the current total.
+ */
+export function withPlaces(
+  stock: Record<string, BranchStock[]>,
+  lines: SaleLine[],
+  sellingBranchId: string,
+  placesOf: (productId: string, branchId: string) => Places
+): Record<string, BranchStock[]> {
+  const merged = { ...stock };
+  for (const { productId, branchId } of salePlaceRefs(lines, sellingBranchId)) {
+    const data = placesOf(productId, branchId).data;
+    if (!data) continue;
+    const rows = merged[productId] ?? [];
+    const row = rows.find((item) => item.id === branchId) ?? { id: branchId, name: data.branchName, quantity: data.total };
+    const next: BranchStock = data.warehouses.length
+      ? { ...row, quantity: data.total, shopFloor: data.shopFloor, warehouses: data.warehouses }
+      : { ...row, warehouses: [] };
+    merged[productId] = rows.some((item) => item.id === branchId) ? rows.map((item) => (item.id === branchId ? next : item)) : [...rows, next];
+  }
+  return merged;
+}
+
+/** Nothing is saved while a line's places are unknown: the wrong place could be chosen unseen. */
+export function placeReadProblems(lines: SaleLine[], sellingBranchId: string, placesOf: (productId: string, branchId: string) => Places): string[] {
+  const states = salePlaceRefs(lines, sellingBranchId).map((ref) => placesOf(ref.productId, ref.branchId).status);
+  if (states.includes('error')) return ['Could not load the places of this branch. Press Retry on the line.'];
+  return states.includes('loading') ? ['Reading the places…'] : [];
+}
+
+/** A warehouse belongs to one branch: another stock source starts on the shop floor. */
+export const withSource = (line: SaleLine, source: Pick<SaleLine, 'stockSource' | 'stockBranchId'>): SaleLine =>
+  line.stockSource === source.stockSource && (line.stockBranchId ?? null) === source.stockBranchId ? line : { ...line, ...source, warehouseId: null };
+
+/** The line keeps what its place holds; the rest becomes a second line for the seller to place. */
+export const splitLine = (lines: SaleLine[], key: string, held: number, newKey: string): SaleLine[] =>
+  lines.flatMap((line) => (line.key === key
+    ? [{ ...line, quantity: held }, { ...line, key: newKey, quantity: line.quantity - held, warehouseId: null }]
+    : [line]));
+
 /** Labels for a line's stock source, as the PC page shows them. */
 export function sourceLabel(line: Pick<SaleLine, 'stockSource' | 'stockBranchId'>, names: Record<string, string>): string {
   const place = (line.stockBranchId && names[line.stockBranchId]) || 'another branch';
@@ -91,7 +142,18 @@ export function sourceOptions(mode: SaleDraft['mode'], sellingBranchId: string, 
 /** Problems the phone can see, plus the ones only the phone has (no rate, a box problem). */
 export function phoneSaleProblems(draft: SaleDraft & { customerActionId?: string | null }, lbpRate: number, canInvoice: boolean, stock: Record<string, BranchStock[]>, sellingBranchId: string): string[] {
   const problems = saleProblems(withQueuedCustomer(draft), lbpRate, canInvoice);
+  // A branch with warehouses is checked place by place, all lines of one product and place together.
+  const short = placeProblems(draft.lines, sellingBranchId, (productId) => stock[productId]);
+  const said = new Set<object>();
   for (const line of draft.lines) {
+    const place = short[line.key];
+    if (place) {
+      if (!said.has(place))
+        problems.push(place.gone ? `${line.name}: that warehouse is no longer available. Choose the place again.`
+          : `${line.name}: ${place.name ?? 'Shop floor'} holds ${place.held}, needed ${place.needed}. Choose a place that holds enough, split the line or lower the quantity.`);
+      said.add(place);
+      continue;
+    }
     if (!line.productId || !line.trackStock || line.stockSource === 'WAITING' || line.stockSource === 'TRANSFER') continue;
     const from = line.stockSource === 'FROM_BRANCH' ? line.stockBranchId : sellingBranchId;
     const held = stock[line.productId]?.find((row) => row.id === from)?.quantity;

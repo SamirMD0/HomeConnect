@@ -8,6 +8,7 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { deductConflict, deductStockInTransaction } from '../../sales/sales-orders/sales-order-inventory.service';
 import { SalesOrderInventoryRepository } from '../../sales/sales-orders/sales-order-inventory.repository';
 import { BranchStockService } from '../branch-stock.service';
+import { activePlace, assertWarehouse } from '../warehouses/warehouse-places';
 import { StockReadService } from '../stock-read.service';
 import { normalizeRequiredReason } from '../inventory.validator';
 import {
@@ -21,6 +22,8 @@ export interface ExceptionUser { userId: string; role: string; pinConfirmed?: bo
 
 export interface ReportStockExceptionInput {
   productId: string;
+  /** The warehouse the units are in; absent is the shop floor. */
+  warehouseId?: string | null;
   kind: StockExceptionKind;
   quantity: number;
   reason: string;
@@ -45,6 +48,7 @@ export interface StockExceptionListInput {
 const include = {
   product: { select: { id: true, name: true, model: true, sku: true, barcode: true, averageCostUsd: true, costBasis: true } },
   branch: { select: { id: true, name: true } },
+  warehouse: { select: { name: true } },
   reportedBy: { select: { id: true, fullName: true } },
   closedBy: { select: { id: true, fullName: true } },
   salesOrder: { select: { id: true, orderNumber: true } },
@@ -64,7 +68,7 @@ function serialize(row: Row, admin: boolean, losses: Map<string, Prisma.Decimal>
     id: row.id, kind: row.kind, kindLabel: KIND_LABEL[row.kind as StockExceptionKind] ?? row.kind,
     status: row.status, statusLabel: STATUS_LABEL[row.status] ?? row.status, open,
     productId: row.productId, product: { id: row.product.id, name: row.product.name, model: row.product.model, sku: row.product.sku, barcode: row.product.barcode },
-    branchId: row.branchId, branchName: row.branch.name,
+    branchId: row.branchId, branchName: row.branch.name, warehouseId: row.warehouseId, warehouseName: row.warehouse?.name ?? null,
     quantity: row.quantity, heldQuantity: row.heldQuantity, source: row.source,
     reason: row.reason, notes: row.notes,
     reportedAt: row.reportedAt.toISOString(), reportedById: row.reportedById, reportedByName: row.reportedBy.fullName,
@@ -104,10 +108,10 @@ const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 const route = (id: string) => `/inventory/stock-exceptions?entry=${id}`;
 
 /** Held units go back to the shelf: a location move, value unchanged (no journal entry). */
-async function release(tx: Tx, row: { id: string; productId: string; branchId: string; heldQuantity: number }, userId: string, why: string, ipAddress?: string | null) {
+async function release(tx: Tx, row: { id: string; productId: string; branchId: string; warehouseId: string | null; heldQuantity: number }, userId: string, why: string, ipAddress?: string | null) {
   if (row.heldQuantity <= 0) return null;
   const result = await BranchStockService.change(tx, {
-    productId: row.productId, branchId: row.branchId, userId, quantityChange: row.heldQuantity, movementType: 'EXCEPTION_RELEASE',
+    productId: row.productId, branchId: row.branchId, warehouseId: await activePlace(tx, row.warehouseId), userId, quantityChange: row.heldQuantity, movementType: 'EXCEPTION_RELEASE',
     valuation: { kind: 'LOCATION' }, reason: why, referenceType: STOCK_EXCEPTION_REFERENCE, referenceId: row.id, auditIpAddress: ipAddress,
   });
   return result.movement;
@@ -118,11 +122,11 @@ async function release(tx: Tx, row: { id: string; productId: string; branchId: s
  * and at once recorded as DAMAGE_LOSS at average cost, which the stock-loss report
  * and the books pick up like any other damage or loss. Admin only (DAMAGE_LOSS).
  */
-async function writeOff(tx: Tx, row: { id: string; productId: string; branchId: string; heldQuantity: number }, userId: string, why: string, ipAddress?: string | null) {
+async function writeOff(tx: Tx, row: { id: string; productId: string; branchId: string; warehouseId: string | null; heldQuantity: number }, userId: string, why: string, ipAddress?: string | null) {
   if (row.heldQuantity <= 0) return null;
   await release(tx, row, userId, why, ipAddress);
   const result = await BranchStockService.change(tx, {
-    productId: row.productId, branchId: row.branchId, userId, quantityChange: -row.heldQuantity, movementType: 'DAMAGE_LOSS',
+    productId: row.productId, branchId: row.branchId, warehouseId: await activePlace(tx, row.warehouseId), userId, quantityChange: -row.heldQuantity, movementType: 'DAMAGE_LOSS',
     valuation: { kind: 'AVERAGE' }, requireOpened: true, reason: why, referenceType: STOCK_EXCEPTION_REFERENCE, referenceId: row.id, auditIpAddress: ipAddress,
   });
   return result.movement;
@@ -150,7 +154,7 @@ export class StockExceptionsService {
         if (key) {
           const previous = await tx.stockException.findUnique({ where: { idempotencyKey: key }, include });
           if (previous) {
-            if (previous.reportedById !== user.userId || previous.productId !== input.productId || previous.kind !== input.kind || previous.quantity !== input.quantity || previous.branchId !== branchId) {
+            if (previous.reportedById !== user.userId || previous.productId !== input.productId || previous.kind !== input.kind || previous.quantity !== input.quantity || previous.branchId !== branchId || previous.warehouseId !== (input.warehouseId ?? null)) {
               throw new AppError('This request was already used for a different report', 409, 'IDEMPOTENCY_KEY_REUSED');
             }
             return serialize(previous, role === 'ADMIN', await lossesFor([previous.id], tx));
@@ -159,13 +163,14 @@ export class StockExceptionsService {
         const product = await tx.product.findUnique({ where: { id: input.productId }, select: { id: true, name: true, model: true, trackStock: true } });
         if (!product) throw new NotFoundError('Product not found');
         if (!product.trackStock) throw new ValidationError('Stock tracking is disabled for this product / تتبع المخزون غير مفعّل لهذا المنتج');
+        if (input.warehouseId) await assertWarehouse(tx, input.warehouseId, branchId);
         const created = await tx.stockException.create({ data: {
-          kind: input.kind, status, productId: product.id, branchId, quantity: input.quantity, heldQuantity: input.quantity,
+          kind: input.kind, status, productId: product.id, branchId, warehouseId: input.warehouseId ?? null, quantity: input.quantity, heldQuantity: input.quantity,
           source: 'REPORT', reason, notes, idempotencyKey: key, reportedById: user.userId,
         } });
         const label = input.kind === 'MISSING' ? 'Missing – to check / مفقود للتدقيق' : 'Not sellable / غير قابل للبيع';
         await BranchStockService.change(tx, {
-          productId: product.id, branchId, userId: user.userId, quantityChange: -input.quantity, movementType: 'EXCEPTION_HOLD',
+          productId: product.id, branchId, warehouseId: input.warehouseId, userId: user.userId, quantityChange: -input.quantity, movementType: 'EXCEPTION_HOLD',
           valuation: { kind: 'LOCATION' }, requireOpened: true, reason: `${label} #${shortId(created.id)}: ${reason}`, note: notes,
           referenceType: STOCK_EXCEPTION_REFERENCE, referenceId: created.id, auditIpAddress: user.pinConfirmed ? 'paired-phone' : context.ipAddress,
         });
@@ -275,7 +280,7 @@ export class StockExceptionsService {
         if (!itemId) throw new ValidationError(`The sale needs a line of ${row.heldQuantity} × this product whose stock is not deducted yet`);
         await release(tx, row, user.userId, why, ip);
         // As the normal deduct route: a line deducted meanwhile is a conflict, not a database error.
-        await deductStockInTransaction(tx, order.id, row.branchId, { itemIds: [itemId], note: `Late sale for Missing #${shortId(row.id)}` }, { userId: user.userId, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [row.branchId] }, ipAddress: context.ipAddress ?? undefined, requestId: context.requestId })
+        await deductStockInTransaction(tx, order.id, row.branchId, { itemIds: [itemId], note: `Late sale for Missing #${shortId(row.id)}`, places: row.warehouseId && await activePlace(tx, row.warehouseId) ? [{ itemId, warehouseId: row.warehouseId }] : undefined }, { userId: user.userId, role: 'ADMIN' }, { branchScope: { mode: 'single', branchIds: [row.branchId] }, ipAddress: context.ipAddress ?? undefined, requestId: context.requestId })
           .catch((error: unknown) => { throw deductConflict(error); });
         salesOrderId = order.id;
       }

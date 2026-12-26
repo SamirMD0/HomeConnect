@@ -104,6 +104,8 @@ describe('branch quantities', () => {
     const summary = branchStockSummary([...rows.slice(0, 2), { ...rows[2]!, quantity: 0 }], null)!;
     expect(summary.rows.map((row) => [row.name, row.quantity])).toEqual([['Barja', 1], ['Jadra', 2], ['Warehouse', 0]]);
     // A branch never counted (openedAt null) reads uncounted; copies without openedAt stay counted.
+    const closed = branchStockSummary([{ branchId: 'm', name: 'Main', quantity: 1, isActive: false }, { branchId: 'b', name: 'Barja', quantity: 0, isActive: true }, { branchId: 'j', name: 'Jadra', quantity: 0 }], null)!;
+    expect(closed.rows.map((row) => row.closed)).toEqual([true, false, false]);
     const uncounted = branchStockSummary([{ branchId: 'm', name: 'Main', quantity: 0, openedAt: null }, { branchId: 'b', name: 'Barja', quantity: 0 }], null)!;
     expect(uncounted.rows.map((row) => [row.name, row.counted])).toEqual([['Main', false], ['Barja', true]]);
     expect(summary.total).toBe(3);

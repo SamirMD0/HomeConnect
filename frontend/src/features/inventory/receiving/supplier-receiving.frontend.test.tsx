@@ -58,6 +58,7 @@ const { receivingHooks, apiMock, authState } = vi.hoisted(() => ({
   apiMock: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
   authState: { role: 'ADMIN' },
 }));
+vi.mock('../warehouses/places', async (original) => (await import('../warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
 vi.mock('./hooks/useSupplierReceivings', () => ({
   useCreateSupplierReceiving: () => ({ mutateAsync: receivingHooks.create, isPending: false }),
   useSupplierReceivings: (filters: unknown) => receivingHooks.list(filters),

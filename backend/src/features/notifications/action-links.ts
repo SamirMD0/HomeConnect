@@ -61,6 +61,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'print_job.create': 'Print request',
   'customer.create': 'New customer',
   'stock_exception.report': 'Stock report', 'stock_exception.status': 'Not sellable update', 'stock_exception.close': 'Missing entry close',
+  'warehouse.move': 'Warehouse move',
 };
 
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
@@ -114,7 +115,7 @@ function payloadRoute(type: string, payload: Rec): string | null {
     case 'cheque.receive': case 'prepaid.create': return id('customerId') ? customerRoute(id('customerId')!) : null;
     case 'supplier_payment.create': case 'supplier_purchase.create': case 'supplier_bill.upload':
       return id('supplierId') ? `/suppliers/${id('supplierId')}` : null;
-    case 'product.update': case 'product.pricing': case 'stock_movement.create': return id('productId') ? productRoute(id('productId')!) : null;
+    case 'product.update': case 'product.pricing': case 'stock_movement.create': case 'warehouse.move': return id('productId') ? productRoute(id('productId')!) : null;
     case 'stock_transfer.receive': case 'stock_transfer.cancel': case 'stock_transfer.send':
       return id('transferId') ? `/inventory/transfers/${id('transferId')}` : null;
     case 'stock_exception.status': case 'stock_exception.close': return id('exceptionId') ? exceptionRoute(id('exceptionId')!) : null;
@@ -219,9 +220,9 @@ export async function resolveActionLink(db: Db, lookups: ActionLookups, action: 
     }
     case 'sales_return.reverse': return plain(text(payload.salesReturnId) ? `/sales-returns/${text(payload.salesReturnId)}` : null);
     case 'sales_return.review': return plain(text(payload.salesReturnId) ? `/sales-returns/${text(payload.salesReturnId)}` : null);
-    case 'product.create': case 'product.update': case 'product.pricing': case 'stock_movement.create': {
+    case 'product.create': case 'product.update': case 'product.pricing': case 'stock_movement.create': case 'warehouse.move': {
       // A stock move keeps the product in productId (its id is the movement's); a product action's result id is the product.
-      const productId = action.type === 'stock_movement.create' ? text(out.productId) ?? text(payload.productId)
+      const productId = action.type === 'stock_movement.create' || action.type === 'warehouse.move' ? text(out.productId) ?? text(payload.productId)
         : text(payload.productId) ?? resultId;
       const product = productId ? await lookups.product(productId) : null;
       const route = productId ? productRoute(productId) : null;

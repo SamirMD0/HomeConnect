@@ -31,6 +31,7 @@ import {
   type QuickAction,
 } from '../../kit';
 import { TransfersTile } from '../../transfers/TransferParts';
+import { WarehousesTile } from '../../warehouses/WarehouseParts';
 import { ExceptionsTile } from '../../exceptions/ExceptionParts';
 import { useCanAddProducts } from '../../products/useCanAddProducts';
 import { chipFromParam, sortOptions, stockChips, type StockChip } from '../../stock/stock-model';
@@ -181,6 +182,7 @@ export function ProductListScreen() {
       </View>
       {kpis.length ? <KpiStrip items={kpis} /> : null}
       <TransfersTile />
+      <WarehousesTile />
       <ExceptionsTile />
       <View className="flex-row items-center gap-2">
         <View className="min-w-0 flex-1">

@@ -423,6 +423,8 @@ enum RepairStatus {
 }
 
 model User {
+  warehousesCreated Warehouse[]
+  warehouseMoves WarehouseMove[]
   stockExceptionsReported StockException[] @relation("StockExceptionReportedBy")
   stockExceptionsClosed StockException[] @relation("StockExceptionClosedBy")
   stockExceptionEvents StockExceptionEvent[]
@@ -559,6 +561,8 @@ model User {
 /// A shop branch. Branches are deactivated, never deleted, because branch-owned
 /// records (from the multi-branch ownership phase onward) reference them forever.
 model Branch {
+  warehouses Warehouse[]
+  warehouseMoves WarehouseMove[]
   saleLineStockSources SalesOrderItem[] @relation("SaleLineStockSourceBranch")
   stockExceptions StockException[]
   expenses Expense[]
@@ -1123,6 +1127,7 @@ model Category {
 }
 
 model Product {
+  warehouseMoves WarehouseMove[]
   averageCostUsd Decimal? @db.Decimal(18, 6)
   valuedQuantity Int @default(0)
   inventoryValueUsd Decimal @default(0) @db.Decimal(18, 6)
@@ -1272,6 +1277,7 @@ model ProductPricingCardFeature {
 
 /// Starting balances and opening metadata are protected by protect_branch_stock_baseline.
 model ProductBranchStock {
+  warehouseStock WarehouseStock[]
   productId String @db.Uuid
   product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
   branchId String @db.Uuid
@@ -1324,6 +1330,9 @@ model StockActionReceipt {
 }
 
 model StockMovement {
+  /// Warehouse the change used; null is the shop floor.
+  warehouseId String? @db.Uuid
+  warehouse Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   accountingLocationCostUsd Decimal? @db.Decimal(18, 6)
   accountingGroupId String? @db.Uuid
   returnLossRecovery SalesReturnItem? @relation("ReturnLossRecoveryMovement")
@@ -1362,6 +1371,7 @@ model StockMovement {
   @@index([createdAt])
   @@index([accountingGroupId])
   @@map("stock_movements")
+  @@index([warehouseId])
 }
 
 /// Uploaded product image bytes. Kept in a separate table so product queries
@@ -3533,6 +3543,8 @@ model AccountingValuationPool {
 /// only by an admin; NOT_SELLABLE (broken, at repair, at the supplier) ends
 /// back in stock or written off. Never deleted (a trigger refuses DELETE).
 model StockException {
+  warehouseId String? @db.Uuid
+  warehouse Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   id             String                @id @default(uuid()) @db.Uuid
   /// MISSING | NOT_SELLABLE
   kind           String
@@ -3590,4 +3602,68 @@ model StockExceptionEvent {
 
   @@index([exceptionId, at])
   @@map("stock_exception_events")
+}
+
+/// A storage place inside one branch (never a branch of its own). Its stock is
+/// part of the branch total; the shop floor is the rest.
+model Warehouse {
+  id String @id @default(uuid()) @db.Uuid
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name String
+  contact String?
+  phone String?
+  capacity Int?
+  isActive Boolean @default(true)
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  stock WarehouseStock[]
+  movesFrom WarehouseMove[] @relation("WarehouseMoveFrom")
+  movesTo WarehouseMove[] @relation("WarehouseMoveTo")
+  stockMovements StockMovement[]
+  stockExceptions StockException[]
+
+  @@unique([id, branchId])
+  // The database also refuses the same name in other capital letters (index on lower(name)).
+  @@unique([branchId, name])
+  @@map("warehouses")
+}
+
+model WarehouseStock {
+  id String @id @default(uuid()) @db.Uuid
+  warehouseId String @db.Uuid
+  branchId String @db.Uuid
+  warehouse Warehouse @relation(fields: [warehouseId, branchId], references: [id, branchId], onDelete: Restrict, map: "warehouse_stock_warehouse_fkey")
+  productId String @db.Uuid
+  branchStock ProductBranchStock @relation(fields: [productId, branchId], references: [productId, branchId], onDelete: Restrict, map: "warehouse_stock_branch_stock_fkey")
+  quantity Int @default(0)
+
+  @@unique([warehouseId, productId])
+  @@index([productId, branchId])
+  @@map("warehouse_stock")
+}
+
+/// A move between places of one branch; null is the shop floor. No branch total changes.
+model WarehouseMove {
+  id String @id @default(uuid()) @db.Uuid
+  idempotencyKey String @unique
+  fingerprint String
+  branchId String @db.Uuid
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  productId String @db.Uuid
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity Int
+  fromWarehouseId String? @db.Uuid
+  fromWarehouse Warehouse? @relation("WarehouseMoveFrom", fields: [fromWarehouseId, branchId], references: [id, branchId], onDelete: Restrict, map: "warehouse_moves_from_fkey")
+  toWarehouseId String? @db.Uuid
+  toWarehouse Warehouse? @relation("WarehouseMoveTo", fields: [toWarehouseId, branchId], references: [id, branchId], onDelete: Restrict, map: "warehouse_moves_to_fkey")
+  createdById String @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+
+  @@index([branchId, createdAt])
+  @@index([productId, createdAt])
+  @@map("warehouse_moves")
 }

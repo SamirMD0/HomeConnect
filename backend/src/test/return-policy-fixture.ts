@@ -122,6 +122,8 @@ export class ReturnPolicyFixture {
     await this.db.installment.deleteMany({ where: { installmentPlan: { customerId: this.customerId } } });
     await this.db.installmentPlan.deleteMany({ where: { customerId: this.customerId } });
     await this.db.debt.deleteMany({ where: { customerId: this.customerId } });
+    await this.db.warehouseStock.deleteMany({ where: { productId: { in: this.products } } });
+    await this.db.warehouse.deleteMany({ where: { createdById: { in: users } } });
     await this.db.productBranchStock.deleteMany({ where: { productId: { in: this.products } } });
     await this.db.product.deleteMany({ where: { id: { in: this.products } } });
     await this.db.customer.deleteMany({ where: { id: this.customerId } });

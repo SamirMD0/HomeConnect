@@ -159,6 +159,8 @@ export const returnSalesOrderSchema = z.object({
     quantity: z.coerce.number().int().min(1).max(999),
     stockDisposition: z.nativeEnum(SalesReturnStockDisposition),
     conditionNote: optionalText('Condition note', 1000),
+    /** The warehouse a sellable unit is put into; absent is the shop floor. */
+    warehouseId: uuidSchema.optional().nullable(),
   }).strict()).min(1).max(50),
   returnDeliveryFee: z.boolean().default(false),
   refundMethod: z.nativeEnum(SalesReturnRefundMethod),
@@ -190,6 +192,8 @@ export const salesOrderItemActionSchema = z.object({
 export const deductSalesOrderStockSchema = z.object({
   itemIds: inventoryActionIds('Item IDs'),
   note: userTextSchema({ field: 'Note', max: 2000 }).optional().nullable(),
+  /** Lines taken from a warehouse; a line left out comes off the shop floor. */
+  places: z.array(z.object({ itemId: uuidSchema, warehouseId: uuidSchema }).strict()).max(50).optional(),
 }).strict();
 
 export const restoreSalesOrderStockSchema = z.object({

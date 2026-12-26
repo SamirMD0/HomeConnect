@@ -16,11 +16,14 @@ import { QuantityStepper } from '../stock/QuantityStepper';
 import { NeedsCloud } from '../transfers/TransferParts';
 import { queueReturn, returnLabel } from './return-actions';
 import {
-  CONDITIONS, REFUND_METHODS, canStartReturn, createReturnPayload, pickScan, pickedUnits, remaining, setCondition, setNote, setQuantity,
+  CONDITIONS, REFUND_METHODS, canStartReturn, createReturnPayload, pickScan, pickedUnits, remaining, setCondition, setNote, setPlace, setQuantity,
   type Picks, type RefundMethod, type ReturnableOrder,
 } from './return-model';
 import { readOrderForReturn } from './return-store';
 import { returnMoney } from './ReturnParts';
+import { useLookup } from '../lookup/useLookup';
+import { PlaceField } from '../stock/PlaceField';
+import { placeBlocked, useProductPlaces } from '../stock/places';
 
 /** A return from a sale: scan or step the lines coming back, say their condition and how the customer is paid. */
 export function NewReturnScreen() {
@@ -54,6 +57,11 @@ function Form({ order }: { order: ReturnableOrder }) {
     picksRef.current = next;
     setPicks(next);
   };
+  const selected = useLookup().scope.branchId;
+  const branchId = order.branchId ?? selected;
+  const placesOf = useProductPlaces(order.items.flatMap((item) => (picks[item.id]?.condition === 'SELLABLE' && item.product ? [{ productId: item.product.id, branchId }] : [])));
+  const placeUnknown = order.items.some((item) => picks[item.id]?.condition === 'SELLABLE' && item.product
+    && placeBlocked(placesOf(item.product.id, branchId), picks[item.id]!.warehouseId));
   const scan = async (code: string) => {
     const result = pickScan(order, picksRef.current, code);
     setError(result.message ?? '');
@@ -62,6 +70,10 @@ function Form({ order }: { order: ReturnableOrder }) {
   };
   const send = async () => {
     if (saving) return;
+    if (placeUnknown) {
+      setError('Check where the sellable items go.');
+      return;
+    }
     setError('');
     let payload;
     try {
@@ -113,6 +125,10 @@ function Form({ order }: { order: ReturnableOrder }) {
                   {pick && !queued ? (
                     <View className="gap-2">
                       <ChoiceChips label="Condition" options={CONDITIONS} value={pick.condition} onChange={(value) => update(setCondition(picksRef.current, item.id, value))} />
+                      {pick.condition === 'SELLABLE' && item.product ? (
+                        <PlaceField places={placesOf(item.product.id, branchId)} value={pick.warehouseId ?? ''} label="Put back in"
+                          onChange={(warehouseId) => update(setPlace(picksRef.current, item.id, warehouseId))} />
+                      ) : null}
                       <AppInput label="Note" placeholder="Optional" value={pick.note} onChangeText={(value) => update(setNote(picksRef.current, item.id, value))} />
                     </View>
                   ) : null}

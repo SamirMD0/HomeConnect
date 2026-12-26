@@ -57,7 +57,7 @@ const supported = new Set(['customer_payment.create', 'sales_order.create', 'sal
   'product.create', 'product.update', 'product.pricing', 'product.image',
   'sales_return.create', 'sales_return.review', 'sales_return.reverse',
   'print_job.create',
-  'stock_exception.report', 'stock_exception.status', 'stock_exception.close',
+  'stock_exception.report', 'stock_exception.status', 'stock_exception.close', 'warehouse.move',
   'customer.create']);
 // PC record ids are UUID-shaped but not always RFC 4122 (see relay/inputs.ts).
 const id = z.guid();
@@ -132,9 +132,13 @@ const units = z.number().int().min(0).max(100_000);
 const transferCreate = z.object({ fromBranchId: id, toBranchId: id, notes: z.string().trim().max(2000).optional(),
   items: z.array(z.object({ productId: id, quantity: units.min(1) }).strict()).min(1).max(100) }).strict();
 /** A follow-up ("create and send") names the create action; a draft the PC has is named by id. */
-const transferSend = z.union([z.object({ transferActionId: id }).strict(), z.object({ transferId: id }).strict()]);
+/** B04C1: a phone may name the warehouse a line leaves; older phones send no places. */
+const transferPlaces = z.array(z.object({ lineId: id, warehouseId: id }).strict()).max(100).optional();
+/** B04C3: "create and send" queued offline has no line ids yet, so it names the places by product. */
+const newTransferPlaces = z.array(z.object({ productId: id, warehouseId: id }).strict()).max(100).optional();
+const transferSend = z.union([z.object({ transferActionId: id, places: newTransferPlaces }).strict(), z.object({ transferId: id, places: transferPlaces }).strict()]);
 const transferReceive = z.object({ transferId: id, shortReason: text(1000).optional(),
-  items: z.array(z.object({ lineId: id, receivedQuantity: units, shortQuantity: units }).strict()).min(1).max(100) }).strict();
+  items: z.array(z.object({ lineId: id, receivedQuantity: units, shortQuantity: units, warehouseId: id.optional() }).strict()).min(1).max(100) }).strict();
 /** `fromStatus`: what the phone saw. A draft that was sent since is not cancelled on the draft's terms. */
 const transferCancel = z.object({ transferId: id, fromStatus: z.enum(['DRAFT', 'SENT']), reason: text(1000) }).strict();
 const productFields = {
@@ -158,7 +162,7 @@ const productImage = z.union([z.object({ productActionId: id }).strict(), z.obje
 // or only request, the refund box and stock re-entry all stay in the PC's sales-return
 // routes; these only shape the request. The PC dates a return today, so no date is sent.
 const returnLine = z.object({ salesOrderItemId: id, quantity: z.number().int().min(1).max(999),
-  stockDisposition: z.enum(['SELLABLE', 'DAMAGED', 'QUARANTINE']), conditionNote: optionalText(1000) }).strict();
+  stockDisposition: z.enum(['SELLABLE', 'DAMAGED', 'QUARANTINE']), conditionNote: optionalText(1000), warehouseId: id.optional() }).strict();
 const returnCreate = z.object({ salesOrderId: id, items: z.array(returnLine).min(1).max(50),
   refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']), reason: z.string().trim().min(5).max(1000),
   returnDeliveryFee: z.boolean().optional() }).strict();
@@ -178,7 +182,7 @@ const printJobCreate = z.object({ kind: z.enum(['PRICING_CARD', 'LABEL']), produ
 // Stock exceptions (M9). Branch access, stock levels, who may move or close an entry, and
 // the write-off rules stay in the PC's stock-exception routes; these only shape the request.
 // The action id is the PC's repeat key for a report; a status move or close repeated is a no-op.
-const exceptionReport = z.object({ productId: id, kind: z.enum(['MISSING', 'NOT_SELLABLE']), quantity: units.min(1),
+const exceptionReport = z.object({ productId: id, warehouseId: id.optional(), kind: z.enum(['MISSING', 'NOT_SELLABLE']), quantity: units.min(1),
   reason: text(1000), notes: text(2000).optional(), status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER']).optional() }).strict();
 const exceptionStatus = z.object({ exceptionId: id, status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER', 'BACK_TO_STOCK', 'WRITTEN_OFF']),
   note: text(2000).optional() }).strict();
@@ -384,7 +388,7 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
     case 'stock_transfer.send': {
       const send = transferSend.parse(action.payload);
       const transferId = 'transferId' in send ? send.transferId : id.parse(parentResult?.id);
-      return { path: `/inventory/transfers/${transferId}/send`, body: {}, transfer: { id: transferId, move: 'send' } };
+      return { path: `/inventory/transfers/${transferId}/send`, body: 'places' in send && send.places ? { places: send.places } : {}, transfer: { id: transferId, move: 'send' } };
     }
     case 'stock_transfer.receive': {
       const { transferId, ...receipt } = transferReceive.parse(action.payload);
@@ -457,6 +461,8 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
   }
   switch (action.type) {
     case 'sales_order.create': return { path: '/sales-orders', body };
+    // B04C1: the action id is the move's repeat key.
+    case 'warehouse.move': return { path: '/inventory/warehouses/moves', body };
     // M10 New sale: the action id is the sale's idempotency key, so a replay is the same sale.
     case 'sales_order.new_sale': return { path: '/sales-orders/new-sale', body };
     case 'customer_payment.create': {

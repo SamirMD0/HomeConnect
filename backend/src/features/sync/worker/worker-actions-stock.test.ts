@@ -115,6 +115,15 @@ describe('stock_transfer.send', () => {
     expect(final()).toMatchObject({ status: 'applied', result: { status: 'SENT' } });
   });
 
+  it('passes places named by product on to the send of the transfer it created (B04C3)', async () => {
+    const places = [{ productId, warehouseId: otherBranch }];
+    set('stock_transfer.send', { transferActionId: parentId, places });
+    applied[parentId] = { type: 'stock_transfer.create', status: 'applied', result: { id: transferId } };
+    pcHas('DRAFT'); sent();
+    await run();
+    expect(writes()[0]!.body).toEqual({ places });
+  });
+
   it('is refused when its create never arrives or was refused, naming the transfer', async () => {
     set('stock_transfer.send', { transferActionId: parentId });
     action.receivedAt = new Date(Date.now() - PARENT_WAIT_MS - 1000).toISOString();

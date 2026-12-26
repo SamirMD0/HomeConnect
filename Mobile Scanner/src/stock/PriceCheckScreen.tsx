@@ -11,6 +11,7 @@ import { Text } from '../components/ui/text';
 import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
 import { HeroChips, InlineError, PrimaryButton, StatusPill } from '../kit';
+import { BranchPlaceLines } from './PlaceField';
 import { ScanPanel } from './ScanPanel';
 import { productForCode } from './stock-api';
 import { englishMessage } from './stock-logic';
@@ -24,7 +25,7 @@ const KEEP = 10;
  * "Scan next" to clear it. Cost appears only when the PC sends it (admins).
  */
 export function PriceCheckScreen() {
-  const { client } = useLookup(),
+  const { client, scope } = useLookup(),
     router = useRouter(),
     colors = useColors();
   const [results, setResults] = useState<ProductRead[]>([]),
@@ -104,6 +105,7 @@ export function PriceCheckScreen() {
               </Text>
               <StatusPill label={stockPill(latest).label} tone={stockPill(latest).tone} className="mb-2 px-2.5 py-1" />
             </View>
+            {latest.trackStock && scope.branchId ? <BranchPlaceLines productId={latest.id} branchId={scope.branchId} /> : null}
             <HeroChips
               chips={[
                 ...(latest.pricing?.monthlyPayment

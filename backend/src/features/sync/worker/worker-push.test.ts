@@ -69,7 +69,7 @@ describe('worker push', () => {
     expect(request).toHaveBeenCalledWith('/snapshot/begin', expect.objectContaining({ pcSeq: '10', expectedPcSeq: '100' }));
     expect(deps.page.mock.calls.map(call => call[0])).toEqual(['product', 'customer', 'supplier', 'supplier_bill', 'branch', 'category', 'user', 'sales_order',
       'treasury_box', 'expense_category', 'cheque', 'service_job',
-      'transfer_branch', 'stock_transfer_out', 'stock_transfer_in', 'sales_return', 'sales_return_request_all', 'activity_feed', 'stock_exception', 'exchange_rate']);
+      'transfer_branch', 'stock_transfer_out', 'stock_transfer_in', 'sales_return', 'sales_return_request_all', 'activity_feed', 'stock_exception', 'exchange_rate', 'warehouse', 'warehouse_stock', 'warehouse_move']);
     // An older relay never receives user-scoped vouchers.
     expect(deps.page.mock.calls.map(call => call[0])).not.toContain('treasury_voucher');
     expect(deps.save).toHaveBeenCalledWith(expect.objectContaining({ snapshotDone: true, lastPushedSeq: '10' }));

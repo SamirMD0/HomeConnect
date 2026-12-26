@@ -6,6 +6,7 @@ import { StockTransfersService } from './stock-transfers.service';
 import { stockTransfersRoutes } from './stock-transfers.routes';
 
 const app = express();
+app.use(express.json());
 app.use((req, _res, next) => { req.user = { userId: 'u1', role: 'EMPLOYEE' } as typeof req.user; req.branchScope = { mode: 'single', branchIds: ['b1'] }; next(); });
 app.use('/transfers', stockTransfersRoutes);
 app.use(errorHandler);
@@ -30,5 +31,20 @@ describe('transfer list query', () => {
     const response = await request(app).get(`/transfers?${query}`);
     expect(response.status).toBe(400);
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe('transfer send places', () => {
+  const send = vi.spyOn(StockTransfersService, 'send');
+  const id = '11111111-1111-4111-8111-111111111111', warehouseId = '55555555-5555-4555-8555-555555555555';
+  beforeEach(() => { send.mockReset(); send.mockResolvedValue({ id } as never); });
+
+  it('takes a place named by its line or, from a phone, by its product, and none from older clients', async () => {
+    for (const body of [{}, { places: [{ lineId: id, warehouseId }] }, { places: [{ productId: id, warehouseId }] }]) {
+      await request(app).post(`/transfers/${id}/send`).send(body).expect(200);
+      expect(send.mock.calls.at(-1)![3]).toEqual(body);
+    }
+    await request(app).post(`/transfers/${id}/send`).send({ places: [{ warehouseId }] }).expect(400);
+    await request(app).post(`/transfers/${id}/send`).send({ places: [{ lineId: id, productId: id, warehouseId }] }).expect(400);
   });
 });

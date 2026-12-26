@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { BranchScope } from '../../branches/branch-scope';
 
-export type BranchStockCheckKey = 'STOCK_EQUALS_BRANCHES' | 'BRANCH_STOCK_EQUALS_MOVEMENTS' | 'UNASSIGNED_STOCK_EQUALS_MOVEMENTS' | 'IN_TRANSIT_EQUALS_MOVEMENTS' | 'TRANSFER_HAS_MOVEMENTS' | 'EXCEPTION_HELD_EQUALS_MOVEMENTS' | 'UNASSIGNED_STOCK_REMAINS';
+export type BranchStockCheckKey = 'STOCK_EQUALS_BRANCHES' | 'BRANCH_STOCK_EQUALS_MOVEMENTS' | 'UNASSIGNED_STOCK_EQUALS_MOVEMENTS' | 'IN_TRANSIT_EQUALS_MOVEMENTS' | 'TRANSFER_HAS_MOVEMENTS' | 'EXCEPTION_HELD_EQUALS_MOVEMENTS' | 'WAREHOUSE_STOCK_WITHIN_BRANCH' | 'UNASSIGNED_STOCK_REMAINS';
 type Client = PrismaClient | Prisma.TransactionClient;
 const descriptions: Record<BranchStockCheckKey, string> = {
   STOCK_EQUALS_BRANCHES: 'On-hand total equals branch quantities plus unassigned stock',
@@ -10,6 +10,7 @@ const descriptions: Record<BranchStockCheckKey, string> = {
   IN_TRANSIT_EQUALS_MOVEMENTS: 'In-transit stock equals sent stock minus received, short and cancelled units',
   TRANSFER_HAS_MOVEMENTS: 'Sent, received and cancelled transfers have their matching stock movements',
   EXCEPTION_HELD_EQUALS_MOVEMENTS: 'Units each stock exception holds equal its hold movements minus its release movements',
+  WAREHOUSE_STOCK_WITHIN_BRANCH: 'Warehouse quantities never exceed their branch total',
   UNASSIGNED_STOCK_REMAINS: 'Products still waiting for stock to be placed in branches',
 };
 
@@ -18,7 +19,7 @@ export async function branchStockChecks(client: Client, scope?: BranchScope, pro
   const branches = scope ? Prisma.sql`AND s."branchId" = ANY(${scope.branchIds}::uuid[])` : Prisma.empty;
   const transferScope = scope ? Prisma.sql`AND (t."fromBranchId" = ANY(${scope.branchIds}::uuid[]) OR t."toBranchId" = ANY(${scope.branchIds}::uuid[]))` : Prisma.empty;
   const exceptionScope = scope ? Prisma.sql`AND e."branchId" = ANY(${scope.branchIds}::uuid[])` : Prisma.empty;
-  const [parts, branch, unassigned, transit, documents, held, remains] = await Promise.all([
+  const [parts, branch, unassigned, transit, documents, held, warehouses, remains] = await Promise.all([
     client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
       SELECT p."id" AS "productId", p."sku", p."stockQuantity", p."unassignedQuantity",
         COALESCE(SUM(s."quantity"), 0) AS "branchQuantity"
@@ -69,11 +70,17 @@ export async function branchStockChecks(client: Client, scope?: BranchScope, pro
         AND m."movementType"::text IN ('EXCEPTION_HOLD', 'EXCEPTION_RELEASE')
       WHERE true ${products} ${exceptionScope} GROUP BY e."id", p."id"
       HAVING e."heldQuantity" <> -COALESCE(SUM(m."quantityChange"), 0)`),
+    client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+      SELECT p."id" AS "productId", p."sku", s."branchId", s."quantity", SUM(w."quantity") AS "warehouseQuantity"
+      FROM "warehouse_stock" w JOIN "product_branch_stock" s ON s."productId" = w."productId" AND s."branchId" = w."branchId"
+      JOIN "products" p ON p."id" = s."productId"
+      WHERE true ${products} ${branches} GROUP BY p."id", s."productId", s."branchId"
+      HAVING SUM(w."quantity") > s."quantity"`),
     client.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`SELECT p."id" AS "productId", p."sku", p."name", p."unassignedQuantity" FROM "products" p WHERE p."unassignedQuantity" > 0 ${products} ORDER BY p."name"`),
   ]);
   const values: Array<[BranchStockCheckKey, Array<Record<string, unknown>>]> = [
     ['STOCK_EQUALS_BRANCHES', parts], ['BRANCH_STOCK_EQUALS_MOVEMENTS', branch], ['UNASSIGNED_STOCK_EQUALS_MOVEMENTS', unassigned],
-    ['IN_TRANSIT_EQUALS_MOVEMENTS', transit], ['TRANSFER_HAS_MOVEMENTS', documents], ['EXCEPTION_HELD_EQUALS_MOVEMENTS', held], ['UNASSIGNED_STOCK_REMAINS', remains],
+    ['IN_TRANSIT_EQUALS_MOVEMENTS', transit], ['TRANSFER_HAS_MOVEMENTS', documents], ['EXCEPTION_HELD_EQUALS_MOVEMENTS', held], ['WAREHOUSE_STOCK_WITHIN_BRANCH', warehouses], ['UNASSIGNED_STOCK_REMAINS', remains],
   ];
   return values.map(([key, rows]) => ({ key, kind: key === 'UNASSIGNED_STOCK_REMAINS' ? 'EXCEPTION_LIST' as const : 'INVARIANT' as const,
     description: descriptions[key], status: rows.length === 0 ? 'OK' as const : key === 'UNASSIGNED_STOCK_REMAINS' ? 'HAS_EXCEPTIONS' as const : 'FAILED' as const,

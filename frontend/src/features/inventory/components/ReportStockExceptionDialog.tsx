@@ -6,6 +6,7 @@ import { Button, FormField, Input, Modal, Select, Textarea } from '../../../comp
 import { createClientIdempotencyKey } from '../../customer-financial/utils/idempotency-key';
 import { kindLabels, stockExceptionsApi, type StockExceptionKind } from '../api/stock-exceptions.api';
 import { StockError, useStockBranch } from './BranchStock';
+import { PlaceField, usePlaceChoice, useProductPlaces } from '../warehouses/places';
 
 interface Props {
   productId: string;
@@ -28,24 +29,27 @@ export function ReportStockExceptionDialog({ productId, productName, available, 
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState<'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'>('WAITING_REPAIR');
   const request = useRef<{ signature: string; key: string } | null>(null);
-  useEffect(() => { if (kind) { setQuantity('1'); setReason(''); setNotes(''); setStatus('WAITING_REPAIR'); request.current = null; } }, [kind]);
+  const places = useProductPlaces(productId, scope.branchId, Boolean(kind));
+  const [place, setPlace] = usePlaceChoice(scope.branchId);
+  const sellable = place ? places.held(place) ?? 0 : places.has ? places.stock?.shopFloor ?? available : available;
+  useEffect(() => { if (kind) { setPlace(''); setQuantity('1'); setReason(''); setNotes(''); setStatus('WAITING_REPAIR'); request.current = null; } }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const saving = useRef(false);
   const mutation = useMutation({
     onSettled: () => { saving.current = false; },
     mutationFn: stockExceptionsApi.report,
     onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] })]);
+      await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] }), client.invalidateQueries({ queryKey: ['new-sale'] })]);
       toast.success(kind === 'MISSING' ? 'Reported as missing' : 'Marked not sellable');
       onClose();
     },
   });
   const units = Number(quantity);
-  const valid = Boolean(kind) && /^\d+$/.test(quantity) && units >= 1 && units <= available && reason.trim().length > 0;
+  const valid = Boolean(kind) && /^\d+$/.test(quantity) && units >= 1 && units <= sellable && reason.trim().length > 0 && !places.blocked && !places.gone(place);
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (!valid || !kind || saving.current) return;
     saving.current = true;
-    const input = { productId, kind, quantity: units, reason: reason.trim(), notes: notes.trim() || null, ...(kind === 'NOT_SELLABLE' ? { status } : {}) };
+    const input = { productId, kind, quantity: units, reason: reason.trim(), notes: notes.trim() || null, ...(kind === 'NOT_SELLABLE' ? { status } : {}), ...(place && { warehouseId: place }) };
     const signature = JSON.stringify({ ...input, branch: scope.branchId });
     if (request.current?.signature !== signature) request.current = { signature, key: createClientIdempotencyKey('stock-exception') };
     mutation.mutate({ ...input, idempotencyKey: request.current.key });
@@ -60,11 +64,12 @@ export function ReportStockExceptionDialog({ productId, productName, available, 
           ? 'These units leave sellable stock now. Their value stays on the books until an admin closes the entry as found, a sale or lost.'
           : 'These units leave sellable stock until they are back in stock or written off. Their value does not change.'}
       </p>
-      <FormField label="Units" required hint={`Sellable here: ${available}`}>{field => <Input {...field} type="number" min={1} max={available} step={1} required value={quantity} onChange={e => setQuantity(e.target.value)} />}</FormField>
+      <PlaceField places={places} value={place} onChange={setPlace} label="Taken from" />
+      <FormField label="Units" required hint={`Sellable here: ${sellable}`}>{field => <Input {...field} type="number" min={1} max={sellable} step={1} required value={quantity} onChange={e => setQuantity(e.target.value)} />}</FormField>
       {!missing && <FormField label="Status" required>{field => <Select {...field} value={status} onChange={e => setStatus(e.target.value as typeof status)}><option value="WAITING_REPAIR">Waiting for repair</option><option value="SENT_TO_SUPPLIER">Sent to supplier</option></Select>}</FormField>}
       <FormField label="Reason" required>{field => <Textarea {...field} dir="auto" maxLength={1000} required value={reason} onChange={e => setReason(e.target.value)} />}</FormField>
       <FormField label="Notes (optional)">{field => <Textarea {...field} dir="auto" maxLength={2000} value={notes} onChange={e => setNotes(e.target.value)} />}</FormField>
-      {available < 1 && <p role="alert" className="text-sm text-amber-900">No sellable units in this branch.</p>}
+      {sellable < 1 && <p role="alert" className="text-sm text-amber-900">{places.has ? `No sellable units in ${places.name(place)}.` : 'No sellable units in this branch.'}</p>}
       {mutation.isError && <StockError error={mutation.error} />}
     </form>
   </Modal>;

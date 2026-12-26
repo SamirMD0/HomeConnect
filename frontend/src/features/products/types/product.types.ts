@@ -278,7 +278,7 @@ export interface ProductImportMatch {
   stockQuantity: number;
   hasOpeningBalance: boolean;
   unassignedQuantity?: number;
-  branchStock?: Array<{ branchId: string; quantity: number; counted: boolean }>;
+  branchStock?: Array<{ branchId: string; quantity: number; counted: boolean; warehouses?: Array<{ id: string; quantity: number }> }>;
   /** SAME: suggested merge. POSSIBLE: shown side by side, default add as new. */
   bucket?: 'SAME' | 'POSSIBLE';
   reasons?: string[];
@@ -378,7 +378,7 @@ export interface ProductImportDecision {
   targetProductId?: string;
   targetRowNumber?: number;
   placeUnassignedIn?: string;
-  expectedStock?: { branchId: string; quantity: number; counted: boolean; unassignedQuantity: number };
+  expectedStock?: { branchId: string; quantity: number; counted: boolean; unassignedQuantity: number; warehouseQuantity?: number };
   mergeFields?: Array<'name' | 'model' | 'brand' | 'category' | 'specifications'>;
   inventoryAction?: ProductImportInventoryAction;
   /** Replaces an invalid file quantity. */

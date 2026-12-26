@@ -40,6 +40,8 @@ const importDecisionSchema = z.object({
     quantity: z.number().int().nonnegative(),
     counted: z.boolean(),
     unassignedQuantity: z.number().int().nonnegative(),
+    /** What the chosen warehouse held when the file was reviewed. */
+    warehouseQuantity: z.number().int().nonnegative().optional(),
   }).strict().optional(),
   inventoryAction: z.enum(['KEEP', 'OPEN_BRANCH', 'OPENING', 'RECONCILE']).optional(),
 }).strict().superRefine((value, context) => {
@@ -53,6 +55,9 @@ const importDecisionSchema = z.object({
 
 export const commitProductImportSchema = z.object({
   decisions: z.array(importDecisionSchema).max(MAX_PRODUCT_IMPORT_ROWS),
+  /** The warehouse the file's stock stands in; absent is the shop floor. A count
+   * then counts that warehouse only. */
+  warehouseId: databaseUuidSchema().optional(),
   accountPassword: ignoredAccountPassword,
 }).strict();
 

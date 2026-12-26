@@ -6,6 +6,7 @@ import { type BranchScope } from '../branches/branch-scope';
 import { assertIdempotentReplay, createIdempotencyFingerprint } from '../financial/infrastructure/idempotency';
 import { normalizeRequiredReason } from './inventory.validator';
 import {applyInventoryCost,currentCostShare,type CostBasis,type CostValuation} from './inventory-cost';
+import { assertWarehouse, describePlaces, countBelowWarehouses, placeShortage, shopFloorOf, warehouseQuantities } from './warehouses/warehouse-places';
 
 type Tx = Prisma.TransactionClient;
 interface StockActor { userId: string; productId: string; reason: string }
@@ -15,6 +16,10 @@ export interface BranchStockChange extends StockActor {
   valuation?: CostValuation;
   auditIpAddress?: string | null;
   branchId?: string | null;
+  /** The place inside the branch: a warehouse, or null for the shop floor. Left
+   * out, an undo goes back to the original place and everything else uses the
+   * floor. With a warehouse, targetQuantity and expectedBefore count that place. */
+  warehouseId?: string | null;
   originalMovementId?: string;
   quantityChange?: number;
   targetQuantity?: number;
@@ -42,6 +47,9 @@ const adminTypes = new Set<StockMovementType>([
   'SALE_CANCEL_RESTORE', 'PURCHASE_RECEIPT_REVERSAL', 'SALE_RETURN_REVERSAL',
   'UNASSIGNED_REMOVE', 'UNASSIGNED_WRITE_OFF', 'STOCK_PLACEMENT', 'TRANSFER_CANCEL',
 ]);
+/** Undos return goods to where the original movement had them. A customer return
+ * is not one: it lands on the shop floor unless a place is named. */
+const inheritsPlace = new Set<StockMovementType>(['SALE_CANCEL_RESTORE', 'PURCHASE_RECEIPT_REVERSAL', 'SALE_RETURN_REVERSAL', 'TRANSFER_CANCEL']);
 const conflict = () => new AppError('Stock changed. Refresh and try again. / تغيّر المخزون. حدّث الصفحة وحاول مجددًا.', 409, 'STOCK_CHANGED');
 const placeFirst = () => new AppError('Place stock before opening or counting an unopened branch. / استخدم توزيع المخزون قبل الجرد الافتتاحي للفرع.', 409, 'UNASSIGNED_STOCK_REMAINS');
 const limit = (quantity: number) => {
@@ -100,7 +108,11 @@ export class BranchStockService {
     let branch = branchId === null ? null : await tx.productBranchStock.findUnique({ where: { productId_branchId: { productId: product.id, branchId } } });
     if (branchId !== null && !branch) branch = await tx.productBranchStock.create({ data: { productId: product.id, branchId } });
     const before = branch?.quantity ?? product.unassignedQuantity;
-    if (input.expectedBefore !== undefined && input.expectedBefore !== before) throw conflict();
+    // Warehouses never hold more than the total, so an empty branch has nothing to look up.
+    const warehouses = branchId === null || before === 0 ? [] : await warehouseQuantities(tx, product.id, branchId);
+    const warehouse = await this.warehouseFor(tx, input, branchId);
+    const placeBefore = warehouse ? warehouses.find((row) => row.id === warehouse.id)?.quantity ?? 0 : shopFloorOf(before, warehouses);
+    if (input.expectedBefore !== undefined && input.expectedBefore !== (warehouse ? placeBefore : before)) throw conflict();
     if (branch && !branch.openedAt && before === 0 && product.unassignedQuantity === 0 && (input.quantityChange ?? 0) > 0 && ['PURCHASE_RECEIPT', 'TRANSFER_IN', 'SALE_RETURN_SELLABLE', 'SALE_CANCEL_RESTORE'].includes(input.movementType)) {
       branch.openedAt = await this.openOnArrival(tx, product, branch.branchId, input.userId, input.arrivedAt);
       branch.openedById = input.userId;
@@ -113,10 +125,18 @@ export class BranchStockService {
       const opened = await tx.productBranchStock.updateMany({ where: { productId: product.id, branchId: branch.branchId, openedAt: null, quantity: before }, data: { openedAt: new Date(), openedById: input.userId } });
       if (opened.count !== 1) throw conflict();
     }
-    const after = input.targetQuantity ?? before + (input.quantityChange ?? 0);
-    if (after < 0) throw new AppError(`Insufficient stock in this location; ${before} units available. / المخزون في هذا الموقع غير كافٍ؛ المتوفر ${before}.`, 409, 'INSUFFICIENT_BRANCH_STOCK');
+    if (warehouse && input.targetQuantity !== undefined) limit(input.targetQuantity);
+    const after = input.targetQuantity === undefined ? before + (input.quantityChange ?? 0)
+      : warehouse ? before - placeBefore + input.targetQuantity : input.targetQuantity;
+    if (after < 0) {
+      const places = warehouses.length ? describePlaces(before, warehouses) : null;
+      throw new AppError(`Insufficient stock in this location; ${before} units available.${places ? ` ${places.en}.` : ''} / المخزون في هذا الموقع غير كافٍ؛ المتوفر ${before}.${places ? ` ${places.ar}.` : ''}`, 409, 'INSUFFICIENT_BRANCH_STOCK');
+    }
     limit(after);
     const change = after - before;
+    const placeAfter = placeBefore + change;
+    if (branchId !== null && placeAfter < 0 && !warehouse && input.targetQuantity !== undefined) throw countBelowWarehouses(input.targetQuantity, before, warehouses);
+    if (branchId !== null && placeAfter < 0) throw placeShortage(warehouse?.name ?? null, placeBefore, before, warehouses);
     limit(product.stockQuantity + change);
     if (input.movementType === 'BRANCH_OPENING' && before !== 0) throw new ValidationError('Use a stock count to open a branch that already holds stock');
     const valuation = input.valuation ?? (input.originalMovementId ? { kind:'SAVED' as const, costUsd:null } : { kind:'AVERAGE' as const });
@@ -132,6 +152,13 @@ export class BranchStockService {
       if (changed.count !== 1) throw conflict();
       const total = await tx.product.updateMany({ where: { id: product.id, stockQuantity: product.stockQuantity, ...costGuard }, data: { stockQuantity: product.stockQuantity + change, ...costData } });
       if (total.count !== 1) throw conflict();
+      if (warehouse && change !== 0) {
+        await tx.warehouseStock.upsert({
+          where: { warehouseId_productId: { warehouseId: warehouse.id, productId: product.id } },
+          create: { warehouseId: warehouse.id, branchId, productId: product.id, quantity: placeAfter },
+          update: { quantity: placeAfter },
+        });
+      }
     }
     if (valuation.kind === 'TRANSFER_LOSS') {
       if (!input.referenceId || branchId === null) throw new ValidationError('A transfer line and source branch are required for its loss');
@@ -143,13 +170,21 @@ export class BranchStockService {
       ? input.movementType === 'UNASSIGNED_WRITE_OFF' ? input.movementType : change > 0 ? 'UNASSIGNED_ADD' : 'UNASSIGNED_REMOVE'
       : input.movementType;
     const movement = await tx.stockMovement.create({ data: {
-      productId: product.id, branchId, movementType, quantityChange: change, quantityBefore: before, quantityAfter: after,
+      productId: product.id, branchId, warehouseId: warehouse?.id ?? null, movementType, quantityChange: change, quantityBefore: before, quantityAfter: after,
       reason, note: input.note ?? null, referenceType: input.referenceType ?? null, referenceId: input.referenceId ?? null, createdById: input.userId,
       unitCostUsd:cost.unitCostUsd, costUsd:cost.costUsd, costBasis:cost.movementCostBasis,
       accountingLocationCostUsd:valuation.kind==='LOCATION'?currentCostShare({...product,costBasis:product.costBasis as CostBasis},Math.abs(change)):null,
       accountingGroupId:input.accountingGroupId??null,
     } });
     return { changed: true, movement, branchId, quantityBefore: before, quantityAfter: after };
+  }
+
+  private static async warehouseFor(tx: Tx, input: BranchStockChange, branchId: string | null) {
+    if (input.warehouseId) return assertWarehouse(tx, input.warehouseId, branchId);
+    if (input.warehouseId === null || !input.originalMovementId || !inheritsPlace.has(input.movementType)) return null;
+    const original = await tx.stockMovement.findUnique({ where: { id: input.originalMovementId }, select: { warehouse: { select: { id: true, name: true, branchId: true, isActive: true } } } });
+    // A warehouse switched off since then takes nothing back: the goods go to the floor.
+    return original?.warehouse?.isActive && original.warehouse.branchId === branchId ? original.warehouse : null;
   }
 
   private static async openOnArrival(tx: Tx, product: { id: string; stockQuantity: number; costBasis:string }, branchId: string, userId: string, arrivedAt = new Date()) {
@@ -166,7 +201,7 @@ export class BranchStockService {
     return arrivedAt;
   }
 
-  static async open(tx: Tx, input: StockActor & { branchId: string; quantity: number; note?: string | null; referenceType?: string; referenceId?: string }): Promise<BranchStockResult> {
+  static async open(tx: Tx, input: StockActor & { branchId: string; warehouseId?: string | null; quantity: number; note?: string | null; referenceType?: string; referenceId?: string }): Promise<BranchStockResult> {
     limit(input.quantity);
     await this.assertAccess(tx, input.userId, input.branchId);
     await requireCurrentAdmin(input.userId, { action: 'OPEN_BRANCH_STOCK', recordType: 'PRODUCT', recordId: input.productId }, tx);
@@ -198,13 +233,13 @@ export class BranchStockService {
     return result;
   }
 
-  static async place(tx: Tx, input: StockActor & { branchId: string; quantity: number; idempotencyKey: string }) {
+  static async place(tx: Tx, input: StockActor & { branchId: string; warehouseId?: string | null; quantity: number; idempotencyKey: string }) {
     if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw new ValidationError('Quantity must be greater than zero');
     await this.assertAccess(tx, input.userId, input.branchId);
     await requireCurrentAdmin(input.userId, { action: 'PLACE_UNASSIGNED_STOCK', recordType: 'PRODUCT', recordId: input.productId }, tx);
     return this.replay(tx, input.idempotencyKey, input.userId, input, async () => {
       const accountingGroupId=randomUUID();
-      const out = await this.change(tx, { ...input, accountingGroupId,branchId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_REMOVE', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
+      const out = await this.change(tx, { ...input, accountingGroupId,branchId: null, warehouseId: null, quantityChange: -input.quantity, movementType: 'UNASSIGNED_REMOVE', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
       const into = await this.change(tx, { ...input, accountingGroupId,quantityChange: input.quantity, movementType: 'STOCK_PLACEMENT', referenceType: 'STOCK_PLACEMENT',valuation:{kind:'LOCATION'} });
       await tx.productBranchStock.updateMany({ where: { productId: input.productId, branchId: input.branchId, openedAt: null }, data: { openedAt: new Date(), openedById: input.userId } });
       return { out, into };

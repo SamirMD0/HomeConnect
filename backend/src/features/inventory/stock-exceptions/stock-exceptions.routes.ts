@@ -9,6 +9,7 @@ const uuid = databaseUuidSchema();
 const text = (max: number) => z.string().trim().max(max);
 export const reportStockExceptionSchema = z.object({
   productId: uuid,
+  warehouseId: uuid.optional().nullable(),
   kind: z.enum(['MISSING', 'NOT_SELLABLE']),
   quantity: z.number().int().min(1).max(100_000),
   reason: text(1000).min(1),

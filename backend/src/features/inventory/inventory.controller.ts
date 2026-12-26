@@ -79,6 +79,7 @@ export class InventoryController {
         idempotencyKey: input.idempotencyKey,
         quantity: input.quantity,
         expectedBefore: input.expectedBefore,
+        warehouseId: input.warehouseId,
         reason: input.reason,
         note: input.note,
         referenceType: input.referenceType,

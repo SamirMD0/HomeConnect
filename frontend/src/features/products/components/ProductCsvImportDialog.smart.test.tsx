@@ -44,6 +44,7 @@ const { createImport, updateImport, commitImport, categories } = vi.hoisted(() =
     },
   ],
 }));
+vi.mock('../../inventory/warehouses/places', async (original) => (await import('../../inventory/warehouses/no-warehouse.test-utils')).noWarehouse(await original()));
 vi.mock('../../categories/categories', () => ({
   useCategories: () => ({ data: categories, refetch: async () => ({ data: categories }) }),
 }));

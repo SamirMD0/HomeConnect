@@ -25,6 +25,8 @@ import type { InvoiceFromBill } from '../navigation/FeatureScreen';
 import { BillPreview } from '../suppliers/BillPreview';
 import { linkAfterPurchase } from '../suppliers/bills-inbox';
 import { PurchaseLineEditor } from './PurchaseLineEditor';
+import { useLookup } from '../lookup/useLookup';
+import { placeBlocked, useProductPlaces } from '../stock/places';
 import { CheckRow } from './CheckRow';
 import { DateField } from '../kit/DateField';
 import {
@@ -128,6 +130,13 @@ export function SupplierPurchaseScreen({
       (item) => item.name.toLocaleLowerCase().includes(query) || item.phone?.includes(query)
     );
   }, [supplierFilter, suppliers]);
+  const branchId = useLookup().scope.branchId;
+  const placesOf = useProductPlaces(receiveStock
+    ? lines.flatMap((line) => (line.kind === 'EXISTING_PRODUCT' && line.product ? [{ productId: line.product.id, branchId }] : []))
+    : []);
+  // Goods received into a branch need their place known before the invoice is saved.
+  const placeUnknown = receiveStock && lines.some((line) => line.kind === 'EXISTING_PRODUCT' && line.product
+    && placeBlocked(placesOf(line.product.id, branchId), line.warehouseId));
   const quotedSubtotal = lines.reduce((sum, line) => sum + (lineSubtotal(line, currency) ?? 0), 0);
   const generatedDescription = buildDescription(lines, receiptNumber);
   const effectiveDescription = description.trim() || generatedDescription;
@@ -172,6 +181,10 @@ export function SupplierPurchaseScreen({
       setBanner({ tone: 'warning', message: 'Enter a purchase description' });
       return;
     }
+    if (placeUnknown) {
+      setBanner({ tone: 'warning', message: 'Check the place of each product line' });
+      return;
+    }
     if (!supplier) return;
     setReviewing(true);
     setBanner(null);
@@ -204,7 +217,7 @@ export function SupplierPurchaseScreen({
   };
 
   const submit = async () => {
-    if (!supplier || submitting || (duplicateReceipt && !duplicateConfirmed)) return;
+    if (!supplier || submitting || placeUnknown || (duplicateReceipt && !duplicateConfirmed)) return;
     const issue = issueForInvoice(
       lines,
       currency,
@@ -231,7 +244,7 @@ export function SupplierPurchaseScreen({
       receiveStock,
       amountOverride: moneyText(moneyMinorUnits(billedTotal, currency)!, currency),
       amountOverrideReason: 'Supplier invoice total confirmed on mobile',
-      lines: lines.map((line) => toApiLine(line, currency)),
+      lines: lines.map((line) => toApiLine(line, currency, receiveStock)),
     };
     setSubmitting(true);
     setBanner(null);
@@ -402,6 +415,7 @@ export function SupplierPurchaseScreen({
                   index={index}
                   currency={currency}
                   receiveStock={receiveStock}
+                  places={receiveStock && line.product ? placesOf(line.product.id, branchId) : null}
                   usedProductIds={
                     new Set(
                       lines

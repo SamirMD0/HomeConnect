@@ -17,6 +17,8 @@ import { productsApi } from '../../features/products/api/products.api';
 import { ProductPicker } from '../../features/products/components/ProductPicker';
 import { useProduct } from '../../features/products/hooks/useProducts';
 import { createClientIdempotencyKey } from '../../features/customer-financial/utils/idempotency-key';
+import { PlaceError, PlaceField, knownPlaces, noPlaceHolds, usePlaces } from '../../features/inventory/warehouses/places';
+import { invalidateStockQueries, warehousesApi } from '../../features/inventory/warehouses/warehouses.api';
 
 const transferKey = ['inventory', 'transfers'] as const;
 const listPath = '/inventory/transfers';
@@ -228,14 +230,25 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
       const product = await productsApi.get(line.productId);
       const branch = product.stock?.branches.find(branch => branch.branchId === row.fromBranchId);
       const available = product.trackStock && product.isActive ? branch?.quantity ?? 0 : 0;
-      return { ...line, available };
+      const places = (await warehousesApi.productPlaces(line.productId, row.fromBranchId)).branches.find(item => item.branchId === row.fromBranchId);
+      return { ...line, available, places: knownPlaces(places) };
     })),
   });
   const confirmSend = Boolean(availability.data?.every(line => line.available >= line.quantity));
+  const [sendFrom, setSendFrom] = useState<Record<string, string>>({});
+  const [receiveInto, setReceiveInto] = useState<Record<string, string>>({});
+  // Nothing is taken from a warehouse, or short on the floor, without the person choosing.
+  const heldAt = (line: NonNullable<typeof availability.data>[number]) => line.places.has ? line.places.held(sendFrom[line.id]) ?? line.available : line.available;
+  const placesReady = Boolean(availability.data?.every(line => !line.places.gone(sendFrom[line.id]) && heldAt(line) >= line.quantity));
   const [cancelling, setCancelling] = useState(false);
   // One press, one request: a second press lands before the button can disable itself.
   const acting = useRef(false);
-  const mutation = useMutation({ mutationFn: (action: 'send' | 'receive' | 'cancel') => action === 'send' ? branchStockApi.send(row.id) : action === 'cancel' ? branchStockApi.cancel(row.id, cancelReason.trim()) : branchStockApi.receive(row.id, { items: row.items.map(line => ({ lineId: line.id, receivedQuantity: Number(counts[line.id]), shortQuantity: line.quantity - Number(counts[line.id]) })), shortReason: shortReason.trim() }), onSettled: () => { acting.current = false; }, onError: (_error, action) => { if (action === 'send') availability.reset(); }, onSuccess: async () => { await Promise.all([client.invalidateQueries({ queryKey: ['inventory'] }), client.invalidateQueries({ queryKey: ['products'] })]); } });
+  const receivingPlaces = usePlaces(row.toBranchId, row.status === 'SENT' && scope.canWrite && scope.branchId === row.toBranchId);
+  const send = () => {
+    const places = row.items.filter(line => sendFrom[line.id]).map(line => ({ lineId: line.id, warehouseId: sendFrom[line.id] }));
+    return places.length ? branchStockApi.send(row.id, places) : branchStockApi.send(row.id);
+  };
+  const mutation = useMutation({ mutationFn: (action: 'send' | 'receive' | 'cancel') => action === 'send' ? send() : action === 'cancel' ? branchStockApi.cancel(row.id, cancelReason.trim()) : branchStockApi.receive(row.id, { items: row.items.map(line => ({ lineId: line.id, receivedQuantity: Number(counts[line.id]), shortQuantity: line.quantity - Number(counts[line.id]), ...(receiveInto[line.id] && { warehouseId: receiveInto[line.id] }) })), shortReason: shortReason.trim() }), onSettled: () => { acting.current = false; }, onError: (_error, action) => { if (action === 'send') availability.reset(); }, onSuccess: async () => { await invalidateStockQueries(client); } });
   const act = (action: 'send' | 'receive' | 'cancel') => {
     if (acting.current) return;
     acting.current = true;
@@ -246,15 +259,21 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
   const receiving = row.status === 'SENT' && destination;
   const validCounts = row.items.every(line => /^\d+$/.test(counts[line.id] ?? '') && Number(counts[line.id]) <= line.quantity);
   const hasShort = validCounts && row.items.some(line => Number(counts[line.id]) < line.quantity);
-  const receiveAllowed = validCounts && (!hasShort || user?.role === 'ADMIN' && Boolean(shortReason.trim()));
+  const intoKnown = !receivingPlaces.blocked && row.items.every(line => !receivingPlaces.gone(receiveInto[line.id]));
+  const receiveAllowed = validCounts && intoKnown && (!hasShort || user?.role === 'ADMIN' && Boolean(shortReason.trim()));
   const canCancel = scope.canWrite && (row.status === 'DRAFT' && source || row.status === 'SENT' && user?.role === 'ADMIN');
   const history = [ ['Created', row.createdAt, row.createdBy], ['Sent', row.sentAt, row.sentBy], ['Received', row.receivedAt, row.receivedBy], ['Cancelled', row.cancelledAt, row.cancelledBy] ] as const;
   const columns: Column<TransferLine>[] = [
-    titleColumn({ header: 'Product', wrap: 'min-w-[9rem]', text: line => line.product.name, name: line => <bdi className="font-semibold text-slate-900">{line.product.name}</bdi>, note: line => <span className="block text-xs text-slate-500" dir="ltr">{displayModel(line.product)}</span> }),
+    titleColumn({ header: 'Product', wrap: 'min-w-[9rem]', text: line => line.product.name, name: line => <bdi className="font-semibold text-slate-900">{line.product.name}</bdi>, note: line => <>
+      <span className="block text-xs text-slate-500" dir="ltr">{displayModel(line.product)}</span>
+      {line.outMovement?.warehouse && <span className="block text-xs text-slate-500">Sent from <bdi>{line.outMovement.warehouse.name}</bdi></span>}
+      {line.inMovement?.warehouse && <span className="block text-xs text-slate-500">Received into <bdi>{line.inMovement.warehouse.name}</bdi></span>}
+    </> }),
     { header: 'SKU', accessor: line => line.product.sku, code: true },
     { header: 'Sent', align: 'end', accessor: line => line.quantity },
     { header: 'Received', align: 'end', accessor: line => receiving ? <Input aria-label={`Received: ${line.product.name}`} type="number" className="ms-auto min-w-20 max-w-28" min={0} max={line.quantity} step={1} value={counts[line.id] ?? ''} onChange={e => setCounts(values => ({ ...values, [line.id]: e.target.value }))} /> : line.receivedQuantity ?? '—' },
     { header: 'Short', align: 'end', accessor: line => receiving && /^\d+$/.test(counts[line.id] ?? '') ? line.quantity - Number(counts[line.id]) : line.shortQuantity ?? '—' },
+    ...(receiving && (receivingPlaces.has || Object.values(receiveInto).some(Boolean)) ? [{ header: 'Into', accessor: (line: TransferLine) => <PlaceField compact ariaLabel={`Into: ${line.product.name}`} className="min-w-36" places={receivingPlaces} value={receiveInto[line.id] ?? ''} onChange={(next) => setReceiveInto(values => ({ ...values, [line.id]: next }))} /> }] : []),
   ];
   return <>
     <DetailHeader backTo={listPath} backLabel="Transfers" title={<bdi dir="ltr">{row.number}</bdi>} status={<TransferStatus status={row.status} />} print
@@ -278,14 +297,18 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
         {line.product.name} · {line.available} available / {line.quantity} requested
       </p>)}
       <Button icon={<Send />} isLoading={availability.isPending} onClick={() => { mutation.reset(); availability.mutate(); }}>Send goods</Button></Card>}
-    {receiving && <Card className="no-print space-y-4"><h2 className="font-semibold">Receive goods</h2><p className="text-sm text-slate-500">Enter the quantity actually received for every product above. The remainder is recorded as short.</p>{hasShort && <><p className="text-sm text-amber-900">Short goods need an administrator and a reason.</p><FormField label="Reason for shortage" required>{field => <Textarea {...field} dir="auto" maxLength={1000} required value={shortReason} onChange={e => setShortReason(e.target.value)} />}</FormField></>}<Button icon={<PackageCheck />} disabled={!receiveAllowed} isLoading={mutation.isPending && mutation.variables === 'receive'} onClick={() => act('receive')}>Confirm receipt</Button></Card>}
+    {receiving && <Card className="no-print space-y-4"><h2 className="font-semibold">Receive goods</h2><p className="text-sm text-slate-500">Enter the quantity actually received for every product above. The remainder is recorded as short.</p><PlaceError places={receivingPlaces} />{hasShort && <><p className="text-sm text-amber-900">Short goods need an administrator and a reason.</p><FormField label="Reason for shortage" required>{field => <Textarea {...field} dir="auto" maxLength={1000} required value={shortReason} onChange={e => setShortReason(e.target.value)} />}</FormField></>}<Button icon={<PackageCheck />} disabled={!receiveAllowed} isLoading={mutation.isPending && mutation.variables === 'receive'} onClick={() => act('receive')}>Confirm receipt</Button></Card>}
     {(row.status === 'DRAFT' && !source || row.status === 'SENT' && !destination && !source) && <p className="text-sm text-slate-600">Choose the sending branch to send or cancel, or the receiving branch to receive.</p>}
     {mutation.isError && mutation.variables !== 'cancel' && <StockError error={mutation.error} />}
     <Card dense><h2 className="mb-3 font-semibold">Receipt history</h2><ol className="space-y-3 border-s border-slate-300 ps-4 text-sm">{history.filter(([, at]) => at).map(([label, at, by]) => <li key={label} className="flex flex-wrap justify-between gap-2"><span>{label} · <bdi>{by?.fullName ?? 'System'}</bdi></span><time dateTime={at!} className="text-slate-500">{new Date(at!).toLocaleString('en-GB')}</time></li>)}</ol>{row.shortReason && <p className="mt-4 whitespace-pre-wrap text-amber-900" dir="auto">Shortage: {row.shortReason}</p>}{row.cancelReason && <p className="mt-4 whitespace-pre-wrap" dir="auto">Cancellation: {row.cancelReason}</p>}</Card>
 
     <Modal isOpen={row.status === 'DRAFT' && source && confirmSend} onClose={() => { if (!acting.current) availability.reset(); }} title="Send goods" description={`${row.fromBranch.name} to ${row.toBranch.name}`}
-      footer={<><Button variant="secondary" disabled={mutation.isPending} onClick={() => availability.reset()}>Keep draft</Button><Button icon={<Send />} isLoading={mutation.isPending} onClick={() => act('send')}>Confirm goods have left</Button></>}>
-      <ul className="space-y-2 text-sm">{availability.data?.map(line => <li key={line.id}><bdi className="font-semibold">{line.product.name}</bdi> · {line.available} available / {line.quantity} requested</li>)}</ul>
+      footer={<><Button variant="secondary" disabled={mutation.isPending} onClick={() => availability.reset()}>Keep draft</Button><Button icon={<Send />} isLoading={mutation.isPending} disabled={!placesReady} onClick={() => act('send')}>Confirm goods have left</Button></>}>
+      <ul className="space-y-3 text-sm">{availability.data?.map(line => <li key={line.id} className="space-y-1">
+        <p><bdi className="font-semibold">{line.product.name}</bdi> · {line.available} available / {line.quantity} requested</p>
+        <PlaceField compact ariaLabel={`Take from: ${line.product.name}`} places={line.places} value={sendFrom[line.id] ?? ''} onChange={(next) => setSendFrom(values => ({ ...values, [line.id]: next }))} />
+        {line.places.has && heldAt(line) < line.quantity && <p role="alert" className="text-red-700">{line.places.name(sendFrom[line.id])} holds {heldAt(line)}. {noPlaceHolds(line.places, line.quantity) ? `No single place holds ${line.quantity}. Keep the draft, bring the stock together with Move stock on the Warehouses page, then send.` : `Choose a place that holds ${line.quantity}.`}</p>}
+      </li>)}</ul>
     </Modal>
     <Modal isOpen={cancelling && canCancel} onClose={() => { if (!acting.current) setCancelling(false); }} title="Cancel transfer" description={row.number}
       footer={<><Button variant="secondary" disabled={mutation.isPending} onClick={() => setCancelling(false)}>Keep transfer</Button><Button variant="danger" icon={<Ban />} disabled={!cancelReason.trim()} isLoading={mutation.isPending} onClick={() => act('cancel')}>Confirm cancellation</Button></>}>

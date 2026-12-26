@@ -42,7 +42,7 @@ export interface ReturnRecord {
 export interface ReturnRequestRecord {
   id: string; branchId: string; requestedById: string; status: 'PENDING' | 'APPROVED' | 'REJECTED';
   salesOrder: { id: string; orderNumber: string }; customer: { id: string; name: string; phone: string } | null;
-  lines: { productName: string; quantity: number; stockDisposition: ReturnCondition; conditionNote: string | null }[];
+  lines: { productName: string; quantity: number; stockDisposition: ReturnCondition; conditionNote: string | null; warehouseId?: string }[];
   refundMethod: RefundMethod | null; reason: string; approvalReasons: string[]; approvalMessages: string[]; windowExpired: boolean;
   currency: string; totalIncVat: string; requestedByName: string; requestedByRole: string; requestedAt: string;
   decidedByName: string | null; decidedAt: string | null; decisionReason: string | null;
@@ -58,7 +58,7 @@ export interface ReturnableItem {
   product?: { id: string; name: string; model?: string | null; sku?: string | null; barcode?: string | null } | null;
 }
 export interface ReturnableOrder {
-  id: string; orderNumber: string; fulfillmentStatus: string; currency: string; customer?: { id: string; name: string } | null; items: ReturnableItem[];
+  id: string; branchId?: string; orderNumber: string; fulfillmentStatus: string; currency: string; customer?: { id: string; name: string } | null; items: ReturnableItem[];
 }
 
 /** How many of a line can still come back: the PC's own count. */
@@ -70,7 +70,8 @@ export function remaining(item: ReturnableItem) {
 export const canStartReturn = (order: Pick<ReturnableOrder, 'fulfillmentStatus' | 'items'>) =>
   ['DELIVERED', 'PARTIALLY_RETURNED'].includes(order.fulfillmentStatus) && order.items.some((item) => remaining(item) > 0);
 
-export interface Pick1 { quantity: number; condition: ReturnCondition; note: string }
+/** `warehouseId` is where a sellable unit is put; absent is the shop floor. */
+export interface Pick1 { quantity: number; condition: ReturnCondition; note: string; warehouseId?: string }
 export type Picks = Record<string, Pick1>;
 
 /** A scanned barcode or SKU adds one unit of the matching line, up to what can still be returned. */
@@ -82,7 +83,7 @@ export function pickScan(order: ReturnableOrder, picks: Picks, code: string): { 
   const line = matches.find((item) => (picks[item.id]?.quantity ?? 0) < remaining(item));
   if (!line) return { picks, message: `${matches[0]!.productNameSnapshot}: nothing more can be returned` };
   const current = picks[line.id];
-  return { picks: { ...picks, [line.id]: { quantity: (current?.quantity ?? 0) + 1, condition: current?.condition ?? 'SELLABLE', note: current?.note ?? '' } } };
+  return { picks: { ...picks, [line.id]: { ...current, quantity: (current?.quantity ?? 0) + 1, condition: current?.condition ?? 'SELLABLE', note: current?.note ?? '' } } };
 }
 export function setQuantity(order: ReturnableOrder, picks: Picks, itemId: string, quantity: number): Picks {
   const item = order.items.find((row) => row.id === itemId);
@@ -92,17 +93,19 @@ export function setQuantity(order: ReturnableOrder, picks: Picks, itemId: string
     const { [itemId]: _gone, ...rest } = picks;
     return rest;
   }
-  return { ...picks, [itemId]: { quantity: next, condition: picks[itemId]?.condition ?? 'SELLABLE', note: picks[itemId]?.note ?? '' } };
+  return { ...picks, [itemId]: { ...picks[itemId], quantity: next, condition: picks[itemId]?.condition ?? 'SELLABLE', note: picks[itemId]?.note ?? '' } };
 }
 export const setCondition = (picks: Picks, itemId: string, condition: ReturnCondition): Picks =>
   picks[itemId] ? { ...picks, [itemId]: { ...picks[itemId]!, condition } } : picks;
+export const setPlace = (picks: Picks, itemId: string, warehouseId: string): Picks =>
+  picks[itemId] ? { ...picks, [itemId]: { ...picks[itemId]!, warehouseId: warehouseId || undefined } } : picks;
 export const setNote = (picks: Picks, itemId: string, note: string): Picks =>
   picks[itemId] ? { ...picks, [itemId]: { ...picks[itemId]!, note } } : picks;
 export const pickedUnits = (picks: Picks) => Object.values(picks).reduce((sum, pick) => sum + pick.quantity, 0);
 
 export interface CreateReturnPayload {
   salesOrderId: string; refundMethod: RefundMethod; reason: string;
-  items: { salesOrderItemId: string; quantity: number; stockDisposition: ReturnCondition; conditionNote?: string }[];
+  items: { salesOrderItemId: string; quantity: number; stockDisposition: ReturnCondition; conditionNote?: string; warehouseId?: string }[];
 }
 export function createReturnPayload(input: { order: ReturnableOrder; picks: Picks; refundMethod: RefundMethod | null; reason: string }): CreateReturnPayload {
   const items = input.order.items.flatMap((item) => {
@@ -111,13 +114,23 @@ export function createReturnPayload(input: { order: ReturnableOrder; picks: Pick
     if (!Number.isInteger(pick.quantity) || pick.quantity < 1 || pick.quantity > remaining(item))
       throw new Error(`${item.productNameSnapshot}: choose 1 to ${remaining(item)}.`);
     const note = pick.note.trim();
-    return [{ salesOrderItemId: item.id, quantity: pick.quantity, stockDisposition: pick.condition, ...(note ? { conditionNote: note } : {}) }];
+    return [{ salesOrderItemId: item.id, quantity: pick.quantity, stockDisposition: pick.condition, ...(note ? { conditionNote: note } : {}),
+      // Damaged goods are not put anywhere: only a sellable unit names a warehouse.
+      ...(pick.condition === 'SELLABLE' && pick.warehouseId ? { warehouseId: pick.warehouseId } : {}) }];
   });
   if (!items.length) throw new Error('Choose what is coming back.');
   if (!input.refundMethod) throw new Error('Choose how the customer is paid back.');
   const reason = input.reason.trim();
   if (reason.length < 5) throw new Error('Say why it is coming back (at least 5 letters).');
   return { salesOrderId: input.order.id, items, refundMethod: input.refundMethod, reason };
+}
+
+/** Where an approval would put a line's goods, when a warehouse was asked for; '' otherwise. */
+export function askedPlace(line: ReturnRequestRecord['lines'][number], warehouses: { id: string; name: string; isActive: boolean }[] | null) {
+  if (!line.warehouseId || line.stockDisposition !== 'SELLABLE') return '';
+  const found = warehouses?.find((row) => row.id === line.warehouseId);
+  if (!found) return 'To a warehouse (its name is not on this phone yet)';
+  return found.isActive ? `To ${found.name}` : `${found.name} is switched off: goes to the shop floor`;
 }
 
 export type ReviewPayload =

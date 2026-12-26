@@ -145,14 +145,14 @@ export function quickOrderStockAdvice(product: Product, quantity: number): {
 export const quickOrderUsesCheckout = (state: Pick<QuickOrderFormState, 'paymentMode'>): boolean => state.paymentMode === 'PAID';
 
 /** The checkout request for a paid-in-full scanner sale: one line from the selling branch, one full cash payment. */
-export function buildQuickCheckoutPayload(input: { product: Product; state: QuickOrderFormState; today: string; boxId: string; idempotencyKey: string }) {
+export function buildQuickCheckoutPayload(input: { product: Product; state: QuickOrderFormState; today: string; boxId: string; idempotencyKey: string; warehouseId?: string }) {
   const { product, state } = input;
   const currency = (product.priceCurrency ?? 'USD') as SaleCurrency;
   const unitPrice = normalizeMoney(state.unitPrice);
   return buildNewSalePayload({
     mode: 'QUICK', currency, orderDate: input.today, customerId: state.customerId || null, salesChannel: 'SHOP_DIRECT',
     deliveryDate: '', deliveryFee: '0', deliveryAddress: '', debtDueDate: '', notes: state.notes,
-    lines: [{ key: 'line', productId: product.id, name: product.name, sku: product.sku, trackStock: product.trackStock, quantity: state.quantity, unitPrice, stockSource: 'HERE', stockBranchId: null }],
+    lines: [{ key: 'line', productId: product.id, name: product.name, sku: product.sku, trackStock: product.trackStock, quantity: state.quantity, unitPrice, stockSource: 'HERE', stockBranchId: null, warehouseId: input.warehouseId || null }],
     payments: [{ key: 'cash', method: 'CASH', currency, amount: quickOrderTotals(state).total, boxId: input.boxId }],
   }, input.idempotencyKey);
 }
