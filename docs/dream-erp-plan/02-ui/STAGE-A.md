@@ -245,7 +245,7 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 
 ## A15 · Finance · Expenses, cheques and exchange
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -258,6 +258,18 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 **Targeted tests** `expenses-db.integration.test.ts`, `cheques-in-db.integration.test.ts`, `cheques-out-db.integration.test.ts`, `currency-exchanges-db.integration.test.ts` for affected paths.
 
 **Pass when** Evidence, due dates, status history and both currency legs remain intact.
+
+_Built 2026-12-28, on this branch only, not released._
+
+- **Built:** the three lists keep their filters and page in the address. Adding and opening an expense, a cheque or an exchange are full pages with their own address, and so are expense categories (admin). Cheque actions and reversals happen on the record's page. The bill photo is the only window. Old links with `?expense=` or `?exchange=` still open the record. Lists are paged by the server; 1 row and 50 rows take the same number of queries (14 to 15 by list).
+- **Reasons:** optional on the server, PC, phone and phone-to-PC check. An empty note is stored as automatic text. Repeating a cheque number at the same bank is now a box that is ticked.
+- **New:** `Add cheque` on the cheque page. It records through the existing customer payment, deposit and supplier payment routes, so no new money rule.
+- **Fixed:** with the undeposited filter, the Received / Written tab was ignored.
+- **ERP comparison:** [ERPNext](https://docs.frappe.io/erpnext/bank-reconciliation) keeps a cheque's own date apart from the day the bank clears it; taken as the status history with dated steps. [Odoo](https://www.odoo.com/documentation/17.0/applications/finance/accounting/payments/internal_transfers.html) runs a transfer between banks through a transit account; left out, both sides are saved together with the gain or loss at the official rate. Dream's search, print and export were not added.
+- **Checked:** treasury, sync and the two phone model suites against a throwaway database, PC treasury tests, typechecks of all three apps, and the new pages in the browser with made-up data at 1440 and 1024 px, including long names, an empty result, refused saves and the Arabic layout.
+- **Not checked:** the phone screens on a phone, attaching or viewing a real photo, printing, a lost connection in the real app (tests only), and no admin-versus-staff pass on screen.
+- **Left out:** cheque photos still cannot be attached from the PC; the phone has no box to repeat a cheque number, so it is refused there as before.
+- **Release order:** PC first. An older PC refuses the empty note a newer phone sends.
 
 ## A16 · Finance · Accounting
 

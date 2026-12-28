@@ -150,7 +150,7 @@ Found on 2026-12-28 by searching the code. This is a starting list: search again
 | Stock on an order, damaged returns | `features/sales-orders/components/` `SalesOrderInventoryPanel.tsx`, `DamagedReturnRecoveryPanel.tsx` | Clean-up session |
 | Debt and installment plan details | `pages/LedgerPage.tsx` | Clean-up session |
 | Funds box money windows | `features/treasury/TreasuryDialogs.tsx` | Clean-up session |
-| Expenses, cheques, exchange | `features/treasury/` `ExpensesPage.tsx`, `ChequesPage.tsx`, `CurrencyExchangesPage.tsx` | A15 |
+| Expenses, cheques, exchange | `features/treasury/` `ExpensesPage.tsx`, `ChequesPage.tsx`, `CurrencyExchangesPage.tsx` | **Done 2026-12-28** (A15) |
 | New repair | `features/service/components/CreateServiceJobDialog.tsx` | A20 |
 
 ### Reasons still required
@@ -162,7 +162,7 @@ Found on 2026-12-28 by searching the code. This is a starting list: search again
 | Suppliers and customers: adjusted bill total, credit limit | `suppliers/purchases/`, `financial/credit-limits/`, `financial/domain/immutable-policy.ts` | **Done 2026-12-28** |
 | Funds box: adjustment, rejected handover, deposit refund | `treasury/treasury-operations.ts`, `treasury/customer-advances.ts` | **Done 2026-12-28** |
 | Actions sent from the phone | `sync/worker/worker-actions.ts` | **Done 2026-12-28** |
-| Expenses, cheques, exchange | `treasury/` `expenses.ts`, `cheques.ts`, `currency-exchanges.ts` | A15 |
+| Expenses, cheques, exchange | `treasury/` `expenses.ts`, `cheques.ts`, `currency-exchanges.ts` | **Done 2026-12-28** (A15) |
 | Accounting: journals, periods, reviews | `accounting/` | A16 |
 
 Each row also has its screen on the PC, and on the phone where the phone has that action. The PC goes out before the phone: an older PC would refuse an empty reason sent by a newer phone.
