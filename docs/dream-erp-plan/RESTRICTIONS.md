@@ -139,7 +139,7 @@ Found on 2026-12-28 by searching the code. This is a starting list: search again
 
 | Screen | File under `frontend/src` | When |
 |---|---|---|
-| **Move stock** | `features/inventory/warehouses/MoveStockDialog.tsx` | First, before A15 |
+| **Move stock** | `pages/inventory/MoveStockPage.tsx` (the window is deleted) | **Done 2026-12-28**, see below |
 | Stock count and correction, opening count, missing or damaged stock | `features/inventory/components/` `StockMovementDialog.tsx`, `VerifyOpeningCountDialog.tsx`, `ReportStockExceptionDialog.tsx` | Clean-up session |
 | Stock exception actions | `pages/inventory/StockExceptionsPage.tsx` | Clean-up session |
 | Add and edit product, fill costs, product import | `features/products/components/` `ProductFormDialog.tsx`, `ProductCostFillDialog.tsx`, `ProductCsvImportDialog.tsx` | Clean-up session |
@@ -157,12 +157,21 @@ Found on 2026-12-28 by searching the code. This is a starting list: search again
 
 | Area | Server files under `backend/src/features` | When |
 |---|---|---|
-| Stock: corrections, counts, exceptions, transfers, receiving | `inventory/`, `stock-transfers/` | First, before A15 |
-| Sales: returns, below-minimum price, custom rate, stock on orders | `sales/` | First, before A15 |
-| Suppliers and customers: adjusted bill total, credit limit | `suppliers/purchases/`, `financial/credit-limits/`, `financial/domain/immutable-policy.ts` | First, before A15 |
-| Funds box: adjustment, rejected handover, deposit refund | `treasury/treasury-operations.ts`, `treasury/customer-advances.ts` | First, before A15 |
-| Actions sent from the phone | `sync/worker/worker-actions.ts` | First, before A15 |
+| Stock: corrections, counts, exceptions, transfers, receiving | `inventory/`, `stock-transfers/` | **Done 2026-12-28** |
+| Sales: returns, below-minimum price, custom rate, stock on orders | `sales/` | **Done 2026-12-28** |
+| Suppliers and customers: adjusted bill total, credit limit | `suppliers/purchases/`, `financial/credit-limits/`, `financial/domain/immutable-policy.ts` | **Done 2026-12-28** |
+| Funds box: adjustment, rejected handover, deposit refund | `treasury/treasury-operations.ts`, `treasury/customer-advances.ts` | **Done 2026-12-28** |
+| Actions sent from the phone | `sync/worker/worker-actions.ts` | **Done 2026-12-28** |
 | Expenses, cheques, exchange | `treasury/` `expenses.ts`, `cheques.ts`, `currency-exchanges.ts` | A15 |
 | Accounting: journals, periods, reviews | `accounting/` | A16 |
 
 Each row also has its screen on the PC, and on the phone where the phone has that action. The PC goes out before the phone: an older PC would refuse an empty reason sent by a newer phone.
+
+### Done on 2026-12-28 (branch `codex/dream-erp-a1-shell`, not released, not yet reviewed)
+
+The session note with the ERP comparison, the checks and the query counts is in `04-inventory/README.md`.
+
+- **Move stock** is a full page at `inventory/warehouses/move`, with several products saved in one transaction.
+- **Reasons** are optional in every row above, on the server, the PC, the phone and the phone-to-PC check. An empty note is stored as a plain automatic text (`backend/src/lib/automatic-notes.ts`). Going past a limit is now a box that must be ticked.
+- **Left out:** expenses, cheques and currency exchange (A15) and accounting (A16), with their phone screens.
+- **Phone:** changed in code only. Release it after the PC.
