@@ -38,7 +38,11 @@ function Categories() {
   const choose = (next: string) => setParams(next ? { category: next } : {}, { replace: true, state: location.state });
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState('');
-  const leave = useLeaveWarning(dirty);
+  const leave = useLeaveWarning(dirty, () => setDirty(false), true);
+  /** Another category replaces the form, so what was typed is asked about first. */
+  const pick = (next: string) => {
+    if (next !== id) leave.ask(() => { setMessage(''); choose(next); });
+  };
   return (
     <>
       <DetailHeader backTo={back.to} backLabel="Expenses / المصاريف" title="Expense categories / فئات المصاريف" />
@@ -59,7 +63,7 @@ function Categories() {
             message={message}
             onDirty={(value) => { setDirty(value); if (value) setMessage(''); }}
             onSaved={(text) => { setDirty(false); setMessage(text); choose(''); }}
-            choose={(next) => { setMessage(''); choose(next); }}
+            choose={pick}
             categories={query.data}
             refresh={() => void query.refetch()}
           />
@@ -71,7 +75,7 @@ function Categories() {
               <ul className="divide-y divide-slate-100">
                 {query.data.map((row) => (
                   <li key={row.id} className="py-2">
-                    <button type="button" aria-current={row.id === id ? 'true' : undefined} onClick={() => choose(row.id)}
+                    <button type="button" aria-current={row.id === id ? 'true' : undefined} onClick={() => pick(row.id)}
                       className="user-text text-start text-sm font-semibold text-brand-700 hover:underline">
                       {categoryName(row)}
                     </button>

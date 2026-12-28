@@ -695,6 +695,8 @@ function PaymentRow({
             <DateField label="Issued" value={cheque.issueDate} onChange={(issueDate) => onChange({ cheque: { ...cheque, issueDate } })} />
             <DateField label="Due" value={cheque.dueDate} quick="future" onChange={(dueDate) => onChange({ cheque: { ...cheque, dueDate } })} />
           </View>
+          <CheckRow checked={cheque.allowDuplicate ?? false} label="Repeated cheque number" hint="Tick this if the number and bank are already recorded"
+            onPress={() => onChange({ cheque: { ...cheque, allowDuplicate: !cheque.allowDuplicate } })} />
         </View>
       ) : null}
     </View>

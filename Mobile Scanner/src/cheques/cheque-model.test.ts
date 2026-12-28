@@ -93,3 +93,12 @@ describe('owner boxes', () => {
       .toEqual(['cash', 'bank', 'custody']);
   });
 });
+
+describe('a repeated cheque number', () => {
+  const context = { customerId: 'c', customerName: 'Rami', today };
+  it('is allowed only when the box is ticked', () => {
+    expect(buildChequeReceivePayload(form(), context).cheque).not.toHaveProperty('allowDuplicate');
+    expect(buildChequeReceivePayload(form({ allowDuplicate: false }), context).cheque).not.toHaveProperty('allowDuplicate');
+    expect(buildChequeReceivePayload(form({ allowDuplicate: true }), context).cheque).toMatchObject({ number: '123', allowDuplicate: true });
+  });
+});

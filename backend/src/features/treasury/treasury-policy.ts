@@ -54,6 +54,9 @@ export function assertExpenseKindAllowed(role: string, kind: 'EXPENSE' | 'OWNER_
 export const ADMIN_CUSTODY_CASH_MESSAGE = 'You do not hold enough cash. Choose the branch cash box to pay from. / لا تحمل مبلغًا نقديًا كافيًا. اختر صندوق نقد الفرع للدفع منه.';
 /** Only an admin refunds a deposit, so this never sends them to ask an admin. */
 export const DEPOSIT_REFUND_CASH_MESSAGE = 'This box does not hold enough money for the refund. Choose another box. / لا يوجد في هذا الصندوق مبلغ كافٍ للرد. اختر صندوقًا آخر.';
+/** An expense or an exchange: the person recording it can choose another box. */
+export const BOX_CASH_MESSAGE = 'This box does not hold enough money. Choose another box or a smaller amount. / لا يوجد في هذا الصندوق مبلغ كافٍ. اختر صندوقًا آخر أو مبلغًا أصغر.';
+export const REVERSAL_CASH_MESSAGE = 'This box no longer holds enough money to take this back. Add money to it first. / لم يعد في هذا الصندوق مبلغ كافٍ لعكس الحركة. أضف إليه مبلغًا أولًا.';
 export const CUSTODY_CASH_MESSAGE = 'This custody box does not hold enough cash / لا يوجد في صندوق العهدة هذا مبلغ نقدي كافٍ';
 
 export function treasuryConcurrent(): Prisma.PrismaClientKnownRequestError {

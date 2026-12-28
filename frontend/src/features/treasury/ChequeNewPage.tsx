@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Card, DetailHeader } from '../../components/ui';
@@ -8,6 +8,8 @@ import { CustomerPicker } from '../customers/components/CustomerPicker';
 import type { Customer } from '../customers/api/customers.api';
 import { useCustomerFinancialSummary } from '../customer-financial/hooks/useCustomerFinancialSummary';
 import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
+import { useExchangeRates } from '../exchange-rates/hooks/useExchangeRates';
+import { priceIn, todaysRate } from '../sales-orders/new-sale/new-sale-model';
 import { suppliersApi } from '../suppliers/api/suppliers.api';
 import type { Supplier } from '../suppliers/types/supplier.types';
 import { useTreasuryContext, useTreasuryMutation, useTreasuryQuery } from './hooks';
@@ -39,17 +41,15 @@ function NewCheque() {
   const back = useBackTo(LIST);
   const incoming = params.get('direction') !== 'OUT';
   const [dirty, setDirty] = useState(false);
-  const leave = useLeaveWarning(dirty);
+  const leave = useLeaveWarning(dirty, () => setDirty(false), true);
   const tab = (direction: 'IN' | 'OUT', label: string) => (
     <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
       <input
         type="radio"
         name="direction"
         checked={incoming === (direction === 'IN')}
-        onChange={() => {
-          setDirty(false);
-          setParams({ direction }, { replace: true, state: back.state });
-        }}
+        // The other direction has its own form, so what was typed is asked about first.
+        onChange={() => leave.ask(() => setParams({ direction }, { replace: true, state: back.state }))}
       />
       {label}
     </label>
@@ -117,7 +117,7 @@ function useChequeForm(onDirty: (dirty: boolean) => void, partyName: string) {
   };
 }
 
-function MoneyFields({ form }: { form: ReturnType<typeof useChequeForm> }) {
+function MoneyFields({ form, problem = '' }: { form: ReturnType<typeof useChequeForm>; problem?: string }) {
   return (
     <div className="grid items-end gap-4 sm:grid-cols-2">
       <CurrencySelect value={form.currency} onChange={form.setCurrency} />
@@ -125,7 +125,7 @@ function MoneyFields({ form }: { form: ReturnType<typeof useChequeForm> }) {
         <Field label="Amount / المبلغ">
           <input className={fieldClass} inputMode="decimal" value={form.amount} onChange={(event) => form.setAmount(event.target.value)} />
         </Field>
-        <FieldError message={form.tried || form.amount ? form.money : ''} />
+        <FieldError message={(form.tried || form.amount ? form.money : '') || problem} />
       </div>
       <DateInput label="Recording date / تاريخ التسجيل" value={form.businessDate} max={todayAsBusinessDate()} onChange={form.setBusinessDate} />
     </div>
@@ -156,14 +156,26 @@ function Received({ onDirty }: { onDirty: (dirty: boolean) => void }) {
   const wallet = boxes.data?.find((box) => box.kind === 'CHEQUE_WALLET' && box.currency === form.currency && box.isActive);
   const walletAfter = balanceAfter(wallet?.balance, form.amount, form.currency, 'in');
 
-  const owedAfter = chosen && chosen.currency === form.currency
-    ? balanceAfter(chosen.remaining, form.amount, form.currency, 'out')
+  // The other currency counts at the official rate of the recording date, as the server does it.
+  const rates = useExchangeRates();
+  const cross = Boolean(chosen && chosen.currency !== form.currency);
+  const rate = cross ? todaysRate(rates.data, new Date(`${form.businessDate}T00:00:00Z`)) : 0;
+  const counts = !chosen || form.money || (cross && !rate)
+    ? null
+    : cross ? priceIn(chosen.currency, form.amount, form.currency, rate) : form.amount;
+  const left = chosen && counts ? balanceAfter(chosen.remaining, counts, chosen.currency, 'out') : null;
+  const over = Boolean(left?.startsWith('-'));
+  const extra = chosen && over
+    ? balanceAfter(form.amount, cross ? priceIn(form.currency, chosen.remaining, chosen.currency, rate) : chosen.remaining, form.currency, 'out')
     : null;
+  const tooMuch = over && !keepExtra
+    ? 'More than what is still owed. Lower it, or tick “Keep extra as a deposit”. / أكثر من المتبقي. خفّض المبلغ أو احتفظ بالزيادة كدفعة مسبقة.'
+    : '';
 
   const submit = once(async (event: FormEvent) => {
     event.preventDefault();
     form.setTried(true);
-    if (!context.canWrite || !customer || !target || !form.valid) return;
+    if (!context.canWrite || !customer || !target || !form.valid || tooMuch) return;
     const { amount, currency, businessDate, note, requestId, cheque } = form;
     const [kind, id] = target.split(':');
     try {
@@ -183,7 +195,7 @@ function Received({ onDirty }: { onDirty: (dirty: boolean) => void }) {
             }
       )) as { payments?: { id: string; idempotencyKey: string | null }[] } | undefined;
       onDirty(false);
-      navigate(LIST, {
+      navigate(back.to, {
         replace: true,
         state: { saved: 'Cheque recorded / سُجّل الشيك', receipt: result?.payments?.find((row) => row.idempotencyKey === requestId)?.id },
       });
@@ -204,7 +216,16 @@ function Received({ onDirty }: { onDirty: (dirty: boolean) => void }) {
               ['Pays / يسدّد', target === ADVANCE ? 'Kept as a deposit / دفعة مسبقة' : chosen?.label],
               ['Still owed now / المتبقي الآن', chosen ? <Money key="r" value={chosen.remaining} currency={chosen.currency} /> : null],
               ['Cheque / الشيك', !form.money ? <Money key="a" value={form.amount} currency={form.currency} className="text-green-700" /> : null],
-              ['Still owed after / المتبقي بعد', owedAfter && !owedAfter.startsWith('-') ? <Money key="s" value={owedAfter} currency={form.currency} /> : null],
+              ...(cross && chosen
+                ? ([
+                    ['Rate / سعر الصرف', rate ? <span key="r" dir="ltr">1 USD = {rate.toLocaleString('en-US')} LBP</span> : null],
+                    ['Counts as / يُحتسب', counts ? <Money key="n" value={counts} currency={chosen.currency} /> : null],
+                  ] as [string, ReactNode][])
+                : []),
+              ['Still owed after / المتبقي بعد', chosen && left && !tooMuch ? <Money key="s" value={over ? '0' : left} currency={chosen.currency} /> : null],
+              ...(keepExtra && extra && !extra.startsWith('-')
+                ? [['Kept as a deposit / دفعة مسبقة', <Money key="k" value={extra} currency={form.currency} />] as [string, ReactNode]]
+                : []),
               ['Goes to / يدخل إلى', wallet?.name ?? 'Cheque wallet / محفظة الشيكات'],
               ['Branch / الفرع', wallet?.branch.name],
               ['Wallet now / المحفظة الآن', wallet ? <Money key="w" value={wallet.balance} currency={wallet.currency} /> : null],
@@ -240,11 +261,23 @@ function Received({ onDirty }: { onDirty: (dirty: boolean) => void }) {
           )}
         </Card>
         <Card dense className="space-y-4">
-          <MoneyFields form={form} />
+          <MoneyFields form={form} problem={tooMuch} />
+          {cross && !rate && !rates.isLoading && (
+            <p role="alert" className="text-sm text-amber-700">
+              {rates.isError ? (
+                <>
+                  The exchange rate could not be loaded. / تعذّر تحميل سعر الصرف.{' '}
+                  <button type="button" className="font-semibold underline" onClick={() => void rates.refetch()}>Retry</button>
+                </>
+              ) : (
+                'No exchange rate is set for this date. / لا سعر صرف لهذا التاريخ.'
+              )}
+            </p>
+          )}
           <ChequeFields value={form.cheque} onChange={form.setCheque} errors={form.errors} />
           {target && target !== ADVANCE && (
             <label className="flex min-h-11 items-center gap-3 text-sm">
-              <input type="checkbox" className="h-4 w-4" checked={keepExtra} onChange={(event) => setKeepExtra(event.target.checked)} />
+              <input type="checkbox" className="h-4 w-4" checked={keepExtra} onChange={(event) => { setKeepExtra(event.target.checked); onDirty(true); }} />
               Keep extra as a deposit / احتفظ بالزيادة كدفعة مسبقة
             </label>
           )}
@@ -298,7 +331,7 @@ function Written({ onDirty }: { onDirty: (dirty: boolean) => void }) {
         },
       });
       onDirty(false);
-      navigate(`${LIST}?direction=OUT`, { replace: true, state: { saved: 'Cheque recorded / سُجّل الشيك' } });
+      navigate(back.to, { replace: true, state: { saved: 'Cheque recorded / سُجّل الشيك' } });
     } catch {
       void suppliers.refetch();
       void boxes.refetch();

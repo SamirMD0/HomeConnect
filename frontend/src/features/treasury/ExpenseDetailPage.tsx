@@ -3,13 +3,17 @@ import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Card, DetailHeader, FactGroup, Button } from '../../components/ui';
 import { Modal } from '../../components/ui/Modal';
 import { RefreshFailed } from '../../components/ui/RefreshFailed';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
 import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { api } from '../../services/api';
 import { useTreasuryContext, useTreasuryMutation, useTreasuryQuery } from './hooks';
-import { ExtrasGate, NeedsBranch, NoteInput, ReadProblem, SaveError, useBackTo } from './extras-page';
+import {
+  boxRows, ExtrasGate, FiguresFailed, FormLayout, LeaveAsk, NeedsBranch, NoteInput, ReadProblem, SaveError, Summary, useBackTo,
+} from './extras-page';
 import { Field, fieldClass, Money, State } from './TreasuryUI';
 import { treasuryDate } from './treasury-format';
 import { categoryName, expenseTitle, ExpenseStatus } from './ExpensesPage';
+import type { CashBox } from './types';
 import type { ExpenseRecord } from './extras-types';
 
 const LIST = '/treasury/expenses';
@@ -29,11 +33,15 @@ function ExpenseDetail({ id }: { id: string }) {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const query = useTreasuryQuery<ExpenseRecord>(`expenses/${id}`);
+  const mutation = useTreasuryMutation();
   const row = query.data;
   const retry = () => void query.refetch();
   const backLink = { to: back.to, label: 'Expenses / المصاريف' };
   const reversing = params.get('action') === 'reverse';
-  const showReverse = (open: boolean) => setParams(open ? { action: 'reverse' } : {}, { replace: true, state: location.state });
+  const showReverse = (open: boolean) => {
+    mutation.reset();
+    setParams(open ? { action: 'reverse' } : {}, { replace: true, state: location.state });
+  };
 
   useEffect(() => {
     if (location.hash === '#bill' && row) document.getElementById('bill')?.scrollIntoView?.();
@@ -81,16 +89,28 @@ function ExpenseDetail({ id }: { id: string }) {
             : []),
         ]}
       />
-      {canReverse && reversing && <Reverse row={row} close={() => showReverse(false)} refresh={retry} />}
+      {canReverse && reversing ? (
+        <Reverse row={row} mutation={mutation} close={() => showReverse(false)} refresh={retry} />
+      ) : (
+        // Someone else reversed it first: say why the save was refused.
+        <SaveError error={mutation.error} />
+      )}
       <Bill row={row} canAttach={context.canWrite && !row.reversedAt} refresh={retry} />
     </>
   );
 }
 
-function Reverse({ row, close, refresh }: { row: ExpenseRecord; close: () => void; refresh: () => void }) {
-  const mutation = useTreasuryMutation();
+function Reverse({ row, mutation, close, refresh }: {
+  row: ExpenseRecord;
+  mutation: ReturnType<typeof useTreasuryMutation>;
+  close: () => void;
+  refresh: () => void;
+}) {
+  const boxes = useTreasuryQuery<CashBox[]>('boxes');
+  const box = boxes.data?.find((item) => item.id === row.boxId);
   const once = useSingleSubmit();
   const [reason, setReason] = useState('');
+  const leave = useLeaveWarning(Boolean(reason), undefined, true);
   const submit = once(async (event: FormEvent) => {
     event.preventDefault();
     try {
@@ -99,27 +119,44 @@ function Reverse({ row, close, refresh }: { row: ExpenseRecord; close: () => voi
     } catch {
       // Someone else may have changed it: read it again before the next try.
       refresh();
+      void boxes.refetch();
     }
   });
   return (
-    <Card dense>
-      <form onSubmit={submit} className="max-w-2xl space-y-3">
+    <form onSubmit={submit}>
+      <FormLayout
+        summary={
+          <>
+            <Summary
+              rows={[
+                [row.categoryKind === 'CAPITAL_IN' ? 'Money out / خارج' : 'Money back / يعود', <Money key="a" value={row.amount} currency={row.currency} />],
+                ['Branch / الفرع', row.branch.name],
+                ...boxRows(box, row.amount, row.categoryKind === 'CAPITAL_IN' ? 'out' : 'in'),
+              ]}
+            />
+            {boxes.isError && <FiguresFailed retry={() => void boxes.refetch()} />}
+          </>
+        }
+      >
+      <Card dense className="space-y-3">
         <h2 className="text-base font-semibold">Reverse this expense / عكس المصروف</h2>
         <p className="text-sm text-slate-600">
           <Money value={row.amount} currency={row.currency} /> goes back the way it came. The original stays in the register; record a new expense after reversing. / يبقى الأصل في السجل. سجّل مصروفاً جديداً بعد العكس.
         </p>
         <NoteInput value={reason} onChange={setReason} />
-        <SaveError error={mutation.error} />
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="danger" isLoading={mutation.isPending}>
-            Reverse expense / تأكيد العكس
-          </Button>
-          <Button variant="secondary" disabled={mutation.isPending} onClick={close}>
-            Cancel / إلغاء
-          </Button>
-        </div>
-      </form>
-    </Card>
+      </Card>
+      <SaveError error={mutation.error} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" size="lg" disabled={mutation.isPending} onClick={() => leave.ask(close)}>
+          Cancel / إلغاء
+        </Button>
+        <Button type="submit" size="lg" variant="danger" isLoading={mutation.isPending}>
+          Reverse expense / تأكيد العكس
+        </Button>
+      </div>
+      </FormLayout>
+      <LeaveAsk leave={leave} />
+    </form>
   );
 }
 

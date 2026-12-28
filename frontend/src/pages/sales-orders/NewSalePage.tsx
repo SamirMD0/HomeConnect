@@ -22,7 +22,7 @@ import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock
 import { SaleDeposits } from '../../features/sales-orders/new-sale/SaleDeposits';
 import {
   buildNewSalePayload, depositTotal, dropAutoPayments, dueIn, followCash, isEmptyAuto, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate, placeProblems, lineStockBranch, priceSignature,
-  type BranchStock, type PaymentMethod, type PlaceProblem, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
+  type BranchStock, type ChequeDraft, type PaymentMethod, type PlaceProblem, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
 } from '../../features/sales-orders/new-sale/new-sale-model';
 
 const key = () => crypto.randomUUID();
@@ -397,7 +397,7 @@ function PaymentRow({ payment, branchId, onChange, onRemove }: { payment: SalePa
     if (!options.length) return;
     if (!options.some((box) => box.id === payment.boxId)) onChange({ boxId: (options.find((box) => box.isDefault) ?? options[0]).id });
   }, [options, payment.boxId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const cheque = payment.cheque ?? { number: '', bankName: '', partyName: '', issueDate: today(), dueDate: today() };
+  const cheque: ChequeDraft = payment.cheque ?? { number: '', bankName: '', partyName: '', issueDate: today(), dueDate: today() };
   return <div className="space-y-2 rounded-xl border border-slate-200 p-3">
     <div className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
       <Select aria-label="Payment method" value={payment.method} onChange={(event) => onChange({ method: event.target.value as PaymentMethod, boxId: '' })}>
@@ -422,6 +422,10 @@ function PaymentRow({ payment, branchId, onChange, onRemove }: { payment: SalePa
       <Input aria-label="Drawer" placeholder="Drawer (who wrote it)" userText className="sm:col-span-2" value={cheque.partyName} onChange={(event) => onChange({ cheque: { ...cheque, partyName: event.target.value } })} />
       <FormField label="Issued">{(field) => <Input {...field} type="date" value={cheque.issueDate} onChange={(event) => onChange({ cheque: { ...cheque, issueDate: event.target.value } })} />}</FormField>
       <FormField label="Due">{(field) => <Input {...field} type="date" value={cheque.dueDate} onChange={(event) => onChange({ cheque: { ...cheque, dueDate: event.target.value } })} />}</FormField>
+      <label className="flex min-h-11 items-center gap-3 text-sm sm:col-span-2">
+        <input type="checkbox" className="h-4 w-4 shrink-0" checked={cheque.allowDuplicate ?? false} onChange={(event) => onChange({ cheque: { ...cheque, allowDuplicate: event.target.checked } })} />
+        Record it even if this number and bank already exist / سجّله حتى لو تكرر الرقم والمصرف
+      </label>
     </div>}
   </div>;
 }

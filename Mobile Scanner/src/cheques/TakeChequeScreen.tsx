@@ -6,6 +6,7 @@ import { Image, ScrollView, View } from 'react-native';
 import { Camera, Check, Landmark, X } from 'lucide-react-native';
 import { formatMoney } from '@shared/money-format';
 import { AppInput } from '../components/AppInput';
+import { CheckRow } from '../screens/CheckRow';
 import { EmptyState } from '../components/EmptyState';
 import { Text } from '../components/ui/text';
 import { OutboxStatus } from '../offline/OutboxStatus';
@@ -143,6 +144,8 @@ function TakeCheque({ id, client, lookupKey, initialTarget }: {
           {error ? <InlineError message={error} /> : null}
           <AppInput label="Bank" required testID="cheque-bank" value={form.bankName} onChangeText={set('bankName')} />
           <AppInput label="Cheque number" required testID="cheque-number" value={form.number} onChangeText={set('number')} />
+          <CheckRow checked={form.allowDuplicate ?? false} label="Repeated cheque number" hint="Tick this if the number and bank are already recorded"
+            onPress={() => setForm((current) => ({ ...current, allowDuplicate: !current.allowDuplicate }))} />
           <DateField label="Due date" quick="future" value={form.dueDate} onChange={set('dueDate')} testID="cheque-due" />
           <ChoiceChips<Currency> label="Currency" options={CURRENCIES.map((value) => ({ value, label: value }))} value={form.currency}
             onChange={(currency) => setForm((current) => ({ ...current, currency }))} />

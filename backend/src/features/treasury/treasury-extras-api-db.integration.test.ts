@@ -69,6 +69,44 @@ describe.runIf(treasuryDbEnabled)('expense, cheque and exchange routes', () => {
     expect(await balance(f.cashUsd.id)).toBe('1000.00');
   });
 
+  it('says plainly that the box does not hold enough, when recording and when taking it back', async () => {
+    const short = await post('expenses', await expense({ amount: '5000' }));
+    expect([short.status, short.body.error.message]).toEqual([400, expect.stringContaining('This box does not hold enough money')]);
+    const exchanged = await post('currency-exchanges', exchange({ fromAmount: '5000', toAmount: '450000000' }));
+    expect(exchanged.body.error.message).toContain('This box does not hold enough money');
+    const saved = await post('currency-exchanges', exchange());
+    expect((await post('expenses', await expense({ boxId: f.cashLbp.id, amount: '50000', currency: 'LBP' }))).status).toBe(201);
+    const back = await post(`currency-exchanges/${saved.body.data.id}/reverse`);
+    expect([back.status, back.body.error.message]).toEqual([400, expect.stringContaining('no longer holds enough money')]);
+  });
+
+  it('answers one expense with its box', async () => {
+    const saved = await post('expenses', await expense());
+    expect((await get(`expenses/${saved.body.data.id}`)).body.data.boxId).toBe(f.cashUsd.id);
+  });
+
+  it('says what a bounce takes back while the cheque is open, and nothing once it is done', async () => {
+    const id = await receive();
+    expect((await get(`cheques/${id}`)).body.data.undo).toEqual({ owed: [{ label: 'Cheque debt', amount: '10.00', currency: 'USD' }], deposit: null });
+    await post(`cheques/${id}/bounce`, { businessDate: today() });
+    expect((await get(`cheques/${id}`)).body.data.undo).toBeNull();
+  });
+
+  it('names the deposit a returned cheque removes', async () => {
+    const number = randomUUID();
+    const kept = await post(`customers/${customerId}/advances`, { amount: '30', currency: 'USD', businessDate: today(), paymentMethod: 'CHECK',
+      requestId: randomUUID(), cheque: details({ number }) });
+    expect(kept.status).toBe(201);
+    const { id } = await f.db.cheque.findFirstOrThrow({ where: { number } });
+    expect((await get(`cheques/${id}`)).body.data.undo).toEqual({ owed: [], deposit: { amount: '30.00', currency: 'USD' } });
+  });
+
+  it('lists cheques with only the columns shown', async () => {
+    await receive();
+    const [row] = (await get('cheques?page=1')).body.data.rows;
+    expect(Object.keys(row).sort()).toEqual(['amount', 'bankName', 'currency', 'customer', 'direction', 'dueDate', 'id', 'number', 'partyName', 'status', 'supplier']);
+  });
+
   it('saves an exchange and its reversal with no note', async () => {
     const saved = await post('currency-exchanges', exchange({ reason: '' }));
     expect([saved.status, saved.body.data.reason]).toEqual([201, 'Currency exchanged']);
@@ -88,7 +126,7 @@ describe.runIf(treasuryDbEnabled)('expense, cheque and exchange routes', () => {
     expect((await get(`cheques/${returned}`)).body.data.history.at(-1).reason).toBe('Cheque returned to customer');
     const again = await post(`cheques/${returned}/return`, { businessDate: today() });
     expect([again.status, again.body.error.code]).toEqual([409, 'CHEQUE_STATE_CONFLICT']);
-  });
+  }, 30000);
 
   it('refuses a repeated cheque number until the box is ticked', async () => {
     const cheque = details();

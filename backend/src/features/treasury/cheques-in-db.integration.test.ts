@@ -114,7 +114,7 @@ describe.runIf(treasuryDbEnabled)('incoming cheque lifecycle', () => {
       countedBalance: '100', businessDate: today() }));
     const cheque = await receive();
     await action(cheque.id, 'DEPOSIT', { bankBoxId: f.bankUsd.id });
-    await expect(action(cheque.id, 'BOUNCE', { reason: 'Bank refused payment', bankFee: { amount: '101', boxId: f.bankUsd.id } })).rejects.toThrow(/cash|zero/i);
+    await expect(action(cheque.id, 'BOUNCE', { reason: 'Bank refused payment', bankFee: { amount: '101', boxId: f.bankUsd.id } })).rejects.toThrow(/enough money|cash|zero/i);
     expect((await f.db.cheque.findUniqueOrThrow({ where: { id: cheque.id } })).status).toBe('DEPOSITED');
     expect((await f.db.payment.findUniqueOrThrow({ where: { id: cheque.paymentId! } })).voidedAt).toBeNull();
     const bounced = await action(cheque.id, 'BOUNCE', { reason: 'Bank refused payment', bankFee: { amount: '5', boxId: f.bankUsd.id } });

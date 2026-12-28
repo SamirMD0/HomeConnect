@@ -25,6 +25,8 @@ export interface ExpenseRecord {
   createdBy: { fullName: string };
   branch: { name: string };
   photo: { id: string; mime: string } | null;
+  /** The box the money left or entered; answered for one record, not in a list. */
+  boxId?: string | null;
 }
 /** One page of a list, as the server answers when asked for `page`. */
 export interface Paged<T> {
@@ -76,7 +78,17 @@ export interface ChequeRecord extends ChequeDetails {
   }>;
   /** Which photo sides the PC holds (front, back); the images load on demand. */
   photos?: Array<{ side: 'FRONT' | 'BACK' }>;
+  /** What a received cheque's bounce or return takes back; answered for one open cheque. */
+  undo?: {
+    owed: Array<{ label: string; amount: string; currency: Currency }>;
+    deposit: { amount: string; currency: Currency } | null;
+  } | null;
 }
+/** A line of the register: only what the list shows. */
+export type ChequeRow = Pick<
+  ChequeRecord,
+  'id' | 'direction' | 'status' | 'number' | 'bankName' | 'partyName' | 'dueDate' | 'amount' | 'currency' | 'customer' | 'supplier'
+>;
 export interface CurrencyExchangeRecord {
   id: string;
   branchId: string;

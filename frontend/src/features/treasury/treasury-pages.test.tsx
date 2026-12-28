@@ -51,15 +51,17 @@ const boxes = [
 const expense = {
   id: 'e1', businessDate: '2026-12-09', categoryKind: 'EXPENSE', category, amount: '100.00', currency: 'USD', baseUsd: '100.00',
   exchangeRate: '1', payee: 'Power company', note: 'Expense recorded', reference: null, reversedAt: null, reversalReason: null,
-  createdBy: { fullName: 'Demo admin' }, branch: { name: 'Saida' }, photo: null,
+  createdBy: { fullName: 'Demo admin' }, branch: { name: 'Saida' }, photo: null, boxId: 'cash',
 };
 const cheque = {
   id: 'q1', number: '0001', bankName: 'Audi', partyName: 'Rami Haddad', direction: 'IN', status: 'ON_HAND', amount: '75.00',
   currency: 'USD', issueDate: '2026-12-01', dueDate: '2026-12-20', branchId: 'b1', branch: { name: 'Saida' }, bankBoxId: null,
-  customer: { name: 'Rami Haddad' }, supplier: null, history: [], photos: [], depositVoucherId: null, clearingVoucherId: null,
+  customer: { name: 'Rami Haddad' }, supplier: null, history: [], photos: [], depositVoucherId: null, clearingVoucherId: null, walletBoxId: 'wallet',
+  undo: { owed: [{ label: 'Fridge', amount: '75.00', currency: 'USD' }], deposit: null },
 };
 const exchange = {
   id: 'x1', businessDate: '2026-12-09', createdBy: { fullName: 'Demo admin' }, fromBox: { name: 'Cash USD' }, toBox: { name: 'Cash LBP' },
+  fromBoxId: 'cash', toBoxId: 'lbp',
   fromAmount: '100.00', toAmount: '8900000', fromCurrency: 'USD', toCurrency: 'LBP', rateUsed: '89000', officialRate: '89500',
   gainUsd: '-0.56', reason: 'Currency exchanged', reversedAt: null, reversalReason: null, vouchers: [],
 };
@@ -85,6 +87,8 @@ beforeEach(() => {
     '/treasury/cheques/q1': cheque,
     '/treasury/currency-exchanges': page([exchange]),
     '/treasury/currency-exchanges/x1': exchange,
+    '/suppliers/s1/summary': { balanceByCurrency: { USD: '400.00', LBP: '0' } },
+    '/admin/exchange-rates': [{ id: 'r1', fromCurrency: 'USD', toCurrency: 'LBP', rate: '89500.000000', effectiveFrom: '2026-12-01T00:00:00.000Z' }],
     '/suppliers': [{ id: 's1', name: 'Cool Supplies', phone: '01999999', balanceByCurrency: { USD: '400.00', LBP: '0' } }],
   };
   api.get.mockImplementation(async (url: string) => {
@@ -405,4 +409,152 @@ describe('expense categories', () => {
     expect(sent(1).data.requestId).toBe(sent(0).data.requestId);
     expect(text()).toContain('Category saved');
   });
+});
+
+describe('typed work is never dropped without asking', () => {
+  const asked = () => document.body.textContent?.includes('Leave this page?');
+
+  it('asks before the other cheque direction clears the form, and does nothing when nothing was typed', async () => {
+    await open('/treasury/cheques/new?direction=IN');
+    const written = () => document.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!;
+    await act(async () => written().click());
+    expect([where, asked()]).toEqual(['/treasury/cheques/new?direction=OUT', false]);
+    await type(field('Amount'), '75');
+    await act(async () => document.querySelectorAll<HTMLInputElement>('input[type="radio"]')[0]!.click());
+    expect([where, asked()]).toEqual(['/treasury/cheques/new?direction=OUT', true]);
+    expect(field('Amount')!.value).toBe('75');
+  });
+
+  it('asks before another category replaces typed names, and not for the one already open', async () => {
+    data['/treasury/expense-categories'] = [category, { ...category, id: 'fuel', nameEn: 'Fuel' }];
+    await open('/treasury/expenses/categories?category=rent');
+    await type(field('English name'), 'Shop rent');
+    const row = (name: string) => Array.from(document.querySelectorAll('button')).find((node) => node.textContent?.startsWith(name))!;
+    await act(async () => row('Rent').click());
+    expect(asked()).toBe(false);
+    await act(async () => row('Fuel').click());
+    expect(asked()).toBe(true);
+    expect(field('English name')!.value).toBe('Shop rent');
+  });
+
+  it.each([
+    ['/treasury/cheques/q1?action=bounce', 'Back / رجوع'],
+    ['/treasury/expenses/e1?action=reverse', 'Cancel / إلغاء'],
+    ['/treasury/exchanges/x1?action=reverse', 'Cancel / إلغاء'],
+  ])('%s asks before a typed note is dropped', async (path, button) => {
+    await open(path);
+    await type(field('Note'), 'Customer called');
+    const buttons = Array.from(view.host.querySelectorAll('button')).filter((node) => node.textContent?.trim() === button);
+    await act(async () => buttons.at(-1)!.click());
+    expect(asked()).toBe(true);
+    expect(field('Note')!.value).toBe('Customer called');
+  });
+});
+
+describe('the result is shown before saving', () => {
+  it('a bounce says the customer owes again and what leaves the wallet', async () => {
+    await open('/treasury/cheques/q1?action=bounce');
+    await waitFor(() => expect(text()).toContain('Customer owes again'));
+    await waitFor(() => expect(text()).toContain('Fridge'));
+    await waitFor(() => expect(text()).toContain('Wallet · after'));
+    await waitFor(() => expect(text()).toContain('-75.00 USD'));
+  });
+
+  it('a bounced deposit cheque names the deposit it removes', async () => {
+    data['/treasury/cheques/q1'] = { ...cheque, undo: { owed: [], deposit: { amount: '75.00', currency: 'USD' } } };
+    await open('/treasury/cheques/q1?action=return');
+    await waitFor(() => expect(text()).toContain('Deposit removed'));
+    expect(text()).not.toContain('Customer owes again');
+  });
+
+  it('cancelling a written cheque shows what the shop owes the supplier again', async () => {
+    data['/treasury/cheques/q1'] = { ...cheque, direction: 'OUT', status: 'ISSUED', customer: null, supplier: { name: 'Cool Supplies' }, supplierId: 's1', undo: null };
+    await open('/treasury/cheques/q1?action=cancel');
+    await waitFor(() => expect(text()).toContain('400.00 USD'));
+    await waitFor(() => expect(text()).toContain('475.00 USD'));
+  });
+
+  it('still allows the action when the supplier figures cannot be read, and says so', async () => {
+    data['/treasury/cheques/q1'] = { ...cheque, direction: 'OUT', status: 'ISSUED', customer: null, supplier: { name: 'Cool Supplies' }, supplierId: 's1', undo: null };
+    data['/suppliers/s1/summary'] = answer(500, 'boom');
+    await open('/treasury/cheques/q1?action=cancel');
+    await waitFor(() => expect(alerts()).toContain('Some figures could not be loaded'));
+    await submit();
+    expect(sent().url).toBe('/treasury/cheques/q1/cancel');
+  });
+
+  it('reversing an expense and an exchange shows each box after', async () => {
+    await open('/treasury/expenses/e1?action=reverse');
+    await waitFor(() => expect(text()).toContain('600.00 USD'));
+    view.unmount();
+    view = mount();
+    await open('/treasury/exchanges/x1?action=reverse');
+    await waitFor(() => expect(text()).toContain('600.00 USD'));
+    await waitFor(() => expect(text()).toContain('100,000 LBP'));
+  });
+
+  it('keeps the refusal on screen when someone else reversed the expense first', async () => {
+    api.request.mockImplementationOnce(async () => {
+      data['/treasury/expenses/e1'] = { ...expense, reversedAt: '2026-12-28T08:00:00Z', reversalReason: 'Expense reversed' };
+      throw answer(409, 'This expense is already reversed.');
+    });
+    await open('/treasury/expenses/e1?action=reverse');
+    await submit();
+    await waitFor(() => expect(alerts()).toContain('already reversed'));
+  });
+
+  it('counts only money that is not set aside for a handover', async () => {
+    data['/treasury/boxes'] = [{ ...boxes[0]!, spendableBalance: '200.00', reservedAmount: '300.00' }];
+    await open('/treasury/expenses/new');
+    await fillExpense();
+    await waitFor(() => expect(text()).toContain('Can be spent after'));
+    await waitFor(() => expect(text()).toContain('175.00 USD'));
+  });
+});
+
+describe('a received cheque against what is owed', () => {
+  const start = async (amount: string) => {
+    await open('/treasury/cheques/new?direction=IN');
+    await click('pick Rami');
+    await act(async () => document.querySelector<HTMLInputElement>('input[name="target"]')!.click());
+    await type(field('Amount'), amount);
+    await type(field('Cheque number'), '0001');
+    await type(field('Bank name'), 'Audi');
+  };
+
+  it('stops an overpayment beside the amount, and keeps the extra as a deposit once ticked', async () => {
+    await start('350');
+    expect(alerts()).toContain('More than what is still owed');
+    await submit();
+    expect(api.request).not.toHaveBeenCalled();
+    await act(async () => field('Keep extra')!.click());
+    expect(alerts()).not.toContain('More than what is still owed');
+    expect(text()).toContain('Kept as a deposit');
+    expect(text()).toContain('50.00 USD');
+    await submit();
+    expect(sent().data).toMatchObject({ amount: '350', keepExtraAsAdvance: true });
+  });
+
+  it('counts a cheque in the other currency at the official rate', async () => {
+    await start('895000');
+    await type(field('Currency'), 'LBP');
+    expect(text()).toContain('1 USD = 89,500 LBP');
+    expect(text()).toContain('10.00 USD');
+    expect(text()).toContain('290.00 USD');
+  });
+
+  it('says when there is no rate or it could not be read', async () => {
+    data['/admin/exchange-rates'] = [];
+    await start('895000');
+    await type(field('Currency'), 'LBP');
+    expect(alerts()).toContain('No exchange rate is set');
+  });
+});
+
+it('an expense list whose categories failed is not called old', async () => {
+  data['/treasury/expense-categories'] = answer(500, 'boom');
+  await open('/treasury/expenses');
+  expect(alerts()).toContain('Categories could not be loaded');
+  expect(alerts()).not.toContain('Could not load');
+  expect(text()).toContain('Power company');
 });

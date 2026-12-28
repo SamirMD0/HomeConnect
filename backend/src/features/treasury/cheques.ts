@@ -195,10 +195,40 @@ export async function listCheques(tx: TreasuryTx, userId: string, scope: BranchS
   return tx.cheque.findMany({ where: await listWhere(tx, userId, scope, query), include: listInclude, orderBy: listOrder });
 }
 
+/** A line of the register: only the columns the list shows. */
+const rowSelect = { id: true, direction: true, status: true, number: true, bankName: true, partyName: true, dueDate: true, amount: true, currency: true,
+  customer: { select: { name: true } }, supplier: { select: { name: true } } } satisfies Prisma.ChequeSelect;
+
 export async function pageCheques(tx: TreasuryTx, userId: string, scope: BranchScope, query: ChequeListQuery & PageQuery) {
   const where = await listWhere(tx, userId, scope, query);
-  const rows = await tx.cheque.findMany({ where, include: listInclude, orderBy: listOrder, ...pageWindow(query) });
+  const rows = await tx.cheque.findMany({ where, select: rowSelect, orderBy: listOrder, ...pageWindow(query) });
   return pageAnswer(rows, await tx.cheque.count({ where }), query);
+}
+
+/** One cheque and, while a received one is open, what its bounce or return would take back. */
+export async function readCheque(tx: TreasuryTx, userId: string, scope: BranchScope, id: string) {
+  const [cheque] = await listCheques(tx, userId, scope, { id });
+  if (!cheque) throw new NotFoundError('Cheque not found');
+  if (cheque.direction !== 'IN' || !cheque.paymentId || !['ON_HAND', 'DEPOSITED'].includes(cheque.status)) return { ...cheque, undo: null };
+  const pays = { debt: { select: { description: true, currency: true } }, installment: { select: { installmentPlan: { select: { description: true, currency: true } } } } } as const;
+  const payment = await tx.payment.findUniqueOrThrow({ where: { id: cheque.paymentId }, select: {
+    allocations: { where: { voidedAt: null }, select: { amount: true, ...pays } },
+    advance: { select: { amountReceived: true, currency: true,
+      applications: { where: { voidedAt: null }, select: { amount: true, currency: true, ...pays, salesOrder: { select: { orderNumber: true } } } } } } } });
+  // Several installments of one plan are one line.
+  const owed = new Map<string, { label: string; amount: Prisma.Decimal; currency: string }>();
+  const undone = [
+    ...payment.allocations.map(row => ({ ...row, currency: cheque.currency, order: undefined })),
+    ...(payment.advance?.applications ?? []).map(row => ({ ...row, order: row.salesOrder?.orderNumber })),
+  ];
+  for (const row of undone) {
+    const target = row.debt ?? row.installment?.installmentPlan;
+    const label = target?.description ?? row.order ?? '', currency = target?.currency ?? row.currency;
+    const key = `${currency}\n${label}`, before = owed.get(key);
+    owed.set(key, { label, currency, amount: before ? before.amount.plus(row.amount) : row.amount });
+  }
+  return { ...cheque, undo: { owed: [...owed.values()].map(row => ({ ...row, amount: row.amount.toFixed(2) })),
+    deposit: payment.advance ? { amount: payment.advance.amountReceived.toFixed(2), currency: payment.advance.currency } : null } };
 }
 
 async function chequeActionDate(tx: TreasuryTx, chequeId: string, date: string) {

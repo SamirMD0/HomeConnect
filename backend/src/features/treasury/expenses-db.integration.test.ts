@@ -44,7 +44,7 @@ describe.runIf(treasuryDbEnabled)('expenses and owner cash movements', () => {
     await expect(runFinancialTransaction(tx => recordExpense(tx, { ...input, requestId: randomUUID(), businessDate: '2020-01-01' }))).rejects.toThrow(/today/i);
     await expect(runFinancialTransaction(tx => recordExpense(tx, { ...input, requestId: randomUUID(), userId: f.employee.id }))).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(runFinancialTransaction(tx => reverseExpense(tx, { ...input, expenseId: expense.id, reason: 'Cannot reverse as staff' }))).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    await expect(runFinancialTransaction(tx => recordExpense(tx, { ...input, requestId: randomUUID() }))).rejects.toThrow(/cash|zero/i);
+    await expect(runFinancialTransaction(tx => recordExpense(tx, { ...input, requestId: randomUUID() }))).rejects.toThrow(/enough money|cash|zero/i);
   });
 
   it('keeps capital receipts and owner withdrawals classified separately from expenses', async () => {

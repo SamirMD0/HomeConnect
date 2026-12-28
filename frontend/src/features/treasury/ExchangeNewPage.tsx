@@ -44,7 +44,7 @@ function ExchangeForm() {
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
   const [saved, setSaved] = useState(false);
-  const leave = useLeaveWarning(!saved && Boolean(fromBoxId || toBoxId || fromAmount || toAmount || note || businessDate !== today));
+  const leave = useLeaveWarning(!saved && Boolean(fromBoxId || toBoxId || fromAmount || toAmount || note || businessDate !== today), undefined, true);
 
   const choices = (boxes.data ?? []).filter((box) => box.isActive && box.kind !== 'CHEQUE_WALLET');
   const fromBox = choices.find((box) => box.id === fromBoxId);

@@ -77,7 +77,7 @@ const expensePhoto = z.object({ expenseActionId: id }).strict();
 // Cheques (M2). A customer cheque goes in through the same routes the desktop
 // uses for a cheque payment: a debt or plan payment, or a customer advance.
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const chequeDetails = z.object({ number: text(100), bankName: text(160), partyName: text(160), issueDate: day, dueDate: day }).strict();
+const chequeDetails = z.object({ number: text(100), bankName: text(160), partyName: text(160), issueDate: day, dueDate: day, allowDuplicate: z.boolean().optional() }).strict();
 const chequeReceive = z.discriminatedUnion('target', [
   z.object({ target: z.enum(['DEBT', 'INSTALLMENT_PLAN']), targetId: id, customerId: id, amount: money, currency: z.enum(['USD', 'LBP']),
     cheque: chequeDetails, note: text(1000).optional() }).strict(),

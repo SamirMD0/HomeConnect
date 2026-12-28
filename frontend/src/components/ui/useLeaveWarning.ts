@@ -6,11 +6,12 @@ import { setLeaveGuard } from '../../lib/leave-guard';
  * Asks before the app throws unsaved work away. The router here cannot block a
  * navigation itself, so a link's click is held, and the page search, notifications
  * and signing out ask through the leave guard; the browser's own Back is not covered.
+ * `ask` is for a button of the page itself that would drop what was typed.
  */
-export function useLeaveWarning(active: boolean, onLeft?: () => void) {
+export function useLeaveWarning(active: boolean, onLeft?: () => void, branchToo = false) {
   const navigate = useNavigate();
   const [held, setHeld] = useState<{ leave: () => void } | null>(null);
-  useEffect(() => active ? setLeaveGuard((leave) => setHeld({ leave })) : undefined, [active]);
+  useEffect(() => active ? setLeaveGuard((leave) => setHeld({ leave }), branchToo) : undefined, [active, branchToo]);
   useEffect(() => {
     if (!active) return;
     const hold = (event: MouseEvent) => {
@@ -26,5 +27,10 @@ export function useLeaveWarning(active: boolean, onLeft?: () => void) {
     document.addEventListener('click', hold, true);
     return () => document.removeEventListener('click', hold, true);
   }, [active, navigate]);
-  return { asking: held !== null, cancel: () => setHeld(null), confirm: () => { held?.leave(); setHeld(null); onLeft?.(); } };
+  return {
+    asking: held !== null,
+    ask: (leave: () => void) => (active ? setHeld({ leave }) : leave()),
+    cancel: () => setHeld(null),
+    confirm: () => { held?.leave(); setHeld(null); onLeft?.(); },
+  };
 }

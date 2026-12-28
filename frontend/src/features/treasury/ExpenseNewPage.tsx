@@ -56,13 +56,17 @@ function ExpenseForm() {
   const [tried, setTried] = useState(false);
   const [saved, setSaved] = useState(false);
   const leave = useLeaveWarning(
-    !saved && Boolean(categoryId || amount || boxId || payee || reference || note || businessDate !== today)
+    !saved && Boolean(categoryId || amount || boxId || payee || reference || note || businessDate !== today),
+    undefined,
+    true
   );
 
   const category = categories.data?.find((row) => row.id === categoryId);
   const box = boxes.data?.find((row) => row.id === boxId);
   const incoming = category?.kind === 'CAPITAL_IN';
-  const after = balanceAfter(box?.balance, amount, currency, incoming ? 'in' : 'out');
+  // Money set aside for a handover cannot be spent.
+  const now = incoming ? box?.balance : box?.spendableBalance;
+  const after = balanceAfter(now, amount, currency, incoming ? 'in' : 'out');
   const errors = {
     category: categoryId ? '' : 'Choose a category / اختر فئة',
     amount: amountError(amount, currency),
@@ -118,8 +122,8 @@ function ExpenseForm() {
                 [incoming ? 'Money in / داخل' : 'Money out / خارج', !amountError(amount, currency) ? <Money key="a" value={amount} currency={currency} className={incoming ? 'text-green-700' : ''} /> : null],
                 ['Box / الصندوق', box?.name],
                 ['Branch / الفرع', box?.branch.name],
-                ['Balance now / الرصيد الحالي', box ? <Money key="b" value={box.balance} currency={box.currency} /> : null],
-                ['Balance after / الرصيد بعد', after !== null ? <Money key="c" value={after} currency={currency} className={after.startsWith('-') ? 'text-amber-700' : ''} /> : null],
+                [incoming ? 'Balance now / الرصيد الحالي' : 'Can be spent now / المتاح الآن', box && now ? <Money key="b" value={now} currency={box.currency} /> : null],
+                [incoming ? 'Balance after / الرصيد بعد' : 'Can be spent after / المتاح بعد', after !== null ? <Money key="c" value={after} currency={currency} className={after.startsWith('-') ? 'text-amber-700' : ''} /> : null],
               ]}
             />
           }

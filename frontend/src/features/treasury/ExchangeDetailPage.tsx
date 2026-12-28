@@ -3,12 +3,16 @@ import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowRightLeft } from 'lucide-react';
 import { Button, Card, DetailHeader, FactGroup } from '../../components/ui';
 import { RefreshFailed } from '../../components/ui/RefreshFailed';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
 import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { useTreasuryContext, useTreasuryMutation, useTreasuryQuery } from './hooks';
-import { ExtrasGate, NeedsBranch, NoteInput, ReadProblem, SaveError, useBackTo } from './extras-page';
+import {
+  boxRows, ExtrasGate, FiguresFailed, FormLayout, LeaveAsk, NeedsBranch, NoteInput, ReadProblem, SaveError, Summary, useBackTo,
+} from './extras-page';
 import { Money, State, Status, VoucherLink } from './TreasuryUI';
 import { treasuryDate } from './treasury-format';
 import { ExchangeStatus, GainLoss } from './CurrencyExchangesPage';
+import type { CashBox } from './types';
 import type { CurrencyExchangeRecord } from './extras-types';
 
 const LIST = '/treasury/exchanges';
@@ -126,6 +130,9 @@ function Reverse({ row, mutation, close, refresh }: {
 }) {
   const once = useSingleSubmit();
   const [reason, setReason] = useState('');
+  const boxes = useTreasuryQuery<CashBox[]>('boxes');
+  const box = (id: string) => boxes.data?.find((item) => item.id === id);
+  const leave = useLeaveWarning(Boolean(reason), undefined, true);
   const submit = once(async (event: FormEvent) => {
     event.preventDefault();
     try {
@@ -134,27 +141,45 @@ function Reverse({ row, mutation, close, refresh }: {
     } catch {
       // Someone else may have reversed it: read it again before the next try.
       refresh();
+      void boxes.refetch();
     }
   });
   return (
-    <Card dense>
-      <form onSubmit={submit} className="max-w-2xl space-y-3">
+    <form onSubmit={submit}>
+      <FormLayout
+        summary={
+          <>
+            <Summary
+              rows={[
+                ['Money back / يعود', <Money key="b" value={row.fromAmount} currency={row.fromCurrency} />],
+                ...boxRows(box(row.fromBoxId), row.fromAmount, 'in'),
+                ['Money out / خارج', <Money key="o" value={row.toAmount} currency={row.toCurrency} />],
+                ...boxRows(box(row.toBoxId), row.toAmount, 'out'),
+              ]}
+            />
+            {boxes.isError && <FiguresFailed retry={() => void boxes.refetch()} />}
+          </>
+        }
+      >
+      <Card dense className="space-y-3">
         <h2 className="text-base font-semibold">Reverse both sides / عكس السندين</h2>
         <p className="text-sm text-slate-600">
           <Money value={row.toAmount} currency={row.toCurrency} /> leaves <bdi>{row.toBox.name}</bdi> and{' '}
           <Money value={row.fromAmount} currency={row.fromCurrency} /> returns to <bdi>{row.fromBox.name}</bdi>. The original amounts and rates stay in the history. / يُعكس طرفا العملية معاً.
         </p>
         <NoteInput value={reason} onChange={setReason} />
-        <SaveError error={mutation.error} />
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="danger" isLoading={mutation.isPending}>
-            Reverse exchange / تأكيد العكس
-          </Button>
-          <Button variant="secondary" disabled={mutation.isPending} onClick={close}>
-            Cancel / إلغاء
-          </Button>
-        </div>
-      </form>
-    </Card>
+      </Card>
+      <SaveError error={mutation.error} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" size="lg" disabled={mutation.isPending} onClick={() => leave.ask(close)}>
+          Cancel / إلغاء
+        </Button>
+        <Button type="submit" size="lg" variant="danger" isLoading={mutation.isPending}>
+          Reverse exchange / تأكيد العكس
+        </Button>
+      </div>
+      </FormLayout>
+      <LeaveAsk leave={leave} />
+    </form>
   );
 }

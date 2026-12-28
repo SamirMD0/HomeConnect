@@ -112,11 +112,7 @@ function ExpensesContent() {
     { header: 'Status / الحالة', accessor: (row) => <ExpenseStatus row={row} /> },
   ];
   const filtered = Boolean(params.get('from') || params.get('to') || categoryId);
-  const retry = () => {
-    void rows.refetch();
-    void categories.refetch();
-  };
-  const failed = rows.error ?? categories.error;
+  const retry = () => void rows.refetch();
   return (
     <>
       <Card dense>
@@ -133,12 +129,18 @@ function ExpensesContent() {
               ))}
             </select>
           </Field>
+          {categories.isError && (
+            <p role="alert" className="text-sm text-amber-700 sm:col-start-3">
+              Categories could not be loaded. / تعذّر تحميل الفئات.{' '}
+              <button type="button" className="font-semibold underline" onClick={() => void categories.refetch()}>Retry</button>
+            </p>
+          )}
         </div>
       </Card>
-      {failed && rows.data && <RefreshFailed onRetry={retry} />}
+      {rows.error && rows.data && <RefreshFailed onRetry={retry} />}
       {!rows.data ? (
-        failed ? (
-          <ReadProblem error={failed} retry={retry} back={{ to: '/treasury', label: 'Funds box / الصندوق' }} />
+        rows.error ? (
+          <ReadProblem error={rows.error} retry={retry} back={{ to: '/treasury', label: 'Funds box / الصندوق' }} />
         ) : (
           <State kind="loading" />
         )

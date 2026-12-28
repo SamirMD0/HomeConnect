@@ -47,6 +47,12 @@ describe('cheque.receive goes in as the desktop records a cheque payment', () =>
     expect(final()).toMatchObject({ status: 'applied', result: { paymentId, chequeId } });
   });
 
+  it('passes on the tick for a repeated cheque number', async () => {
+    action.payload = { ...receive, cheque: { ...cheque, allowDuplicate: true } };
+    await run();
+    expect(sent().body).toMatchObject({ cheque: { number: '000123', allowDuplicate: true } });
+  });
+
   it('pays an installment plan through its payment route', async () => {
     action.payload = { ...receive, target: 'INSTALLMENT_PLAN', note: 'Post-dated' };
     await run();

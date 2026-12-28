@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Card, DetailHeader, FactGroup, Button } from '../../components/ui';
 import { RefreshFailed } from '../../components/ui/RefreshFailed';
@@ -7,11 +8,13 @@ import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { useTreasuryContext, useTreasuryMutation, useTreasuryQuery } from './hooks';
 import { BoxSelect } from './ExtrasUI';
 import {
-  amountError, balanceAfter, DateInput, ExtrasGate, FieldError, FormLayout, LeaveAsk, NeedsBranch,
+  amountError, balanceAfter, boxRows, DateInput, ExtrasGate, FieldError, FiguresFailed, FormLayout, LeaveAsk, NeedsBranch,
   NoteInput, ReadProblem, SaveError, Summary, useBackTo,
 } from './extras-page';
 import { Field, fieldClass, Money, State, VoucherLink } from './TreasuryUI';
 import { treasuryDate } from './treasury-format';
+import { suppliersApi } from '../suppliers/api/suppliers.api';
+import type { SupplierSummary } from '../suppliers/types/supplier.types';
 import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
 import {
   chequeActionLabels, chequeActions, ChequePhotos, ChequeStatusBadge, chequeStatusLabels, isOverdue,
@@ -180,7 +183,17 @@ function Decision({ cheque, action, boxes, mutation, close, refresh }: {
   const needsBank = action === 'deposit' || (action === 'clear' && cheque.direction === 'OUT');
   const hasNote = action === 'bounce' || action === 'return' || action === 'cancel';
   const canFee = action === 'bounce' && cheque.direction === 'IN';
-  const leave = useLeaveWarning(Boolean(reason || feeAmount || feeNote || businessDate !== today));
+  const leave = useLeaveWarning(
+    Boolean(reason || feeAmount || feeBoxId || feeNote || businessDate !== today || bankBoxId !== (cheque.bankBoxId ?? '')),
+    undefined,
+    true
+  );
+  // Undoing a written cheque puts its amount back on what the shop owes.
+  const supplier = useQuery<SupplierSummary>({
+    queryKey: ['supplier', cheque.supplierId, 'cheque-summary'],
+    queryFn: () => suppliersApi.summary(cheque.supplierId!),
+    enabled: hasNote && Boolean(cheque.supplierId),
+  });
   const branchBoxes = boxes.filter((box) => box.branchId === cheque.branchId);
   const bank = boxes.find((box) => box.id === bankBoxId);
   const feeBox = boxes.find((box) => box.id === feeBoxId);
@@ -208,13 +221,14 @@ function Decision({ cheque, action, boxes, mutation, close, refresh }: {
     } catch {
       // Someone else may have changed the cheque: show its new state beside the message.
       refresh();
+      if (cheque.supplierId) void supplier.refetch();
     }
   });
   // Money moves into the bank box when a received cheque clears, and out of it for a written one.
   const moves = action === 'clear' ? (cheque.direction === 'OUT' ? bank : boxes.find((box) => box.id === cheque.bankBoxId)) : undefined;
   const after = moves && balanceAfter(moves.balance, cheque.amount, cheque.currency, cheque.direction === 'OUT' ? 'out' : 'in');
-  const feeAfter = fee && feeBox && balanceAfter(feeBox.balance, feeAmount, cheque.currency, 'out');
-  const rows: [string, React.ReactNode][] = [
+  const feeAfter = fee && feeBox && balanceAfter(feeBox.spendableBalance, feeAmount, cheque.currency, 'out');
+  const rows: [string, ReactNode][] = [
     ['Amount / المبلغ', <Money key="a" value={cheque.amount} currency={cheque.currency} />],
     ['Branch / الفرع', cheque.branch.name],
   ];
@@ -225,11 +239,34 @@ function Decision({ cheque, action, boxes, mutation, close, refresh }: {
       ['Balance now / الرصيد الحالي', <Money key="b" value={moves.balance} currency={moves.currency} />],
       ['Balance after / الرصيد بعد', after ? <Money key="c" value={after} currency={moves.currency} /> : null]
     );
+  if (hasNote && cheque.direction === 'IN') {
+    rows.push(['Customer / الزبون', cheque.customer?.name]);
+    for (const [index, debt] of (cheque.undo?.owed ?? []).entries())
+      rows.push([
+        'Customer owes again / يعود ديناً على الزبون',
+        <span key={index} className="block text-end">
+          <span className="user-text block font-normal" dir="auto">{debt.label}</span>
+          <Money value={debt.amount} currency={debt.currency} />
+        </span>,
+      ]);
+    if (cheque.undo?.deposit)
+      rows.push(['Deposit removed / تُلغى الدفعة المسبقة', <Money key="u" value={cheque.undo.deposit.amount} currency={cheque.undo.deposit.currency} />]);
+    rows.push(...boxRows(boxes.find((box) => box.id === cheque.walletBoxId), cheque.amount, 'out'));
+  }
+  if (hasNote && cheque.direction === 'OUT') {
+    const owed = supplier.data?.balanceByCurrency?.[cheque.currency];
+    const owedAfter = balanceAfter(owed, cheque.amount, cheque.currency, 'in');
+    rows.push(
+      ['Supplier / المورد', cheque.supplier?.name],
+      ['Shop owes now / المستحق الآن', owed ? <Money key="o" value={owed} currency={cheque.currency} /> : null],
+      ['Shop owes after / المستحق بعد', owedAfter ? <Money key="p" value={owedAfter} currency={cheque.currency} /> : null]
+    );
+  }
   if (feeBox && feeAfter)
     rows.push(['Fee box after / صندوق الرسم بعد', <Money key="d" value={feeAfter} currency={feeBox.currency} />]);
   return (
     <form onSubmit={submit} noValidate>
-      <FormLayout summary={<Summary rows={rows} />}>
+      <FormLayout summary={<><Summary rows={rows} />{supplier.isError && <FiguresFailed retry={() => void supplier.refetch()} />}</>}>
         <Card dense className="space-y-4">
           <h2 className="text-base font-semibold">{TITLES[action]}</h2>
           <DateInput label="Business date / التاريخ" value={businessDate} onChange={setBusinessDate} />
@@ -279,7 +316,7 @@ function Decision({ cheque, action, boxes, mutation, close, refresh }: {
         </Card>
         <SaveError error={mutation.error} />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" size="lg" disabled={mutation.isPending} onClick={close}>
+          <Button variant="secondary" size="lg" disabled={mutation.isPending} onClick={() => leave.ask(close)}>
             Back / رجوع
           </Button>
           <Button type="submit" size="lg" variant={hasNote ? 'danger' : 'primary'} isLoading={mutation.isPending}>

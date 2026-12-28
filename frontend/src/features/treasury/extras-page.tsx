@@ -5,10 +5,10 @@ import { Card } from '../../components/ui';
 import { Button, buttonClasses } from '../../components/ui/Button';
 import { ConfirmPopup } from '../../components/ui/ConfirmPopup';
 import { useTreasuryContext } from './hooks';
-import { fieldClass, Field, State } from './TreasuryUI';
+import { fieldClass, Field, Money, State } from './TreasuryUI';
 import { normalizeFinancialError } from '../customer-financial/utils/financial-form-errors';
 import { countDifference } from './treasury-format';
-import type { Currency } from './types';
+import type { CashBox, Currency } from './types';
 
 /** Who may open these pages: admins, and accountants where `accountant` says so. */
 export function ExtrasGate({ accountant = false, children }: { accountant?: boolean; children: ReactNode }) {
@@ -172,8 +172,8 @@ export function Summary({ rows }: { rows: [string, ReactNode][] }) {
     <>
       <h2 className="text-base font-semibold">Summary / الملخص</h2>
       <dl className="space-y-2 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex flex-wrap justify-between gap-x-3">
+        {rows.map(([label, value], index) => (
+          <div key={index} className="flex flex-wrap justify-between gap-x-3">
             <dt className="text-slate-500">{label}</dt>
             <dd className="user-text font-semibold" dir="auto">{value ?? '—'}</dd>
           </div>
@@ -187,6 +187,26 @@ export function Summary({ rows }: { rows: [string, ReactNode][] }) {
 export function balanceAfter(balance: string | undefined, amount: string, currency: Currency, direction: 'in' | 'out') {
   if (!balance || !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amount)) return null;
   return countDifference(balance, direction === 'out' ? amount : `-${amount}`, currency);
+}
+
+/** A box before and after money moves: the two lines a summary shows for it. */
+export function boxRows(box: CashBox | undefined, amount: string, direction: 'in' | 'out'): [string, ReactNode][] {
+  if (!box) return [];
+  const after = balanceAfter(box.balance, amount, box.currency, direction);
+  return [
+    [`${box.name} · now / الآن`, <Money key="now" value={box.balance} currency={box.currency} />],
+    [`${box.name} · after / بعد`, after === null ? null : <Money key="after" value={after} currency={box.currency} className={after.startsWith('-') ? 'text-amber-700' : ''} />],
+  ];
+}
+
+/** Figures a summary needs could not be read: said beside the form, which still works. */
+export function FiguresFailed({ retry }: { retry: () => void }) {
+  return (
+    <p role="alert" className="text-sm text-amber-700">
+      Some figures could not be loaded. / تعذّر تحميل بعض الأرقام.{' '}
+      <button type="button" className="font-semibold underline" onClick={retry}>Retry</button>
+    </p>
+  );
 }
 
 export function LeaveAsk({ leave }: { leave: { asking: boolean; cancel: () => void; confirm: () => void } }) {

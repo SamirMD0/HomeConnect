@@ -14,7 +14,7 @@ import { getExpensePhoto, storeExpensePhoto } from './expense-photo';
 import { chequePhotoSide, getChequePhoto, storeChequePhoto } from './cheque-photo';
 import { NotFoundError } from '../../lib/errors';
 import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
-import { decideCheque, listCheques, pageCheques } from './cheques';
+import { decideCheque, listCheques, pageCheques, readCheque } from './cheques';
 import { CollectionsService } from '../financial/collections/collections.service';
 import { listCurrencyExchanges, pageCurrencyExchanges, recordCurrencyExchange, reverseCurrencyExchange } from './currency-exchanges';
 import { applyCustomerAdvance, customerAdvanceBalances, customerAdvanceTargets, recordCustomerAdvance, refundCustomerAdvance } from './customer-advances';
@@ -76,11 +76,7 @@ treasuryRoutes.get('/cheques', endpoint((req, tx, c) => {
     view: z.enum(['DUE_WEEK', 'OVERDUE', 'UNDEPOSITED']).optional(), ...paging }).strict().parse(req.query);
   return page ? pageCheques(tx, c.userId, c.scope, { ...query, page, pageSize }) : listCheques(tx, c.userId, c.scope, query);
 }));
-treasuryRoutes.get('/cheques/:chequeId', endpoint(async (req, tx, c) => {
-  const [cheque] = await listCheques(tx, c.userId, c.scope, { id: id(req, 'chequeId') });
-  if (!cheque) throw new NotFoundError('Cheque not found');
-  return cheque;
-}));
+treasuryRoutes.get('/cheques/:chequeId', endpoint((req, tx, c) => readCheque(tx, c.userId, c.scope, id(req, 'chequeId'))));
 treasuryRoutes.post('/cheques/:chequeId/deposit', endpoint((req, tx, c) => decideCheque(tx, {
   ...z.object({ bankBoxId: uuid, businessDate }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'DEPOSIT' }), true));
 treasuryRoutes.post('/cheques/:chequeId/clear', endpoint((req, tx, c) => decideCheque(tx, {
@@ -135,7 +131,8 @@ treasuryRoutes.get('/expenses/:expenseId', endpoint(async (req, tx, c) => {
   const expense = await tx.expense.findFirst({ where: { AND: [where, { id: id(req, 'expenseId') }] }, include: { category: true,
     createdBy: { select: { fullName: true } }, branch: { select: { name: true } }, photo: { select: { id: true, mime: true } } } });
   if (!expense) throw new NotFoundError('Expense not found');
-  return expense;
+  const voucher = await tx.treasuryVoucher.findFirst({ where: { sourceType: 'EXPENSE', sourceId: expense.id, type: { in: ['RECEIPT', 'PAYMENT'] } }, select: { fromBoxId: true, toBoxId: true } });
+  return { ...expense, boxId: voucher?.fromBoxId ?? voucher?.toBoxId ?? null };
 }));
 treasuryRoutes.post('/expenses', endpoint((req, tx, c) => recordExpense(tx, { ...expenseCreate.parse(req.body), branchId: c.branchId, userId: c.userId }), true, 201));
 treasuryRoutes.post('/expenses/:expenseId/reverse', endpoint((req, tx, c) => reverseExpense(tx, { ...z.object({ reason: note }).strict().parse(req.body),

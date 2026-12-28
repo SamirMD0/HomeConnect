@@ -60,6 +60,14 @@ describe('New sale page model', () => {
     expect(payload).not.toHaveProperty('paymentRate');
   });
 
+  it('repeats a cheque number only when the box is ticked, in words an older PC also accepts', () => {
+    const cheque = { number: '1', bankName: 'Audi', partyName: 'Rami', issueDate: '2027-01-04', dueDate: '2027-01-04' };
+    const sent = (allowDuplicate?: boolean) => buildNewSalePayload(draft({ payments: [{ key: 'p', method: 'CHECK', currency: 'USD', amount: '100', boxId: 'w', cheque: { ...cheque, allowDuplicate } }] }), 'k').payments[0]!.cheque;
+    expect(sent()).toEqual(cheque);
+    expect(sent(false)).toEqual(cheque);
+    expect(sent(true)).toEqual({ ...cheque, duplicateReason: 'Repeat cheque number confirmed' });
+  });
+
   it('sends the rate the screen converted a split payment with, so the PC counts it the same way', () => {
     const split = draft({ payments: [{ key: 'p', method: 'CASH', currency: 'USD', amount: '50.00', boxId: 'box' }, { key: 'q', method: 'CASH', currency: 'LBP', amount: '4475000', boxId: 'lbp' }] });
     expect(buildNewSalePayload(split, 'key-12345678', 89500).paymentRate).toBe('89500');

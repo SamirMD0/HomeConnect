@@ -12,7 +12,7 @@ import { FieldError, NoteInput, ReadProblem, useListAddress } from './extras-pag
 import { Field, fieldClass, Money, State } from './TreasuryUI';
 import { treasuryDate } from './treasury-format';
 import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
-import type { ChequeDetails, ChequeRecord, Paged } from './extras-types';
+import type { ChequeDetails, ChequeRecord, ChequeRow, Paged } from './extras-types';
 
 export const chequeStatusLabels: Record<ChequeRecord['status'], string> = {
   ON_HAND: 'On hand / في المحفظة',
@@ -120,8 +120,9 @@ const TONES: Record<ChequeRecord['status'], BadgeTone> = {
   RETURNED_TO_CUSTOMER: 'neutral',
   CANCELLED: 'neutral',
 };
-export function ChequeStatusBadge({ status }: { status: ChequeRecord['status'] }) {
-  return <Badge tone={TONES[status]}>{chequeStatusLabels[status]}</Badge>;
+/** `wrap` lets the two languages share a narrow column, so a row's menu stays on screen. */
+export function ChequeStatusBadge({ status, wrap }: { status: ChequeRecord['status']; wrap?: boolean }) {
+  return <Badge tone={TONES[status]} className={wrap ? 'whitespace-normal' : undefined}>{chequeStatusLabels[status]}</Badge>;
 }
 export type ChequeAction = 'deposit' | 'clear' | 'bounce' | 'return' | 'cancel';
 export const chequeActionLabels: Record<ChequeAction, string> = {
@@ -181,7 +182,7 @@ function ChequesContent() {
   const { params, page, pageSize, set } = useListAddress();
   const direction = ['IN', 'OUT'].includes(params.get('direction') ?? '') ? params.get('direction')! : '';
   const view = params.get('view') ?? '';
-  const rows = useTreasuryQuery<Paged<ChequeRecord>>('cheques', {
+  const rows = useTreasuryQuery<Paged<ChequeRow>>('cheques', {
     direction: direction || undefined,
     ...(DUE_VIEWS.includes(view) ? { view } : { status: view || undefined }),
     page,
@@ -189,16 +190,16 @@ function ChequesContent() {
   });
   const saved = location.state as { saved?: string; receipt?: string } | null;
   const back = { from: location.search };
-  const open = (row: ChequeRecord) => `/treasury/cheques/${row.id}`;
+  const open = (row: ChequeRow) => `/treasury/cheques/${row.id}`;
   // The name always has the line to itself; the figures sit under it, so the row menu stays on screen.
-  const info = (row: ChequeRecord) => (
+  const info = (row: ChequeRow) => (
     <span className="block">
       <bdi className="font-semibold">{row.number}</bdi>
       <span className="block text-xs text-slate-500"><bdi>{row.bankName}</bdi></span>
       <span className="block text-xs text-slate-500">{row.direction === 'IN' ? 'Received / مقبوض' : 'Written / محرّر'}</span>
     </span>
   );
-  const columns: Column<ChequeRecord>[] = [
+  const columns: Column<ChequeRow>[] = [
     {
       header: 'Cheque / الشيك',
       accessor: info,
@@ -230,7 +231,7 @@ function ChequesContent() {
       ),
     },
     { header: 'Amount / المبلغ', align: 'end', accessor: (row) => <Money value={row.amount} currency={row.currency} /> },
-    { header: 'Status / الحالة', accessor: (row) => <ChequeStatusBadge status={row.status} /> },
+    { header: 'Status / الحالة', accessor: (row) => <ChequeStatusBadge status={row.status} wrap /> },
   ];
   return (
     <>

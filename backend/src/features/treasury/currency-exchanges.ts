@@ -5,7 +5,7 @@ import type { BranchScope } from '../branches/branch-scope';
 import { businessDateToPrisma, parseBusinessDate } from '../financial/domain/business-date';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
 import { treasuryAmount, treasuryBaseUsd } from './treasury-money';
-import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
+import { BOX_CASH_MESSAGE, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 import { assertBoxDate, treasuryFingerprint } from './treasury-posting';
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
@@ -49,7 +49,7 @@ export async function recordCurrencyExchange(tx: TreasuryTx, input: CurrencyExch
     rateUsed, officialRate, gainUsd, reason, requestId: input.requestId, requestFingerprint: fingerprint, createdById: input.userId } });
   await TreasuryService.pay(tx, { sourceType: 'CURRENCY_EXCHANGE', sourceId: exchange.id, branchId: input.branchId, userId: input.userId,
     amount: fromAmount, currency: from.currency, exchangeRate: fromRate, businessDate: date, boxId: from.id,
-    method: from.currency === 'USD' ? 'CASH_USD' : 'CASH_LBP', reason, requireCashOnHand: true });
+    method: from.currency === 'USD' ? 'CASH_USD' : 'CASH_LBP', reason, requireCashOnHand: true, cashFailureMessage: BOX_CASH_MESSAGE });
   await TreasuryService.receive(tx, { sourceType: 'CURRENCY_EXCHANGE', sourceId: exchange.id, branchId: input.branchId, userId: input.userId,
     amount: toAmount, currency: to.currency, exchangeRate: toRate, businessDate: date, boxId: to.id, method: 'OTHER', reason });
   return exchange;

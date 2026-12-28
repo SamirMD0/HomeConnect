@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Check, ChevronsUpDown, Layers } from 'lucide-react';
 import { cn } from '../../../lib/cn';
+import { changeBranchSafely } from '../../../lib/leave-guard';
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/shadcn/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '../../../components/shadcn/command';
 import type { Branch } from '../branches';
@@ -80,8 +81,8 @@ export function BranchSelector() {
   }
 
   const choose = (next: BranchSelection) => {
-    select(next);
     setOpen(false);
+    if (!isSelected(next)) changeBranchSafely(() => select(next));
   };
   const isSelected = (next: BranchSelection) =>
     next.kind === selection.kind && (next.kind !== 'branch' || (selection.kind === 'branch' && selection.branchId === next.branchId));

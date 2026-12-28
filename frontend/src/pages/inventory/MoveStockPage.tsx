@@ -155,7 +155,7 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
   const emptyAt = nextFrom ? lines.filter((line) => line.item && heldAt(line.item, nextFrom) === 0).map((line) => line.productId) : [];
   // Products the page was opened with are not work to lose; a quantity or another product is.
   const typed = ids.some((id) => quantities[id]) || (ids.length > 0 && ids.join() !== opened);
-  const leave = useLeaveWarning(typed && !done);
+  const leave = useLeaveWarning(typed && !done, undefined, !params.get('branch'));
   const remove = (productId: string) => address({ products: ids.filter((id) => id !== productId).join(',') });
   const setQuantity = (productId: string, value: string) => setQuantities((current) => ({ ...current, [productId]: value }));
 
