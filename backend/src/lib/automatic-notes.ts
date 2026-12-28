@@ -45,6 +45,10 @@ export const AUTO_NOTE = {
   chequeRepeated: 'Repeat cheque number confirmed',
   exchangeRecorded: 'Currency exchanged',
   exchangeReversed: 'Currency exchange reversed',
+  journalRecorded: 'Manual journal',
+  journalReversed: 'Journal reversed',
+  monthReopened: 'Month reopened',
+  reviewAccepted: 'Accepted with no ledger effect',
 } as const;
 
 /** What was typed, trimmed, or the automatic sentence. */

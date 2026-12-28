@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { writeJournalEntry } from './accounting.service';
+import { AUTO_NOTE, noteOr } from '../../lib/automatic-notes';
 import { accountingError, AccountingDecimal as D } from './money';
 import type { JournalLineInput } from './types';
 
@@ -9,7 +10,7 @@ export interface ManualLineInput {
   accountId: string; side: 'DEBIT' | 'CREDIT'; branchId: string; currency: 'USD' | 'LBP';
   nativeAmount: string; amountUsd?: string; description?: string;
 }
-export interface ManualJournalInput { userId: string; requestId: string; entryDate: string; reason: string; lines: ManualLineInput[] }
+export interface ManualJournalInput { userId: string; requestId: string; entryDate: string; reason?: string; lines: ManualLineInput[] }
 
 async function openMonth(tx: Tx, date: string) {
   await tx.$queryRaw`SELECT id FROM accounting_settings WHERE id=1 FOR SHARE`;
@@ -27,16 +28,29 @@ async function openMonth(tx: Tx, date: string) {
   return day;
 }
 
+const lineKey = (line: { accountId: string; side: string; branchId: string; currency: string; nativeAmount: unknown; amountUsd?: unknown }) =>
+  [line.accountId, line.side, line.branchId, line.currency, new D(String(line.nativeAmount)).toFixed(2),
+    new D(String(line.currency === 'USD' ? line.nativeAmount : line.amountUsd ?? 0)).toFixed(2)].join('|');
+
+/** A repeated request is the same journal only when nothing in it changed. */
+function sameRequest(existing: { entryDate: Date; memo: string; lines: Parameters<typeof lineKey>[0][] }, input: ManualJournalInput, note: string) {
+  return prismaDateToBusinessDate(existing.entryDate) === input.entryDate && existing.memo === note
+    && JSON.stringify(existing.lines.map(lineKey).sort()) === JSON.stringify(input.lines.map(lineKey).sort());
+}
+
 /**
  * Admin-only adjustments for accounts that no business operation owns. They must
- * balance exactly in USD (no automatic rounding), carry a reason, sit in an open
+ * balance exactly in USD (no automatic rounding), carry a note (typed or automatic), sit in an open
  * month and never touch a control account; the database refuses that too.
  */
 export async function createManualJournal(tx: Tx, input: ManualJournalInput) {
-  const reason = input.reason.trim();
-  if (!reason) throw accountingError('Give a reason for the manual journal', 'اذكر سبب القيد اليدوي');
-  const existing = await tx.journalEntry.findFirst({ where: { sourceType: 'MANUAL', sourceId: input.requestId }, include: { lines: true } });
-  if (existing) return existing;
+  const reason = noteOr(input.reason, AUTO_NOTE.journalRecorded);
+  const existing = await tx.journalEntry.findFirst({ where: { sourceType: 'MANUAL', sourceId: input.requestId, kind: 'MANUAL' }, include: { lines: true } });
+  if (existing) {
+    // An edited retry must not be answered with the old journal as if it were saved.
+    if (!sameRequest(existing, input, reason)) throw accountingError(`${existing.number} was already posted from an earlier try; check the journal before posting again`, `تم ترحيل ${existing.number} في محاولة سابقة؛ تحقّق من اليومية`);
+    return existing;
+  }
   if (input.lines.length < 2) throw accountingError('A manual journal needs at least two lines', 'يحتاج القيد اليدوي إلى سطرين على الأقل');
   const day = await openMonth(tx, input.entryDate);
   const accounts = new Map((await tx.ledgerAccount.findMany({ where: { id: { in: input.lines.map(line => line.accountId) } } })).map(row => [row.id, row]));
@@ -66,9 +80,8 @@ export async function createManualJournal(tx: Tx, input: ManualJournalInput) {
 }
 
 /** A manual journal is corrected by a full reversal in an open month; the original is never edited. */
-export async function reverseManualJournal(tx: Tx, input: { userId: string; entryId: string; entryDate: string; reason: string }) {
-  const reason = input.reason.trim();
-  if (!reason) throw accountingError('Give a reason for the reversal', 'اذكر سبب القيد العكسي');
+export async function reverseManualJournal(tx: Tx, input: { userId: string; entryId: string; entryDate: string; reason?: string }) {
+  const reason = noteOr(input.reason, AUTO_NOTE.journalReversed);
   const original = await tx.journalEntry.findUnique({ where: { id: input.entryId }, include: { lines: { orderBy: { position: 'asc' } }, reversal: true } });
   if (!original || original.kind !== 'MANUAL') throw accountingError('Only manual journals can be reversed here', 'يمكن عكس القيود اليدوية فقط هنا');
   if (original.reversal) throw accountingError(`${original.number} is already reversed by ${original.reversal.number}`, `القيد ${original.number} معكوس سابقًا بالقيد ${original.reversal.number}`);

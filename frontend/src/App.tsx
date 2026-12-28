@@ -332,7 +332,7 @@ const App: React.FC = () => {
                     <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
                     <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
                     <Route
-                      path="accounting"
+                      path="accounting/*"
                       element={
                         <ProtectedRoute allowedRoles={['ADMIN']}>
                           <AccountingPage />

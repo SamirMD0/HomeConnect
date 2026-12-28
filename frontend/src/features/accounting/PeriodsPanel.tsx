@@ -1,138 +1,152 @@
-import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
-import { Button } from '../../components/ui/Button';
-import { branchesApi } from '../branches/branches';
-import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
-import { accountingErrorText, useAccountingMutation, useAccountingQuery } from './api';
-import { accountLabel, Amount, Field, inputClass, LedgerTable, Notice, Pill, QueryState, Section, Verdict, type Account } from './ui';
+import { useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Card, DetailHeader, Table, TablePanel } from '../../components/ui';
+import type { Column } from '../../components/ui';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
+import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
+import { FormActions, FormLayout, LeaveAsk, NoteInput, Summary } from '../treasury/extras-page';
+import { useAccountingMutation, useAccountingQuery } from './api';
+import { Amount, Empty, Loaded, Notice, Pill, Section, useBack, useBackHere, Verdict, ActionError } from './ui';
 
-interface Period { year: number; month: number; from: string; to: string; status: 'OPEN' | 'CLOSED'; closedAt: string | null; closedBy: string | null; history: Array<{ action: string; reason: string | null; by: string | null; at: string }> }
+interface History { action: string; reason: string | null; by: string | null; at: string }
+interface Period { year: number; month: number; from: string; to: string; status: 'OPEN' | 'CLOSED'; closedAt: string | null; closedBy: string | null; history: History[] }
 interface Periods { startDate: string; openingPosted: boolean; periods: Period[] }
+interface Detail extends Period { openingPosted: boolean; ended: boolean; entries: number; debitUsd: string; creditUsd: string; missing: number; needsReview: number; uncovered: number }
+
+const MONTHS = '/accounting/months';
+const keyOf = (period: Period) => `${period.year}-${String(period.month).padStart(2, '0')}`;
+const StatusPill = ({ status }: { status: Period['status'] }) =>
+  status === 'CLOSED' ? <Pill tone="done">Closed / مقفل</Pill> : <Pill tone="open">Open / مفتوح</Pill>;
+
+function HistoryList({ history }: { history: History[] }) {
+  if (!history.length) return <span className="text-slate-400">—</span>;
+  return (
+    <ul className="space-y-1 text-xs leading-5 text-slate-600">
+      {history.map((item, index) => (
+        <li key={index} className="flex flex-wrap gap-x-2">
+          <span className="font-semibold">{item.action === 'CLOSE' ? 'Closed / أُقفل' : 'Reopened / أُعيد فتحه'}</span>
+          <bdi className="user-text">{item.by ?? '—'}</bdi>
+          <bdi dir="ltr">{new Date(item.at).toLocaleString('en-GB')}</bdi>
+          {item.reason && <bdi dir="auto" className="user-text w-full">{item.reason}</bdi>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function PeriodsPanel() {
   const periods = useAccountingQuery<Periods>('periods');
-  const close = useAccountingMutation(), reopen = useAccountingMutation();
-  const [reopening, setReopening] = useState<Period>();
-  const [reason, setReason] = useState('');
-  const [closing, setClosing] = useState<Period>();
-  const today = todayAsBusinessDate();
+  const here = useBackHere();
+  const done = (useLocation().state as { done?: { month: string; action: string } } | null)?.done;
+  const columns: Column<Period>[] = [
+    { header: 'Month / الشهر', accessor: period => <Link to={`${MONTHS}/${keyOf(period)}/${period.status === 'OPEN' ? 'close' : 'reopen'}`} state={here} className="font-semibold tabular-nums text-brand-700 hover:underline"><bdi dir="ltr">{keyOf(period)}</bdi></Link> },
+    { header: 'Status / الحالة', accessor: period => <StatusPill status={period.status} /> },
+    { header: 'History / السجل', accessor: period => <HistoryList history={period.history} /> },
+  ];
   return (
-    <Section title="Months / الأشهر" subtitle="Close a month after it ends and everything in it is posted. Later changes for a closed month post in the next open month. Reopening needs a reason and stays in the history. / أقفل الشهر بعد انتهائه وترحيل كل ما فيه. التغييرات اللاحقة تُرحّل في الشهر المفتوح التالي. إعادة الفتح تحتاج سببًا وتبقى في السجل.">
-      <QueryState query={periods} empty={periods.data?.periods.length === 0}>
-        {!periods.data?.openingPosted && <div className="mb-3"><Notice>Post the opening entry before closing months. / رحّل القيد الافتتاحي قبل إقفال الأشهر.</Notice></div>}
-        {(close.isError || reopen.isError) && <div className="mb-3"><Notice tone="problem">{accountingErrorText(close.error ?? reopen.error)}</Notice></div>}
-        <LedgerTable>
-          <thead><tr><th>Month / الشهر</th><th>Status / الحالة</th><th>History / السجل</th><th className="print:hidden">Action / إجراء</th></tr></thead>
-          <tbody>{periods.data?.periods.map(period => {
-            const key = `${period.year}-${String(period.month).padStart(2, '0')}`;
-            return (
-              <tr key={key}>
-                <td className="font-semibold tabular-nums">{key}</td>
-                <td>{period.status === 'CLOSED' ? <Pill tone="done">Closed / مقفل</Pill> : <Pill tone="open">Open / مفتوح</Pill>}</td>
-                <td className="text-xs leading-5 text-slate-600">
-                  {period.history.length === 0 ? '—' : period.history.map((item, index) => (
-                    <div key={index}><span className="font-semibold">{item.action === 'CLOSE' ? 'Closed / أُقفل' : 'Reopened / أُعيد فتحه'}</span> · {item.by ?? '—'} · {new Date(item.at).toLocaleString('en-GB')}{item.reason ? ` — ${item.reason}` : ''}</div>
-                  ))}
-                </td>
-                <td className="print:hidden">
-                  {period.status === 'OPEN' && period.to < today && periods.data?.openingPosted && (
-                    closing === period ? (
-                      <span className="flex flex-wrap gap-2">
-                        <Button size="sm" isLoading={close.isPending} onClick={() => close.mutate({ path: 'periods/close', body: { year: period.year, month: period.month } }, { onSettled: () => setClosing(undefined) })}>Confirm close / تأكيد الإقفال</Button>
-                        <Button size="sm" variant="ghost" onClick={() => setClosing(undefined)}>Cancel / إلغاء</Button>
-                      </span>
-                    ) : <Button size="sm" variant="secondary" onClick={() => setClosing(period)}>Close month / إقفال الشهر</Button>
-                  )}
-                  {period.status === 'CLOSED' && (reopening === period ? (
-                    <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); reopen.mutate({ path: 'periods/reopen', body: { year: period.year, month: period.month, reason } }, { onSuccess: () => { setReopening(undefined); setReason(''); } }); }}>
-                      <Field label="Reason / السبب" className="w-64"><input className={inputClass} value={reason} required maxLength={1000} onChange={event => setReason(event.target.value)} /></Field>
-                      <Button size="sm" type="submit" disabled={!reason.trim()} isLoading={reopen.isPending}>Reopen / إعادة فتح</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setReopening(undefined)}>Cancel / إلغاء</Button>
-                    </form>
-                  ) : <Button size="sm" variant="secondary" onClick={() => setReopening(period)}>Reopen… / إعادة فتح…</Button>)}
-                </td>
-              </tr>
-            );
-          })}</tbody>
-        </LedgerTable>
-      </QueryState>
+    <Section title="Months / الأشهر" subtitle="Close a month after it ends and everything in it is posted. Later changes for a closed month post in the next open month. A closed month can be reopened, and both stay in the history. / أقفل الشهر بعد انتهائه وترحيل كل ما فيه. التغييرات اللاحقة تُرحّل في الشهر المفتوح التالي. يمكن إعادة فتح الشهر ويبقى ذلك في السجل.">
+      {done && <Verdict ok><span>{done.action === 'close' ? 'Month closed / أُقفل الشهر' : 'Month reopened / أُعيد فتح الشهر'}</span><bdi dir="ltr">{done.month}</bdi></Verdict>}
+      <Loaded query={periods}>{data => (
+        <>
+          {!data.openingPosted && <Notice>Post the opening entry before closing months. / رحّل القيد الافتتاحي قبل إقفال الأشهر.</Notice>}
+          <TablePanel>
+            <Table framed={false} data={data.periods} columns={columns} keyExtractor={keyOf}
+              rowActions={period => period.status === 'CLOSED'
+                ? [{ label: 'Reopen / إعادة فتح', to: `${MONTHS}/${keyOf(period)}/reopen`, state: here }]
+                : [{ label: 'Close month / إقفال الشهر', to: `${MONTHS}/${keyOf(period)}/close`, state: here }]}
+              emptyState={<Empty>No months yet. The books start on the date chosen in Setup. / لا أشهر بعد.</Empty>} />
+          </TablePanel>
+        </>
+      )}</Loaded>
     </Section>
   );
 }
 
-interface Line { key: number; accountId: string; side: 'DEBIT' | 'CREDIT'; branchId: string; currency: 'USD' | 'LBP'; nativeAmount: string; amountUsd: string; description: string }
-const blank = (key: number, side: 'DEBIT' | 'CREDIT', branchId = ''): Line => ({ key, accountId: '', side, branchId, currency: 'USD', nativeAmount: '', amountUsd: '', description: '' });
-
-export function ManualJournalPanel() {
-  const accounts = useAccountingQuery<Account[]>('accounts');
-  const branches = useQuery({ queryKey: ['accounting', 'branches'], queryFn: branchesApi.list });
-  const usable = useMemo(() => (accounts.data ?? []).filter(account => account.isPostable && account.isActive && !account.isControl), [accounts.data]);
-  const [entryDate, setEntryDate] = useState(todayAsBusinessDate());
-  const [reason, setReason] = useState('');
-  const [lines, setLines] = useState<Line[]>([blank(1, 'DEBIT'), blank(2, 'CREDIT')]);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const create = useAccountingMutation<{ number: string }>();
-  const usd = (line: Line) => Number(line.currency === 'USD' ? line.nativeAmount : line.amountUsd) || 0;
-  const debit = lines.filter(line => line.side === 'DEBIT').reduce((sum, line) => sum + Math.round(usd(line) * 100), 0);
-  const credit = lines.filter(line => line.side === 'CREDIT').reduce((sum, line) => sum + Math.round(usd(line) * 100), 0);
-  const update = (key: number, patch: Partial<Line>) => setLines(rows => rows.map(row => (row.key === key ? { ...row, ...patch } : row)));
-  const balanced = debit === credit && debit > 0;
-  const submit = () => create.mutate({ path: 'manual-journals', body: { requestId, entryDate, reason, lines: lines.map(line => ({ accountId: line.accountId, side: line.side, branchId: line.branchId, currency: line.currency,
-    nativeAmount: line.nativeAmount, amountUsd: line.currency === 'LBP' ? line.amountUsd : undefined, description: line.description || undefined })) } },
-  { onSuccess: () => { setLines([blank(1, 'DEBIT'), blank(2, 'CREDIT')]); setReason(''); setRequestId(crypto.randomUUID()); } });
+export function MonthActionPage({ month, action }: { month: string; action: 'close' | 'reopen' }) {
+  const back = useBack(MONTHS);
+  const [year, number] = month.split('-').map(Number);
+  const valid = /^\d{4}-\d{2}$/.test(month) && number >= 1 && number <= 12;
+  const detail = useAccountingQuery<Detail>(`periods/${year}/${number}`, undefined, valid);
+  const title = action === 'close' ? 'Close month / إقفال الشهر' : 'Reopen month / إعادة فتح الشهر';
   return (
-    <Section title="Manual journal / قيد يدوي" subtitle="For adjustments no business operation records. It must balance in USD, needs a reason and an open month, and cannot use accounts kept by operations (cash, bank, cheques, customers, suppliers, staff, stock). Fix a posted journal by reversing it. / للتسويات التي لا تسجّلها أي عملية. يجب أن يتوازن بالدولار، ويحتاج سببًا وشهرًا مفتوحًا، ولا يستخدم حسابات تديرها العمليات. صحّح القيد المرحّل بعكسه.">
-      <QueryState query={accounts}>
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <Field label="Date / التاريخ" className="w-44"><input type="date" className={inputClass} value={entryDate} max={todayAsBusinessDate()} onChange={event => setEntryDate(event.target.value)} /></Field>
-            <Field label="Reason / السبب" className="min-w-72 flex-1"><input className={inputClass} value={reason} maxLength={1000} onChange={event => setReason(event.target.value)} placeholder="What and why / ماذا ولماذا" /></Field>
-          </div>
-          <LedgerTable className="[&_td]:py-1.5">
-            <thead><tr><th>Account / الحساب</th><th>Branch / الفرع</th><th>Side / الجهة</th><th>Currency / العملة</th><th className="num">Amount / المبلغ</th><th className="num">USD value / القيمة بالدولار</th><th>Note / ملاحظة</th><th /></tr></thead>
-            <tbody>{lines.map(line => (
-              <tr key={line.key}>
-                <td className="min-w-60"><select aria-label="Account / الحساب" className={inputClass} value={line.accountId} onChange={event => update(line.key, { accountId: event.target.value })}>
-                  <option value="">Choose / اختر</option>{usable.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>)}</select></td>
-                <td className="min-w-36"><select aria-label="Branch / الفرع" className={inputClass} value={line.branchId} onChange={event => update(line.key, { branchId: event.target.value })}>
-                  <option value="">Choose / اختر</option>{(branches.data ?? []).map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></td>
-                <td className="min-w-36"><select aria-label="Side / الجهة" className={inputClass} value={line.side} onChange={event => update(line.key, { side: event.target.value as Line['side'] })}><option value="DEBIT">Debit / مدين</option><option value="CREDIT">Credit / دائن</option></select></td>
-                <td className="min-w-24"><select aria-label="Currency / العملة" className={inputClass} value={line.currency} onChange={event => update(line.key, { currency: event.target.value as Line['currency'] })}><option>USD</option><option>LBP</option></select></td>
-                <td className="w-28 min-w-28"><input aria-label="Amount / المبلغ" dir="ltr" inputMode="decimal" className={`${inputClass} text-end tabular-nums`} value={line.nativeAmount} onChange={event => update(line.key, { nativeAmount: event.target.value.trim() })} /></td>
-                <td className="w-28">{line.currency === 'LBP' ? <input aria-label="USD value / القيمة بالدولار" dir="ltr" inputMode="decimal" className={`${inputClass} text-end tabular-nums`} value={line.amountUsd} onChange={event => update(line.key, { amountUsd: event.target.value.trim() })} /> : <span className="block text-end text-slate-500 tabular-nums">{line.nativeAmount || '—'}</span>}</td>
-                <td className="min-w-32"><input aria-label="Note / ملاحظة" className={inputClass} value={line.description} maxLength={500} onChange={event => update(line.key, { description: event.target.value })} /></td>
-                <td><Button size="sm" variant="ghost" aria-label="Remove line / حذف السطر" disabled={lines.length <= 2} onClick={() => setLines(rows => rows.filter(row => row.key !== line.key))}><Trash2 className="h-4 w-4" aria-hidden="true" /></Button></td>
-              </tr>
-            ))}</tbody>
-            <tfoot><tr><td colSpan={4}>Debits / المدين <Amount value={(debit / 100).toFixed(2)} showZero /> · Credits / الدائن <Amount value={(credit / 100).toFixed(2)} showZero /></td>
-              <td colSpan={4} className="num">{balanced ? <Pill tone="done">Balanced / متوازن</Pill> : <Pill tone="warn">Difference / الفرق <Amount value={(Math.abs(debit - credit) / 100).toFixed(2)} showZero /></Pill>}</td></tr></tfoot>
-          </LedgerTable>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => setLines(rows => [...rows, blank(Math.max(...rows.map(row => row.key)) + 1, 'DEBIT', rows[0]?.branchId)])}>Add line / إضافة سطر</Button>
-            <Button disabled={!balanced || !reason.trim() || lines.some(line => !line.accountId || !line.branchId || !line.nativeAmount)} isLoading={create.isPending} onClick={submit}>Post journal / ترحيل القيد</Button>
-          </div>
-          {create.isError && <Notice tone="problem">{accountingErrorText(create.error)}</Notice>}
-          {create.data && <Verdict ok yes={`Posted ${create.data.number}. / تم الترحيل.`} no="" />}
-        </div>
-      </QueryState>
-    </Section>
+    <>
+      <DetailHeader backTo={back.to} backLabel="Months / الأشهر" title={<><span>{title}</span> <bdi dir="ltr">{month}</bdi></>} status={detail.data && <StatusPill status={detail.data.status} />} />
+      {!valid ? <Notice tone="problem">This is not a month. / هذا ليس شهرًا.</Notice> : (
+        <Loaded query={detail} back={{ to: back.to, label: 'Months / الأشهر' }}>{data => <MonthForm detail={data} month={month} action={action} />}</Loaded>
+      )}
+    </>
   );
 }
 
-/** Reverse a manual journal from the journal list. */
-export function ReverseManualButton({ entryId, number }: { entryId: string; number: string }) {
-  const [open, setOpen] = useState(false), [reason, setReason] = useState(''), [date, setDate] = useState(todayAsBusinessDate());
-  const reverse = useAccountingMutation<{ number: string }>();
-  if (!open) return <Button size="sm" variant="ghost" className="print:hidden" onClick={() => setOpen(true)}>Reverse… / عكس…</Button>;
+/** Why the server would refuse to close this month, in the same order it checks. */
+function blockers(detail: Detail) {
+  const list: Array<{ text: string; count?: number; to?: string }> = [];
+  if (!detail.openingPosted) list.push({ text: 'The opening entry is not posted yet. / لم يُرحّل القيد الافتتاحي بعد.', to: '/accounting/setup' });
+  if (!detail.ended) list.push({ text: 'The month has not ended yet. / لم ينتهِ الشهر بعد.' });
+  if (detail.uncovered) list.push({ text: 'Saved changes wait to be captured. Use Retry capture. / تغييرات بانتظار الالتقاط.', count: detail.uncovered, to: '/accounting/setup' });
+  if (detail.missing) list.push({ text: 'Events are not posted. Use Catch up. / أحداث غير مرحّلة.', count: detail.missing, to: '/accounting/setup?status=MISSING' });
+  if (detail.needsReview) list.push({ text: 'Events need review. / أحداث تحتاج مراجعة.', count: detail.needsReview, to: '/accounting/setup?status=NEEDS_REVIEW' });
+  return list;
+}
+
+function MonthForm({ detail, month, action }: { detail: Detail; month: string; action: 'close' | 'reopen' }) {
+  const back = useBack(MONTHS);
+  const navigate = useNavigate();
+  const [note, setNote] = useState('');
+  const [saved, setSaved] = useState(false);
+  const run = useAccountingMutation();
+  const once = useSingleSubmit();
+  const leave = useLeaveWarning(!saved && Boolean(note));
+  const applies = action === 'close' ? detail.status === 'OPEN' : detail.status === 'CLOSED';
+  const blocked = action === 'close' ? blockers(detail) : [];
+  const submit = once(async (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      await run.mutateAsync({ path: `periods/${action}`, body: { year: detail.year, month: detail.month, ...(action === 'reopen' ? { reason: note } : {}) } });
+      setSaved(true);
+      navigate(back.to, { replace: true, state: { ...back.state, done: { month, action } } });
+    } catch {
+      // Shown beside the form; the month is read again.
+    }
+  });
+  const summary = (
+    <Summary rows={[
+      ['From / من', <bdi key="f" dir="ltr">{detail.from}</bdi>],
+      ['To / إلى', <bdi key="t" dir="ltr">{detail.to}</bdi>],
+      [action === 'close' ? 'Entries that will be locked / قيود ستُقفل' : 'Entries in the month / قيود الشهر', <bdi key="e" dir="ltr">{detail.entries}</bdi>],
+      ['Debit / المدين', <Amount key="dr" value={detail.debitUsd} showZero />],
+      ['Credit / الدائن', <Amount key="cr" value={detail.creditUsd} showZero />],
+    ]} />
+  );
   return (
-    <form className="mt-2 flex flex-wrap items-end gap-2 print:hidden" onSubmit={event => { event.preventDefault(); reverse.mutate({ path: `manual-journals/${entryId}/reverse`, body: { entryDate: date, reason } }); }}>
-      <Field label={`Reverse ${number} on / عكس بتاريخ`} className="w-40"><input type="date" className={inputClass} value={date} onChange={event => setDate(event.target.value)} /></Field>
-      <Field label="Reason / السبب" className="w-56"><input className={inputClass} value={reason} onChange={event => setReason(event.target.value)} /></Field>
-      <Button size="sm" type="submit" disabled={!reason.trim()} isLoading={reverse.isPending}>Reverse / عكس</Button>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel / إلغاء</Button>
-      {reverse.isError && <Notice tone="problem">{accountingErrorText(reverse.error)}</Notice>}
-      {reverse.data && <Pill tone="done">Reversed by {reverse.data.number}</Pill>}
+    <form onSubmit={submit} noValidate>
+      <FormLayout summary={summary}>
+        {!applies && !saved ? (
+          <Notice tone="info">{detail.status === 'CLOSED' ? 'This month is already closed. / هذا الشهر مقفل.' : 'This month is already open. / هذا الشهر مفتوح.'}</Notice>
+        ) : (
+          <Card dense className="space-y-3">
+            <p className="text-sm leading-6 text-slate-700">
+              {action === 'close'
+                ? 'After closing, nothing new is posted into this month: later changes for it post in the next open month, and manual journals cannot be dated in it. Entries already posted do not change. / بعد الإقفال لا يُرحّل شيء جديد في هذا الشهر: التغييرات اللاحقة تُرحّل في الشهر المفتوح التالي، ولا يمكن تأريخ قيد يدوي فيه. القيود المرحّلة لا تتغير.'
+                : 'After reopening, changes and manual journals dated in this month can post into it again. / بعد إعادة الفتح يمكن ترحيل التغييرات والقيود اليدوية في هذا الشهر مجددًا.'}
+            </p>
+            {blocked.length > 0 && (
+              <Notice tone="warn">
+                <p className="font-semibold">This month cannot be closed yet: / لا يمكن إقفال الشهر بعد:</p>
+                <ul className="list-disc ps-5">{blocked.map(item => (
+                  <li key={item.text}>{item.to ? <Link to={item.to} className="underline">{item.text}</Link> : item.text} {item.count ? <bdi dir="ltr" className="font-semibold">{item.count}</bdi> : null}</li>
+                ))}</ul>
+              </Notice>
+            )}
+            {action === 'reopen' && <NoteInput value={note} onChange={setNote} />}
+          </Card>
+        )}
+        <Card dense><h2 className="mb-2 text-sm font-semibold">History / السجل</h2><HistoryList history={detail.history} /></Card>
+        <ActionError error={run.error} failed={action === 'close' ? 'Could not close the month / تعذّر إقفال الشهر' : 'Could not reopen the month / تعذّر فتح الشهر'}
+          check={{ to: MONTHS, label: 'Check the months / تحقق من الأشهر' }} />
+        {applies && <FormActions to={back.to} state={back.state} saving={run.isPending} disabled={blocked.length > 0} label={action === 'close' ? 'Close month / إقفال الشهر' : 'Reopen month / إعادة فتح الشهر'} />}
+      </FormLayout>
+      <LeaveAsk leave={leave} />
     </form>
   );
 }

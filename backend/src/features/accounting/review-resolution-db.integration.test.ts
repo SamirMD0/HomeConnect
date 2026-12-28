@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
 import { accountingDbEnabled, withAccountingFixture } from '../../test/accounting-fixture';
 import { captureAccountingTransaction, rebuildReviewEvent, sweepUncoveredChanges } from './capture-transaction';
-import { completeness, openingPreview } from './opening.service';
+import { completeness, eventDetail, openingPreview } from './opening.service';
 import { closePeriod } from './period-close.service';
 import { acceptNoLedgerEffect } from './review-resolution';
 
@@ -51,7 +51,10 @@ describe.runIf(accountingDbEnabled)('resolving events that need review', () => {
       await closePeriod(tx, { userId: f.actorId, year: 2032, month: 1 });
       await expect(closePeriod(tx, { userId: f.actorId, year: 2032, month: 2 })).rejects.toThrow(/review/);
 
-      await expect(acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId, reason: '   ' })).rejects.toThrow(/reason is required/);
+      // The review page reads this one event and what it would have moved.
+      const shown = await eventDetail(tx, event.id);
+      expect(shown).toMatchObject({ status: 'NEEDS_REVIEW', positionChanged: false, effect: [] });
+      await expect(eventDetail(tx, randomUUID())).rejects.toThrow(/not found/);
       const lines = await postedLines(tx);
       const journals = await tx.journalEntry.count();
       const accepted = await acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId, reason: 'Leftover from an old repair; the debt was never 90' });
@@ -65,6 +68,16 @@ describe.runIf(accountingDbEnabled)('resolving events that need review', () => {
       expect((await openingPreview(tx, '2032-01-01')).blockers.map(item => item.code)).not.toContain('EVENTS_NEED_REVIEW');
       await expect(acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId, reason: 'again' })).rejects.toThrow(/unresolved/);
       expect((await closePeriod(tx, { userId: f.actorId, year: 2032, month: 2 })).status).toBe('CLOSED');
+    }, true);
+  }, 30_000);
+
+  it('accepts with no typed note and keeps the automatic sentence', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      const { debt, left } = await reviewedDebt(tx, f, '90.00');
+      await sweepUncoveredChanges(tx, { transactionId: await left() });
+      const event = await reviewEvent(tx, debt.id);
+      await acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId });
+      expect((await eventDetail(tx, event.id)).resolution).toMatchObject({ action: 'ACCEPTED_NO_EFFECT', reason: 'Accepted with no ledger effect' });
     }, true);
   }, 30_000);
 

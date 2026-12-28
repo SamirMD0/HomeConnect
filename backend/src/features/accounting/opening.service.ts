@@ -5,6 +5,7 @@ import { businessDateToPrisma, getBusinessTimezone, parseBusinessDate, prismaDat
 import { AccountingService, samePosition, writeJournalEntry } from './accounting.service';
 import { capturedEffects, operationalBalances } from './balances';
 import { accountingError, AccountingDecimal as D } from './money';
+import { NotFoundError } from '../../lib/errors';
 import type { JournalLineInput, StoredAccountingSnapshot } from './types';
 
 type Tx = Prisma.TransactionClient;
@@ -185,6 +186,50 @@ export async function catchUp(tx: Tx) {
 }
 
 export type EventStatus = 'POSTED' | 'OPENING_ABSORBED' | 'NO_MONETARY_EFFECT' | 'WAITING_FOR_OPENING' | 'MISSING' | 'NEEDS_REVIEW' | 'RESOLVED';
+type StoredEvent = Prisma.AccountingEventGetPayload<{ include: { journals: { select: { id: true; number: true; entryDate: true } }; resolution: true } }>;
+function describeEvent(event: StoredEvent, settings: { openingEntryId: string | null; enabledAt: Date | null; startDate: Date }) {
+  const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
+  let status: EventStatus;
+  // An event inside the opening no longer affects the books, whatever its notes say.
+  const absorbed = Boolean(settings.openingEntryId && settings.enabledAt && event.businessDate < settings.startDate && event.capturedAt <= settings.enabledAt);
+  if (event.journals.length) status = 'POSTED';
+  else if (absorbed) status = 'OPENING_ABSORBED';
+  // An admin rebuilt it as a new event or accepted it with no ledger effect.
+  else if (event.resolution) status = 'RESOLVED';
+  else if (snapshot.diagnostics?.length) status = 'NEEDS_REVIEW';
+  else if (samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? [])) status = 'NO_MONETARY_EFFECT';
+  else if (!settings.openingEntryId) status = 'WAITING_FOR_OPENING';
+  else status = 'MISSING';
+  return { eventId: event.id, sourceType: event.sourceType, sourceId: event.sourceId, sourceRevision: event.sourceRevision, kind: event.kind,
+    businessDate: prismaDateToBusinessDate(event.businessDate), capturedAt: event.capturedAt.toISOString(), status,
+    journals: event.journals.map(journal => ({ id: journal.id, number: journal.number, entryDate: prismaDateToBusinessDate(journal.entryDate) })), diagnostics: snapshot.diagnostics ?? [],
+    recapturedLate: snapshot.recapturedLate ?? null,
+    resolution: event.resolution ? { action: event.resolution.action, reason: event.resolution.reason, newEventId: event.resolution.newEventId, userId: event.resolution.userId,
+      resolvedAt: event.resolution.resolvedAt.toISOString() } : null,
+    positionChanged: !samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? []) };
+}
+
+/** One event with what it would move, for the review page. Reads only. */
+export async function eventDetail(tx: Tx, eventId: string) {
+  const [event, settings, accounts] = await Promise.all([
+    tx.accountingEvent.findUnique({ where: { id: eventId }, include: { journals: { select: { id: true, number: true, entryDate: true } }, resolution: true } }),
+    tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } }),
+    tx.ledgerAccount.findMany({ select: { id: true, code: true, nameEn: true, nameAr: true } }),
+  ]);
+  if (!event) throw new NotFoundError('Accounting event not found / الحدث المحاسبي غير موجود');
+  const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
+  const byId = new Map(accounts.map(account => [account.id, account]));
+  // Per account: what the event holds now minus what it held before. Debit is positive.
+  const moved = new Map<string, Dec>();
+  for (const [lines, sign] of [[snapshot.lines ?? [], 1], [snapshot.beforeLines ?? [], -1]] as const) {
+    for (const line of lines) moved.set(line.accountId, (moved.get(line.accountId) ?? new D(0)).plus(new D(line.amountUsd).mul(line.side === 'DEBIT' ? sign : -sign)));
+  }
+  const effect = [...moved.entries()].filter(([, value]) => !value.eq(0)).map(([accountId, value]) => ({
+    code: byId.get(accountId)?.code ?? '', nameEn: byId.get(accountId)?.nameEn ?? '', nameAr: byId.get(accountId)?.nameAr ?? '',
+    side: value.gt(0) ? 'DEBIT' as const : 'CREDIT' as const, amountUsd: value.abs().toFixed(2) })).sort((a, b) => a.code.localeCompare(b.code));
+  return { ...describeEvent(event, settings), effect };
+}
+
 /** Every captured event is accounted for, explained, or listed as a problem. */
 export async function completeness(tx: Tx, input: { from?: string; to?: string; status?: EventStatus; page?: number; pageSize?: number } = {}) {
   const settings = await tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } });
@@ -192,26 +237,9 @@ export async function completeness(tx: Tx, input: { from?: string; to?: string; 
   const events = await tx.accountingEvent.findMany({ where, orderBy: [{ capturedAt: 'asc' }, { sourceRevision: 'asc' }], include: { journals: { select: { id: true, number: true, entryDate: true } }, resolution: true } });
   const counts: Record<EventStatus, number> = { POSTED: 0, OPENING_ABSORBED: 0, NO_MONETARY_EFFECT: 0, WAITING_FOR_OPENING: 0, MISSING: 0, NEEDS_REVIEW: 0, RESOLVED: 0 };
   const rows = events.map(event => {
-    const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
-    let status: EventStatus;
-    // An event inside the opening no longer affects the books, whatever its notes say.
-    const absorbed = Boolean(settings.openingEntryId && settings.enabledAt && event.businessDate < settings.startDate && event.capturedAt <= settings.enabledAt);
-    if (event.journals.length) status = 'POSTED';
-    else if (absorbed) status = 'OPENING_ABSORBED';
-    // An admin rebuilt it as a new event or accepted it with no ledger effect.
-    else if (event.resolution) status = 'RESOLVED';
-    else if (snapshot.diagnostics?.length) status = 'NEEDS_REVIEW';
-    else if (samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? [])) status = 'NO_MONETARY_EFFECT';
-    else if (!settings.openingEntryId) status = 'WAITING_FOR_OPENING';
-    else status = 'MISSING';
-    counts[status]++;
-    return { eventId: event.id, sourceType: event.sourceType, sourceId: event.sourceId, sourceRevision: event.sourceRevision, kind: event.kind,
-      businessDate: prismaDateToBusinessDate(event.businessDate), capturedAt: event.capturedAt.toISOString(), status,
-      journals: event.journals.map(journal => ({ id: journal.id, number: journal.number, entryDate: prismaDateToBusinessDate(journal.entryDate) })), diagnostics: snapshot.diagnostics ?? [],
-      recapturedLate: snapshot.recapturedLate ?? null,
-      resolution: event.resolution ? { action: event.resolution.action, reason: event.resolution.reason, newEventId: event.resolution.newEventId, userId: event.resolution.userId,
-        resolvedAt: event.resolution.resolvedAt.toISOString() } : null,
-      positionChanged: !samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? []) };
+    const row = describeEvent(event, settings);
+    counts[row.status]++;
+    return row;
   });
   const uncovered = await tx.$queryRaw<Array<{ sourceType: string; count: bigint }>>`
     SELECT c."sourceType", count(*) AS count FROM accounting_source_changes c

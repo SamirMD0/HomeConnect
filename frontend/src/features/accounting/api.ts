@@ -27,13 +27,7 @@ export function useAccountingMutation<T = unknown>() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: { path: string; body?: unknown; method?: 'post' | 'patch' }) => accountingWrite<T>(input.path, input.body, input.method),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['accounting'] }),
+    // A refusal usually means the figures moved, so they are read again either way.
+    onSettled: () => client.invalidateQueries({ queryKey: ['accounting'] }),
   });
-}
-
-export function accountingErrorText(error: unknown): string {
-  const response = (error as { response?: { status?: number; data?: { message?: string; error?: { message?: string } } } })?.response;
-  if (!response) return 'The request failed. Check the connection and try again. / فشل الطلب. تحقّق من الاتصال وحاول مجددًا.';
-  if (response.status === 403) return 'Only an admin can use accounting. / المحاسبة للمسؤول فقط.';
-  return response.data?.error?.message ?? response.data?.message ?? 'Something went wrong. Try again. / حدث خطأ. حاول مجددًا.';
 }

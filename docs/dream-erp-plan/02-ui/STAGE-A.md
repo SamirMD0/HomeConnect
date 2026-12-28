@@ -273,7 +273,7 @@ _Built 2026-12-28, on this branch only, not released._
 
 ## A16 · Finance · Accounting
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -282,6 +282,17 @@ _Built 2026-12-28, on this branch only, not released._
 **Targeted tests** `accounting-engine-db.integration.test.ts`, `period-manual-db.integration.test.ts` for affected paths.
 
 **Pass when** Every accounting tab retains authorization and trial balance totals agree.
+
+_Built 2026-12-28, on this branch only, not released._
+
+- **Built:** every accounting tab has its own address (`/accounting/journal`, `/accounting/months` and so on) with filters and page kept in it; old `?view=` links still open. Manual journal, one journal entry, reversing it, closing or reopening a month, the opening entry and reviewing an event are full pages with a summary beside the form. Posting the opening is the only yes/no window. Journal, ledger, statements and completeness are paged by the server and print every row; 1 row and 50 rows take the same number of queries (also months and month detail). Changing branch no longer empties the books, which are one set for the shop.
+- **Reasons:** optional for manual journals, reversals, reopening a month and accepting a review, on the server and PC. An empty note is stored as automatic text. Accepting a change that moves a balance still needs a ticked box. The phone has none of these actions.
+- **Fixed:** the ledger showed only its first 500 rows with no way to see the rest. Printing the journal gave only the page on screen. A manual journal retried after a lost answer, with its figures edited, returned the earlier journal as if the new figures were posted; the server now refuses and names it. No posting or calculation rule changed.
+- **ERP comparison:** [ERPNext](https://docs.frappe.io/erpnext/period-closing-voucher) moves profit to retained earnings with a year-end voucher and locks postings with a separate accounting period. [Odoo](https://www.odoo.com/documentation/18.0/applications/finance/accounting/reporting/year_end.html) uses lock dates and shows the year's result as a line without a closing entry. Taken: the month close stays a separate lock that lists what blocks it first, the unclosed result stays inside equity, corrections are reversals. Left out: closing voucher, hard lock, lock exceptions.
+- **Checked:** the accounting engine, period and manual journal, review, opening, reports and list query-count tests against a throwaway database; PC accounting tests; typechecks of backend and PC; eslint on the changed folders; the pages in the browser with made-up data at 1024 and 1440 px (not every page at both), with trial balance and balance sheet agreeing.
+- **Not checked:** posting, closing, reversing and accepting by clicking in the browser (tests only), a statement for a real customer, an event that really needs review, paper printing, a really lost connection, and the Arabic layout.
+- **Left out:** the dashboard cards and charts of Dream page 005, search and export, and the phone screens (A29–A30).
+- **Release order:** PC only; server and PC go out in the same installer. No phone update is needed.
 
 ## A17 · Finance · Reports
 

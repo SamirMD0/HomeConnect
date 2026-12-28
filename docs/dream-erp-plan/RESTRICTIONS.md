@@ -163,7 +163,7 @@ Found on 2026-12-28 by searching the code. This is a starting list: search again
 | Funds box: adjustment, rejected handover, deposit refund | `treasury/treasury-operations.ts`, `treasury/customer-advances.ts` | **Done 2026-12-28** |
 | Actions sent from the phone | `sync/worker/worker-actions.ts` | **Done 2026-12-28** |
 | Expenses, cheques, exchange | `treasury/` `expenses.ts`, `cheques.ts`, `currency-exchanges.ts` | **Done 2026-12-28** (A15) |
-| Accounting: journals, periods, reviews | `accounting/` | A16 |
+| Accounting: journals, periods, reviews | `accounting/` | **Done 2026-12-28** (A16) |
 
 Each row also has its screen on the PC, and on the phone where the phone has that action. The PC goes out before the phone: an older PC would refuse an empty reason sent by a newer phone.
 

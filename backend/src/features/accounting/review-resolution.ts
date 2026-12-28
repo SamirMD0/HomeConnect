@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { AUTO_NOTE, noteOr } from '../../lib/automatic-notes';
 import { accountingError } from './money';
 import { samePosition } from './accounting.service';
 import type { StoredAccountingSnapshot } from './types';
@@ -11,9 +12,8 @@ type Tx = Prisma.TransactionClient;
  * explicit confirmation. Nothing is posted and no posted entry is touched; the
  * resolution keeps who, when and why.
  */
-export async function acceptNoLedgerEffect(tx: Tx, input: { eventId: string; userId: string; reason: string; confirmed?: boolean }) {
-  const reason = input.reason.trim();
-  if (!reason) throw accountingError('A reason is required', 'السبب مطلوب');
+export async function acceptNoLedgerEffect(tx: Tx, input: { eventId: string; userId: string; reason?: string; confirmed?: boolean }) {
+  const reason = noteOr(input.reason, AUTO_NOTE.reviewAccepted);
   const event = await tx.accountingEvent.findUnique({ where: { id: input.eventId }, include: { journals: { select: { id: true } }, resolution: { select: { id: true } } } });
   if (!event) throw accountingError('Accounting event not found', 'الحدث المحاسبي غير موجود');
   const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;

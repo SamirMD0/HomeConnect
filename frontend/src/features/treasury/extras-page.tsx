@@ -45,7 +45,11 @@ export const answerLost = (error: unknown) => {
 };
 
 /** A refused save in the server's words; an unanswered one never says it failed. */
-export function SaveError({ error, check }: { error: unknown; check?: { to: string; label: string } }) {
+export function SaveError({ error, check, failed = 'Could not save / تعذّر الحفظ', lostText, lostTitle = 'It may have been saved / ربما تم الحفظ' }: {
+  error: unknown; check?: { to: string; label: string };
+  /** For a page whose action is not "save": what failed, and what an unanswered request means. */
+  failed?: string; lostText?: string; lostTitle?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (error) ref.current?.focus();
@@ -57,13 +61,13 @@ export function SaveError({ error, check }: { error: unknown; check?: { to: stri
     typeof error === 'string'
       ? error
       : lost
-        ? 'No answer from the server. Check before trying again; pressing Save again here will not save it twice. / لم يصل رد من الخادم. تحقق قبل إعادة المحاولة؛ الضغط على حفظ مجدداً لن يكرر الحفظ.'
+        ? lostText ?? 'No answer from the server. Check before trying again; pressing Save again here will not save it twice. / لم يصل رد من الخادم. تحقق قبل إعادة المحاولة؛ الضغط على حفظ مجدداً لن يكرر الحفظ.'
         : repeated
           ? 'This was already saved from an earlier try. Check the list. / حُفظ هذا في محاولة سابقة. تحقق من القائمة.'
           : reasonOf(error);
   return (
     <div ref={ref} tabIndex={-1} role="alert" className="space-y-1 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-      <p className="font-semibold">{lost ? 'It may have been saved / ربما تم الحفظ' : 'Could not save / تعذّر الحفظ'}</p>
+      <p className="font-semibold">{lost ? lostTitle : failed}</p>
       <p dir="auto">{message}</p>
       {(lost || repeated) && check && (
         <Link to={check.to} className="font-semibold underline">
@@ -75,14 +79,16 @@ export function SaveError({ error, check }: { error: unknown; check?: { to: stri
 }
 
 /** A read that failed with nothing to show: what happened, a way to try again and a way back. */
-export function ReadProblem({ error, retry, back }: { error: unknown; retry: () => void; back?: { to: string; label: string } }) {
+export function ReadProblem({ error, retry, back, goneText = 'Not found in this branch / غير موجود في هذا الفرع' }: {
+  error: unknown; retry: () => void; back?: { to: string; label: string }; goneText?: string;
+}) {
   const status = statusOf(error);
   const gone = status === 404;
   return (
     <div role="alert" className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-8 text-center">
       <p className="font-semibold">
         {gone
-          ? 'Not found in this branch / غير موجود في هذا الفرع'
+          ? goneText
           : status === 403
             ? 'No access / غير مسموح'
             : 'Could not load / تعذّر التحميل'}
