@@ -241,6 +241,27 @@ const CurrencyExchangesPage = lazy(() =>
     default: m.CurrencyExchangesPage,
   }))
 );
+const ExpenseNewPage = lazy(() =>
+  import('./features/treasury/ExpenseNewPage').then((m) => ({ default: m.ExpenseNewPage }))
+);
+const ExpenseCategoriesPage = lazy(() =>
+  import('./features/treasury/ExpenseCategoriesPage').then((m) => ({ default: m.ExpenseCategoriesPage }))
+);
+const ExpenseDetailPage = lazy(() =>
+  import('./features/treasury/ExpenseDetailPage').then((m) => ({ default: m.ExpenseDetailPage }))
+);
+const ChequeNewPage = lazy(() =>
+  import('./features/treasury/ChequeNewPage').then((m) => ({ default: m.ChequeNewPage }))
+);
+const ChequeDetailPage = lazy(() =>
+  import('./features/treasury/ChequeDetailPage').then((m) => ({ default: m.ChequeDetailPage }))
+);
+const ExchangeNewPage = lazy(() =>
+  import('./features/treasury/ExchangeNewPage').then((m) => ({ default: m.ExchangeNewPage }))
+);
+const ExchangeDetailPage = lazy(() =>
+  import('./features/treasury/ExchangeDetailPage').then((m) => ({ default: m.ExchangeDetailPage }))
+);
 const TreasuryVoucherPage = lazy(() =>
   import('./pages/TreasuryVoucherPage').then((m) => ({ default: m.TreasuryVoucherPage }))
 );
@@ -322,6 +343,13 @@ const App: React.FC = () => {
                     <Route path="treasury/expenses" element={<ExpensesPage />} />
                     <Route path="treasury/cheques" element={<ChequesPage />} />
                     <Route path="treasury/exchanges" element={<CurrencyExchangesPage />} />
+                    <Route path="treasury/expenses/new" element={<ExpenseNewPage />} />
+                    <Route path="treasury/expenses/categories" element={<ExpenseCategoriesPage />} />
+                    <Route path="treasury/expenses/:expenseId" element={<ExpenseDetailPage />} />
+                    <Route path="treasury/cheques/new" element={<ChequeNewPage />} />
+                    <Route path="treasury/cheques/:chequeId" element={<ChequeDetailPage />} />
+                    <Route path="treasury/exchanges/new" element={<ExchangeNewPage />} />
+                    <Route path="treasury/exchanges/:exchangeId" element={<ExchangeDetailPage />} />
                     <Route
                       path="treasury/vouchers/:voucherId/print"
                       element={<TreasuryVoucherPage />}

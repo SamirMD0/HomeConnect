@@ -26,6 +26,13 @@ export interface ExpenseRecord {
   branch: { name: string };
   photo: { id: string; mime: string } | null;
 }
+/** One page of a list, as the server answers when asked for `page`. */
+export interface Paged<T> {
+  rows: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
 export interface ChequeDetails {
   number: string;
   bankName: string;
@@ -33,6 +40,8 @@ export interface ChequeDetails {
   issueDate: string;
   dueDate: string;
   duplicateReason?: string;
+  /** The ticked box: this number and bank may repeat. */
+  allowDuplicate?: boolean;
 }
 export interface ChequeRecord extends ChequeDetails {
   id: string;
@@ -51,6 +60,7 @@ export interface ChequeRecord extends ChequeDetails {
   customerId: string | null;
   supplierId: string | null;
   bankBoxId: string | null;
+  walletBoxId?: string | null;
   paymentId: string | null;
   depositVoucherId: string | null;
   clearingVoucherId: string | null;
@@ -75,6 +85,8 @@ export interface CurrencyExchangeRecord {
   toCurrency: Currency;
   fromAmount: string;
   toAmount: string;
+  fromBoxId: string;
+  toBoxId: string;
   fromBox: { name: string };
   toBox: { name: string };
   rateUsed: string;

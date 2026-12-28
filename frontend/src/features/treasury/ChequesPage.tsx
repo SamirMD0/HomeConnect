@@ -1,15 +1,18 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { Modal } from '../../components/ui/Modal';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Plus } from 'lucide-react';
+import { Badge, buttonClasses, Card, Pagination, Table, TablePanel } from '../../components/ui';
+import type { BadgeTone, Column } from '../../components/ui';
 import { Button } from '../../components/ui/Button';
+import { RefreshFailed } from '../../components/ui/RefreshFailed';
 import { api } from '../../services/api';
-import { useTreasuryContext, useTreasuryMutation, useTreasuryQuery } from './hooks';
-import { BoxSelect, ExtrasFrame, FormError, QueryState, Refresh } from './ExtrasUI';
-import { Field, fieldClass, Money, Panel, State, tableClass, VoucherLink } from './TreasuryUI';
+import { useTreasuryContext, useTreasuryQuery } from './hooks';
+import { ExtrasFrame, FormError } from './ExtrasUI';
+import { FieldError, NoteInput, ReadProblem, useListAddress } from './extras-page';
+import { Field, fieldClass, Money, State } from './TreasuryUI';
 import { treasuryDate } from './treasury-format';
 import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
-import type { CashBox } from './types';
-import type { ChequeDetails, ChequeRecord } from './extras-types';
+import type { ChequeDetails, ChequeRecord, Paged } from './extras-types';
 
 export const chequeStatusLabels: Record<ChequeRecord['status'], string> = {
   ON_HAND: 'On hand / في المحفظة',
@@ -27,9 +30,11 @@ export function emptyChequeDetails(): ChequeDetails {
 export function ChequeFields({
   value,
   onChange,
+  errors = {},
 }: {
   value: ChequeDetails;
   onChange: (value: ChequeDetails) => void;
+  errors?: Partial<Record<keyof ChequeDetails, string>>;
 }) {
   return (
     <fieldset className="space-y-4 rounded-lg border border-brand-200 bg-brand-50/40 p-4">
@@ -38,8 +43,8 @@ export function ChequeFields({
       </legend>
       <div className="grid gap-4 sm:grid-cols-2">
         {(['number', 'bankName', 'partyName'] as const).map((key) => (
+          <div key={key} className="space-y-1">
           <Field
-            key={key}
             label={
               {
                 number: 'Cheque number / رقم الشيك',
@@ -57,7 +62,10 @@ export function ChequeFields({
               onChange={(event) => onChange({ ...value, [key]: event.target.value })}
             />
           </Field>
+          <FieldError message={errors[key]} />
+          </div>
         ))}
+        <div className="space-y-1">
         <Field label="Issue date / تاريخ الإصدار">
           <input
             type="date"
@@ -67,6 +75,9 @@ export function ChequeFields({
             onChange={(event) => onChange({ ...value, issueDate: event.target.value })}
           />
         </Field>
+        <FieldError message={errors.issueDate} />
+        </div>
+        <div className="space-y-1">
         <Field label="Due date / تاريخ الاستحقاق">
           <input
             type="date"
@@ -77,73 +88,180 @@ export function ChequeFields({
             onChange={(event) => onChange({ ...value, dueDate: event.target.value })}
           />
         </Field>
+        <FieldError message={errors.dueDate} />
+        </div>
       </div>
-      <Field
-        label="Reason if this number and bank already exist / سبب تكرار الرقم والمصرف"
-        help="A duplicate cheque needs an explanation before it can be recorded. / يجب تفسير تكرار الشيك قبل تسجيله."
-      >
+      <label className="flex min-h-11 items-center gap-3 text-sm">
         <input
-          className={fieldClass}
-          maxLength={1000}
-          dir="auto"
-          value={value.duplicateReason ?? ''}
-          onChange={(event) => onChange({ ...value, duplicateReason: event.target.value })}
+          type="checkbox"
+          className="h-4 w-4"
+          checked={value.allowDuplicate ?? false}
+          onChange={(event) =>
+            onChange({ ...value, allowDuplicate: event.target.checked, duplicateReason: undefined })
+          }
         />
-      </Field>
+        Record it even if this number and bank already exist / سجّله حتى لو تكرر الرقم والمصرف
+      </label>
+      {value.allowDuplicate && (
+        <NoteInput
+          value={value.duplicateReason ?? ''}
+          onChange={(duplicateReason) => onChange({ ...value, duplicateReason })}
+        />
+      )}
     </fieldset>
   );
 }
+const TONES: Record<ChequeRecord['status'], BadgeTone> = {
+  ON_HAND: 'warning',
+  DEPOSITED: 'warning',
+  ISSUED: 'warning',
+  CLEARED: 'success',
+  BOUNCED: 'danger',
+  RETURNED_TO_CUSTOMER: 'neutral',
+  CANCELLED: 'neutral',
+};
+export function ChequeStatusBadge({ status }: { status: ChequeRecord['status'] }) {
+  return <Badge tone={TONES[status]}>{chequeStatusLabels[status]}</Badge>;
+}
+export type ChequeAction = 'deposit' | 'clear' | 'bounce' | 'return' | 'cancel';
+export const chequeActionLabels: Record<ChequeAction, string> = {
+  deposit: 'Deposit / إيداع',
+  clear: 'Clear / تحصيل',
+  bounce: 'Bounce / ارتجاع',
+  return: 'Return / إعادة',
+  cancel: 'Cancel / إلغاء',
+};
+/** What the server allows for a cheque in this state. */
+export function chequeActions(row: Pick<ChequeRecord, 'direction' | 'status'>): ChequeAction[] {
+  if (row.direction === 'IN') {
+    if (row.status === 'ON_HAND') return ['deposit', 'return', 'bounce'];
+    return row.status === 'DEPOSITED' ? ['clear', 'bounce'] : [];
+  }
+  return row.status === 'ISSUED' ? ['clear', 'bounce', 'cancel'] : [];
+}
+export const isOverdue = (row: Pick<ChequeRecord, 'status' | 'dueDate'>) =>
+  ['ON_HAND', 'DEPOSITED', 'ISSUED'].includes(row.status) && row.dueDate.slice(0, 10) < todayAsBusinessDate();
+
+const DUE_VIEWS = ['DUE_WEEK', 'OVERDUE', 'UNDEPOSITED'];
+const TABS = [
+  ['', 'All / الكل'],
+  ['IN', 'Received / مقبوضة'],
+  ['OUT', 'Written / محرّرة'],
+];
+
 export function ChequesPage() {
+  const context = useTreasuryContext();
+  const location = useLocation();
+  const direction = new URLSearchParams(location.search).get('direction') === 'OUT' ? 'OUT' : 'IN';
   return (
     <ExtrasFrame
       title="Cheque register / سجل الشيكات"
       intro="Follow received and written cheques through deposit, clearing, bounce and cancellation. / تابع الشيكات المقبوضة والمحرّرة حتى الإيداع والتحصيل أو الارتجاع والإلغاء."
+      actions={
+        context.canWrite ? (
+          <Link
+            to={`/treasury/cheques/new?direction=${direction}`}
+            state={{ from: location.search }}
+            className={buttonClasses('primary', 'lg')}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            Add cheque / إضافة شيك
+          </Link>
+        ) : undefined
+      }
     >
       <ChequesContent />
     </ExtrasFrame>
   );
 }
-type Action = 'deposit' | 'clear' | 'bounce' | 'return' | 'cancel';
-type Target = { cheque: ChequeRecord; action: Action };
+
 function ChequesContent() {
-  const [params] = useSearchParams();
-  const context = useTreasuryContext(),
-    [direction, setDirection] = useState(''),
-    [view, setView] = useState(params.get('view') ?? ''),
-    [target, setTarget] = useState<Target>(),
-    [history, setHistory] = useState<ChequeRecord>();
-  const rows = useTreasuryQuery<ChequeRecord[]>('cheques', {
+  const context = useTreasuryContext();
+  const location = useLocation();
+  const { params, page, pageSize, set } = useListAddress();
+  const direction = ['IN', 'OUT'].includes(params.get('direction') ?? '') ? params.get('direction')! : '';
+  const view = params.get('view') ?? '';
+  const rows = useTreasuryQuery<Paged<ChequeRecord>>('cheques', {
     direction: direction || undefined,
-    ...(['DUE_WEEK', 'OVERDUE', 'UNDEPOSITED'].includes(view)
-      ? { view }
-      : { status: view || undefined }),
+    ...(DUE_VIEWS.includes(view) ? { view } : { status: view || undefined }),
+    page,
+    pageSize,
   });
-  const boxes = useTreasuryQuery<CashBox[]>('boxes');
+  const saved = location.state as { saved?: string; receipt?: string } | null;
+  const back = { from: location.search };
+  const open = (row: ChequeRecord) => `/treasury/cheques/${row.id}`;
+  // The name always has the line to itself; the figures sit under it, so the row menu stays on screen.
+  const info = (row: ChequeRecord) => (
+    <span className="block">
+      <bdi className="font-semibold">{row.number}</bdi>
+      <span className="block text-xs text-slate-500"><bdi>{row.bankName}</bdi></span>
+      <span className="block text-xs text-slate-500">{row.direction === 'IN' ? 'Received / مقبوض' : 'Written / محرّر'}</span>
+    </span>
+  );
+  const columns: Column<ChequeRecord>[] = [
+    {
+      header: 'Cheque / الشيك',
+      accessor: info,
+      longTitle: {
+        applies: () => true,
+        name: (row) => {
+          const account = row.customer?.name ?? row.supplier?.name;
+          return (
+            <>
+              <Link to={open(row)} state={back} className="user-text font-semibold text-brand-700 hover:underline" dir="auto">
+                {row.partyName}
+              </Link>
+              {account && account !== row.partyName && (
+                <span className="user-text ms-2 text-xs text-slate-500" dir="auto">{account}</span>
+              )}
+            </>
+          );
+        },
+        note: info,
+      },
+    },
+    {
+      header: 'Due / الاستحقاق',
+      accessor: (row) => (
+        <span className="block whitespace-nowrap">
+          <bdi>{treasuryDate(row.dueDate)}</bdi>
+          {isOverdue(row) && <span className="block text-xs font-semibold text-red-700">Overdue / متأخر</span>}
+        </span>
+      ),
+    },
+    { header: 'Amount / المبلغ', align: 'end', accessor: (row) => <Money value={row.amount} currency={row.currency} /> },
+    { header: 'Status / الحالة', accessor: (row) => <ChequeStatusBadge status={row.status} /> },
+  ];
   return (
     <>
-      <Panel
-        title="Received & written / المقبوضة والمحرّرة"
-        action={<Refresh onClick={() => void rows.refetch()} />}
-      >
-        <div className="mb-5 grid gap-4 sm:grid-cols-2">
-          <Field label="Direction / الاتجاه">
-            <select
-              className={fieldClass}
-              value={direction}
-              onChange={(event) => setDirection(event.target.value)}
+      {saved?.saved && (
+        <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm font-semibold text-green-800">
+          {saved.saved}
+          {saved.receipt && (
+            <Link to={`/payments/${saved.receipt}/receipt`} className="ms-3 underline">
+              Print receipt / طباعة الإيصال
+            </Link>
+          )}
+        </p>
+      )}
+      <Card dense className="space-y-3">
+        <div role="group" aria-label="Direction / الاتجاه" className="flex flex-wrap gap-2">
+          {TABS.map(([value, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={direction === value}
+              onClick={() => set({ direction: value })}
+              className={buttonClasses('secondary', 'md', direction === value ? 'border-brand-600 text-brand-700' : '')}
             >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="max-w-sm">
+          <Field label="Due date or status / الاستحقاق أو الحالة">
+            <select className={fieldClass} value={view} onChange={(event) => set({ view: event.target.value })}>
               <option value="">All cheques / جميع الشيكات</option>
-              <option value="IN">Received / مقبوضة</option>
-              <option value="OUT">Written / محرّرة</option>
-            </select>
-          </Field>
-          <Field label="View / العرض">
-            <select
-              className={fieldClass}
-              value={view}
-              onChange={(event) => setView(event.target.value)}
-            >
-              <option value="">All statuses / جميع الحالات</option>
               <option value="DUE_WEEK">Due in the next 7 days / تستحق خلال ٧ أيام</option>
               <option value="OVERDUE">Overdue / متأخرة</option>
               <option value="UNDEPOSITED">Not deposited / غير مودعة</option>
@@ -155,353 +273,53 @@ function ChequesContent() {
             </select>
           </Field>
         </div>
-        <p className="mb-5 text-sm leading-6 text-slate-600">
-          Record a cheque with its customer or supplier payment. / سجّل الشيك مع دفعة الزبون أو
-          المورد.{' '}
-          <Link to="/customers" className="font-semibold text-brand-700 underline">
-            Customers / الزبائن
-          </Link>{' '}
-          ·{' '}
-          <Link to="/suppliers" className="font-semibold text-brand-700 underline">
-            Suppliers / الموردون
-          </Link>
-        </p>
-        <QueryState
-          pending={rows.isPending || boxes.isPending}
-          error={rows.error ?? boxes.error}
-          retry={() => {
-            void rows.refetch();
-            void boxes.refetch();
-          }}
-        />
-        {rows.data && !rows.error && (
-          <ChequeList
-            rows={rows.data}
-            canWrite={context.canWrite}
-            onAction={(cheque, action) => setTarget({ cheque, action })}
-            onHistory={setHistory}
-          />
-        )}
-      </Panel>
-      {target && (
-        <ChequeDecisionDialog
-          target={target}
-          boxes={boxes.data ?? []}
-          onClose={() => setTarget(undefined)}
-        />
-      )}
-      {history && (
-        <Modal
-          isOpen
-          title={`Cheque ${history.number} / الشيك`}
-          onClose={() => setHistory(undefined)}
-          size="lg"
+      </Card>
+      {rows.error && rows.data && <RefreshFailed onRetry={() => void rows.refetch()} />}
+      {!rows.data ? (
+        rows.error ? (
+          <ReadProblem error={rows.error} retry={() => void rows.refetch()} back={{ to: '/treasury', label: 'Funds box / الصندوق' }} />
+        ) : (
+          <State kind="loading" />
+        )
+      ) : (
+        <TablePanel
+          footer={
+            <Pagination
+              currentPage={page}
+              totalPages={Math.max(1, Math.ceil(rows.data.total / pageSize))}
+              onPageChange={(next) => set({ page: String(next) })}
+              pageSize={pageSize}
+              onPageSizeChange={(size) => set({ pageSize: String(size) })}
+            />
+          }
         >
-          <div className="space-y-4">
-            <Money value={history.amount} currency={history.currency} />
-            <p dir="auto">
-              {history.bankName} · {history.partyName}
-            </p>
-            <ChequePhotos cheque={history} />
-            <ol className="space-y-3">
-              {history.history.map((item) => (
-                <li key={item.id} className="rounded-lg border border-slate-200 p-3">
-                  <p className="font-semibold">{chequeStatusLabels[item.toStatus]}</p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    <bdi>{treasuryDate(item.businessDate)}</bdi> ·{' '}
-                    <bdi dir="auto">{item.changedBy.fullName}</bdi>
-                  </p>
-                  {item.reason && (
-                    <p className="mt-2 text-sm" dir="auto">
-                      {item.reason}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ol>
-            {history.depositVoucherId && (
-              <VoucherLink id={history.depositVoucherId}>Deposit voucher / سند الإيداع</VoucherLink>
-            )}
-            {history.clearingVoucherId &&
-              history.clearingVoucherId !== history.depositVoucherId && (
-                <VoucherLink id={history.clearingVoucherId}>
-                  Bank payout / سند الصرف المصرفي
-                </VoucherLink>
-              )}
-          </div>
-        </Modal>
+          <Table
+            framed={false}
+            data={rows.data.rows}
+            columns={columns}
+            keyExtractor={(row) => row.id}
+            rowActions={(row) => [
+              { label: 'Open / فتح', to: open(row), state: back },
+              ...(context.canWrite
+                ? chequeActions(row).map((action) => ({
+                    label: chequeActionLabels[action],
+                    to: `${open(row)}?action=${action}`,
+                    state: back,
+                    ...(action === 'bounce' || action === 'cancel' ? { tone: 'danger' as const } : {}),
+                  }))
+                : []),
+            ]}
+            emptyState={
+              <p role="status" className="p-8 text-center text-sm text-slate-600">
+                {view || direction || page > 1
+                  ? 'No cheque matches these filters. / لا شيكات تطابق هذا العرض.'
+                  : 'No cheques yet. Use “Add cheque”. / لا شيكات بعد.'}
+              </p>
+            }
+          />
+        </TablePanel>
       )}
     </>
-  );
-}
-export function ChequeList({
-  rows,
-  canWrite,
-  onAction,
-  onHistory,
-}: {
-  rows: ChequeRecord[];
-  canWrite: boolean;
-  onAction: (row: ChequeRecord, action: Action) => void;
-  onHistory: (row: ChequeRecord) => void;
-}) {
-  if (!rows.length) return <State kind="empty" />;
-  const today = todayAsBusinessDate();
-  return (
-    <div
-      className="overflow-x-auto"
-      role="region"
-      aria-label="Cheque register / سجل الشيكات"
-      tabIndex={0}
-    >
-      <table className={tableClass}>
-        <thead>
-          <tr>
-            {[
-              'Cheque / الشيك',
-              'Party / الطرف',
-              'Due / الاستحقاق',
-              'Amount / المبلغ',
-              'Status / الحالة',
-              'Actions / الإجراءات',
-            ].map((label) => (
-              <th key={label} className="text-start">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const active = ['ON_HAND', 'DEPOSITED', 'ISSUED'].includes(row.status),
-              overdue = active && row.dueDate.slice(0, 10) < today;
-            const actions: Action[] =
-              row.direction === 'IN'
-                ? row.status === 'ON_HAND'
-                  ? ['deposit', 'return', 'bounce']
-                  : row.status === 'DEPOSITED'
-                    ? ['clear', 'bounce']
-                    : []
-                : row.status === 'ISSUED'
-                  ? ['clear', 'bounce', 'cancel']
-                  : [];
-            return (
-              <tr key={row.id}>
-                <td>
-                  <p className="font-semibold" dir="auto">
-                    {row.number}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600" dir="auto">
-                    {row.bankName}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {row.direction === 'IN' ? 'Received / مقبوض' : 'Written / محرّر'} ·{' '}
-                    <bdi dir="auto">{row.branch.name}</bdi>
-                  </p>
-                </td>
-                <td>
-                  <p dir="auto">{row.partyName}</p>
-                  <p className="mt-1 text-xs text-slate-600" dir="auto">
-                    {row.customer?.name ?? row.supplier?.name}
-                  </p>
-                </td>
-                <td>
-                  <bdi>{treasuryDate(row.dueDate)}</bdi>
-                  {overdue && <p className="mt-1 font-semibold text-red-700">Overdue / متأخر</p>}
-                </td>
-                <td>
-                  <Money value={row.amount} currency={row.currency} />
-                </td>
-                <td>
-                  <span
-                    className={`inline-block rounded-md px-2 py-1 text-xs font-semibold ${row.status === 'CLEARED' ? 'bg-emerald-50 text-emerald-800' : ['BOUNCED', 'CANCELLED'].includes(row.status) ? 'bg-red-50 text-red-800' : 'bg-brand-50 text-brand-800'}`}
-                  >
-                    {chequeStatusLabels[row.status]}
-                  </span>
-                </td>
-                <td>
-                  <div className="flex max-w-lg flex-wrap gap-2">
-                    {canWrite &&
-                      actions.map((action) => (
-                        <Button
-                          key={action}
-                          size="lg"
-                          variant={
-                            action === 'bounce' || action === 'cancel' ? 'ghost' : 'secondary'
-                          }
-                          onClick={() => onAction(row, action)}
-                        >
-                          {
-                            {
-                              deposit: 'Deposit / إيداع',
-                              clear: 'Clear / تحصيل',
-                              bounce: 'Bounce / ارتجاع',
-                              return: 'Return / إعادة',
-                              cancel: 'Cancel / إلغاء',
-                            }[action]
-                          }
-                        </Button>
-                      ))}
-                    <Button size="lg" variant="ghost" onClick={() => onHistory(row)}>
-                      History / السجل
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-function ChequeDecisionDialog({
-  target,
-  boxes,
-  onClose,
-}: {
-  target: Target;
-  boxes: CashBox[];
-  onClose: () => void;
-}) {
-  const { cheque, action } = target,
-    mutation = useTreasuryMutation(),
-    [bankBoxId, setBankBoxId] = useState(cheque.bankBoxId ?? ''),
-    [fee, setFee] = useState(false),
-    [feeBoxId, setFeeBoxId] = useState('');
-  const needsBank = action === 'deposit' || (action === 'clear' && cheque.direction === 'OUT'),
-    needsReason = ['bounce', 'return', 'cancel'].includes(action);
-  const title = {
-    deposit: 'Deposit cheque / إيداع الشيك',
-    clear: 'Confirm clearing / تأكيد التحصيل',
-    bounce: 'Cheque bounced / ارتجاع الشيك',
-    return: 'Return cheque to customer / إعادة الشيك للزبون',
-    cancel: 'Cancel written cheque / إلغاء الشيك المحرّر',
-  }[action];
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    try {
-      await mutation.mutateAsync({
-        path: `cheques/${cheque.id}/${action}`,
-        body: {
-          businessDate: String(data.get('businessDate')),
-          ...(needsBank ? { bankBoxId } : {}),
-          ...(needsReason ? { reason: String(data.get('reason')) } : {}),
-          ...(fee
-            ? {
-                bankFee: {
-                  amount: String(data.get('feeAmount')),
-                  boxId: feeBoxId,
-                  note: String(data.get('feeNote')) || undefined,
-                },
-              }
-            : {}),
-        },
-      });
-      onClose();
-    } catch {
-      /* displayed below */
-    }
-  }
-  return (
-    <Modal
-      isOpen
-      title={title}
-      onClose={() => {
-        if (!mutation.isPending) onClose();
-      }}
-      size="lg"
-    >
-      <form className="space-y-4" onSubmit={submit}>
-        <div className="rounded-lg bg-slate-50 p-4">
-          <p className="font-semibold" dir="auto">
-            {cheque.number} · {cheque.bankName}
-          </p>
-          <p className="mt-2">
-            <Money value={cheque.amount} currency={cheque.currency} />
-          </p>
-        </div>
-        <Field label="Business date / التاريخ">
-          <input
-            type="date"
-            name="businessDate"
-            className={fieldClass}
-            defaultValue={todayAsBusinessDate()}
-            required
-          />
-        </Field>
-        {needsBank && (
-          <BoxSelect
-            boxes={boxes.filter((box) => box.kind === 'BANK' && box.branchId === cheque.branchId)}
-            currency={cheque.currency}
-            value={bankBoxId}
-            onChange={setBankBoxId}
-            label="Bank box / الصندوق المصرفي"
-          />
-        )}
-        {action === 'deposit' && (
-          <p className="text-sm leading-6 text-slate-600">
-            The cheque stays in the posted wallet balance until clearing. Its amount is reserved. /
-            يبقى الشيك ضمن رصيد المحفظة المرحّل حتى التحصيل ويُحجز مبلغه.
-          </p>
-        )}
-        {action === 'clear' && cheque.direction === 'OUT' && (
-          <p className="text-sm leading-6 text-slate-600">
-            The bank balance goes down on this clearing date. / ينخفض رصيد المصرف بتاريخ التحصيل
-            هذا.
-          </p>
-        )}
-        {needsReason && (
-          <Field label="Reason / السبب">
-            <textarea name="reason" required maxLength={1000} className={fieldClass} dir="auto" />
-          </Field>
-        )}
-        {action === 'bounce' && cheque.direction === 'IN' && (
-          <>
-            <label className="flex min-h-11 items-center gap-3 text-sm">
-              <input
-                type="checkbox"
-                checked={fee}
-                onChange={(event) => setFee(event.target.checked)}
-                className="h-4 w-4"
-              />
-              Record a bank fee / تسجيل رسم مصرفي
-            </label>
-            {fee && (
-              <div className="space-y-4 rounded-lg border border-slate-200 p-4">
-                <Field label="Fee amount / قيمة الرسم">
-                  <input name="feeAmount" inputMode="decimal" required className={fieldClass} />
-                </Field>
-                <BoxSelect
-                  boxes={boxes.filter((box) => box.branchId === cheque.branchId)}
-                  currency={cheque.currency}
-                  value={feeBoxId}
-                  onChange={setFeeBoxId}
-                />
-                <Field label="Fee note (optional) / ملاحظة الرسم (اختياري)">
-                  <input name="feeNote" className={fieldClass} maxLength={1000} dir="auto" />
-                </Field>
-              </div>
-            )}
-          </>
-        )}
-        <FormError error={mutation.error} />
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button size="lg" variant="secondary" disabled={mutation.isPending} onClick={onClose}>
-            Back / رجوع
-          </Button>
-          <Button
-            size="lg"
-            type="submit"
-            isLoading={mutation.isPending}
-            variant={needsReason ? 'danger' : 'primary'}
-          >
-            {title}
-          </Button>
-        </div>
-      </form>
-    </Modal>
   );
 }
 

@@ -58,6 +58,10 @@ export function useTreasuryMutation() {
           'sales-orders',
           'customer-statement',
           'customer-activity',
+          'suppliers',
+          'supplier',
+          'supplier-ledger',
+          'supplier-transactions',
         ].map((root) => client.invalidateQueries({ queryKey: [root] }))
       );
     },
