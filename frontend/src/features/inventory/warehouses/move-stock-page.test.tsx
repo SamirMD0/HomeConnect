@@ -136,6 +136,26 @@ describe('Move stock page', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it('shows only the English half of what the server says, as the rest of Inventory does', async () => {
+    await two();
+    await fill('1', '4');
+    api.post.mockRejectedValue(refused('Not enough on the shop floor: Fan / Heater (0). Nothing was moved. / الكمية غير كافية. لم يُنقل شيء.'));
+    await submit();
+    expect(text()).toContain('Not enough on the shop floor: Fan / Heater (0). Nothing was moved.');
+    expect(text()).not.toMatch(/[\u0600-\u06FF]/);
+  });
+
+  it('drops a refusal once no line is left to be about', async () => {
+    await two();
+    await fill('1', '4');
+    api.post.mockRejectedValue(refused('Not enough on the shop floor'));
+    await submit();
+    expect(text()).toContain('Not enough on the shop floor');
+    await click('Remove Fan');
+    await click('Remove Heater');
+    expect(text()).not.toContain('Not enough on the shop floor');
+  });
+
   it('keeps everything typed when the server refuses, and shows the new figure on that line', async () => {
     await two();
     await fill('1', '4');

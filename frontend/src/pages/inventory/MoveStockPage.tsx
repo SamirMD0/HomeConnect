@@ -25,6 +25,9 @@ const FLOOR = 'floor';
 const LIST = '/inventory/warehouses';
 const CHECK = { en: 'Check the move history', ar: 'تحقق من سجل النقل' };
 
+/** Inventory screens are English only; the server answers in both languages. */
+const english = (message: string) => message.replace(/\s\/\s(?=[\u0600-\u06FF])[\s\S]*$/, '');
+
 /** Only an address inside the app: `//host` would leave it. */
 const safeBack = (value: string | null) => value && value.startsWith('/') && !value.startsWith('//') ? value : LIST;
 /** No answer, or the server broke: the move may have happened. */
@@ -149,11 +152,11 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
   const name = (line: Line) => line.missing ? 'This product is no longer available' : line.item?.name ?? 'Loading…';
   const title = (line: Line) => <bdi className={`font-semibold ${line.missing ? 'text-red-700' : 'text-slate-900'}`}>{name(line)}</bdi>;
   const photo = (line: Line) => line.item && <span className="flex items-center gap-2">
-    <ProductImageView productId={line.productId} image={line.item.image} alt="" className="h-10 w-10 shrink-0 rounded-md border border-slate-200" />
-    <span dir="ltr" className="break-all text-xs text-slate-500">{displayModel(line.item)}</span>
+    <ProductImageView productId={line.productId} image={line.item.image} alt="" className="hidden h-10 w-10 shrink-0 rounded-md border border-slate-200 xl:block" />
+    <span dir="ltr" className="min-w-16 break-words text-xs text-slate-500">{displayModel(line.item)}</span>
   </span>;
   const after = (line: Line) => line.item && line.units > 0 && !line.error && to && !samePlace
-    ? <span className="block space-y-0.5 text-xs">
+    ? <span className="block min-w-32 space-y-0.5 text-xs">
       <span className="block">{placeName(from)}: <strong className="tabular-nums">{heldAt(line.item, from) - line.units}</strong></span>
       <span className="block">{placeName(to)}: <strong className="tabular-nums">{heldAt(line.item, to) + line.units}</strong></span>
     </span>
@@ -165,7 +168,7 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
     { header: 'At To', align: 'end', accessor: (line) => line.item && to ? heldAt(line.item, to) : '—' },
     {
       header: 'Quantity',
-      accessor: (line) => <div className="w-32 space-y-1">
+      accessor: (line) => <div className="w-28 space-y-1">
         <Input aria-label={`Quantity: ${name(line)}`} aria-invalid={Boolean(line.error)} inputMode="numeric" value={line.text}
           disabled={!line.item || mutation.isPending} onChange={(event) => setQuantity(line.productId, event.target.value)} />
         <button type="button" aria-label={`Move everything: ${name(line)}`} disabled={!line.available || mutation.isPending}
@@ -207,7 +210,7 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
     {branch.loading && <Card role="status">Loading places…</Card>}
     <PlaceError places={branch} />
     {!branch.blocked && !branch.has && <Card role="alert">This branch has no active warehouse. Stock can only be moved between the shop floor and a warehouse. An administrator can add one in <Link to={LIST} className="font-semibold text-brand-700 hover:underline">Warehouses</Link>.</Card>}
-    {!branch.blocked && branch.has && <form noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }} className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_15rem]">
+    {!branch.blocked && branch.has && <form noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }} className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_15rem]">
       <div className="min-w-0 space-y-4">
         <Card dense className="grid gap-3 sm:grid-cols-2">
           <FormField label="From">{(field) => <Select {...field} value={from} disabled={mutation.isPending} onChange={(event) => changeFrom(event.target.value)}>{options(from)}</Select>}</FormField>
@@ -243,8 +246,8 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
           <div className="flex justify-between gap-3"><dt className="text-slate-500">Pieces</dt><dd className="font-semibold tabular-nums">{pieces}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-slate-500">Branch total</dt><dd className="font-semibold">Unchanged</dd></div>
         </dl>
-        {mutation.isError && <div role="alert" className="space-y-1 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <p dir="auto">{saveError(mutation.error, CHECK, 'The stock was not moved')}</p>
+        {mutation.isError && (lines.length > 0 || answerLost(mutation.error)) && <div role="alert" className="space-y-1 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          <p dir="auto">{english(saveError(mutation.error, CHECK, 'The stock was not moved'))}</p>
           {answerLost(mutation.error) && to && <Link to={`${LIST}/${to === FLOOR ? from : to}?tab=moves`} className="font-semibold underline">Check the move history</Link>}
         </div>}
         <Button type="submit" className="w-full" icon={<ArrowRightLeft />} disabled={!ready && !retry} isLoading={mutation.isPending}>
