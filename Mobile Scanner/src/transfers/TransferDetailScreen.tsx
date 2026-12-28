@@ -150,7 +150,7 @@ function Transfer({ transfer, branchId, role }: { transfer: TransferRecord; bran
             ))}
           </View>
           {receiving && missing > 0 && role === 'ADMIN' ? (
-            <AppInput label={`Missing ${missing}`} placeholder="What is missing?" testID="transfer-short-reason" value={shortReason} onChangeText={setShortReason} />
+            <AppInput label={`Missing ${missing}`} placeholder="Note (optional): what is missing?" testID="transfer-short-reason" value={shortReason} onChangeText={setShortReason} />
           ) : null}
           {!cancelling && error ? <InlineError message={error} /> : null}
           <InfoRows rows={[
@@ -173,7 +173,7 @@ function Transfer({ transfer, branchId, role }: { transfer: TransferRecord; bran
       </View>
       <BottomSheet title="Cancel transfer" visible={cancelling} onClose={() => setCancelling(false)}>
         <View className="gap-3">
-          <AppInput label="Reason" required testID="transfer-cancel-reason" value={reason} onChangeText={setReason} />
+          <AppInput label="Note (optional)" testID="transfer-cancel-reason" value={reason} onChangeText={setReason} />
           {error ? <InlineError message={error} /> : null}
           <PrimaryButton testID="transfer-cancel-confirm" label="Cancel transfer" icon={Check} loading={saving} onPress={cancel} />
         </View>

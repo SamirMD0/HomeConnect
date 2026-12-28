@@ -1,6 +1,7 @@
 import type { LocalDb } from './local-db';
 import { returnAnswer, returnAnswerText } from '../returns/return-answer';
 import { customerAnswerText } from '../customers/quick-customer';
+import { explainOlderPc } from '../lib/older-pc';
 import {copyEncryptedPhoto,readEncryptedPhoto,removeEncryptedPhoto} from './encrypted-photos';
 
 export type ActionType =
@@ -103,6 +104,13 @@ export const ownerKey = (pairing: { deviceId: string; userId: string }) =>
   `${pairing.deviceId}:${pairing.userId}`;
 export const unfinished = (row: OutboxRow) =>
   !['applied', 'refused', 'failed'].includes(row.local_status);
+function readPayload(row: OutboxRow): Record<string, unknown> | undefined {
+  try {
+    return JSON.parse(row.payload);
+  } catch {
+    return undefined;
+  }
+}
 export function actionMessage(row: OutboxRow) {
   if (row.archived) return row.last_error ?? REVOKED_MESSAGE;
   if (row.local_status === 'applied') {
@@ -115,7 +123,8 @@ export function actionMessage(row: OutboxRow) {
   if (row.local_status === 'failed') return row.last_error ?? FAILED_MESSAGE;
   if (row.local_status === 'refused') {
     try {
-      return JSON.parse(row.result ?? '{}').message || 'The shop PC refused this action.';
+      const message = JSON.parse(row.result ?? '{}').message || 'The shop PC refused this action.';
+      return explainOlderPc(message, readPayload(row), row.type);
     } catch {
       return 'The shop PC refused this action.';
     }

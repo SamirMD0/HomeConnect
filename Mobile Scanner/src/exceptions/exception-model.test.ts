@@ -58,7 +58,7 @@ describe('stock exceptions on the phone', () => {
     expect(reportPayload({ productId: 'p1', kind: 'NOT_SELLABLE', quantity: 1, available: 1, reason: 'cracked', notes: 'box ok', status: 'SENT_TO_SUPPLIER' }))
       .toEqual({ productId: 'p1', kind: 'NOT_SELLABLE', quantity: 1, reason: 'cracked', notes: 'box ok', status: 'SENT_TO_SUPPLIER' });
     expect(() => reportPayload({ productId: 'p1', kind: 'MISSING', quantity: 4, available: 3, reason: 'x', notes: '' })).toThrow('Only 3 sellable here.');
-    expect(() => reportPayload({ productId: 'p1', kind: 'MISSING', quantity: 1, available: 3, reason: '  ', notes: '' })).toThrow('Say why.');
+    expect(reportPayload({ productId: 'p1', kind: 'MISSING', quantity: 1, available: 3, reason: '  ', notes: '' })).toEqual({ productId: 'p1', kind: 'MISSING', quantity: 1 });
   });
 
   it('lets only an admin of the branch close Missing, as found or lost', () => {

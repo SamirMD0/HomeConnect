@@ -103,7 +103,7 @@ function Edit({ product }: { product: ProductRead }) {
         <View className="gap-3">
           {averageCost ? <Text className="text-sm text-muted-foreground">{`Average cost ${formatMoney(Number(averageCost).toFixed(2), 'USD')}`}</Text> : null}
           <AppInput label={`Cost price (${currency})`} testID="product-cost" keyboardType="decimal-pad" value={cost} onChangeText={setCost} />
-          <AppInput label="Reason" testID="product-cost-reason" value={reason} onChangeText={setReason} />
+          <AppInput label="Note (optional)" testID="product-cost-reason" value={reason} onChangeText={setReason} />
           {errorAt('price')}
           <PrimaryButton testID="product-pricing" label="Save cost price" icon={Check} variant="outline" loading={saving} onPress={savePrice} />
         </View>

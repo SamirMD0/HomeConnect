@@ -140,7 +140,7 @@ function Form({ order }: { order: ReturnableOrder }) {
             <>
               <ChoiceChips label="Pay the customer back" options={REFUND_METHODS.map(({ value, label }) => ({ value, label }))} value={refund} onChange={setRefund} />
               {refund ? <Text className="text-xs text-muted-foreground">{REFUND_METHODS.find((item) => item.value === refund)?.hint}</Text> : null}
-              <AppInput label="Why is it coming back?" required testID="return-reason" value={reason} onChangeText={setReason} />
+              <AppInput label="Note (optional)" placeholder="Why is it coming back?" testID="return-reason" value={reason} onChangeText={setReason} />
               {error ? <InlineError message={error} /> : null}
               <Text className="text-xs text-muted-foreground">The shop PC decides whether this posts now or waits for an admin, and tells you why.</Text>
             </>

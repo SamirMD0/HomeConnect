@@ -12,12 +12,13 @@ import { useColors } from '../theme/ThemeProvider';
 import { BottomSheet, EntityRow, InlineError, PrimaryButton, RowGroup, SectionHeader, displayDate } from '../kit';
 import { AsOf, fundsMoney } from '../funds/FundsParts';
 import { queueHandoverDecision } from '../funds/funds-actions';
-import { rejectPayload as handoverRejectPayload, type HandoverFigure } from '../funds/funds-model';
+import type { HandoverFigure } from '../funds/funds-model';
 import { NeedsCloud } from '../transfers/TransferParts';
 import { queueReview, returnLabel } from './return-actions';
 import { approvePayload, askedPlace, rejectReturnPayload, reviewedPayload, conditionLabel, type ReturnRecord, type ReturnRequestRecord } from './return-model';
 import { returnMoney } from './ReturnParts';
 import { useReturns } from './useReturns';
+import { CheckRow } from '../screens/CheckRow';
 import { useWarehouses } from '../warehouses/WarehouseParts';
 
 /** The admin's inbox: late returns to approve or reject, accountant returns to review, handovers, and open shortages (read-only). */
@@ -39,6 +40,7 @@ function Inbox() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [reason, setReason] = useState('');
   const [windowReason, setWindowReason] = useState('');
+  const [allowLate, setAllowLate] = useState(false);
   const [error, setError] = useState('');
   const keys = useRef(new Map<string, string>());
   if (!query.data) return <Text className="p-4 text-sm text-muted-foreground">Not synced yet</Text>;
@@ -52,13 +54,13 @@ function Inbox() {
   // My own queued decision on a record, until the PC's copy drops it from the inbox.
   const queued = (type: string, field: string, id: string) =>
     outbox.data?.find((row) => row.type === type && JSON.parse(row.payload || '{}')[field] === id && row.local_status !== 'refused' && row.local_status !== 'failed');
-  const close = () => { setSheet(null); setReason(''); setWindowReason(''); setError(''); };
+  const close = () => { setSheet(null); setReason(''); setWindowReason(''); setAllowLate(false); setError(''); };
   const guard = async (work: () => Promise<unknown>) => {
     setError('');
     try { await work(); close(); } catch (failure) { setError((failure as Error).message); }
   };
   const approve = (request: ReturnRequestRecord) => guard(async () => {
-    const payload = approvePayload(request, reason, windowReason);
+    const payload = approvePayload(request, reason, windowReason, request.windowExpired && allowLate);
     await queueReview(await key(`${request.id}:approve:${JSON.stringify(payload)}`), payload, returnLabel(request.salesOrder.orderNumber, request.totalIncVat, request.currency));
   });
   const reject = (request: ReturnRequestRecord) => guard(async () => {
@@ -72,7 +74,6 @@ function Inbox() {
     await queueHandoverDecision(await key(`${handover.id}:confirm`), handover.id, { confirm: true }, `${handover.number} · ${fundsMoney(handover.amount, handover.currency)}`);
   });
   const rejectHandover = (handover: HandoverFigure) => guard(async () => {
-    handoverRejectPayload(handover.id, reason);
     await queueHandoverDecision(await key(`${handover.id}:reject`), handover.id, { reject: reason }, `${handover.number} · ${fundsMoney(handover.amount, handover.currency)}`);
   });
   const status = (row: { type: string; local_status: string } & Parameters<typeof actionMessage>[0]) => <Text className="text-sm text-muted-foreground">{actionMessage(row)}</Text>;
@@ -191,15 +192,17 @@ function Inbox() {
               label={sheet.kind === 'approve' ? 'Approve' : 'Reject'}
               icon={sheet.kind === 'approve' ? Check : X}
               tone={sheet.kind === 'approve' ? 'success' : 'danger'}
+              disabled={sheet.kind === 'approve' && !allowLate}
               onPress={() => void (sheet.kind === 'reject-handover' ? rejectHandover(sheet.handover) : sheet.kind === 'approve' ? approve(sheet.request) : reject(sheet.request))}
             />
           ) : undefined
         }
       >
         <View className="gap-3">
-          {sheet?.kind === 'approve' ? <Text className="text-sm text-muted-foreground">The return window has passed. The shop PC needs your reason to allow it.</Text> : null}
-          {sheet?.kind === 'approve' ? <AppInput label="Window override reason" required testID="approve-window-reason" value={windowReason} onChangeText={setWindowReason} /> : null}
-          <AppInput label={sheet?.kind === 'approve' ? 'Note (optional)' : 'Reason'} required={sheet?.kind !== 'approve'} testID="approval-reason" value={reason} onChangeText={setReason} />
+          {sheet?.kind === 'approve' ? <Text className="text-sm text-muted-foreground">The return window has passed.</Text> : null}
+          {sheet?.kind === 'approve' ? <CheckRow checked={allowLate} label="Allow this late return" onPress={() => setAllowLate((value) => !value)} /> : null}
+          {sheet?.kind === 'approve' ? <AppInput label="Why is it allowed? (optional)" testID="approve-window-reason" value={windowReason} onChangeText={setWindowReason} /> : null}
+          <AppInput label="Note (optional)" testID="approval-reason" value={reason} onChangeText={setReason} />
           {error ? <InlineError message={error} /> : null}
         </View>
       </BottomSheet>

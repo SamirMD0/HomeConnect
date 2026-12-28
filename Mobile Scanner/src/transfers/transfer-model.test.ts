@@ -71,19 +71,19 @@ describe('transfers on the phone', () => {
     expect(missingUnits(transfer('t'), counted)).toBe(2);
   });
 
-  it('receives everything, or short only for an admin with a reason', () => {
+  it('receives everything, or short only for an admin', () => {
     expect(receivePayload(transfer('t'), { l1: 3, l2: 1 }, 'EMPLOYEE', 'ignored')).toEqual({ transferId: 't',
       items: [{ lineId: 'l1', receivedQuantity: 3, shortQuantity: 0 }, { lineId: 'l2', receivedQuantity: 1, shortQuantity: 0 }] });
     expect(() => receivePayload(transfer('t'), { l1: 2, l2: 1 }, 'EMPLOYEE', 'broken')).toThrow(/Only an admin/);
-    expect(() => receivePayload(transfer('t'), { l1: 2, l2: 1 }, 'ADMIN', ' ')).toThrow(/missing/);
+    expect(receivePayload(transfer('t'), { l1: 2, l2: 1 }, 'ADMIN', ' ')).not.toHaveProperty('shortReason');
     expect(receivePayload(transfer('t'), { l1: 2, l2: 1 }, 'ADMIN', 'broken')).toMatchObject({ shortReason: 'broken',
       items: [{ lineId: 'l1', receivedQuantity: 2, shortQuantity: 1 }, { lineId: 'l2', receivedQuantity: 1, shortQuantity: 0 }] });
     expect(() => receivePayload(transfer('t'), { l1: 4, l2: 1 }, 'ADMIN', '')).toThrow();
   });
 
-  it('cancels with a reason and the status it saw', () => {
+  it('cancels with or without a note, and the status it saw', () => {
     expect(cancelPayload(transfer('t', 'DRAFT'), ' wrong ', 'a', 'EMPLOYEE')).toEqual({ transferId: 't', fromStatus: 'DRAFT', reason: 'wrong' });
-    expect(() => cancelPayload(transfer('t', 'DRAFT'), ' ', 'a', 'EMPLOYEE')).toThrow();
+    expect(cancelPayload(transfer('t', 'DRAFT'), ' ', 'a', 'EMPLOYEE')).toEqual({ transferId: 't', fromStatus: 'DRAFT' });
     expect(() => cancelPayload(transfer('t'), 'x', 'a', 'EMPLOYEE')).toThrow();
   });
 });

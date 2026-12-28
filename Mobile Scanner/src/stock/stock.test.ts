@@ -65,7 +65,7 @@ describe('movement rules mirror the desktop', () => {
     expect(() => buildMovementPayload({ ...base, type: 'MANUAL_ADD', quantity: '100001' })).toThrow(/100,000/);
     expect(() => buildMovementPayload({ ...base, type: 'MANUAL_REMOVE', quantity: '4' })).toThrow(/only 3 in stock/);
     expect(() => buildMovementPayload({ ...base, type: 'STOCK_COUNT', quantity: '3' })).toThrow(/matches/);
-    expect(() => buildMovementPayload({ ...base, type: 'MANUAL_ADD', quantity: '1', reason: '  ' })).toThrow(/Reason/);
+    expect(buildMovementPayload({ ...base, type: 'MANUAL_ADD', quantity: '1', reason: '  ' }).reason).toBe('');
     expect(buildMovementPayload({ ...base, type: 'STOCK_COUNT', quantity: '0' }).quantity).toBe(0);
   });
 

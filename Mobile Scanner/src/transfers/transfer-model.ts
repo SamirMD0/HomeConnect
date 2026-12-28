@@ -104,13 +104,11 @@ export function receivePayload(transfer: TransferRecord, counted: Counted, role:
   const short = items.some((item) => item.shortQuantity > 0);
   if (short && role !== 'ADMIN') throw new Error('Count every unit. Only an admin can receive a transfer short.');
   const reason = shortReason.trim();
-  if (short && !reason) throw new Error('Say what is missing.');
-  return { transferId: transfer.id, items, ...(short ? { shortReason: reason } : {}) };
+  return { transferId: transfer.id, items, ...(short && reason ? { shortReason: reason } : {}) };
 }
 
 export function cancelPayload(transfer: TransferRecord, reason: string, branchId: string, role: string) {
   if (!canCancel(transfer, branchId, role)) throw new Error('This transfer can no longer be cancelled here.');
   const text = reason.trim();
-  if (!text) throw new Error('Say why it is cancelled.');
-  return { transferId: transfer.id, fromStatus: transfer.status as 'DRAFT' | 'SENT', reason: text };
+  return { transferId: transfer.id, fromStatus: transfer.status as 'DRAFT' | 'SENT', ...(text && { reason: text }) };
 }

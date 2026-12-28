@@ -93,9 +93,9 @@ describe('expense form', () => {
 });
 
 describe('decisions', () => {
-  it('needs a reason to reject', () => {
+  it('needs no reason to reject', () => {
     expect(rejectPayload('v', ' short ')).toEqual({ voucherId: 'v', reason: 'short' });
-    expect(() => rejectPayload('v', ' ')).toThrow(/why/);
+    expect(rejectPayload('v', ' ')).toEqual({ voucherId: 'v' });
     expect(cleanAmount('')).toBeNull();
   });
 });

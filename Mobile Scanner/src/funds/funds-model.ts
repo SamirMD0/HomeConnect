@@ -135,8 +135,7 @@ export const expensePhotoPayload = (expenseActionId: string) => ({ expenseAction
 export const confirmPayload = (voucherId: string) => ({ voucherId });
 export function rejectPayload(voucherId: string, reason: string) {
   const text = reason.trim();
-  if (!text) throw new Error('Say why you reject it.');
-  return { voucherId, reason: text };
+  return { voucherId, ...(text && { reason: text }) };
 }
 
 /** The relay accepts one photo of at most 2 MB per action. */
