@@ -180,6 +180,15 @@ describe('mobile JWT gateway', () => {
     expect(response.status).toBe(200);
     expect(calls).toBe(before + 1);
   });
+  it.each([
+    ['post', '/api/v1/inventory/warehouses/moves/batch'],
+    ['get', '/api/v1/inventory/warehouses/places?productIds=abc'],
+  ] as const)('keeps the desktop page routes off the phone: %s %s', async (method, path) => {
+    const before = calls;
+    const response = await request(app)[method](path).set('Authorization', 'Bearer jwt');
+    expect(response.status).toBe(403);
+    expect(calls).toBe(before);
+  });
   it.each(MOBILE_DENIED_PREFIXES)(
     'denies desktop-only prefix %s with no upstream request',
     async (prefix) => {

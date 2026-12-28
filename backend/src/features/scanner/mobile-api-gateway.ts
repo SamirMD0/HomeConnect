@@ -7,6 +7,9 @@ import type { RequestHandler } from 'express';
  */
 export const MOBILE_DENIED_PREFIXES = [
   '/api/v1/inventory/transfers',
+  // The PC's Move stock page; the phone moves one product at a time through /moves.
+  '/api/v1/inventory/warehouses/moves/batch',
+  '/api/v1/inventory/warehouses/places',
   '/api/v1/backup',
   '/api/v1/backups',
   '/api/v1/system',
