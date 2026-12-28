@@ -4,6 +4,7 @@ import { validate } from '../../../middleware/validate.middleware';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 import { StockExceptionsService } from './stock-exceptions.service';
 import { CLOSE_REASONS, NOT_SELLABLE_OPEN, NOT_SELLABLE_STATUSES } from './stock-exception-rules';
+import { AUTO_NOTE, noteOr, optionalNote } from '../../../lib/automatic-notes';
 
 const uuid = databaseUuidSchema();
 const text = (max: number) => z.string().trim().max(max);
@@ -12,11 +13,11 @@ export const reportStockExceptionSchema = z.object({
   warehouseId: uuid.optional().nullable(),
   kind: z.enum(['MISSING', 'NOT_SELLABLE']),
   quantity: z.number().int().min(1).max(100_000),
-  reason: text(1000).min(1),
+  reason: optionalNote(text(1000)),
   notes: text(2000).optional().nullable(),
   status: z.enum(NOT_SELLABLE_OPEN).optional(),
   idempotencyKey: z.string().min(8).max(128).optional().nullable(),
-}).strict();
+}).strict().transform((report) => ({ ...report, reason: noteOr(report.reason, report.kind === 'MISSING' ? AUTO_NOTE.reportedMissing : AUTO_NOTE.reportedNotSellable) }));
 export const stockExceptionStatusSchema = z.object({ status: z.enum(NOT_SELLABLE_STATUSES), note: text(2000).optional().nullable() }).strict();
 export const closeMissingSchema = z.object({ reason: z.enum(CLOSE_REASONS), note: text(2000).optional().nullable(), salesOrderId: uuid.optional().nullable() }).strict();
 const listSchema = z.object({

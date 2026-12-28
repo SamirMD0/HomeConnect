@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { userTextSchema } from '../../../validators/user-text';
+import { nullableNote } from '../../../lib/automatic-notes';
 
 export const creditLimitOverrideFields = {
   overrideCreditLimit: z.boolean().optional(),
-  creditLimitOverrideReason: userTextSchema({ field: 'Credit-limit override reason', min: 5, max: 1000 }).optional().nullable(),
+  creditLimitOverrideReason: nullableNote(userTextSchema({ field: 'Credit-limit override reason', max: 1000 })),
   accountPassword: z.string().optional(),
 };

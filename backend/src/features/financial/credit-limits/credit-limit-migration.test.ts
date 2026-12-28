@@ -18,9 +18,10 @@ describe('additive credit-limit migration and input contract', () => {
     for (const creditLimit of [null, '0.00', '100.00']) expect(updateCustomerSchema.parse({ creditLimit }).creditLimit).toBe(creditLimit);
     for (const creditLimit of ['-1', '1.001', '10000000000']) expect(updateCustomerSchema.safeParse({ creditLimit }).success).toBe(false);
   });
-  it('retains explicit override acknowledgment and enforces reason validation', () => {
+  it('retains explicit override acknowledgment, with or without a typed reason', () => {
     const input = { amount: '100.00', description: 'Appliance', dueDate: '2026-09-14', overrideCreditLimit: true, creditLimitOverrideReason: 'Approved exception', accountPassword: 'secret' };
     expect(createDebtSchema.parse(input)).toMatchObject(input);
-    expect(createDebtSchema.safeParse({ ...input, creditLimitOverrideReason: 'x' }).success).toBe(false);
+    expect(createDebtSchema.parse({ ...input, creditLimitOverrideReason: ' ' }).creditLimitOverrideReason).toBeUndefined();
+    expect(createDebtSchema.safeParse({ ...input, creditLimitOverrideReason: 'x'.repeat(1001) }).success).toBe(false);
   });
 });

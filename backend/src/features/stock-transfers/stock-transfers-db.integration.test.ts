@@ -57,7 +57,14 @@ database('stock transfers without money effects', () => {
     expect(await held()).toBe(1);
     expect(await quantity(productId, a)).toBe(1);
   });
-  it('requires an actual admin and a reason for short goods, and keeps shortages in history', async () => {
+  it('receives short with no reason typed, and knows a blank retry as the same receipt', async () => {
+    const { document, productId, transfers } = await draft(); await transfers.send(document.id, sender, scope(a));
+    const items = [{ lineId: document.items[0].id, receivedQuantity: 1, shortQuantity: 1 }];
+    expect((await transfers.receive(document.id, { items }, admin, scope(b))).shortReason).toBe('Received short');
+    expect((await transfers.receive(document.id, { items, shortReason: '  ' }, admin, scope(b))).shortReason).toBe('Received short');
+    expect(await quantity(productId, b)).toBe(1);
+  });
+  it('requires an actual admin for short goods, and keeps shortages in history', async () => {
     const { document, productId, transfers } = await draft(); await transfers.send(document.id,sender,scope(a));
     const input = { items: [{ lineId: document.items[0].id, receivedQuantity: 1, shortQuantity: 1 }], shortReason: 'One unit was missing' };
     await expect(transfers.receive(document.id,input,receiver,scope(b))).rejects.toMatchObject({ statusCode: 403 });
@@ -82,7 +89,7 @@ database('stock transfers without money effects', () => {
     await expect(transfers.create({ fromBranchId: a, toBranchId: a, items: [{ productId, quantity: 1 }], idempotencyKey: randomUUID() },sender,scope(a))).rejects.toThrow();
     await expect(transfers.create({ fromBranchId: a, toBranchId: b, items: [{ productId, quantity: 4 }], idempotencyKey: randomUUID() },sender,scope(a))).rejects.toThrow();
   });
-  it('refuses zero units, inactive branches, untracked goods, missing line accounting and missing shortage reason', async () => {
+  it('refuses zero units, inactive branches, untracked goods, missing line accounting', async () => {
     const { document, productId, transfers } = await draft();
     const input = (quantity: number) => ({ fromBranchId: a, toBranchId: b, items: [{ productId, quantity }], idempotencyKey: randomUUID() });
     await expect(transfers.create(input(0), sender, scope(a))).rejects.toThrow();
@@ -95,7 +102,6 @@ database('stock transfers without money effects', () => {
     await transfers.send(document.id, sender, scope(a));
     await expect(transfers.receive(document.id, { items: [] }, admin, scope(b))).rejects.toThrow();
     await expect(transfers.receive(document.id, { items: [{ lineId: document.items[0].id, receivedQuantity: 1, shortQuantity: 0 }] }, admin, scope(b))).rejects.toThrow();
-    await expect(transfers.receive(document.id, { items: [{ lineId: document.items[0].id, receivedQuantity: 1, shortQuantity: 1 }] }, admin, scope(b))).rejects.toThrow();
     expect(await quantity(productId, a)).toBe(1); expect(await quantity(productId, b)).toBe(0);
   });
 

@@ -89,11 +89,12 @@ describe('sales order routes', () => {
     expect((await request(app).post(`/api/v1/sales-orders/${orderId}/restore-stock`).set('Authorization', `Bearer ${accountant}`).send({ fulfillmentIds: [itemId], reason: 'Wrong deduction' })).status).toBe(403);
   });
 
-  it('keeps restoration admin-only, password-free, and reason-required', async () => {
+  it('keeps restoration admin-only and password-free, and writes a reason when none is typed', async () => {
     const payload = { fulfillmentIds: [fulfillmentId], reason: 'Customer cancelled' };
     expect((await request(app).post(`/api/v1/sales-orders/${orderId}/restore-stock`).set('Authorization', `Bearer ${employee}`).send(payload)).status).toBe(403);
     expect((await request(app).post(`/api/v1/sales-orders/${orderId}/restore-stock`).set('Authorization', `Bearer ${admin}`).send(payload)).status).toBe(201);
     expect(inventoryService.restoreStock.mock.calls[0][1]).toEqual(payload);
-    expect((await request(app).post(`/api/v1/sales-orders/${orderId}/restore-stock`).set('Authorization', `Bearer ${admin}`).send({ fulfillmentIds: [fulfillmentId], reason: ' ' })).status).toBe(400);
+    expect((await request(app).post(`/api/v1/sales-orders/${orderId}/restore-stock`).set('Authorization', `Bearer ${admin}`).send({ fulfillmentIds: [fulfillmentId], reason: ' ' })).status).toBe(201);
+    expect(inventoryService.restoreStock.mock.calls[1][1]).toEqual({ fulfillmentIds: [fulfillmentId], reason: 'Stock returned from order' });
   });
 });

@@ -4,6 +4,7 @@ import { chequeDetailsSchema } from '../../treasury/cheque-validation';
 import { userTextSchema } from '../../../validators/user-text';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 import { creditLimitOverrideFields } from '../../financial/credit-limits/credit-limit.validator';
+import { optionalNote } from '../../../lib/automatic-notes';
 
 const uuid = databaseUuidSchema();
 const dateSchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-MM-DD format');
@@ -73,7 +74,9 @@ export const newSaleSchema = z.object({
   exchangeRate: z.string().trim().regex(/^[0-9]+(?:\.[0-9]{1,6})?$/).optional(),
   /** The USD to LBP rate the screen converted split payments with; the PC takes it only if it was in force that day. Any seller. */
   paymentRate: z.string().trim().regex(/^[1-9][0-9]*(?:\.[0-9]{1,6})?$/).optional(),
-  overrideReason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }).optional(),
+  overrideReason: optionalNote(userTextSchema({ field: 'Reason', max: 1000 })),
+  confirmBelowMinimumPrice: z.boolean().optional(),
+  confirmCustomRate: z.boolean().optional(),
   customerId: uuid.optional().nullable(),
   salesChannel: z.nativeEnum(SalesChannel).default(SalesChannel.SHOP_DIRECT),
   orderDate: dateSchema,

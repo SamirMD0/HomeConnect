@@ -3,7 +3,7 @@ import { ValidationError } from '../../../lib/errors';
 import { userTextSchema } from '../../../validators/user-text';
 import { CreateSalesAuditData, SalesAuditRepository } from './sales-audit.repository';
 
-const reasonSchema = userTextSchema({ field: 'Reason', min: 5, max: 1000 });
+const reasonSchema = userTextSchema({ field: 'Reason', min: 1, max: 1000 });
 
 export function writeSalesAudit(input: CreateSalesAuditData, tx: Prisma.TransactionClient) {
   return SalesAuditRepository.create({

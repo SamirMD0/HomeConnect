@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ignoredAccountPassword } from '../../../validators/ignored-account-password';
 import { isDecimalAtMost } from '../../../validators/decimal-bounds';
 import { userTextSchema } from '../../../validators/user-text';
+import { AUTO_NOTE, noteSchema } from '../../../lib/automatic-notes';
 
 const emptyToNull = (value: unknown) => typeof value === 'string' && value.trim() === '' ? null : value;
 const percentPattern = /^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/;
@@ -13,7 +14,7 @@ const optionalText = (field: string, max: number) => z.preprocess(
   emptyToNull,
   userTextSchema({ field, max }).optional().nullable()
 );
-const reason = userTextSchema({ field: 'Reason', min: 5, max: 1000 });
+const reason = noteSchema(AUTO_NOTE.pricingPreset, userTextSchema({ field: 'Reason', max: 1000 }));
 
 const formulaFields = {
   expensePercent: percent('Expenses percentage'),

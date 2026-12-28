@@ -99,10 +99,9 @@ describe('sales order validation', () => {
       .toThrow('must not contain HTML');
   });
 
-  it('requires a typed restoration reason without accepting a password field', () => {
+  it('writes a restoration reason when none is typed, without accepting a password field', () => {
     const fulfillmentId = '66666666-6666-4666-8666-666666666666';
-    expect(() => restoreSalesOrderStockSchema.parse({ fulfillmentIds: [fulfillmentId], reason: '   ' }))
-      .toThrow('Reason is required');
+    expect(restoreSalesOrderStockSchema.parse({ fulfillmentIds: [fulfillmentId], reason: '   ' }).reason).toBe('Stock returned from order');
     expect(() => restoreSalesOrderStockSchema.parse({
       fulfillmentIds: [fulfillmentId],
       reason: 'Customer cancelled',

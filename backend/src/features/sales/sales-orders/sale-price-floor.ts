@@ -93,7 +93,7 @@ export function effectiveUnitPrice(line: PricedLine): Decimal {
 export async function checkPriceFloors(
   lines: PricedLine[],
   user: SalesMutationUser,
-  overrideReason: string | null | undefined,
+  confirmed: boolean,
   effectiveOn: Date,
   tx: Prisma.TransactionClient
 ): Promise<BelowFloorLine[]> {
@@ -137,8 +137,8 @@ export async function checkPriceFloors(
       `The price of ${below.map((line) => line.productName).join(', ')} is below the minimum allowed. Ask an admin. / السعر أقل من الحد الأدنى المسموح. راجع المسؤول.`
     );
   }
-  if (!overrideReason || overrideReason.trim().length < 5) {
-    throw new ValidationError('A reason is required to sell below the minimum price / يلزم ذكر سبب للبيع بأقل من الحد الأدنى');
+  if (!confirmed) {
+    throw new ValidationError('Confirm that you want to sell below the minimum price / أكّد البيع بأقل من الحد الأدنى');
   }
   return below;
 }

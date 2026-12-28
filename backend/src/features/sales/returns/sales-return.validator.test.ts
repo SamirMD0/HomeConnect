@@ -28,8 +28,8 @@ describe('returnSalesOrderSchema', () => {
     expect(returnSalesOrderSchema.safeParse({ ...valid, items: [{ ...valid.items[0], quantity: 0 }] }).success).toBe(false);
   });
 
-  it('requires a distinct reason only when an override is claimed', () => {
-    expect(returnSalesOrderSchema.safeParse({ ...valid, overrideReturnWindow: true, windowOverrideReason: null }).success).toBe(false);
+  it('takes an override with no reason, and a reason only with an override', () => {
+    expect(returnSalesOrderSchema.parse({ ...valid, overrideReturnWindow: true, windowOverrideReason: null }).windowOverrideReason).toBe('Late return allowed by admin');
     expect(returnSalesOrderSchema.safeParse({ ...valid, windowOverrideReason: 'Not requested' }).success).toBe(false);
   });
 });

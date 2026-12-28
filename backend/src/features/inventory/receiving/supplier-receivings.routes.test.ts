@@ -80,11 +80,9 @@ describe('supplier receiving routes', () => {
     }
   });
 
-  it('rejects a metadata correction with a missing or too-short reason', async () => {
-    for (const reason of [undefined, '', 'oops']) {
-      const response = await request(app).patch(`/api/v1/inventory/receivings/${receivingId}/metadata`).set(auth(admin)).send({ referenceNumber: 'INV-9', reason });
-      expect(response.status).toBe(400);
-    }
+  it('rejects a metadata correction with an over-long reason', async () => {
+    const response = await request(app).patch(`/api/v1/inventory/receivings/${receivingId}/metadata`).set(auth(admin)).send({ referenceNumber: 'INV-9', reason: 'x'.repeat(1001) });
+    expect(response.status).toBe(400);
     expect(service.updateMetadata).not.toHaveBeenCalled();
   });
 
@@ -98,10 +96,9 @@ describe('supplier receiving routes', () => {
     expect(service.void).toHaveBeenCalledWith(receivingId, body, expect.objectContaining({ userId: expect.any(String) }), expect.any(Object));
   });
 
-  it('rejects a void with a missing reason', async () => {
-    for (const body of [{ accountPassword: 'secret' }, { reason: 'bad', accountPassword: 'secret' }]) {
-      expect((await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send(body)).status).toBe(400);
-    }
+  it('rejects a void with an over-long reason', async () => {
+    const body = { reason: 'x'.repeat(1001), accountPassword: 'secret' };
+    expect((await request(app).post(`/api/v1/inventory/receivings/${receivingId}/void`).set(auth(admin)).send(body)).status).toBe(400);
     expect(service.void).not.toHaveBeenCalled();
   });
 

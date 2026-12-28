@@ -5,6 +5,7 @@ import { optionalAdminReasonSchema } from '../corrections/corrections.validator'
 
 import { creditLimitOverrideFields } from '../credit-limits/credit-limit.validator';
 import { chequeDetailsSchema } from '../../treasury/cheque-validation';
+import { optionalNote } from '../../../lib/automatic-notes';
 
 const uuidSchema = z.string().uuid('Invalid ID');
 const moneyStringSchema = z
@@ -64,7 +65,7 @@ export const updateDebtSchema = z
     description: userTextSchema({ field: 'Description', min: 1, max: 200 }),
     dueDate: businessDateSchema,
     notes: userTextSchema({ field: 'Notes', max: 1000 }).optional().nullable(),
-    cancelReason: userTextSchema({ field: 'Cancellation reason', min: 5, max: 1000 }).optional().nullable(),
+    cancelReason: optionalNote(userTextSchema({ field: 'Cancellation reason', max: 1000 })),
     reason: optionalAdminReasonSchema('Correction reason'),
     sourceScreen: z.nativeEnum(FinancialCorrectionSourceScreen).default(FinancialCorrectionSourceScreen.API),
     accountPassword: z.string().optional(),

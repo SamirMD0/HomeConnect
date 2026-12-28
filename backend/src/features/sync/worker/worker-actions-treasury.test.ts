@@ -71,8 +71,8 @@ describe('funds box actions reach the PC treasury routes', () => {
     expect(sent().body).toEqual({ reason: 'Short by 5' });
   });
 
-  it('refuses a reject without a reason and keeps the PC refusal of a non-admin decision', async () => {
-    action = { ...action, type: 'treasury_handover.reject', payload: { voucherId } };
+  it('refuses a malformed reject and keeps the PC refusal of a non-admin decision', async () => {
+    action = { ...action, type: 'treasury_handover.reject', payload: { voucherId: 'nope' } };
     await run();
     expect(deps.fetch).not.toHaveBeenCalled();
     expect(final().status).toBe('refused');

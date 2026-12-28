@@ -72,6 +72,7 @@ import type {
   UpdateSalesOrderInput,
   UpdateSalesOrderItemInput,
 } from './sales-orders.validator';
+import { AUTO_NOTE, noteOr } from '../../../lib/automatic-notes';
 
 export interface SaleCheckoutHook {
   fingerprintInput: unknown;
@@ -132,10 +133,12 @@ export class SalesOrdersService {
           const rateOverride = input.exchangeRate && (!dailyRate || !dailyRate.equals(rate))
             ? { exchangeRate: rate.toFixed(6), dailyRate: dailyRate?.toFixed(6) ?? null }
             : null;
-          if (rateOverride && !input.overrideReason) {
-            throw new ValidationError('A reason is required for a custom exchange rate / يلزم ذكر سبب لسعر الصرف الخاص');
+          // Each override is its own explicit choice. A screen that sends no flag is an
+          // older one, where typing the reason was the choice.
+          if (rateOverride && !(input.confirmCustomRate ?? Boolean(input.overrideReason))) {
+            throw new ValidationError('Confirm the custom exchange rate / أكّد سعر الصرف الخاص');
           }
-          const belowFloor = await checkPriceFloors(input.items, user, input.overrideReason, businessDateToPrisma(input.orderDate), tx);
+          const belowFloor = await checkPriceFloors(input.items, user, input.confirmBelowMinimumPrice ?? Boolean(input.overrideReason), businessDateToPrisma(input.orderDate), tx);
           const base = (amount: string | Prisma.Decimal) => toBaseAmount(amount, currency, rate, Prisma.Decimal.ROUND_HALF_UP);
           if (input.customerId) {
             const customer = await SalesOrdersRepository.findActiveCustomer(input.customerId, tx);
@@ -300,7 +303,7 @@ export class SalesOrdersService {
         throw new ValidationError('Debt due date is not allowed for this change');
       }
       const sensitive = existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT && containsSensitiveSalesOrderFields(fields);
-      if (sensitive) await requireAdminWithReason(input, user, context, id, 'UPDATE_SALES_ORDER', tx);
+      if (sensitive) await requireAdminChange(user, context, id, 'UPDATE_SALES_ORDER', tx);
 
       if (input.customerId) {
         const customer = await SalesOrdersRepository.findActiveCustomer(input.customerId, tx);
@@ -360,9 +363,9 @@ export class SalesOrdersService {
       assertEditable(existing);
       assertNoFinancialLink(existing);
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
-        await requireAdminWithReason(input, user, context, id, 'ADD_SALES_ORDER_ITEM', tx);
+        await requireAdminChange(user, context, id, 'ADD_SALES_ORDER_ITEM', tx);
       }
-      const belowFloor = await checkPriceFloors([input], user, input.reason, existing.orderDate, tx);
+      const belowFloor = await checkPriceFloors([input], user, input.confirmBelowMinimumPrice ?? Boolean(input.reason), existing.orderDate, tx);
       const prepared = (await prepareItems([input], existing.orderDate, tx, existing.currency, existing.exchangeRate))[0];
       const item = await SalesOrdersRepository.addItem({ salesOrderId: id, ...prepared }, tx);
       const updated = await this.recalculateOrder(id, input.debtDueDate, user, context, tx, input);
@@ -391,7 +394,7 @@ export class SalesOrdersService {
         throw activeStockLineConflict();
       }
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
-        await requireAdminWithReason(input, user, context, orderId, 'UPDATE_SALES_ORDER_ITEM', tx);
+        await requireAdminChange(user, context, orderId, 'UPDATE_SALES_ORDER_ITEM', tx);
       }
       const merged = {
         productId: input.productId === undefined ? item.productId : input.productId,
@@ -404,7 +407,7 @@ export class SalesOrdersService {
         priceIncludesVat: input.priceIncludesVat ?? item.product?.priceIncludesVat ?? true,
         notes: input.notes === undefined ? item.notes : input.notes,
       };
-      const belowFloor = await checkPriceFloors([merged], user, input.reason, existing.orderDate, tx);
+      const belowFloor = await checkPriceFloors([merged], user, input.confirmBelowMinimumPrice ?? Boolean(input.reason), existing.orderDate, tx);
       const prepared = (await prepareItems([merged], existing.orderDate, tx, existing.currency, existing.exchangeRate))[0];
       const changedItem = await SalesOrdersRepository.updateItem(itemId, prepared, tx);
       const updated = await this.recalculateOrder(orderId, input.debtDueDate, user, context, tx, input);
@@ -432,7 +435,7 @@ export class SalesOrdersService {
         throw activeStockLineConflict();
       }
       if (existing.fulfillmentStatus !== SalesOrderFulfillmentStatus.DRAFT) {
-        await requireAdminWithReason(input, user, context, orderId, 'REMOVE_SALES_ORDER_ITEM', tx);
+        await requireAdminChange(user, context, orderId, 'REMOVE_SALES_ORDER_ITEM', tx);
       }
       await SalesOrdersRepository.removeItem(itemId, tx);
       const updated = await this.recalculateOrder(orderId, input.debtDueDate, user, context, tx, input);
@@ -457,7 +460,7 @@ export class SalesOrdersService {
       assertSalesOrderStatusTransitionAllowed(existing.salesChannel, existing.fulfillmentStatus, input.status);
       if (input.status === SalesOrderFulfillmentStatus.DRAFT) await assertCanReturnToDraft(existing, tx);
       const sensitive = !isRoutineForwardSalesOrderTransition(existing.fulfillmentStatus, input.status);
-      if (sensitive) await requireAdminWithReason(input, user, context, id, 'CHANGE_SALES_ORDER_STATUS', tx);
+      if (sensitive) await requireAdminChange(user, context, id, 'CHANGE_SALES_ORDER_STATUS', tx);
       if (input.status === SalesOrderFulfillmentStatus.CONFIRMED && compareMoney(existing.remainingAmount, '0.00') > 0 && !existing.debtId && !existing.installmentPlanId) {
         throw new SalesConflictError('Create a debt or installment plan before confirming an unpaid draft order');
       }
@@ -500,7 +503,7 @@ export class SalesOrdersService {
       await assertRecordInScope('salesOrder', id, scope, tx);
       assertEditable(existing);
       assertNoFinancialLink({ ...existing, counterPayments: [] });
-      await requireAdminWithReason(input, user, context, id, 'CHANGE_SALES_ORDER_PAYMENT', tx);
+      await requireAdminChange(user, context, id, 'CHANGE_SALES_ORDER_PAYMENT', tx);
       const totals = calculateVatAwareOrderTotals(existing.items, deliverySnapshot(existing), input.paidAmount, existing.currency);
       const delta = subtractMoney(totals.paidAmount, existing.paidAmount, existing.currency);
       if (delta.greaterThan(0) && !key) throw new ValidationError('Idempotency key is required for a counter receipt');
@@ -672,7 +675,7 @@ export class SalesOrdersService {
       if (dropLink && input.status !== SalesOrderFulfillmentStatus.DRAFT && compareMoney(existing.remainingAmount, '0.00') > 0) {
         throw new SalesConflictError('Its debt was cancelled with the order. Restore it as a draft, then create a new debt or plan. / أُلغي دينه مع الطلب. أعده كمسودة ثم أنشئ ديناً جديداً.');
       }
-      await requireAdminWithReason(input, user, context, id, 'RESTORE_SALES_ORDER', tx);
+      await requireAdminChange(user, context, id, 'RESTORE_SALES_ORDER', tx);
       const updated = await SalesOrdersRepository.update(id, {
         fulfillmentStatus: input.status,
         ...(dropLink ? { debtId: null, installmentPlanId: null, settlement: SalesOrderSettlement.NONE } : {}),
@@ -806,7 +809,7 @@ export class SalesOrdersService {
           'Cancel the linked debt or installment plan before unlinking it. / ألغِ الدين أو خطة التقسيط المرتبطة قبل فك الارتباط.'
         );
       }
-      await requireAdminWithReason(input, user, context, id, 'UNLINK_SALES_ORDER_FINANCIAL', tx);
+      await requireAdminChange(user, context, id, 'UNLINK_SALES_ORDER_FINANCIAL', tx);
       const beforeValues = { debtId: existing.debtId, installmentPlanId: existing.installmentPlanId, settlement: existing.settlement };
       const updated = await SalesOrdersRepository.update(id, {
         debtId: null,
@@ -952,8 +955,7 @@ function assertCanConvert(order: SalesOrderRecord): void {
   if (order.debtId || order.installmentPlanId) throw new SalesConflictError('Sales order already has a financial link');
 }
 
-async function requireAdminWithReason(
-  input: { reason?: string },
+async function requireAdminChange(
   user: SalesMutationUser,
   context: SalesRequestContext,
   recordId: string,
@@ -961,7 +963,6 @@ async function requireAdminWithReason(
   tx: Prisma.TransactionClient
 ) {
   if (user.role !== Role.ADMIN) assertSalesAdmin(user);
-  if (!input.reason) throw new ValidationError('Reason is required');
   await requireCurrentAdmin(user.userId, {
     action,
     recordType: 'SALES_ORDER',
@@ -1332,7 +1333,7 @@ function overridesSnapshot(
 ): Prisma.InputJsonObject | null {
   if (!rateOverride && !belowFloor.length) return null;
   return {
-    reason: reason ?? null,
+    reason: noteOr(reason, AUTO_NOTE.adminOverride),
     exchangeRate: rateOverride,
     belowFloorLines: belowFloor.map((line) => ({ ...line })),
   };

@@ -3,6 +3,7 @@ import { ignoredAccountPassword } from '../../../validators/ignored-account-pass
 import { parseBusinessDate } from '../../financial/domain/business-date';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 import { INVENTORY_QUANTITY_LIMIT } from '../inventory.types';
+import { AUTO_NOTE, noteSchema } from '../../../lib/automatic-notes';
 
 const uuid = databaseUuidSchema();
 const optionalText = (max: number) => z.preprocess(
@@ -42,11 +43,11 @@ export const createSupplierReceivingSchema = z.object({
 export const updateSupplierReceivingMetadataSchema = z.object({
   referenceNumber: optionalText(200),
   note: optionalText(2000),
-  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(1000),
+  reason: noteSchema(AUTO_NOTE.receivingEdited),
 }).strict();
 
 export const voidSupplierReceivingSchema = z.object({
-  reason: z.string().trim().min(5, 'Reason must be at least 5 characters').max(1000),
+  reason: noteSchema(AUTO_NOTE.receivingVoided),
   accountPassword: ignoredAccountPassword,
 }).strict();
 

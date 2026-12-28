@@ -74,7 +74,7 @@ describe('sales_return.create', () => {
   it('refuses bad payloads without calling the PC', async () => {
     const line = draft.items[0]!;
     for (const payload of [{ ...draft, items: [] }, { ...draft, items: [{ ...line, quantity: 0 }] }, { ...draft, items: [{ ...line, quantity: 1.5 }] },
-      { ...draft, items: [{ ...line, stockDisposition: 'LOST' }] }, { ...draft, refundMethod: 'BANK' }, { ...draft, reason: 'no' },
+      { ...draft, items: [{ ...line, stockDisposition: 'LOST' }] }, { ...draft, refundMethod: 'BANK' }, { ...draft, reason: 'x'.repeat(1001) },
       { ...draft, salesOrderId: 'x' }, { ...draft, returnDate: '2020-01-01' }, { ...draft, treasuryBoxId: orderId }, { ...draft, idempotencyKey: 'mine' }]) {
       vi.clearAllMocks();
       set('sales_return.create', payload);
@@ -142,8 +142,8 @@ describe('sales_return.review', () => {
     expect(final()).toMatchObject({ status: 'applied', result: { alreadyDone: true } });
   });
 
-  it('refuses bad payloads (short reject reason, mixed fields) without calling the PC', async () => {
-    for (const payload of [{ decision: 'reject', requestId, reason: 'no' }, { decision: 'reject', requestId }, { decision: 'approve', requestId, salesReturnId: returnId },
+  it('refuses bad payloads (over-long reason, mixed fields) without calling the PC', async () => {
+    for (const payload of [{ decision: 'reject', requestId, reason: 'x'.repeat(1001) }, { decision: 'approve', requestId, salesReturnId: returnId },
       { decision: 'hold', requestId }, { decision: 'approve', requestId: 'x' }]) {
       vi.clearAllMocks();
       set('sales_return.review', payload);
@@ -183,8 +183,8 @@ describe('sales_return.reverse', () => {
     expect(final()).toEqual({ status: 'refused', result: { code: 'FORBIDDEN', message: 'Admin only' } });
   });
 
-  it('refuses a short reason without calling the PC', async () => {
-    set('sales_return.reverse', { ...body, reason: 'no' });
+  it('refuses an over-long reason without calling the PC', async () => {
+    set('sales_return.reverse', { ...body, reason: 'x'.repeat(1001) });
     await run();
     expect(deps.fetch).not.toHaveBeenCalled();
     expect(final()).toMatchObject({ status: 'refused', result: { code: 'VALIDATION_ERROR' } });

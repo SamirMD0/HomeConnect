@@ -183,7 +183,7 @@ export class SalesReturnRequestsService {
 
   static async approve(
     id: string,
-    input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod; treasuryBoxId?: string },
+    input: { reason?: string; overrideReturnWindow?: boolean; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod; treasuryBoxId?: string },
     user: SalesMutationUser,
     context: SalesRequestContext,
     scope: BranchScope
@@ -199,7 +199,7 @@ export class SalesReturnRequestsService {
         ...(input.refundMethod ? { refundMethod: input.refundMethod } : {}),
         ...(input.treasuryBoxId ? { treasuryBoxId: input.treasuryBoxId } : {}),
         idempotencyKey,
-        overrideReturnWindow: Boolean(input.windowOverrideReason),
+        overrideReturnWindow: input.overrideReturnWindow ?? Boolean(input.windowOverrideReason),
         windowOverrideReason: input.windowOverrideReason ?? null,
       });
       // The request may have waited: a warehouse switched off meanwhile must not block the approval.

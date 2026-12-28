@@ -87,9 +87,8 @@ describe('createSupplierPurchaseSchema', () => {
       .toContainEqual(expect.stringContaining('must be dated today'));
   });
 
-  it('requires a reason for a hand-set total, and an amount for a reason', () => {
-    expect(messagesFor(base({ amountOverride: '600.00' })))
-      .toContainEqual(expect.stringContaining('reason is required'));
+  it('writes a reason for a hand-set total, and still wants an amount for a typed reason', () => {
+    expect(createSupplierPurchaseSchema.parse(base({ amountOverride: '600.00' })).amountOverrideReason).toBe('Bill total set by hand');
     expect(messagesFor(base({ amountOverrideReason: 'Discount applied' })))
       .toContainEqual(expect.stringContaining('without an override amount'));
     expect(createSupplierPurchaseSchema.safeParse(base({ amountOverride: '600.00', amountOverrideReason: 'Bulk discount' })).success).toBe(true);

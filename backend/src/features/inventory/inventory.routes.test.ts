@@ -64,13 +64,13 @@ describe('inventory routes', () => {
     expect(service.verifyOpeningCount).toHaveBeenCalledWith(productId, input, expect.objectContaining({ role: 'ADMIN' }), expect.any(Object));
   });
 
-  it('rejects negative opening counts, blank reasons, and legacy password fields before the service', async () => {
+  it('rejects negative opening counts, over-long reasons, and legacy password fields before the service', async () => {
     const url = `/api/v1/products/${productId}/opening-count`;
     expect((await request(app).post(url).set('Authorization', as(admin)).send({
       verifiedCount: -1, reason: 'Invalid count',
     })).status).toBe(400);
     expect((await request(app).post(url).set('Authorization', as(admin)).send({
-      verifiedCount: 1, reason: '   ',
+      verifiedCount: 1, reason: 'x'.repeat(1001),
     })).status).toBe(400);
     expect((await request(app).post(url).set('Authorization', as(admin)).send({
       verifiedCount: 1, reason: 'Counted shelf', accountPassword: 'legacy-secret',
