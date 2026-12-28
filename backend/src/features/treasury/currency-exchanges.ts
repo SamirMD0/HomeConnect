@@ -1,4 +1,5 @@
 import { Currency, Prisma } from '@prisma/client';
+import { AUTO_NOTE, noteOr } from '../../lib/automatic-notes';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
 import { businessDateToPrisma, parseBusinessDate } from '../financial/domain/business-date';
@@ -8,10 +9,11 @@ import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } fro
 import { assertBoxDate, treasuryFingerprint } from './treasury-posting';
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
+import { pageAnswer, pageWindow, type PageQuery } from './treasury-page';
 
 export interface CurrencyExchangeCommand {
   branchId: string; userId: string; fromBoxId: string; toBoxId: string; fromAmount: string; toAmount: string;
-  businessDate: string; rateUsed?: string; reason: string; requestId: string;
+  businessDate: string; rateUsed?: string; reason?: string | null; requestId: string;
 }
 
 export async function recordCurrencyExchange(tx: TreasuryTx, input: CurrencyExchangeCommand) {
@@ -22,8 +24,7 @@ export async function recordCurrencyExchange(tx: TreasuryTx, input: CurrencyExch
   if (!from || !to) throw new NotFoundError('Exchange boxes in this branch not found');
   if (from.id === to.id || from.currency === to.currency) throw new ValidationError('Choose two boxes in different currencies');
   if (from.kind === 'CHEQUE_WALLET' || to.kind === 'CHEQUE_WALLET') throw new ValidationError('Cheque wallets move only through cheque register actions');
-  const date = parseBusinessDate(input.businessDate), reason = input.reason.trim();
-  if (!reason) throw new ValidationError('An exchange reason is required');
+  const date = parseBusinessDate(input.businessDate), reason = noteOr(input.reason, AUTO_NOTE.exchangeRecorded);
   const fromAmount = treasuryAmount(input.fromAmount, from.currency), toAmount = treasuryAmount(input.toAmount, to.currency);
   if (fromAmount.lte(0) || toAmount.lte(0)) throw new ValidationError('Both exchange amounts must be positive');
   const actualRate = (from.currency === 'USD' ? toAmount.div(fromAmount) : fromAmount.div(toAmount)).toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP);
@@ -54,11 +55,10 @@ export async function recordCurrencyExchange(tx: TreasuryTx, input: CurrencyExch
   return exchange;
 }
 
-export async function reverseCurrencyExchange(tx: TreasuryTx, input: { branchId: string; userId: string; exchangeId: string; reason: string }) {
+export async function reverseCurrencyExchange(tx: TreasuryTx, input: { branchId: string; userId: string; exchangeId: string; reason?: string | null }) {
   await treasuryActor(tx, input.userId, input.branchId);
   await treasuryAdmin(tx, input.userId, 'REVERSE_CURRENCY_EXCHANGE', input.exchangeId);
-  const reason = input.reason.trim();
-  if (!reason) throw new ValidationError('A reversal reason is required');
+  const reason = noteOr(input.reason, AUTO_NOTE.exchangeReversed);
   const exchange = await tx.currencyExchange.findFirst({ where: { id: input.exchangeId, branchId: input.branchId } });
   if (!exchange) throw new NotFoundError('Currency exchange not found');
   if (exchange.reversedAt) {
@@ -73,14 +73,34 @@ export async function reverseCurrencyExchange(tx: TreasuryTx, input: { branchId:
   return tx.currencyExchange.findUniqueOrThrow({ where: { id: exchange.id } });
 }
 
-export async function listCurrencyExchanges(tx: TreasuryTx, userId: string, scope: BranchScope, period: { from?: string; to?: string } = {}) {
+type ExchangeListQuery = { id?: string; from?: string; to?: string };
+const listInclude = { fromBox: { select: { name: true } }, toBox: { select: { name: true } }, createdBy: { select: { fullName: true } } } satisfies Prisma.CurrencyExchangeInclude;
+const listOrder: Prisma.CurrencyExchangeOrderByWithRelationInput[] = [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }];
+
+async function listWhere(tx: TreasuryTx, userId: string, scope: BranchScope, query: ExchangeListQuery) {
   const { actor, branchIds } = await treasuryReadContext(tx, userId, scope);
   if (actor.role !== 'ADMIN') throw new AuthorizationError('Only administrators may view currency exchanges');
-  if (period.from && period.to && period.from > period.to) throw new ValidationError('The start date must be on or before the end date');
-  const exchanges = await tx.currencyExchange.findMany({ where: { branchId: { in: branchIds }, businessDate: {
-    ...(period.from ? { gte: businessDateToPrisma(parseBusinessDate(period.from)) } : {}), ...(period.to ? { lte: businessDateToPrisma(parseBusinessDate(period.to)) } : {}),
-  } }, include: { fromBox: { select: { name: true } }, toBox: { select: { name: true } }, createdBy: { select: { fullName: true } } }, orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }] });
+  if (query.from && query.to && query.from > query.to) throw new ValidationError('The start date must be on or before the end date');
+  const where: Prisma.CurrencyExchangeWhereInput = { branchId: { in: branchIds }, ...(query.id ? { id: query.id } : {}), businessDate: {
+    ...(query.from ? { gte: businessDateToPrisma(parseBusinessDate(query.from)) } : {}), ...(query.to ? { lte: businessDateToPrisma(parseBusinessDate(query.to)) } : {}),
+  } };
+  return { where, branchIds };
+}
+
+/** One query for every row's vouchers, matched in memory. */
+async function withVouchers<T extends { id: string }>(tx: TreasuryTx, branchIds: string[], exchanges: T[]) {
   const vouchers = await tx.treasuryVoucher.findMany({ where: { branchId: { in: branchIds }, sourceType: 'CURRENCY_EXCHANGE', sourceId: { in: exchanges.map(row => row.id) } },
     select: { id: true, number: true, sourceId: true, sourceDirection: true, type: true, status: true, currency: true, amount: true, businessDate: true } });
   return exchanges.map(exchange => ({ ...exchange, vouchers: vouchers.filter(voucher => voucher.sourceId === exchange.id) }));
+}
+
+export async function listCurrencyExchanges(tx: TreasuryTx, userId: string, scope: BranchScope, query: ExchangeListQuery = {}) {
+  const { where, branchIds } = await listWhere(tx, userId, scope, query);
+  return withVouchers(tx, branchIds, await tx.currencyExchange.findMany({ where, include: listInclude, orderBy: listOrder }));
+}
+
+export async function pageCurrencyExchanges(tx: TreasuryTx, userId: string, scope: BranchScope, query: ExchangeListQuery & PageQuery) {
+  const { where, branchIds } = await listWhere(tx, userId, scope, query);
+  const rows = await withVouchers(tx, branchIds, await tx.currencyExchange.findMany({ where, include: listInclude, orderBy: listOrder, ...pageWindow(query) }));
+  return pageAnswer(rows, await tx.currencyExchange.count({ where }), query);
 }

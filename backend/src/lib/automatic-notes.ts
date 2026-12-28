@@ -37,6 +37,14 @@ export const AUTO_NOTE = {
   handoverRejected: 'Handover rejected',
   depositRefunded: 'Deposit refunded',
   shortageWrittenOff: 'Staff shortage written off',
+  expenseRecorded: 'Expense recorded',
+  expenseReversed: 'Expense reversed',
+  chequeBounced: 'Cheque bounced',
+  chequeReturned: 'Cheque returned to customer',
+  chequeCancelled: 'Cheque cancelled',
+  chequeRepeated: 'Repeat cheque number confirmed',
+  exchangeRecorded: 'Currency exchanged',
+  exchangeReversed: 'Currency exchange reversed',
 } as const;
 
 /** What was typed, trimmed, or the automatic sentence. */

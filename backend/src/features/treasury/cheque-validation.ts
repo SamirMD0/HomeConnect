@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AUTO_NOTE } from '../../lib/automatic-notes';
 import { userTextSchema } from '../../validators/user-text';
 import { ValidationError } from '../../lib/errors';
 import { parseBusinessDate } from '../financial/domain/business-date';
@@ -9,8 +10,14 @@ export const chequeDetailsSchema = z.object({
   bankName: userTextSchema({ field: 'Bank name', min: 1, max: 160 }),
   partyName: userTextSchema({ field: 'Drawer or payee', min: 1, max: 160 }),
   issueDate: date, dueDate: date,
-  duplicateReason: userTextSchema({ field: 'Duplicate cheque reason', min: 1, max: 1000 }).optional(),
-}).strict().refine(value => value.dueDate >= value.issueDate, { path: ['dueDate'], message: 'Due date cannot precede issue date' });
+  duplicateReason: userTextSchema({ field: 'Duplicate cheque note', max: 1000 }).optional(),
+  /** The ticked box: this number and bank may repeat. A note alone still counts, as older screens send. */
+  allowDuplicate: z.boolean().optional(),
+}).strict().refine(value => value.dueDate >= value.issueDate, { path: ['dueDate'], message: 'Due date cannot precede issue date' })
+  .transform(({ allowDuplicate, duplicateReason, ...details }) => {
+    const note = duplicateReason?.trim() || (allowDuplicate ? AUTO_NOTE.chequeRepeated : undefined);
+    return { ...details, ...(note ? { duplicateReason: note } : {}) };
+  });
 export type ChequeDetails = z.infer<typeof chequeDetailsSchema>;
 export function parseChequeDetails(value: unknown): ChequeDetails {
   if (!value) throw new ValidationError('Cheque details are required for a cheque payment');

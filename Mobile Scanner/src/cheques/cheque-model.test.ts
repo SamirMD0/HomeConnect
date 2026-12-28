@@ -43,12 +43,12 @@ describe('admin decisions', () => {
     expect(chequeDecisions(cheque('a', today, 'CLEARED'))).toEqual([]);
     expect(chequeDecisions(cheque('a', today, 'ISSUED', { direction: 'OUT' }))).toEqual([]);
   });
-  it('shapes the worker payloads and asks for the box and the reason', () => {
+  it('shapes the worker payloads, asks for the box and needs no reason', () => {
     expect(chequeDecisionPayload('deposit', 'c', { bankBoxId: 'bank' })).toEqual({ type: 'cheque.deposit', payload: { chequeId: 'c', bankBoxId: 'bank' } });
     expect(chequeDecisionPayload('clear', 'c', {})).toEqual({ type: 'cheque.clear', payload: { chequeId: 'c' } });
     expect(chequeDecisionPayload('bounce', 'c', { reason: ' No funds ' })).toEqual({ type: 'cheque.bounce', payload: { chequeId: 'c', reason: 'No funds' } });
     expect(() => chequeDecisionPayload('deposit', 'c', {})).toThrow(/bank box/);
-    expect(() => chequeDecisionPayload('bounce', 'c', { reason: '  ' })).toThrow(/why/);
+    expect(chequeDecisionPayload('bounce', 'c', { reason: '  ' })).toEqual({ type: 'cheque.bounce', payload: { chequeId: 'c' } });
   });
   it('deposits only into an active bank box of the branch and currency', () => {
     const box = (id: string, extra: object) => ({ id, branchId: 'b', name: id, currency: 'USD' as const, kind: 'BANK', ownerUserId: null, isActive: true, keepers: [], ...extra });

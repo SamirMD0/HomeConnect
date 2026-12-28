@@ -27,7 +27,6 @@ describe.runIf(treasuryDbEnabled)('expenses and owner cash movements', () => {
     const original = await f.db.treasuryVoucher.findFirstOrThrow({ where: { sourceType: 'EXPENSE', sourceId: expense.id, type: 'PAYMENT' } });
     expect([original.amount.toFixed(2), original.baseUsd.toFixed(2), original.currency]).toEqual(['100.00', '100.00', 'USD']);
     await expect(runFinancialTransaction(tx => recordExpense(tx, { ...input, amount: '101' }))).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
-    await expect(runFinancialTransaction(tx => reverseExpense(tx, { ...input, expenseId: expense.id, reason: ' ' }))).rejects.toThrow(/reason/i);
     await runFinancialTransaction(tx => reverseExpense(tx, { ...input, expenseId: expense.id, reason: 'Wrong bill recorded' }));
     expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: f.cashUsd.id } })).balance.toFixed(2)).toBe('1000.00');
     expect((await f.db.expense.findUniqueOrThrow({ where: { id: expense.id } })).amount.toFixed(2)).toBe('100.00');

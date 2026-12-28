@@ -70,7 +70,7 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const handoverCreate = z.object({ fromBoxId: id, toBoxId: id, amount: money, reason: text(1000).optional() }).strict();
 const handoverDecision = z.object({ voucherId: id }).strict();
 const handoverReject = z.object({ voucherId: id, reason: optionalNote() }).strict();
-const expenseCreate = z.object({ categoryId: id, boxId: id, amount: money, currency: z.enum(['USD', 'LBP']), note: text(1000),
+const expenseCreate = z.object({ categoryId: id, boxId: id, amount: money, currency: z.enum(['USD', 'LBP']), note: optionalNote(),
   payee: text(160).optional(), reference: text(160).optional() }).strict();
 /** A follow-up: the receipt photo of an expense queued earlier by its action id. */
 const expensePhoto = z.object({ expenseActionId: id }).strict();
@@ -96,7 +96,7 @@ const depositCancelOld = z.object({ customerId: id, prepaidId: id, boxIds: z.obj
 const chequePhoto = z.object({ chequeActionId: id, side: z.enum(['front', 'back']) }).strict();
 const chequeDeposit = z.object({ chequeId: id, bankBoxId: id }).strict();
 const chequeClear = z.object({ chequeId: id }).strict();
-const chequeBounce = z.object({ chequeId: id, reason: text(1000) }).strict();
+const chequeBounce = z.object({ chequeId: id, reason: optionalNote() }).strict();
 // Repairs (M3). Every rule (who may move a job where, edit the estimate, cancel or
 // reopen) stays in the PC's service routes; these only shape the request.
 const OPEN_STATUSES = ['RECEIVED', 'INSPECTION_PENDING', 'IN_WORKSHOP_REPAIR', 'SENT_TO_COMPANY', 'COMPANY_HOME_MAINTENANCE',

@@ -92,8 +92,14 @@ describe('funds box actions reach the PC treasury routes', () => {
     expect(final()).toEqual({ status: 'applied', result: { id: expenseId, amount: '12.00', currency: 'USD' } });
   });
 
+  it('sends an expense with no note; the PC stores the automatic one', async () => {
+    deps.fetch.mockResolvedValue(response(201, { data: { id: expenseId } }));
+    action = { ...action, type: 'expense.create', payload: { categoryId, boxId: custody, amount: '12.00', currency: 'USD', note: '  ' } };
+    await run();
+    expect(sent().body).toEqual({ categoryId, boxId: custody, amount: '12.00', currency: 'USD', businessDate: todayInBusinessTimezone(), requestId: actionId });
+  });
+
   it.each([
-    ['no note', { categoryId, boxId: custody, amount: '12.00', currency: 'USD' }],
     ['euro', { categoryId, boxId: custody, amount: '12.00', currency: 'EUR', note: 'x' }],
     ['a smuggled requestId', { categoryId, boxId: custody, amount: '12.00', currency: 'USD', note: 'x', requestId: parentId }],
   ])('refuses an expense with %s', async (_name, payload) => {

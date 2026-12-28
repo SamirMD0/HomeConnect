@@ -63,7 +63,6 @@ describe.runIf(treasuryDbEnabled)('written cheque deferred bank payment', () => 
 
   it.each(['CANCEL', 'BOUNCE'] as const)('restores the supplier payable for %s before clearing without any voucher reversal', async kind => {
     const { cheque } = await issue();
-    await expect(action(cheque.id, kind, { reason: ' ' })).rejects.toThrow(/reason/i);
     await action(cheque.id, kind, { reason: 'Synthetic bank instruction' });
     expect(await owed()).toBe(1000);
     const source = await f.db.supplierTransaction.findUniqueOrThrow({ where: { id: cheque.supplierTransactionId! } });

@@ -83,8 +83,7 @@ export function chequeDecisionPayload(decision: ChequeDecision, chequeId: string
   }
   if (decision === 'clear') return { type: 'cheque.clear' as const, payload: { chequeId } };
   const reason = input.reason?.trim();
-  if (!reason) throw new Error('Say why the cheque bounced.');
-  return { type: 'cheque.bounce' as const, payload: { chequeId, reason } };
+  return { type: 'cheque.bounce' as const, payload: { chequeId, ...(reason ? { reason } : {}) } };
 }
 
 /** What a customer's cheque goes against: one open debt or plan, or kept as a deposit, for one invoice or none. */

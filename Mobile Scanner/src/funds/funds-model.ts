@@ -113,7 +113,7 @@ export function buildHandoverPayloads(form: HandoverForm, context: { boxes: Trea
 }
 
 export interface ExpenseForm { categoryId: string; amount: string; currency: Currency; note: string; payee: string }
-export interface ExpensePayload { categoryId: string; boxId: string; amount: string; currency: Currency; note: string; payee?: string }
+export interface ExpensePayload { categoryId: string; boxId: string; amount: string; currency: Currency; note?: string; payee?: string }
 /** Paid from my own custody box of that currency. */
 export function buildExpensePayload(form: ExpenseForm, context: { boxes: TreasuryBox[]; categories: ExpenseCategory[]; branchId: string; userId: string }): ExpensePayload {
   if (!expenseCategories(context.categories).some((category) => category.id === form.categoryId)) throw new Error('Choose a category.');
@@ -122,9 +122,8 @@ export function buildExpensePayload(form: ExpenseForm, context: { boxes: Treasur
   const box = myCustodyBox(context.boxes, context.branchId, context.userId, form.currency);
   if (!box) throw new Error(`You have no ${form.currency} cash box in this branch yet.`);
   const note = form.note.trim();
-  if (!note) throw new Error('Add a note.');
   const payee = form.payee.trim();
-  return { categoryId: form.categoryId, boxId: box.id, amount, currency: form.currency, note, ...(payee ? { payee } : {}) };
+  return { categoryId: form.categoryId, boxId: box.id, amount, currency: form.currency, ...(note ? { note } : {}), ...(payee ? { payee } : {}) };
 }
 /** Ordinary, active expense categories only: owner money stays on the PC. */
 export const expenseCategories = (categories: ExpenseCategory[]) =>
