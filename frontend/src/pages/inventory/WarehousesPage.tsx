@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRightLeft, Eye, Pencil, Plus, Warehouse } from 'lucide-react';
 import {
   Badge, Button, Card, DetailHeader, FactGroup, PageHeader, Pagination, Table, TablePanel, TableToolbar, Tabs,
@@ -10,10 +10,9 @@ import { RefreshFailed } from '../../components/ui/RefreshFailed';
 import { useAuth } from '../../hooks/useAuth';
 import { RecordBranchLine, useShowBranchColumn } from '../../features/branches/scope/branch-ui';
 import { StockError, StockScopeNote, useStockBranch } from '../../features/inventory/components/BranchStock';
-import { MoveStockDialog } from '../../features/inventory/warehouses/MoveStockDialog';
 import { WarehouseDialog } from '../../features/inventory/warehouses/WarehouseDialog';
 import {
-  warehouseKeys, warehousesApi, type WarehouseMoveRow, type WarehouseProduct, type WarehouseRow,
+  moveStockPath, warehouseKeys, warehousesApi, type WarehouseMoveRow, type WarehouseProduct, type WarehouseRow,
 } from '../../features/inventory/warehouses/warehouses.api';
 import { isRecordGone } from '../../lib/record-gone';
 
@@ -41,6 +40,13 @@ function useUrlState() {
   return { get: (name: string) => params.get(name) ?? '', number, set };
 }
 
+/** Opens the Move stock page, which comes back to this view with its filters. */
+function useMoveStock() {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  return (target: { branchId: string; from?: string; productId?: string }) => navigate(moveStockPath({ ...target, back: pathname + search }));
+}
+
 export function WarehousesPage() {
   const { user } = useAuth();
   const admin = user?.role === 'ADMIN';
@@ -50,7 +56,7 @@ export function WarehousesPage() {
   const url = useUrlState();
   const query = useWarehouseList();
   const [editing, setEditing] = useState<WarehouseRow | 'new' | null>(null);
-  const [moving, setMoving] = useState<{ branchId: string; from?: string } | null>(null);
+  const move = useMoveStock();
   const search = url.get('q'), status = url.get('status'), size = url.number('size', DEFAULT_PAGE_SIZE);
   const wanted = search.trim().toLocaleLowerCase();
   const matches = (query.data ?? []).filter((row) => (!status || (status === 'active') === row.isActive)
@@ -79,7 +85,7 @@ export function WarehousesPage() {
       actions={<>
         <Link to="/inventory" className={buttonClasses('secondary')}><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />Inventory</Link>
         <Button variant="secondary" icon={<ArrowRightLeft />} disabled={!scope.canWrite || !query.data?.some((row) => row.isActive && row.branchId === scope.branchId)}
-          onClick={() => setMoving({ branchId: scope.branchId! })}>Move stock</Button>
+          onClick={() => move({ branchId: scope.branchId! })}>Move stock</Button>
         {admin && !scope.canWrite && <Button disabled icon={<Plus />}>Add warehouse</Button>}
       </>}
       addNew={admin && scope.canWrite ? { label: 'Add warehouse', onClick: () => setEditing('new') } : undefined}
@@ -98,7 +104,7 @@ export function WarehousesPage() {
       {query.data && <Table framed={false} data={matches.slice((page - 1) * size, page * size)} columns={columns} keyExtractor={(row) => row.id} onRowClick={open}
         rowActions={(row) => [
           { label: 'Open warehouse', icon: Eye, onSelect: () => open(row) },
-          ...(row.isActive ? [{ label: 'Move stock out', icon: ArrowRightLeft, onSelect: () => setMoving({ branchId: row.branchId, from: row.id }) }] : []),
+          ...(row.isActive ? [{ label: 'Move stock out', icon: ArrowRightLeft, onSelect: () => move({ branchId: row.branchId, from: row.id }) }] : []),
           ...(admin ? [{ label: 'Edit', icon: Pencil, onSelect: () => setEditing(row) }] : []),
         ]}
         rowActionsLabel={(row) => `Actions for ${row.name}`}
@@ -106,7 +112,6 @@ export function WarehousesPage() {
       />}
     </TablePanel>
     {editing && <WarehouseDialog warehouse={editing === 'new' ? undefined : editing} branchName={scope.selectedBranch?.name} onClose={() => setEditing(null)} />}
-    {moving && <MoveStockDialog branchId={moving.branchId} fromWarehouseId={moving.from} onClose={() => setMoving(null)} />}
   </div>;
 }
 
@@ -127,11 +132,12 @@ function WarehouseDocument({ warehouse, refreshFailed }: { warehouse: WarehouseR
   const { user } = useAuth();
   const url = useUrlState();
   const [editing, setEditing] = useState(false);
-  const [moving, setMoving] = useState<{ product?: { id: string; name: string } } | null>(null);
+  const move = useMoveStock();
+  const moveOut = (productId?: string) => move({ branchId: warehouse.branchId, from: warehouse.id, productId });
   return <div className="space-y-5">
     <DetailHeader backTo={listPath} backLabel="Warehouses" title={<bdi>{warehouse.name}</bdi>} status={<Status active={warehouse.isActive} />}
       actions={<>
-        {warehouse.isActive && <Button variant="secondary" icon={<ArrowRightLeft />} onClick={() => setMoving({})}>Move stock</Button>}
+        {warehouse.isActive && <Button variant="secondary" icon={<ArrowRightLeft />} onClick={() => moveOut()}>Move stock</Button>}
         {user?.role === 'ADMIN' && <Button variant="secondary" icon={<Pencil />} onClick={() => setEditing(true)}>Edit</Button>}
       </>} />
     <RecordBranchLine branchId={warehouse.branchId} />
@@ -146,11 +152,10 @@ function WarehouseDocument({ warehouse, refreshFailed }: { warehouse: WarehouseR
       { label: 'Utilization', value: <Utilization row={warehouse} /> },
     ]} />
     <Tabs label="Warehouse details" value={url.get('tab') || 'products'} onChange={(tab) => url.set({ tab: tab === 'products' ? '' : tab, page: '' })} tabs={[
-      { id: 'products', label: 'Products', content: <WarehouseProducts warehouse={warehouse} onMove={(product) => setMoving({ product })} /> },
+      { id: 'products', label: 'Products', content: <WarehouseProducts warehouse={warehouse} onMove={moveOut} /> },
       { id: 'moves', label: 'Move history', content: <WarehouseMoves warehouse={warehouse} /> },
     ]} />
     {editing && <WarehouseDialog warehouse={warehouse} onClose={() => setEditing(false)} />}
-    {moving && <MoveStockDialog branchId={warehouse.branchId} fromWarehouseId={warehouse.id} product={moving.product} onClose={() => setMoving(null)} />}
   </div>;
 }
 
@@ -161,7 +166,7 @@ function useClampedPage(page: number, total: number | undefined, size: number, s
   return last ?? 1;
 }
 
-function WarehouseProducts({ warehouse, onMove }: { warehouse: WarehouseRow; onMove: (product: { id: string; name: string }) => void }) {
+function WarehouseProducts({ warehouse, onMove }: { warehouse: WarehouseRow; onMove: (productId: string) => void }) {
   const url = useUrlState();
   const search = url.get('q'), page = url.number('page', 1), size = url.number('size', DEFAULT_PAGE_SIZE);
   const params = { ...(search.trim() ? { search: search.trim() } : {}), page, pageSize: size };
@@ -180,7 +185,7 @@ function WarehouseProducts({ warehouse, onMove }: { warehouse: WarehouseRow; onM
     {query.isLoading && <p role="status" className="p-6 text-slate-500">Loading products…</p>}
     {query.isError && <div className="space-y-2"><StockError error={query.error} /><Button variant="secondary" onClick={() => void query.refetch()}>Retry</Button></div>}
     {query.data && <Table framed={false} data={query.data.items} columns={columns} keyExtractor={(row) => row.productId}
-      rowActions={warehouse.isActive ? (row) => [{ label: 'Move stock', icon: ArrowRightLeft, onSelect: () => onMove({ id: row.productId, name: row.name }) }] : undefined}
+      rowActions={warehouse.isActive ? (row) => [{ label: 'Move stock', icon: ArrowRightLeft, onSelect: () => onMove(row.productId) }] : undefined}
       rowActionsLabel={(row) => `Actions for ${row.name}`}
       emptyState={<p className="p-8 text-center text-sm text-slate-500">{search ? 'No products match.' : 'This warehouse is empty.'}</p>} />}
   </TablePanel>;

@@ -173,6 +173,9 @@ const StockExceptionsPage = lazy(() =>
 const WarehousesPage = lazy(() =>
   import('./pages/inventory/WarehousesPage').then((m) => ({ default: m.WarehousesPage }))
 );
+const MoveStockPage = lazy(() =>
+  import('./pages/inventory/MoveStockPage').then((m) => ({ default: m.MoveStockPage }))
+);
 const WarehouseDetailPage = lazy(() =>
   import('./pages/inventory/WarehousesPage').then((m) => ({ default: m.WarehouseDetailPage }))
 );
@@ -329,6 +332,7 @@ const App: React.FC = () => {
                     <Route path="inventory" element={<InventoryPage />} />
                     <Route path="inventory/place-stock" element={<PlaceStockPage />} />
                     <Route path="inventory/warehouses" element={<WarehousesPage />} />
+                    <Route path="inventory/warehouses/move" element={<MoveStockPage />} />
                     <Route path="inventory/warehouses/:warehouseId" element={<WarehouseDetailPage />} />
                     <Route path="inventory/transfers" element={<StockTransfersPage />} />
                     <Route path="inventory/stock-exceptions" element={<StockExceptionsPage />} />

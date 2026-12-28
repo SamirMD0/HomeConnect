@@ -14,7 +14,7 @@ import { ProductPicker } from '../../features/products/components/ProductPicker'
 import { useCreateProduct, useProduct } from '../../features/products/hooks/useProducts';
 import type { Product } from '../../features/products/types/product.types';
 import { productSellingPrice } from '../../features/sales-orders/utils/quick-order-payload';
-import { setLeaveGuard } from '../../lib/leave-guard';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
 import { useBusyLock } from '../../features/updates/UpdateBusyContext';
 import { todayString as today } from '../../features/sales-orders/utils/sales-order-dates';
 import { CHECK_ORDER_LIST, saveError } from '../../features/sales-orders/utils/sales-errors';
@@ -300,33 +300,6 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
     </Card>
     {leave.asking && <ConfirmPopup title="Leave this sale?" message="The products and payments you entered will be lost. Confirm leaves; Cancel stays on this sale." onConfirm={leave.confirm} onCancel={leave.cancel} />}
   </div>;
-}
-
-/**
- * Asks before the app throws the sale away. The router here cannot block a navigation
- * itself, so a link's click is held, and the page search, notifications and signing out
- * ask through the leave guard; Back is not covered.
- */
-function useLeaveWarning(active: boolean, onLeft: () => void) {
-  const navigate = useNavigate();
-  const [held, setHeld] = useState<{ leave: () => void } | null>(null);
-  useEffect(() => active ? setLeaveGuard((leave) => setHeld({ leave })) : undefined, [active]);
-  useEffect(() => {
-    if (!active) return;
-    const hold = (event: MouseEvent) => {
-      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const link = (event.target as Element).closest?.('a[href]');
-      const href = link?.getAttribute('href') ?? '';
-      if (link?.getAttribute('target') === '_blank' || !(href.startsWith('/') || href.startsWith('#/'))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const to = href.replace(/^#/, '');
-      setHeld({ leave: () => navigate(to) });
-    };
-    document.addEventListener('click', hold, true);
-    return () => document.removeEventListener('click', hold, true);
-  }, [active, navigate]);
-  return { asking: held !== null, cancel: () => setHeld(null), confirm: () => { held?.leave(); setHeld(null); onLeft(); } };
 }
 
 const LINE_GRID = 'flex flex-wrap items-center gap-2 md:grid md:grid-cols-[minmax(0,1fr)_9.5rem_7rem_8rem_2.5rem] md:items-center md:gap-3';

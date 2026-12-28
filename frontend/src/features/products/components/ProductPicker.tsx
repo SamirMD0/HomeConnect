@@ -35,6 +35,8 @@ export interface CatalogProductPickerProps {
   english?: boolean;
   /** With a product already chosen, keep the result list hidden until the user searches again. */
   hideResultsUntilSearch?: boolean;
+  /** A page that keeps its own lines shows results only while searching. */
+  resultsOnSearch?: boolean;
 }
 
 export const ProductPicker: React.FC<LegacyProps | CatalogProductPickerProps> = (props) => (
@@ -63,7 +65,7 @@ const CatalogProductPicker: React.FC<CatalogProductPickerProps> = (props) => {
     props.onSelect(product);
   };
   const t = (label: string) => props.english ? englishLabel(label) : label;
-  const showResults = !(props.hideResultsUntilSearch && selected && !search.query.trim());
+  const showResults = !((props.resultsOnSearch || (props.hideResultsUntilSearch && selected)) && !search.query.trim());
   return <div className="space-y-3">
     <ProductSearchInput value={search.query} onChange={search.setQuery} isLoading={search.products.isFetching} resultCount={products.length} english={props.english} />
     {selected && <Card dense className="flex items-center justify-between gap-3 border-brand-200 bg-brand-50">

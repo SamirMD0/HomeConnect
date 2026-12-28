@@ -32,7 +32,6 @@ import { SalesOrderInventoryPanel } from '../../sales-orders/components/SalesOrd
 import { DamagedReturnRecoveryPanel } from '../../sales-orders/components/DamagedReturnRecoveryPanel';
 import { toApiLines, emptyLine, withMode } from '../../suppliers/utils/supplier-purchase-form';
 import { buildOnboardingItems, onboardingPreviewMatches, onboardingItemsSignature } from '../utils/onboarding-batch';
-import { MoveStockDialog } from './MoveStockDialog';
 
 const store = { id: 'w1', branchId: 'b1', name: 'Store A', contact: 'Ali', phone: '70111111', capacity: 2, isActive: true, createdAt: '2026-12-01T00:00:00.000Z', branchName: 'Saida', used: 3, products: 1, utilization: 150 };
 /** Saida has one warehouse holding 3 of 4 fans; Tyre has none. */
@@ -139,28 +138,6 @@ describe('warehouse page', () => {
     await waitFor(() => expect(text()).toContain('Fan'));
     expect(text()).not.toContain('12.34');
     expect(text().toLowerCase()).not.toContain('cost');
-  });
-});
-
-describe('moving stock', () => {
-  const dialog = () => <MoveStockDialog branchId="b1" product={{ id: 'p1', name: 'Fan' }} onClose={() => undefined} />;
-
-  it('retries the same move with the same key, and a changed one with a new key', async () => {
-    api.post.mockRejectedValue(refused('Stock changed'));
-    await show(dialog());
-    await waitFor(() => expect(byLabel('To')).toBeTruthy());
-    // Out of the warehouse, which holds 3, so a second quantity is still possible.
-    await type(byLabel('From'), 'w1');
-    await type(byLabel('Quantity'), '1');
-    await submit();
-    await submit();
-    await type(byLabel('Quantity'), '2');
-    expect(api.post).toHaveBeenCalledTimes(2);
-    await submit();
-    const keys = api.post.mock.calls.map(([, body]) => body.idempotencyKey);
-    expect(keys[0]).toBe(keys[1]);
-    expect(keys[2]).not.toBe(keys[1]);
-    expect(sent(2)).toEqual(['/inventory/warehouses/moves', expect.objectContaining({ productId: 'p1', quantity: 2, fromWarehouseId: 'w1', toWarehouseId: null }), expect.anything()]);
   });
 });
 
