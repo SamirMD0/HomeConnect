@@ -1,5 +1,7 @@
 # Home Connect · Dream ERP implementation plan
 
+> **Read [RESTRICTIONS.md](RESTRICTIONS.md) first.** The owner’s final decisions of 2026-12-28: no mini panels for workflows, no required reasons, clean screens, meaningful colors, full error handling, no N+1 queries, ERP references and graphify. It overrides this plan and the screenshots.
+
 ## Owner’s direction
 
 Home Connect’s architecture and backend logic are sound. Mixed features and crowded screens make the data hard for the owner to understand and harder still for clients. Use Dream ERP’s sidebar grouping, dashboards, lists, toolbars, detail pages, forms and dialogs as the model. Preserve Home Connect’s backend, data, business rules and light frosted-glass theme. Build every Dream business feature, including those missing today.
@@ -123,6 +125,7 @@ The matrices specify proposed scope for changes. They do not certify current end
 
 ## Delivery rules
 
+0. Follow [RESTRICTIONS.md](RESTRICTIONS.md) and finish its checklist before reporting a session as done.
 1. At each checkpoint run only tests for changed files and the relevant database integration suites named in the session. Use `npm test -- <specific test paths>` with the matching DB flags from [package scripts](../../package.json) on a disposable test database. Confirm selected database tests ran. Also run `npm run typecheck` and `npx eslint <changed source files>`. Include the phone project’s targeted tests and typecheck for phone changes.
 2. Preserve old identifiers, permissions, branch scope and historical balances. Rehearse any additive backfill on a copy. Compare the affected list, detail, print, export and dashboard. Check Arabic only where the screen still has it. Products and Inventory have been English only since 2026-12-21. Do not add Arabic back to them. Record the page IDs, evidence and exceptions.
 3. **Full suites run once, at the end of the plan.** In B16B run `npm run test:ci`, `npm run test:e2e` and `npm run test:e2e:electron`, and record the results before the final merge. Until then run only the targeted tests in rule 1, including before merges into `develop`. The linked end-to-end files are regression anchors for that final run.
