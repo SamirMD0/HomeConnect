@@ -72,20 +72,11 @@ it('previews the saved rates and saves them unchanged', async () => {
     overrides: { expensePercent: '10', profitPercent: '7', discountBufferPercent: '5', installmentMarkupPercent: '20', downPaymentPercent: '40', calculationMode: 'SIMPLE', roundingMode: 'CEIL_1' },
   });
 
-  // Without a reason nothing is sent and the dialog stays.
-  await click('Save / حفظ');
-  expect(update).not.toHaveBeenCalled();
-  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Check the highlighted fields');
-
-  const reason = [...document.querySelectorAll('[role="dialog"] textarea')].at(-1) as HTMLTextAreaElement;
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reason, 'Season change');
-    reason.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  // Nothing is typed: the note is optional and the server writes its own.
   await click('Save / حفظ');
   expect(update).toHaveBeenCalledWith('r1', {
     name: 'Fans', productType: 'Cooling', expensePercent: '10', profitPercent: '7', discountBufferPercent: '5',
     installmentMarkupPercent: '20', downPaymentPercent: '40', defaultInstallmentMonths: 4,
-    calculationMode: 'SIMPLE', roundingMode: 'CEIL_1', notes: null, reason: 'Season change',
+    calculationMode: 'SIMPLE', roundingMode: 'CEIL_1', notes: null, reason: '',
   });
 });

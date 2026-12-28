@@ -10,7 +10,7 @@ import { TextField, SubmitButton, inputClass } from '../../customer-financial/co
 import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 
 const revertSchema = z.object({
-  reason: z.string().trim().min(5, 'Reason must be at least 5 characters'),
+  reason: z.string().trim().max(1000),
 });
 
 type RevertFormValues = z.infer<typeof revertSchema>;

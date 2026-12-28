@@ -40,7 +40,7 @@ export const PricingPresetFormDialog:React.FC<{open:boolean;preset?:PricingPrese
   </FormSection>
   <FormSection title="Record / السجل">
    <Field label={pricingLabels.notes} value={form.notes} set={v=>set('notes',v)} auto area/>
-   <Field label="Reason / السبب" value={form.reason} set={v=>set('reason',v)} error={errors.reason} auto area/>
+   <Field label="Note (optional) / ملاحظة (اختياري)" value={form.reason} set={v=>set('reason',v)} error={errors.reason} auto area/>
   </FormSection>
   <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]"><Field label="Sample Cost / تكلفة تجريبية" value={form.sampleCost} set={v=>set('sampleCost',v)} error={errors.sampleCost}/><PricingPreviewCard preview={calculation.data} loading={calculation.isLoading} stale={calculation.isFetching} costPrice={form.sampleCost} percents={form}/></div>
  </FormDialog>;

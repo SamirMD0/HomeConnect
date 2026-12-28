@@ -7,7 +7,7 @@ describe('server-derived credit-limit warning', () => {
     const html = renderToStaticMarkup(<CreditLimitWarning warning={warning} isAdmin value={{}} onChange={vi.fn()} />);
     for (const amount of ['$70.00', '$100.00', '$101.00', '$1.00']) expect(html).toContain(amount);
     expect(html).toContain('Credit limit'); expect(html).not.toContain('type="password"');
-    expect(html).toContain('Override reason');
+    expect(html).toContain('Note (optional) / ملاحظة (اختياري)');
   });
   it('does not offer employee override controls or change unrestricted layouts', () => {
     const html = renderToStaticMarkup(<CreditLimitWarning warning={warning} isAdmin={false} value={{}} onChange={vi.fn()} />);

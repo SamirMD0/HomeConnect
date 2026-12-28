@@ -119,8 +119,6 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
       return 'A purchase must be worth more than zero / يجب أن تكون قيمة الفاتورة أكبر من صفر';
     if (form.overrideEnabled && moneyToCents(form.amountOverride) <= 0n)
       return 'Enter the total you are posting / أدخل الإجمالي المطلوب تسجيله';
-    if (form.overrideEnabled && !form.amountOverrideReason.trim())
-      return 'Give a reason for the adjusted total / اذكر سبب تعديل الإجمالي';
     if (form.paymentStatus === 'PARTIAL' && paidCents <= 0n)
       return 'Enter how much was paid / أدخل المبلغ المدفوع';
     if (form.paymentStatus === 'PARTIAL' && paidCents > totalCents)
@@ -171,7 +169,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
           notes: form.notes.trim() || null,
           receiveStock: form.receiveStock,
           amountOverride: form.overrideEnabled ? canonicalMoneyInput(form.amountOverride) : null,
-          amountOverrideReason: form.overrideEnabled ? form.amountOverrideReason.trim() : null,
+          amountOverrideReason: form.overrideEnabled ? form.amountOverrideReason.trim() || null : null,
           paidAmount: paidCents > 0n ? canonicalMoneyInput(paidAmount) : null,
           paymentReference: paidCents > 0n ? form.paymentReference.trim() || null : null,
           ...(paidCents > 0n
@@ -399,7 +397,7 @@ export const SupplierPurchaseFormDialog: React.FC<Props> = ({ open, supplier, on
                 />
               </label>
               <label className="block text-sm font-semibold text-slate-700">
-                Reason / السبب *
+                Note (optional) / ملاحظة (اختياري)
                 <input
                   dir="auto"
                   value={form.amountOverrideReason}

@@ -14,9 +14,8 @@ export function movementAfter(type: WiredStockMovementType, before: number, quan
   return before + quantity;
 }
 
-export function validateMovementForm(type: WiredStockMovementType, quantity: number, reason: string): Record<string, string> {
+export function validateMovementForm(type: WiredStockMovementType, quantity: number): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!Number.isInteger(quantity) || quantity < 0 || (type !== 'STOCK_COUNT' && quantity === 0)) errors.quantity = 'Enter a valid whole quantity';
-  if (!reason.trim()) errors.reason = 'Reason is required';
   return errors;
 }

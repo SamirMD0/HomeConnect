@@ -50,17 +50,15 @@ describe('isReturnWindowExpired', () => {
 });
 
 describe('returnSubmitProblem', () => {
-  const ready = { selectedQuantity: 1, reason: 'Faulty', password: 'secret', needsPassword: true, override: false, overrideReason: '' };
+  const ready = { selectedQuantity: 1, password: 'secret', needsPassword: true, overrideReason: '' };
 
   it('accepts a complete form', () => {
     expect(returnSubmitProblem(ready)).toBeNull();
   });
 
-  it('requires a quantity, a reason, a staff password and an override reason when overriding', () => {
+  it('requires a quantity and a staff password, and no typed reason', () => {
     expect(returnSubmitProblem({ ...ready, selectedQuantity: 0 })).toContain('quantity');
-    expect(returnSubmitProblem({ ...ready, reason: '  ' })).toContain('reason');
     expect(returnSubmitProblem({ ...ready, password: '' })).toContain('password');
     expect(returnSubmitProblem({ ...ready, password: '', needsPassword: false })).toBeNull();
-    expect(returnSubmitProblem({ ...ready, override: true, overrideReason: ' ' })).toContain('override');
   });
 });

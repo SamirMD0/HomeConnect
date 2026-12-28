@@ -103,12 +103,6 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
     target.action === 'handover' ||
     target.action === 'transfer';
   const transfer = target.action === 'handover' || target.action === 'transfer';
-  const needsReason =
-    target.action === 'adjust' ||
-    target.action === 'reject' ||
-    target.action === 'write-off' ||
-    // Closing a day never asks for a reason (the PC records a fixed one for a difference).
-    (target.action === 'open' && difference !== null && !/^0\.00$/.test(difference));
   const closing = target.action === 'close';
   // Receiving money has no note on the server, so none is asked for.
   const takesNote = !closing && target.action !== 'confirm' && target.action !== 'settle';
@@ -194,10 +188,6 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
       void client.invalidateQueries({ queryKey: ['treasury'] });
       return;
     }
-    if (needsReason && !reason.trim()) {
-      setError('Enter a reason for this difference or decision / أدخل سبب الفرق أو القرار');
-      return;
-    }
     if (transfer && !toBoxId) {
       setError('Choose a receiving box / اختر الصندوق المستلم');
       return;
@@ -211,10 +201,10 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
       let body: unknown;
       if ('voucher' in target) {
         path = `handovers/${target.voucher.id}/${target.action}`;
-        body = target.action === 'reject' ? { reason: reason.trim() } : {};
+        body = target.action === 'reject' && reason.trim() ? { reason: reason.trim() } : {};
       } else if (target.action === 'write-off') {
         path = `shortages/${target.shortage.id}/write-off`;
-        body = { businessDate: date, reason: reason.trim() };
+        body = { businessDate: date, ...(reason.trim() ? { reason: reason.trim() } : {}) };
       } else if (target.action === 'settle') {
         path = `shortages/${target.shortage.id}/settle`;
         body = { businessDate: date, method, ...(paymentBox ? { boxId: paymentBox } : {}) };
@@ -285,15 +275,6 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
                   className="underline"
                 >
                   Review amount / راجع المبلغ
-                </a>
-              )}
-              {needsReason && (
-                <a
-                  href={`#${reasonId}`}
-                  onClick={(e) => focusField(e, reasonId)}
-                  className="underline"
-                >
-                  Review reason / راجع السبب
                 </a>
               )}
               {transfer && (
@@ -526,13 +507,7 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
           </>
         )}
         {takesNote && (
-          <Field
-            label={
-              needsReason
-                ? 'Reason (required) / السبب (مطلوب)'
-                : 'Note (optional) / ملاحظة (اختيارية)'
-            }
-          >
+          <Field label="Note (optional) / ملاحظة (اختيارية)">
             <textarea
               id={reasonId}
               dir="auto"
@@ -543,7 +518,6 @@ export function MoneyDialog({ target, onClose }: { target: MoneyDialog; onClose:
                 setError('');
               }}
               rows={3}
-              required={needsReason}
               maxLength={1000}
             />
           </Field>

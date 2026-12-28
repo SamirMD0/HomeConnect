@@ -165,11 +165,11 @@ export function PlaceStockPage() {
             <FormField label="Action" wide>{field => <Select {...field} value={kind} onChange={e => setKind(e.target.value as typeof kind)}><option value="place">Place in selected branch</option><option value="write-off">Write off what cannot be found</option></Select>}</FormField>
             {kind === 'place' && (places.has || places.failed || places.gone(place)) && <div className="sm:col-span-2"><PlaceField places={places} value={place} onChange={(next) => { allKey.current = ''; setPlace(next); }} label="Place into" /></div>}
             <FormField label="Quantity" required wide hint={product ? `Unassigned: ${product.stock.unassigned}` : undefined}>{field => <Input {...field} type="number" min={1} max={Math.min(product?.stock.unassigned ?? 100000, 100000)} step={1} required value={quantity} onChange={e => setQuantity(e.target.value)} />}</FormField>
-            <FormField label="Reason" required wide>{field => <Textarea {...field} dir="auto" maxLength={1000} required value={reason} onChange={e => setReason(e.target.value)} />}</FormField>
+            <FormField label="Note (optional)" wide>{field => <Textarea {...field} dir="auto" maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} />}</FormField>
           </FormSection>
           {kind === 'write-off' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This removes missing goods from unassigned stock and lowers the on-hand total.</p>}
           {mutation.isError && <StockError error={mutation.error} />}
-          <div className="flex justify-end"><Button type="submit" variant={kind === 'write-off' ? 'danger' : 'primary'} disabled={!scope.canWrite || !product || !quantity || !reason.trim() || (kind === 'place' && placeUnknown)} isLoading={mutation.isPending}>{kind === 'write-off' ? 'Confirm write-off' : scope.canWrite ? `Confirm placement in ${scope.selectedBranch?.name}` : 'Confirm placement'}</Button></div>
+          <div className="flex justify-end"><Button type="submit" variant={kind === 'write-off' ? 'danger' : 'primary'} disabled={!scope.canWrite || !product || !quantity || (kind === 'place' && placeUnknown)} isLoading={mutation.isPending}>{kind === 'write-off' ? 'Confirm write-off' : scope.canWrite ? `Confirm placement in ${scope.selectedBranch?.name}` : 'Confirm placement'}</Button></div>
         </form></Card>
         {product && <BranchStockBreakdown stock={product.stock} productId={product.id} />}
       </div>

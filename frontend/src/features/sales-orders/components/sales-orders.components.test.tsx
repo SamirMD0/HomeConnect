@@ -191,8 +191,8 @@ describe('sales order presentation components', () => {
     expect(adminHtml).toContain('Restore it before editing, removing, cancelling, or returning');
     expect(employeeHtml).not.toContain('Restore Stock / إرجاع إلى المخزون');
 
-    const fields = renderToStaticMarkup(<SalesOrderStockActionFields action="restore" note="" reason="" serverError={null} onNote={() => undefined} onReason={() => undefined} />);
-    expect(fields).toContain('Reason / السبب *');
+    const fields = renderToStaticMarkup(<SalesOrderStockActionFields action="restore" note="" serverError={null} onNote={() => undefined} />);
+    expect(fields).toContain('Note (optional) / ملاحظة (اختياري)');
     expect(fields).toContain('No account password is required');
     expect(fields).not.toContain('type="password"');
   });

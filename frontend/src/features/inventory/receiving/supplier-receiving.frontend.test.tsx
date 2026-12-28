@@ -12,7 +12,7 @@ import { SupplierReceivingHistory } from './components/SupplierReceivingHistory'
 import { ReceivingMetadataDialog } from './components/ReceivingMetadataDialog';
 import { ReceivingVoidDialog } from './components/ReceivingVoidDialog';
 import {
-  canCorrectReceiving, correctionReasonError, isReceivingVoided, receivingCorrectionErrorMessage,
+  canCorrectReceiving, isReceivingVoided, receivingCorrectionErrorMessage,
   receivingStatus, reversibleLines,
 } from './utils/receiving-correction';
 import type { SupplierReceiving } from './types/supplier-receiving.types';
@@ -250,13 +250,13 @@ describe('supplier receiving frontend', () => {
     expect(html).toContain('Admin One (admin1)');
   });
 
-  it('warns that a void reverses stock, requires a reason and no password, and lists what is reversed', () => {
+  it('warns that a void reverses stock, asks for no reason or password, and lists what is reversed', () => {
     const html = renderToStaticMarkup(<MemoryRouter><ReceivingVoidDialog receiving={{ ...receiving, costPriceReviewCount: 2 }} isOpen onClose={() => {}} /></MemoryRouter>);
     expect(html).toContain('This reverses the stock this document received. It does not delete any history.');
     expect(html).toContain('Stock to be reversed / المخزون الذي سيُعكس');
     expect(html).toContain('Tracked fan');
     expect(html).toContain('−4');
-    expect(html).toContain('Reason for voiding / سبب الإلغاء');
+    expect(html).toContain('Note (optional) / ملاحظة (اختياري)');
     expect(html).not.toContain('type="password"');
     expect(html).toContain('void this document and then create a new corrected receiving');
     expect(html).toContain('This purchase updated 2 product costs');
@@ -271,18 +271,11 @@ describe('supplier receiving frontend', () => {
     const html = renderToStaticMarkup(<MemoryRouter><ReceivingMetadataDialog receiving={receiving} isOpen onClose={() => {}} /></MemoryRouter>);
     expect(html).toContain('Reference number / رقم المرجع');
     expect(html).toContain('Note / الملاحظة');
-    expect(html).toContain('Reason for this correction / سبب التصحيح');
+    expect(html).toContain('Note (optional) / ملاحظة (اختياري)');
     expect(html).toContain('no stock moves');
     for (const absent of ['Quantity / الكمية', 'Product / المنتج', 'Received on / تاريخ الاستلام', 'Cost / التكلفة', 'Amount / المبلغ', 'type="password"']) {
       expect(html).not.toContain(absent);
     }
-  });
-
-  it('refuses a correction or a void without a typed reason', () => {
-    for (const tooShort of ['', '   ', 'oops']) {
-      expect(correctionReasonError(tooShort)).toContain('at least 5 characters');
-    }
-    expect(correctionReasonError('Wrong invoice number typed')).toBeNull();
   });
 
   it('surfaces the server reason a void was refused', () => {

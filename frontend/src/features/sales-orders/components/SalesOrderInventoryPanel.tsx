@@ -39,7 +39,6 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [selectedFulfillmentIds, setSelectedFulfillmentIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
-  const [reason, setReason] = useState('');
   const [serverError, setServerError] = useState<string | null>(null);
   const deduct = useDeductSalesOrderStock(order.id);
   const restore = useRestoreSalesOrderStock(order.id);
@@ -62,7 +61,6 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
   const close = () => {
     setDialog(null);
     setNote('');
-    setReason('');
     setServerError(null);
     setChosen({});
   };
@@ -74,7 +72,7 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
     try {
       const result = dialog === 'deduct'
         ? await deduct.mutateAsync({ itemIds: selectedItemIds, note: note || null, ...(from.length && { places: from }) })
-        : await restore.mutateAsync({ fulfillmentIds: selectedFulfillmentIds, reason, note: note || null });
+        : await restore.mutateAsync({ fulfillmentIds: selectedFulfillmentIds, reason: '', note: note || null });
       toast.success(result.message);
       setSelectedItemIds([]);
       setSelectedFulfillmentIds([]);
@@ -149,14 +147,14 @@ export function SalesOrderInventoryPanel({ order, isAdmin }: { order: SalesOrder
         <p className="user-text font-medium" dir="auto">{item.productNameSnapshot} <span className="text-slate-500">× {item.quantity}</span></p>
         <DeductPlace productId={item.productId} branchId={order.branchId} quantity={item.quantity} label={`Take from: ${item.productNameSnapshot}`} value={chosen[item.id] ?? ''} onChange={(warehouseId) => setChosen((current) => ({ ...current, [item.id]: warehouseId }))} />
       </li>)}</ul>}
-      <SalesOrderStockActionFields action="deduct" note={note} reason={reason} serverError={serverError} onNote={setNote} onReason={setReason} />
+      <SalesOrderStockActionFields action="deduct" note={note} serverError={serverError} onNote={setNote} />
       <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={deduct.isPending} disabled={selectedItemIds.length === 0 || placeUnknown} onClick={submit}>Confirm</Button></div>
     </GuardedModal>
 
     <GuardedModal isOpen={dialog === 'restore'} onClose={close} busy={restore.isPending} title="Restore Stock / إرجاع إلى المخزون">
       <RecordBranchLine branchId={order.branchId} />
-      <SalesOrderStockActionFields action="restore" note={note} reason={reason} serverError={serverError} onNote={setNote} onReason={setReason} />
-      <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={restore.isPending} disabled={!reason.trim() || selectedFulfillmentIds.length === 0} onClick={submit}>Confirm</Button></div>
+      <SalesOrderStockActionFields action="restore" note={note} serverError={serverError} onNote={setNote} />
+      <div className="mt-4 flex justify-end gap-2 border-t border-slate-200 pt-4"><Button variant="secondary" data-discards onClick={close}>Cancel</Button><Button isLoading={restore.isPending} disabled={selectedFulfillmentIds.length === 0} onClick={submit}>Confirm</Button></div>
     </GuardedModal>
   </Card>;
 }
@@ -174,13 +172,10 @@ function DeductPlace({ productId, branchId, quantity, label, value, onChange }: 
 export function SalesOrderStockActionFields(props: {
   action: 'deduct' | 'restore';
   note: string;
-  reason: string;
   serverError: string | null;
   onNote: (value: string) => void;
-  onReason: (value: string) => void;
 }) {
   return <div className="space-y-4">
-    {props.action === 'restore' && <FormField label="Reason / السبب *" required>{(field) => <Textarea {...field} userText required value={props.reason} onChange={(event) => props.onReason(event.target.value)} />}</FormField>}
     <FormField label="Note (optional) / ملاحظة (اختياري)">{(field) => <Textarea {...field} userText value={props.note} onChange={(event) => props.onNote(event.target.value)} />}</FormField>
     {props.action === 'restore' && <p className="text-xs text-slate-500">Administrator action. No account password is required. / إجراء للمسؤول ولا يتطلب كلمة مرور الحساب.</p>}
     {props.serverError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{props.serverError}</p>}

@@ -54,12 +54,12 @@ export const salesReturnsApi = {
     (await api.post(`/sales-returns/${id}/items/${itemId}/return-to-stock`, {reason, ...(warehouseId && { warehouseId })})).data.data,
   get: async (id: string): Promise<SalesReturn> => (await api.get(`/sales-returns/${id}`)).data.data,
   requests: async (status?: SalesReturnRequest['status']): Promise<SalesReturnRequest[]> => (await api.get('/sales-returns/requests', { params: status ? { status } : {} })).data.data,
-  approve: async (id: string, input: { reason?: string; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod; treasuryBoxId?: string }): Promise<unknown> =>
+  approve: async (id: string, input: { reason?: string; overrideReturnWindow?: boolean; windowOverrideReason?: string; refundMethod?: SalesReturnRefundMethod; treasuryBoxId?: string }): Promise<unknown> =>
     (await api.post(`/sales-returns/requests/${id}/approve`, input)).data.data,
-  reject: async (id: string, input: { reason: string }): Promise<unknown> => (await api.post(`/sales-returns/requests/${id}/reject`, input)).data.data,
+  reject: async (id: string, input: { reason?: string }): Promise<unknown> => (await api.post(`/sales-returns/requests/${id}/reject`, input)).data.data,
   reviewList: async (status?: ReviewedSalesReturn['reviewStatus']): Promise<ReviewedSalesReturn[]> => (await api.get('/sales-returns/review', { params: status ? { status } : {} })).data.data,
   counts: async (): Promise<{ pendingRequests: number; awaitingReview: number; total: number }> => (await api.get('/sales-returns/counts')).data.data,
   markReviewed: async (id: string): Promise<unknown> => (await api.post(`/sales-returns/${id}/review`)).data.data,
-  reverse: async (id: string, input: { reason: string; cashRefundRecovered?: boolean; cashRefundNote?: string }): Promise<SalesReturn> =>
+  reverse: async (id: string, input: { reason?: string; cashRefundRecovered?: boolean; cashRefundNote?: string }): Promise<SalesReturn> =>
     (await api.post(`/sales-returns/${id}/reverse`, input)).data.data,
 };

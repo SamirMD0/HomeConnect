@@ -6,7 +6,7 @@ import { businessLabelsEn as businessLabels } from '../../../shared/labels/engli
 import { productCorrectionSchema, productFormSchema, productPricingModeFormSchema, ProductFormValues } from '../schemas/product.schemas';
 import { LabelBarcodeSource, Product, ProductDuplicateMatch, ProductDuplicateQuery, ProductFeatureHighlight, ProductSpecification, ProductStockInput, UpdateProductInput } from '../types/product.types';
 import { firstUnrenderedProductFieldError, normalizeProductError } from '../utils/product-form-errors';
-import { productLabelsEn as productLabels } from '../../../shared/labels/english-labels';
+
 import { useCheckProductDuplicate, useCreateProduct, useRemoveProductImage, useUpdateProduct, useUpdateProductFeatures, useUpdateProductPricing, useUpdateProductStock, useUploadProductImage } from '../hooks/useProducts';
 import { ProductImageField } from './ProductImageField';
 import { productPricingConfigurationSchema, productPricingPreviewOverridesSchema } from '../../pricing/schemas/pricing.schemas';
@@ -138,8 +138,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
       setErrors((current) => ({ ...current, lowStockThreshold: 'Low-stock threshold must be a non-negative whole number' }));
       return;
     }
-    // Pricing changes need a reason; everything else keeps its
-    // server-generated audit reason.
+    // A pricing change may carry a note; an empty one is written by the server.
     if (product && pricingChanged) {
       const correction = productCorrectionSchema.safeParse({ reason });
       if (!correction.success) {
@@ -239,8 +238,7 @@ export const ProductFormDialog: React.FC<ProductFormDialogProps> = ({ open, prod
               <SectionHeader title={isAdmin ? 'Pricing & stock' : 'Stock'} />
               {isAdmin && <ProductFormPricingPanel value={pricing} onChange={setPricing} manualPrice={form.price} manualDiscount={form.discount} onManualPriceChange={(value) => set('price', value)} onManualDiscountChange={(value) => set('discount', value)} errors={errors} />}
               {isAdmin && product && pricingChanged && <div className="grid gap-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
-                <p className="text-xs text-amber-800">Pricing changes need a reason</p>
-                <ProductTextField label={productLabels.reason} value={reason} onChange={setReason} error={errors.reason} textarea required />
+                                <ProductTextField label="Note (optional)" value={reason} onChange={setReason} error={errors.reason} textarea />
               </div>}
               <ProductStockSection value={stock} onChange={setStock} mode={product ? 'edit' : 'create'} />
               {errors.lowStockThreshold && <p className="text-xs text-red-600">{errors.lowStockThreshold}</p>}

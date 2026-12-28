@@ -41,7 +41,7 @@ export function CreditLimitWarning({ warning, isAdmin, value, onChange }: {
     </dl>
     {isAdmin ? <>
       <label className="block"><input type="checkbox" checked={value.overrideCreditLimit ?? false} onChange={(e) => onChange({ ...value, overrideCreditLimit: e.target.checked })} /> Approve ADMIN override</label>
-      <label className="block">Override reason<textarea dir="auto" value={value.creditLimitOverrideReason ?? ''} minLength={5} maxLength={1000} onChange={(e) => onChange({ ...value, creditLimitOverrideReason: e.target.value })} className="mt-1 block w-full rounded border p-2" /></label>
+      <label className="block">Note (optional) / ملاحظة (اختياري)<textarea dir="auto" value={value.creditLimitOverrideReason ?? ''} maxLength={1000} onChange={(e) => onChange({ ...value, creditLimitOverrideReason: e.target.value })} className="mt-1 block w-full rounded border p-2" /></label>
     </> : <p>ADMIN approval required</p>}
   </div>;
 }
