@@ -67,7 +67,7 @@ describe('sale price floor', () => {
   });
 
   it('requires an admin to confirm below the floor and returns the lines to audit', async () => {
-    await expect(checkPriceFloors([line('370.00')], adminUser, false, on, txWith(productOf()) as never)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(checkPriceFloors([line('370.00')], adminUser, false, on, txWith(productOf()) as never)).rejects.toMatchObject({ statusCode: 400, code: 'BELOW_MINIMUM_PRICE' });
     await expect(checkPriceFloors([line('370.00')], adminUser, true, on, txWith(productOf()) as never)).resolves.toEqual([{
       productId: 'p1', productName: 'LG QNED 55', effectiveUnitPrice: '370.00', effectiveUnitPriceExVat: '370.00',
       floorExVat: '380.00', floorSource: 'LABEL_HIDDEN_PRICE', priceIncludesVat: false,

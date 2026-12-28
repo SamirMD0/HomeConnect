@@ -167,11 +167,12 @@ Found on 2026-12-28 by searching the code. This is a starting list: search again
 
 Each row also has its screen on the PC, and on the phone where the phone has that action. The PC goes out before the phone: an older PC would refuse an empty reason sent by a newer phone.
 
-### Done on 2026-12-28 (branch `codex/dream-erp-a1-shell`, not released, not yet reviewed)
+### Done on 2026-12-28 (branch `codex/dream-erp-a1-shell`, not released; reviewed and six faults fixed the same day)
 
 The session note with the ERP comparison, the checks and the query counts is in `04-inventory/README.md`.
 
 - **Move stock** is a full page at `inventory/warehouses/move`, with several products saved in one transaction.
 - **Reasons** are optional in every row above, on the server, the PC, the phone and the phone-to-PC check. An empty note is stored as a plain automatic text (`backend/src/lib/automatic-notes.ts`). Going past a limit is now a box that must be ticked.
+- **After the review:** New sale on the PC and the phone has the box to sell below the minimum price (admins only; a changed price must be agreed to again). The phone's return has "Allow a late return" for admins. A damaged return goes back to stock with an empty note.
 - **Left out:** expenses, cheques and currency exchange (A15) and accounting (A16), with their phone screens.
 - **Phone:** changed in code only. Release it after the PC.

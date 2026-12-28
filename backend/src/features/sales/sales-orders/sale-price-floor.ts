@@ -60,6 +60,14 @@ export async function loadPricingContext(tx: Prisma.TransactionClient): Promise<
   return { defaultPreset, secretPreset };
 }
 
+/** Its own code, so a sale page can offer the box that confirms it. */
+export class BelowMinimumPriceError extends ValidationError {
+  constructor() {
+    super('Confirm that you want to sell below the minimum price / أكّد البيع بأقل من الحد الأدنى');
+    this.code = 'BELOW_MINIMUM_PRICE';
+  }
+}
+
 export interface PricedLine {
   productId?: string | null;
   quantity: number;
@@ -87,7 +95,7 @@ export function effectiveUnitPrice(line: PricedLine): Decimal {
 
 /**
  * Finds the product lines priced below their floor. A non-admin is refused
- * outright; an admin must give a reason, and the caller writes the returned
+ * outright; an admin must confirm it, and the caller writes the returned
  * lines into the order's audit row.
  */
 export async function checkPriceFloors(
@@ -138,7 +146,7 @@ export async function checkPriceFloors(
     );
   }
   if (!confirmed) {
-    throw new ValidationError('Confirm that you want to sell below the minimum price / أكّد البيع بأقل من الحد الأدنى');
+    throw new BelowMinimumPriceError();
   }
   return below;
 }

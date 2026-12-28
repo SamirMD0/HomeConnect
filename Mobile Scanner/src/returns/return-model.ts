@@ -104,10 +104,10 @@ export const setNote = (picks: Picks, itemId: string, note: string): Picks =>
 export const pickedUnits = (picks: Picks) => Object.values(picks).reduce((sum, pick) => sum + pick.quantity, 0);
 
 export interface CreateReturnPayload {
-  salesOrderId: string; refundMethod: RefundMethod; reason?: string;
+  salesOrderId: string; refundMethod: RefundMethod; reason?: string; overrideReturnWindow?: true;
   items: { salesOrderItemId: string; quantity: number; stockDisposition: ReturnCondition; conditionNote?: string; warehouseId?: string }[];
 }
-export function createReturnPayload(input: { order: ReturnableOrder; picks: Picks; refundMethod: RefundMethod | null; reason: string }): CreateReturnPayload {
+export function createReturnPayload(input: { order: ReturnableOrder; picks: Picks; refundMethod: RefundMethod | null; reason: string; allowLate?: boolean }): CreateReturnPayload {
   const items = input.order.items.flatMap((item) => {
     const pick = input.picks[item.id];
     if (!pick) return [];
@@ -121,7 +121,7 @@ export function createReturnPayload(input: { order: ReturnableOrder; picks: Pick
   if (!items.length) throw new Error('Choose what is coming back.');
   if (!input.refundMethod) throw new Error('Choose how the customer is paid back.');
   const reason = input.reason.trim();
-  return { salesOrderId: input.order.id, items, refundMethod: input.refundMethod, ...(reason && { reason }) };
+  return { salesOrderId: input.order.id, items, refundMethod: input.refundMethod, ...(reason && { reason }), ...(input.allowLate && { overrideReturnWindow: true as const }) };
 }
 
 /** Where an approval would put a line's goods, when a warehouse was asked for; '' otherwise. */

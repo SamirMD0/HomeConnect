@@ -166,7 +166,9 @@ const returnLine = z.object({ salesOrderItemId: id, quantity: z.number().int().m
   stockDisposition: z.enum(['SELLABLE', 'DAMAGED', 'QUARANTINE']), conditionNote: optionalText(1000), warehouseId: id.optional() }).strict();
 const returnCreate = z.object({ salesOrderId: id, items: z.array(returnLine).min(1).max(50),
   refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']), reason: optionalNote(),
-  returnDeliveryFee: z.boolean().optional() }).strict();
+  returnDeliveryFee: z.boolean().optional(),
+  /** Admins only, as the PC rules: take the goods back after the return window. */
+  overrideReturnWindow: z.boolean().optional() }).strict();
 const returnReview = z.discriminatedUnion('decision', [
   z.object({ decision: z.literal('approve'), requestId: id, reason: optionalNote(),
     overrideReturnWindow: z.boolean().optional(), windowOverrideReason: optionalNote(), refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']).optional() }).strict(),

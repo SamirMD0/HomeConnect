@@ -25,10 +25,11 @@ const roof = { id: 'w2', branchId: 'b1', name: 'Roof', isActive: true };
 let stock: Record<string, { total: number; store: number }>;
 let warehouses: unknown[];
 let failStock: boolean;
+let fanName: string;
 let view: ReturnType<typeof mount>;
 
 const item = (productId: string) => ({
-  productId, name: productId === 'p1' ? 'Fan' : 'Heater', model: 'M', sku: productId, image: null,
+  productId, name: productId === 'p1' ? fanName : 'Heater', model: 'M', sku: productId, image: null,
   total: stock[productId].total, shopFloor: stock[productId].total - stock[productId].store,
   warehouses: stock[productId].store ? [{ id: 'w1', quantity: stock[productId].store }] : [],
 });
@@ -40,6 +41,7 @@ beforeEach(() => {
   stock = { p1: { total: 4, store: 3 }, p2: { total: 5, store: 0 } };
   warehouses = [store, roof];
   failStock = false;
+  fanName = 'Fan';
   view = mount();
   api.get.mockImplementation(async (url: string, config?: { params?: { productIds?: string } }) => {
     if (url === '/inventory/warehouses') return answer(warehouses);
@@ -145,6 +147,36 @@ describe('Move stock page', () => {
     expect(text()).not.toMatch(/[\u0600-\u06FF]/);
   });
 
+  it('names a product whose own name is in two languages in full when the place holds too little', async () => {
+    fanName = 'Fan / مروحة';
+    await open('branch=b1&to=w1&products=p2,p1');
+    await type(field('Quantity: Heater')!, '2');
+    await type(field('Quantity: Fan / مروحة')!, '1');
+    api.post.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409, data: { error: { code: 'INSUFFICIENT_PLACE_STOCK',
+      message: 'Not enough on the shop floor: Fan / مروحة (0), Heater (1). Nothing was moved. / الكمية غير كافية',
+      details: { lines: [{ productId: 'p1', available: 0 }, { productId: 'p2', available: 1 }] } } } } });
+    await submit();
+    expect(text()).toContain('Not enough on the shop floor: Fan / مروحة (0), Heater (1). Nothing was moved.');
+    expect(text()).not.toContain('الكمية');
+  });
+
+  it('leaves at once when only opened with a product, and asks once a quantity or another product is added', async () => {
+    const back = async () => { await act(async () => [...document.querySelectorAll('a')].find((link) => link.textContent?.trim() === 'Back')!.click()); await settle(20); };
+    await open('branch=b1&to=w1&products=p2');
+    await click('pick Fan');
+    await back();
+    expect(text()).toContain('Leave this move?');
+    await click('Cancel');
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Remove Fan"]')!.click());
+    await type(field('Quantity: Heater')!, '2');
+    await back();
+    expect(text()).toContain('Leave this move?');
+    await click('Cancel');
+    await type(field('Quantity: Heater')!, '');
+    await back();
+    expect(text()).toContain('left the page');
+  });
+
   it('drops a refusal once no line is left to be about', async () => {
     await two();
     await fill('1', '4');
@@ -233,6 +265,7 @@ describe('Move stock page', () => {
 
   it('asks before leaving with unsaved lines, and goes back to where it came from', async () => {
     await open(`branch=b1&products=p1&back=${encodeURIComponent('/inventory/warehouses?q=sto')}`);
+    await type(field('Quantity: Fan')!, '1');
     await click('Back');
     expect(text()).toContain('Leave this move?');
     expect(text()).not.toContain('left the page');

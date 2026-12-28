@@ -67,7 +67,7 @@ const CatalogProductPicker: React.FC<CatalogProductPickerProps> = (props) => {
   const t = (label: string) => props.english ? englishLabel(label) : label;
   const showResults = !((props.resultsOnSearch || (props.hideResultsUntilSearch && selected)) && !search.query.trim());
   return <div className="space-y-3">
-    <ProductSearchInput value={search.query} onChange={search.setQuery} isLoading={search.products.isFetching} resultCount={products.length} english={props.english} />
+    <ProductSearchInput value={search.query} onChange={search.setQuery} isLoading={search.products.isFetching} resultCount={showResults ? products.length : undefined} english={props.english} />
     {selected && <Card dense className="flex items-center justify-between gap-3 border-brand-200 bg-brand-50">
       <ProductSummary product={selected} english={props.english} />
       <Button type="button" variant="ghost" size="sm" icon={<X />} onClick={() => choose(null)} data-choice>{t('Clear / مسح')}</Button>

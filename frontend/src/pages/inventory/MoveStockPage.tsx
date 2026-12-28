@@ -28,6 +28,13 @@ const CHECK = { en: 'Check the move history', ar: 'تحقق من سجل النق
 /** Inventory screens are English only; the server answers in both languages. */
 const english = (message: string) => message.replace(/\s\/\s(?=[\u0600-\u06FF])[\s\S]*$/, '');
 
+/** The refusal in this screen's words: a product name can hold " / Arabic" itself, so the server's text cannot be cut there. */
+const refusal = (error: unknown, nameOf: (productId: string) => string | undefined, place: string) => {
+  const answer = (error as { response?: { data?: { error?: { code?: string; details?: { lines?: { productId: string; available: number }[] } } } } } | null)?.response?.data?.error;
+  if (answer?.code !== 'INSUFFICIENT_PLACE_STOCK' || !answer.details?.lines?.length) return english(saveError(error, CHECK, 'The stock was not moved'));
+  return `Not enough ${place}: ${answer.details.lines.map((line) => `${nameOf(line.productId) ?? 'a product'} (${line.available})`).join(', ')}. Nothing was moved.`;
+};
+
 /** Only an address inside the app: `//host` would leave it. */
 const safeBack = (value: string | null) => value && value.startsWith('/') && !value.startsWith('//') ? value : LIST;
 /** No answer, or the server broke: the move may have happened. */
@@ -72,6 +79,7 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
     return next;
   }, { replace: true });
 
+  const [opened, setOpened] = useState(() => ids.join());
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [nextFrom, setNextFrom] = useState<string | null>(null);
   const [done, setDone] = useState<{ pieces: number; products: number; from: string; to: string; history: string } | null>(null);
@@ -145,7 +153,9 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
     address({ from: next === FLOOR ? '' : next, to: target, ...(drop.length ? { products: ids.filter((id) => !drop.includes(id)).join(',') } : {}) });
   };
   const emptyAt = nextFrom ? lines.filter((line) => line.item && heldAt(line.item, nextFrom) === 0).map((line) => line.productId) : [];
-  const leave = useLeaveWarning(ids.length > 0 && !done);
+  // Products the page was opened with are not work to lose; a quantity or another product is.
+  const typed = ids.some((id) => quantities[id]) || (ids.length > 0 && ids.join() !== opened);
+  const leave = useLeaveWarning(typed && !done);
   const remove = (productId: string) => address({ products: ids.filter((id) => id !== productId).join(',') });
   const setQuantity = (productId: string, value: string) => setQuantities((current) => ({ ...current, [productId]: value }));
 
@@ -199,7 +209,7 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
         <p className="font-semibold text-emerald-900">Moved {done.pieces} {done.pieces === 1 ? 'piece' : 'pieces'} of {done.products} {done.products === 1 ? 'product' : 'products'} from <bdi>{done.from}</bdi> to <bdi>{done.to}</bdi>.</p>
         <div className="flex flex-wrap gap-2">
           <Link to={done.history} className={buttonClasses('secondary')}>See move history</Link>
-          <Button variant="secondary" onClick={() => { setDone(null); setQuantities({}); mutation.reset(); address({ products: '' }); }}>Move more</Button>
+          <Button variant="secondary" onClick={() => { setDone(null); setQuantities({}); setOpened(''); mutation.reset(); address({ products: '' }); }}>Move more</Button>
         </div>
       </Card>
     </div>;
@@ -247,7 +257,7 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
           <div className="flex justify-between gap-3"><dt className="text-slate-500">Branch total</dt><dd className="font-semibold">Unchanged</dd></div>
         </dl>
         {mutation.isError && (lines.length > 0 || answerLost(mutation.error)) && <div role="alert" className="space-y-1 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <p dir="auto">{english(saveError(mutation.error, CHECK, 'The stock was not moved'))}</p>
+          <p dir="auto">{refusal(mutation.error, (id) => lines.find((line) => line.productId === id)?.item?.name, inPlace(from))}</p>
           {answerLost(mutation.error) && to && <Link to={`${LIST}/${to === FLOOR ? from : to}?tab=moves`} className="font-semibold underline">Check the move history</Link>}
         </div>}
         <Button type="submit" className="w-full" icon={<ArrowRightLeft />} disabled={!ready && !retry} isLoading={mutation.isPending}>

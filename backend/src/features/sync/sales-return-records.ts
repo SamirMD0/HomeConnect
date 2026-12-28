@@ -114,7 +114,7 @@ export async function loadReturnRequest(id: string, scope: BranchScope, now = ne
       return warehouseId ? { ...line, warehouseId } : line;
     }), refundMethod: payload.refundMethod ?? null, reason: row.reason,
     approvalReasons: row.approvalReasons, approvalMessages: row.approvalReasons.map(approvalReasonWords),
-    // Past the return window an admin needs a reason of their own to approve it.
+    // Past the return window an admin has to allow the late return to approve it.
     windowExpired: row.approvalReasons.includes('WINDOW_EXPIRED'),
     currency: row.currency, totalIncVat: moneyToApiString(row.totalIncVat, row.currency),
     requestedByName: row.requestedByName, requestedByRole: row.requestedByRole, requestedAt: row.requestedAt.toISOString(),

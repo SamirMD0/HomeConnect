@@ -21,7 +21,7 @@ import { CHECK_ORDER_LIST, saveError } from '../../features/sales-orders/utils/s
 import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
 import { SaleDeposits } from '../../features/sales-orders/new-sale/SaleDeposits';
 import {
-  buildNewSalePayload, depositTotal, dropAutoPayments, dueIn, followCash, isEmptyAuto, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate, placeProblems, lineStockBranch,
+  buildNewSalePayload, depositTotal, dropAutoPayments, dueIn, followCash, isEmptyAuto, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate, placeProblems, lineStockBranch, priceSignature,
   type BranchStock, type PaymentMethod, type PlaceProblem, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
 } from '../../features/sales-orders/new-sale/new-sale-model';
 
@@ -66,6 +66,9 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
   const saveOnce = useSingleSubmit();
   const addOnce = useSingleSubmit();
   const [failure, setFailure] = useState<{ message: string; alreadySaved: boolean } | null>(null);
+  // Offered once the server says a price is below the minimum; it never shows the minimum itself.
+  const [askBelow, setAskBelow] = useState(false);
+  const [belowAgreed, setBelowAgreed] = useState<string | null>(null);
   const leave = useLeaveWarning(Boolean(draft?.lines.length), onRestart);
 
   // An automatic cash payment follows every change to the lines, the currency or the delivery fee.
@@ -173,12 +176,14 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
   const submit = () => saveOnce(async () => {
     if (problems.length) return;
     setFailure(null);
+    const confirmBelowMinimum = belowAgreed === priceSignature(draft);
     try {
-      const order = await checkout.mutateAsync(buildNewSalePayload({ ...draft, orderDate: today() }, saleKey.current, lbpRate));
+      const order = await checkout.mutateAsync(buildNewSalePayload({ ...draft, orderDate: today(), confirmBelowMinimum }, saleKey.current, lbpRate));
       toast.success(`Sale ${order.orderNumber} saved / تم حفظ البيع`);
       navigate(`/sales-orders/${order.id}`);
     } catch (error) {
       const code = (error as { response?: { data?: { error?: { code?: string } } } }).response?.data?.error?.code;
+      if (code === 'BELOW_MINIMUM_PRICE') setAskBelow(true);
       // The sale key already did its work, with other contents: a sale exists.
       setFailure(code === 'PAYMENT_IDEMPOTENCY_CONFLICT'
         ? { alreadySaved: true, message: 'This sale was already saved from an earlier try, before these changes. Open the order list and check it. / حُفظ هذا البيع في محاولة سابقة قبل هذه التغييرات. افتح قائمة الطلبات وتحقق منه.' }
@@ -290,6 +295,9 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
             <p dir="auto">{failure.message}</p>
             {failure.alreadySaved && <Link to="/sales-orders" className="font-semibold text-brand-700 underline">Open the order list / قائمة الطلبات</Link>}
           </div>}
+          {askBelow && user?.role === 'ADMIN' && <label className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+            <input type="checkbox" checked={belowAgreed === priceSignature(draft)} onChange={(event) => setBelowAgreed(event.target.checked ? priceSignature(draft) : null)} /> Sell below the minimum price / البيع بأقل من الحد الأدنى
+          </label>}
           <div className="flex justify-end">
             <Button className="w-full sm:w-auto" size="lg" icon={<ShoppingCart />} isLoading={checkout.isPending} disabled={problems.length > 0} onClick={submit}>
               {draft.mode === 'QUICK' ? 'Confirm sale / تأكيد البيع' : 'Save invoice / حفظ الفاتورة'}

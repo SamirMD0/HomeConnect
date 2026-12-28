@@ -149,7 +149,7 @@ Not checked: the installed app, a real phone or relay, the shop's data, speed wi
 - **Left for B04C4:** capacity rings, sparklines, overview, transfer display. Putting a repaired unit back into a warehouse stays PC only, because the phone has no such action.
 - **Not checked:** no screen was looked at (no browser preview, emulator or real phone); the live relay was not used; the full test suite was not run.
 
-**Move stock page and optional reasons built, 2026-12-28.** The two "First, before A15" items of `../RESTRICTIONS.md`. Not yet reviewed, not released.
+**Move stock page and optional reasons built, 2026-12-28.** The two "First, before A15" items of `../RESTRICTIONS.md`. Reviewed and six faults fixed the same day, not released.
 
 - **Move stock** is a full page (`inventory/warehouses/move`), opened from the warehouse list, a warehouse and a product. Several products move in one request (`POST /inventory/warehouses/moves/batch`, at most 200 lines): all or none, and a repeat never moves twice. `GET /inventory/warehouses/places` reads the figures of all chosen products at once. Both are closed to the phone gateway.
 - **Reasons** are optional on server, PC, phone and the phone-to-PC check. Empty or missing is stored as a short automatic text. Database rules and old migrations are unchanged. Where typed text meant "I know this goes past a limit", there is now an explicit box (below-minimum price, late return, custom rate, changed bill total, credit limit). Old phones and screens that send only a reason are still accepted.

@@ -9,7 +9,8 @@ const counted = vi.hoisted(() => ({ queries: [] as string[] }));
 vi.mock('../../../lib/prisma', async () => {
   const { PrismaClient: Client } = await import('@prisma/client');
   const prisma = new Client({ log: [{ emit: 'event', level: 'query' }] });
-  prisma.$on('query', (event) => { counted.queries.push(event.query); });
+  // `SELECT 1` is the client testing a connection it just opened, not work of the service.
+  prisma.$on('query', (event) => { if (event.query !== 'SELECT 1') counted.queries.push(event.query); });
   return { prisma, activityLogModel: undefined };
 });
 

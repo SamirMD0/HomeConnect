@@ -54,6 +54,13 @@ describe('sales_return.create', () => {
     expect(final()).toMatchObject({ status: 'applied', result: { outcome: 'POSTED', returnId, returnNumber: 'RET-2027-0001', refundMethod: 'CASH_OUT', refundableAmount: '12.00' } });
   });
 
+  it('passes on that an admin allowed a late return', async () => {
+    set('sales_return.create', { ...draft, overrideReturnWindow: true });
+    routes[`POST /sales-orders/${orderId}/return`] = () => [201, { data: { id: returnId } }];
+    await run();
+    expect(writes()[0]!.body).toMatchObject({ overrideReturnWindow: true });
+  });
+
   it('shows the PC reasons when it keeps the return as a request for an admin (202)', async () => {
     set('sales_return.create', draft);
     routes[`POST /sales-orders/${orderId}/return`] = () => [202, { data: { id: requestId, status: 'PENDING', approvalReasons: ['AFTER_TWO_DAYS', 'EMPLOYEE'] } }];

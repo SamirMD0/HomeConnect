@@ -265,3 +265,40 @@ describe('leaving a half-made sale', () => {
     expect(sent.payments[0].boxId).toBe('tyre-box');
   });
 });
+
+describe('a price below the minimum', () => {
+  const box = () => document.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const below = () => refused(400, 'BELOW_MINIMUM_PRICE', 'Confirm that you want to sell below the minimum price / أكّد');
+  afterEach(() => { auth.user.role = 'ADMIN'; });
+
+  it('offers an admin the box only after the server refuses, and sends the choice for those prices alone', async () => {
+    api.post.mockRejectedValueOnce(below()).mockRejectedValueOnce(below());
+    await openNewSale(view);
+    await quickFan();
+    expect(box()).toBeNull();
+    await press('Confirm sale');
+    await waitFor(() => expect(box()).not.toBeNull());
+    expect(box()!.checked).toBe(false);
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('confirmBelowMinimumPrice');
+    await act(async () => box()!.click());
+    await press('pick Fan');
+    expect(box()!.checked, 'another quantity keeps the same price').toBe(true);
+    await press('pick Fridge');
+    expect(box()!.checked, 'another line has to be agreed to again').toBe(false);
+    await act(async () => box()!.click());
+    await ready('Confirm sale');
+    await press('Confirm sale');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(api.post.mock.calls[1][1].confirmBelowMinimumPrice).toBe(true);
+  });
+
+  it('never offers it to an employee', async () => {
+    auth.user.role = 'EMPLOYEE';
+    api.post.mockRejectedValueOnce(below());
+    await openNewSale(view);
+    await quickFan();
+    await press('Confirm sale');
+    await waitFor(() => expect(text()).toContain('below the minimum price'));
+    expect(box()).toBeNull();
+  });
+});

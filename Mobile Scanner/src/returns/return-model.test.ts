@@ -53,6 +53,8 @@ describe('starting a return', () => {
     expect(() => createReturnPayload({ order, picks: {}, refundMethod: 'CASH_OUT', reason: 'Changed mind' })).toThrow('Choose what');
     expect(() => createReturnPayload({ order, picks, refundMethod: null, reason: 'Changed mind' })).toThrow('how the customer');
     expect(createReturnPayload({ order, picks, refundMethod: 'NONE', reason: ' ' })).not.toHaveProperty('reason');
+    expect(createReturnPayload({ order, picks, refundMethod: 'NONE', reason: '' })).not.toHaveProperty('overrideReturnWindow');
+    expect(createReturnPayload({ order, picks, refundMethod: 'NONE', reason: '', allowLate: true })).toMatchObject({ overrideReturnWindow: true });
     expect(() => createReturnPayload({ order, picks: { 'i-1': { quantity: 3, condition: 'SELLABLE', note: '' } }, refundMethod: 'NONE', reason: 'Changed mind' })).toThrow('1 to 2');
   });
 });

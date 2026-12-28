@@ -21,7 +21,8 @@ describe('a shop PC that still wants a typed reason', () => {
   });
 
   it('leaves every other message as it is', () => {
-    for (const message of ['Only 2 units are unassigned', 'Stock changed meanwhile', 'Validation failed: quantity: Required']) {
+    for (const message of ['Only 2 units are unassigned', 'Stock changed meanwhile', 'Return window expired on 2026-12-01. An admin has to allow the late return.',
+      'Return window expired on 2026-12-01; an admin override reason is required', 'Validation failed: quantity: Required']) {
       expect(explainOlderPc(message)).toBe(message);
     }
   });
