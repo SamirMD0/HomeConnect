@@ -347,8 +347,9 @@ export class ProductImportService {
             ...(mergeFields.has('name') ? { name } : {}),
             ...(mergeFields.has('model') ? { model: row.model } : {}),
             ...(mergeFields.has('brand') ? { brand } : {}),
-            // A product without a category takes the file's; a chosen one is kept.
-            ...(mergeFields.has('category') || (!existing.categoryId && categoryId) ? { categoryId } : {}),
+            // The file changes an existing product's quantity only: its category,
+            // even a blank one, changes when the admin ticks "category".
+            ...(mergeFields.has('category') ? { categoryId } : {}),
             ...(mergeFields.has('specifications') && row.specifications?.length ? { specifications: row.specifications as Prisma.InputJsonValue } : {}),
             ...(mergeFields.has('specifications') && row.specificationNotes ? { specificationNotes: row.specificationNotes } : {}),
             updatedById: user.userId,
@@ -397,7 +398,11 @@ export class ProductImportService {
           if (!current?.openedAt && !current?.quantity && existing.unassignedQuantity > 0) await placeOldStock();
           const result = await BranchStockService.change(tx, { productId: targetId, branchId, warehouseId: input.warehouseId, targetQuantity: Math.max(net, 0), valuation:{kind:'AVERAGE'}, movementType: 'STOCK_COUNT', userId: user.userId, reason: 'CSV import inventory reconciliation', referenceType: 'PRODUCT_IMPORT', referenceId: draft.id });
           if (result.changed) summary.reconciled += 1;
-          await recordMissing(targetId, Math.max(-net, 0));
+          // The same file again must not report the same shortage twice.
+          if (net < 0) {
+            const open = await tx.stockException.aggregate({ where: { productId: targetId, branchId, kind: 'MISSING', status: 'OPEN' }, _sum: { quantity: true } });
+            await recordMissing(targetId, Math.max(-net - (open._sum.quantity ?? 0), 0));
+          }
         }
         } catch (error) {
           // Name the row, so the app can show the problem beside the product.

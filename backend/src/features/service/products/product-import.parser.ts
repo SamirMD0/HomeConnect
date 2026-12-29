@@ -71,6 +71,22 @@ export function parseProductInventoryCsv(csvText: string): ParsedProductImportRo
   return rows;
 }
 
+/**
+ * The price headings of the "Stock Inventory" report. It has no "Total" column:
+ * the product values follow the last heading, one per heading.
+ */
+const REPORT_PRICE_HEADINGS = ['purchase usd', 'lastcost usd', 'averagecost usd', 'selling usd', 'bestprice usd'];
+/** What the product really cost, most recent first. A selling price is never a cost. */
+const REPORT_COST_HEADINGS = ['lastcost usd', 'purchase usd', 'averagecost usd'];
+
+const reportHeading = (cell: string | undefined) => (cell ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US').replace(/^(last|average|best) /, '$1');
+
+function reportPriceHeadings(record: string[], start: number): string[] {
+  const headings: string[] = [];
+  for (let index = start; REPORT_PRICE_HEADINGS.includes(reportHeading(record[index])); index += 1) headings.push(reportHeading(record[index]));
+  return headings;
+}
+
 function parseReportRecord(record: string[], rowNumber: number): ParsedProductImportRow | null {
   const familyLabel = findCell(record, 'Family:');
   const codeLabel = findCell(record, 'Code');
@@ -84,18 +100,27 @@ function parseReportRecord(record: string[], rowNumber: number): ParsedProductIm
     && quantityLabel === descriptionLabel + 1
     && record[quantityLabel + 1]?.trim() === ''
     && record[quantityLabel + 2]?.trim() === '';
-  const costLabel = hiddenCostHeaders ? quantityLabel + 1 : findCell(record, 'Cost USD');
-  const totalLabel = hiddenCostHeaders ? quantityLabel + 2 : findCell(record, 'Total', costLabel + 1);
+  const priceHeadings = quantityLabel >= 0 ? reportPriceHeadings(record, quantityLabel + 1) : [];
+  const costLabel = priceHeadings.length || hiddenCostHeaders ? quantityLabel + 1 : findCell(record, 'Cost USD');
+  const totalLabel = priceHeadings.length ? quantityLabel + priceHeadings.length
+    : hiddenCostHeaders ? quantityLabel + 2 : findCell(record, 'Total', costLabel + 1);
   if ([familyLabel, codeLabel, descriptionLabel, quantityLabel, costLabel, totalLabel].some((index) => index < 0)) return null;
 
   // This accounting report repeats its column labels on every physical row;
-  // the five product values immediately follow the two cost header cells.
+  // the product values immediately follow the last cost or price header cell.
   const valueStart = totalLabel + 1;
   const family = record[familyLabel + 1]?.trim() ?? '';
   const externalCode = record[valueStart]?.trim() ?? '';
   const description = record[valueStart + 1]?.trim() ?? '';
   const rawQuantity = record[valueStart + 2]?.trim() ?? '';
-  const rawCost = record[valueStart + 3]?.trim() ?? '';
+  const costs = priceHeadings.length
+    ? REPORT_COST_HEADINGS.flatMap((heading) => {
+        const position = priceHeadings.indexOf(heading);
+        return position < 0 ? [] : [record[valueStart + 3 + position]?.trim() ?? ''];
+      })
+    : [record[valueStart + 3]?.trim() ?? ''];
+  // Zero means "not supplied", so the next cost column is used instead.
+  const rawCost = costs.find((cost) => cost && parseImportNumber(cost) !== 0) ?? '';
   const issues: string[] = [];
   const quantityNumber = parseImportNumber(rawQuantity);
   const costNumber = parseImportNumber(rawCost);
