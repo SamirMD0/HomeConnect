@@ -50,8 +50,8 @@ const template = { id: 't', name: 'Shelf', paperMode: 'SINGLE_STICKER', paperSiz
 const product = { id: 'p', name: 'Fan', model: 'F1', specifications: [], specificationNotes: null };
 
 let root: Root;
-let address = '';
-function Where() { const location = useLocation(); address = location.pathname + location.search; return null; }
+function Where() { const location = useLocation(); return <i data-address={location.pathname + location.search} />; }
+const address = () => document.querySelector('[data-address]')?.getAttribute('data-address') ?? '';
 async function mount(element: ReactElement, url = '/') {
   await act(async () => {
     root.render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={[url]}><Routes><Route path="*" element={<>{element}<Where /></>} /></Routes></MemoryRouter></QueryClientProvider>);
@@ -157,6 +157,6 @@ describe('price card index', () => {
   it('brings a page past the end back to the last page', async () => {
     state.products = { data: { items: [], pagination: { page: 9, totalPages: 2, totalItems: 30 } }, isLoading: false };
     await mount(<PricingCardsPage />, '/pricing-cards?page=9');
-    expect(address).toContain('page=2');
+    expect(address()).toContain('page=2');
   });
 });
