@@ -30,6 +30,7 @@ import type { SalesMutationUser, SalesRequestContext } from '../domain/sales-typ
 import { refreshReturnAlerts } from './sales-return-counts';
 import { SalesReturnsRepository, type SalesReturnRecord } from './sales-returns.repository';
 import { assertPostedReturn, serializeSalesReturn, updateFinancialStatuses } from './sales-returns.service';
+import { AUTO_NOTE, noteOr } from '../../../lib/automatic-notes';
 
 export interface ReverseReturnInput {
   reason: string;
@@ -136,7 +137,7 @@ export class SalesReturnReversalsService {
           ...negate(original, ['deliveryFeeExVat', 'deliveryVatAmount', 'deliveryFeeIncVat', 'baseDeliveryFeeExVat', 'baseDeliveryVatAmount', 'baseDeliveryFeeIncVat']),
           refundMethod,
           cashRefundRecovered: original.cashRefund ? input.cashRefundRecovered : null,
-          cashRefundNote: original.cashRefund ? input.cashRefundNote?.trim() || null : null,
+          cashRefundNote: original.cashRefund ? input.cashRefundRecovered ? input.cashRefundNote?.trim() || null : noteOr(input.cashRefundNote, AUTO_NOTE.cashNotRecovered) : null,
           idempotencyKey: `return-reversal:${original.id}`,
           requestFingerprint: `return-reversal:${original.id}`,
           processedById: user.userId,
@@ -148,7 +149,7 @@ export class SalesReturnReversalsService {
 
         if (original.cashRefund) treasuryWriteBranch(scope);
         if (original.cashRefund) await TreasuryService.reverseRefund(tx, original.cashRefund, header.id, user.userId,
-          Boolean(input.cashRefundRecovered), input.cashRefundRecovered ? input.reason : input.cashRefundNote!);
+          Boolean(input.cashRefundRecovered), input.cashRefundRecovered ? input.reason : noteOr(input.cashRefundNote, AUTO_NOTE.cashNotRecovered));
         const stock = await takeUnitsBackOut(original, header, user, now, tx);
 
         const allocations = original.receivableAllocations.map((allocation) => ({
@@ -229,9 +230,6 @@ function settleRefund(original: SalesReturnRecord, input: ReverseReturnInput): S
     throw new ValidationError('Cash was refunded on this return. Say whether it was recovered. / تم رد مبلغ نقدي. حدد إن تم استرجاعه.');
   }
   if (input.cashRefundRecovered) return SalesReturnRefundMethod.CASH_OUT;
-  if (!input.cashRefundNote || input.cashRefundNote.trim().length < 5) {
-    throw new ValidationError('Write a note saying who holds the refunded cash / اكتب ملاحظة توضح لدى من المبلغ');
-  }
   return SalesReturnRefundMethod.NONE;
 }
 

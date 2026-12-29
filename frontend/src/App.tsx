@@ -60,6 +60,9 @@ const SettingsSectionPage = lazy(() =>
 const SettingsIndexRedirect = lazy(() =>
   import('./pages/settings/SettingsSectionPage').then((m) => ({ default: m.SettingsIndexRedirect }))
 );
+const PrintRequestDetail = lazy(() =>
+  import('./features/print-jobs/PrintRequestDetail').then((m) => ({ default: m.PrintRequestDetail }))
+);
 const PhonePrintRequestsPage = lazy(() =>
   import('./pages/print-jobs/PhonePrintRequestsPage').then((m) => ({ default: m.PhonePrintRequestsPage }))
 );
@@ -173,6 +176,9 @@ const StockExceptionsPage = lazy(() =>
 const WarehousesPage = lazy(() =>
   import('./pages/inventory/WarehousesPage').then((m) => ({ default: m.WarehousesPage }))
 );
+const MoveStockPage = lazy(() =>
+  import('./pages/inventory/MoveStockPage').then((m) => ({ default: m.MoveStockPage }))
+);
 const WarehouseDetailPage = lazy(() =>
   import('./pages/inventory/WarehousesPage').then((m) => ({ default: m.WarehouseDetailPage }))
 );
@@ -237,6 +243,27 @@ const CurrencyExchangesPage = lazy(() =>
   import('./features/treasury/CurrencyExchangesPage').then((m) => ({
     default: m.CurrencyExchangesPage,
   }))
+);
+const ExpenseNewPage = lazy(() =>
+  import('./features/treasury/ExpenseNewPage').then((m) => ({ default: m.ExpenseNewPage }))
+);
+const ExpenseCategoriesPage = lazy(() =>
+  import('./features/treasury/ExpenseCategoriesPage').then((m) => ({ default: m.ExpenseCategoriesPage }))
+);
+const ExpenseDetailPage = lazy(() =>
+  import('./features/treasury/ExpenseDetailPage').then((m) => ({ default: m.ExpenseDetailPage }))
+);
+const ChequeNewPage = lazy(() =>
+  import('./features/treasury/ChequeNewPage').then((m) => ({ default: m.ChequeNewPage }))
+);
+const ChequeDetailPage = lazy(() =>
+  import('./features/treasury/ChequeDetailPage').then((m) => ({ default: m.ChequeDetailPage }))
+);
+const ExchangeNewPage = lazy(() =>
+  import('./features/treasury/ExchangeNewPage').then((m) => ({ default: m.ExchangeNewPage }))
+);
+const ExchangeDetailPage = lazy(() =>
+  import('./features/treasury/ExchangeDetailPage').then((m) => ({ default: m.ExchangeDetailPage }))
 );
 const TreasuryVoucherPage = lazy(() =>
   import('./pages/TreasuryVoucherPage').then((m) => ({ default: m.TreasuryVoucherPage }))
@@ -305,10 +332,11 @@ const App: React.FC = () => {
                     <Route path="sales-orders/:id/invoice" element={<SalesInvoicePage />} />
                     <Route path="sales-returns" element={<ReturnApprovalsPage />} />
                     <Route path="print-requests" element={<PhonePrintRequestsPage />} />
+                    <Route path="print-requests/:jobId" element={<PrintRequestDetail />} />
                     <Route path="sales-returns/:returnId" element={<SalesReturnPage />} />
                     <Route path="payments/:paymentId/receipt" element={<PaymentReceiptPage />} />
                     <Route
-                      path="accounting"
+                      path="accounting/*"
                       element={
                         <ProtectedRoute allowedRoles={['ADMIN']}>
                           <AccountingPage />
@@ -319,6 +347,13 @@ const App: React.FC = () => {
                     <Route path="treasury/expenses" element={<ExpensesPage />} />
                     <Route path="treasury/cheques" element={<ChequesPage />} />
                     <Route path="treasury/exchanges" element={<CurrencyExchangesPage />} />
+                    <Route path="treasury/expenses/new" element={<ExpenseNewPage />} />
+                    <Route path="treasury/expenses/categories" element={<ExpenseCategoriesPage />} />
+                    <Route path="treasury/expenses/:expenseId" element={<ExpenseDetailPage />} />
+                    <Route path="treasury/cheques/new" element={<ChequeNewPage />} />
+                    <Route path="treasury/cheques/:chequeId" element={<ChequeDetailPage />} />
+                    <Route path="treasury/exchanges/new" element={<ExchangeNewPage />} />
+                    <Route path="treasury/exchanges/:exchangeId" element={<ExchangeDetailPage />} />
                     <Route
                       path="treasury/vouchers/:voucherId/print"
                       element={<TreasuryVoucherPage />}
@@ -329,6 +364,7 @@ const App: React.FC = () => {
                     <Route path="inventory" element={<InventoryPage />} />
                     <Route path="inventory/place-stock" element={<PlaceStockPage />} />
                     <Route path="inventory/warehouses" element={<WarehousesPage />} />
+                    <Route path="inventory/warehouses/move" element={<MoveStockPage />} />
                     <Route path="inventory/warehouses/:warehouseId" element={<WarehouseDetailPage />} />
                     <Route path="inventory/transfers" element={<StockTransfersPage />} />
                     <Route path="inventory/stock-exceptions" element={<StockExceptionsPage />} />

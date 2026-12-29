@@ -1,6 +1,6 @@
 # 08 · Point of sale and printing
 
-[Master plan](../README.md) · Previous [Finance, treasury, tax and reports](../07-finance/README.md) · Next [HR, payroll and recruitment](../09-hr/README.md)
+[Master plan](../README.md) · Previous [Finance, treasury, tax and reports](../07-finance/README.md) · Next [CRM, pipeline and campaigns](../10-crm/README.md)
 **Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
 
 **Depends on** 04–07  

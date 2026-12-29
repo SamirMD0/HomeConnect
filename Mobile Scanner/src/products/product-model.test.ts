@@ -27,9 +27,9 @@ describe('product forms', () => {
       .toEqual({ productId: 'p1', price: '30', brand: null, discount: '2' });
   });
 
-  it('needs a cost and a reason for the price section', () => {
+  it('needs a cost, and no reason, for the price section', () => {
     expect(pricingPayload('p1', '18', 'new supplier price')).toEqual({ productId: 'p1', costPrice: '18', reason: 'new supplier price' });
-    expect(() => pricingPayload('p1', '18', 'no')).toThrow(/reason/);
+    expect(pricingPayload('p1', '18', '  ')).toEqual({ productId: 'p1', costPrice: '18' });
     expect(() => pricingPayload('p1', '', 'new supplier price')).toThrow(/cost price/);
   });
 });

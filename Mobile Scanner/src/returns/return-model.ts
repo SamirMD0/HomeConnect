@@ -104,10 +104,10 @@ export const setNote = (picks: Picks, itemId: string, note: string): Picks =>
 export const pickedUnits = (picks: Picks) => Object.values(picks).reduce((sum, pick) => sum + pick.quantity, 0);
 
 export interface CreateReturnPayload {
-  salesOrderId: string; refundMethod: RefundMethod; reason: string;
+  salesOrderId: string; refundMethod: RefundMethod; reason?: string; overrideReturnWindow?: true;
   items: { salesOrderItemId: string; quantity: number; stockDisposition: ReturnCondition; conditionNote?: string; warehouseId?: string }[];
 }
-export function createReturnPayload(input: { order: ReturnableOrder; picks: Picks; refundMethod: RefundMethod | null; reason: string }): CreateReturnPayload {
+export function createReturnPayload(input: { order: ReturnableOrder; picks: Picks; refundMethod: RefundMethod | null; reason: string; allowLate?: boolean }): CreateReturnPayload {
   const items = input.order.items.flatMap((item) => {
     const pick = input.picks[item.id];
     if (!pick) return [];
@@ -121,8 +121,7 @@ export function createReturnPayload(input: { order: ReturnableOrder; picks: Pick
   if (!items.length) throw new Error('Choose what is coming back.');
   if (!input.refundMethod) throw new Error('Choose how the customer is paid back.');
   const reason = input.reason.trim();
-  if (reason.length < 5) throw new Error('Say why it is coming back (at least 5 letters).');
-  return { salesOrderId: input.order.id, items, refundMethod: input.refundMethod, reason };
+  return { salesOrderId: input.order.id, items, refundMethod: input.refundMethod, ...(reason && { reason }), ...(input.allowLate && { overrideReturnWindow: true as const }) };
 }
 
 /** Where an approval would put a line's goods, when a warehouse was asked for; '' otherwise. */
@@ -134,32 +133,30 @@ export function askedPlace(line: ReturnRequestRecord['lines'][number], warehouse
 }
 
 export type ReviewPayload =
-  | { decision: 'approve'; requestId: string; reason?: string; windowOverrideReason?: string }
-  | { decision: 'reject'; requestId: string; reason: string }
+  | { decision: 'approve'; requestId: string; reason?: string; overrideReturnWindow?: boolean; windowOverrideReason?: string }
+  | { decision: 'reject'; requestId: string; reason?: string }
   | { decision: 'reviewed'; salesReturnId: string };
-export function approvePayload(request: Pick<ReturnRequestRecord, 'id'>, reason: string, windowOverrideReason: string): ReviewPayload {
-  const note = reason.trim(), override = windowOverrideReason.trim();
-  if (note && note.length < 5) throw new Error('A note needs at least 5 letters.');
-  if (override && override.length < 5) throw new Error('The window reason needs at least 5 letters.');
-  return { decision: 'approve', requestId: request.id, ...(note ? { reason: note } : {}), ...(override ? { windowOverrideReason: override } : {}) };
+export function approvePayload(request: Pick<ReturnRequestRecord, 'id'>, reason: string, windowOverrideReason: string, overrideWindow = false): ReviewPayload {
+  const note = reason.trim(), why = windowOverrideReason.trim();
+  return { decision: 'approve', requestId: request.id, ...(note && { reason: note }),
+    // A late return is allowed only when the admin says so, never because of typed text.
+    ...(overrideWindow && { overrideReturnWindow: true, ...(why && { windowOverrideReason: why }) }) };
 }
 export function rejectReturnPayload(request: Pick<ReturnRequestRecord, 'id'>, reason: string): ReviewPayload {
   const text = reason.trim();
-  if (text.length < 5) throw new Error('Say why it is rejected (at least 5 letters).');
-  return { decision: 'reject', requestId: request.id, reason: text };
+  return { decision: 'reject', requestId: request.id, ...(text && { reason: text }) };
 }
 export const reviewedPayload = (salesReturnId: string): ReviewPayload => ({ decision: 'reviewed', salesReturnId });
 
-export interface ReversePayload { salesReturnId: string; reason: string; cashRefundRecovered?: boolean; cashRefundNote?: string }
+export interface ReversePayload { salesReturnId: string; reason?: string; cashRefundRecovered?: boolean; cashRefundNote?: string }
 export function reversePayload(record: ReturnRecord, input: { reason: string; recovered: boolean | null; note: string }): ReversePayload {
   const reason = input.reason.trim();
-  if (reason.length < 5) throw new Error('Say why it is reversed (at least 5 letters).');
-  if (!record.cashRefund) return { salesReturnId: record.id, reason };
+  const base = { salesReturnId: record.id, ...(reason && { reason }) };
+  if (!record.cashRefund) return base;
   if (input.recovered === null) throw new Error('Cash was paid back. Say whether it was recovered.');
-  if (input.recovered) return { salesReturnId: record.id, reason, cashRefundRecovered: true };
+  if (input.recovered) return { ...base, cashRefundRecovered: true };
   const note = input.note.trim();
-  if (note.length < 5) throw new Error('Say who holds the cash (at least 5 letters).');
-  return { salesReturnId: record.id, reason, cashRefundRecovered: false, cashRefundNote: note };
+  return { ...base, cashRefundRecovered: false, ...(note && { cashRefundNote: note }) };
 }
 /** Whether this return can still be reversed: not a reversal, not already reversed. The PC decides when asked. */
 export const canReverse = (record: ReturnRecord) => record.status === 'POSTED' && !record.reversal;

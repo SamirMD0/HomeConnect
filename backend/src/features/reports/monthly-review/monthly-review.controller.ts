@@ -12,6 +12,14 @@ export class MonthlyReviewController {
     }
   }
 
+  static async headlines(req: Request, res: Response, next: NextFunction) {
+    try {
+      res.status(200).json({ success: true, data: await MonthlyReviewService.headlines(undefined, req.branchScope!) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async exportCsv(req: Request, res: Response, next: NextFunction) {
     try {
       const result = await MonthlyReviewService.exportCsv(req.query as unknown as MonthlyReviewQueryInput, undefined, req.branchScope!);

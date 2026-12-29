@@ -122,6 +122,8 @@ export function toEngineInput(input: NewSaleInput, paidAmount: string): CreateSa
     currency: input.currency,
     exchangeRate: input.exchangeRate,
     overrideReason: input.overrideReason,
+    confirmBelowMinimumPrice: input.confirmBelowMinimumPrice,
+    confirmCustomRate: input.confirmCustomRate,
     overrideCreditLimit: input.overrideCreditLimit,
     creditLimitOverrideReason: input.creditLimitOverrideReason,
     customerId: input.customerId ?? null,

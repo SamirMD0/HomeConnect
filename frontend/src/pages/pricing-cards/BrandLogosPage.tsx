@@ -1,7 +1,12 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
-import { ArrowLeft, Palette, Plus, Sparkles } from 'lucide-react';
+import { Palette, Plus, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Button } from '../../components/ui/Button';
+import { ConfirmPopup } from '../../components/ui/ConfirmPopup';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
+import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { useProductBrands } from '../../features/products/hooks/useProducts';
 import {
   useArchiveBrandLogo,
@@ -9,206 +14,254 @@ import {
   useCreateBrandLogo,
   useUpdateBrandLogo,
 } from '../../features/pricing-card/hooks/useBrandLogos';
+import {
+  AdminOnly, BackButton, ChangedMeanwhile, clashingFields, FieldProblem, fileToBase64, imageFileProblem,
+  inputClass, LeaveDialog, mergeUntouched, ReadState, SafeImage, SaveProblem,
+} from '../../features/pricing-card/components/config-parts';
 import type { BrandLogo, BrandLogoInput } from '../../features/pricing-card/types/pricing-card.types';
 import { useAuth } from '../../hooks/useAuth';
-import { errorMessage } from './FeatureIconsPage';
 
-const LOGO_MAX_BYTES = 512 * 1024;
-const LOGO_MIME: Record<string, BrandLogoInput['mimeType']> = {
-  'image/png': 'image/png', 'image/jpeg': 'image/jpeg', 'image/webp': 'image/webp', 'image/gif': 'image/gif',
-};
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
 
 interface DraftLogo {
   displayName: string;
   canonicalName: string;
-  dataBase64: string | null;
-  mimeType: BrandLogoInput['mimeType'] | null;
-  previewUrl: string | null;
+  /** A newly picked image; empty keeps the stored one. */
+  dataBase64: string;
+  mimeType: string;
+  /** The stored image when this draft was opened. */
+  stored: string;
 }
 
-const emptyDraft: DraftLogo = { displayName: '', canonicalName: '', dataBase64: null, mimeType: null, previewUrl: null };
+const emptyDraft: DraftLogo = { displayName: '', canonicalName: '', dataBase64: '', mimeType: '', stored: '' };
+const draftOf = (logo: BrandLogo): DraftLogo => ({ ...emptyDraft, displayName: logo.displayName, canonicalName: logo.canonicalName, stored: logo.logoDataUrl ?? '' });
+const sameDraft = (a: DraftLogo, b: DraftLogo) => (Object.keys(a) as Array<keyof DraftLogo>).every((key) => a[key] === b[key]);
+const compact = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '');
+
+/** What an edit sends: the server needs an image every time, so the stored one goes back unchanged. */
+export function updateLogoInput(draft: DraftLogo, existing: Pick<BrandLogo, 'canonicalName' | 'logoDataUrl' | 'logoMimeType'>): BrandLogoInput {
+  return {
+    displayName: draft.displayName.trim(),
+    canonicalName: draft.canonicalName.trim() || existing.canonicalName,
+    dataBase64: draft.dataBase64 || (existing.logoDataUrl?.split(',')[1] ?? ''),
+    mimeType: (draft.dataBase64 ? draft.mimeType : existing.logoMimeType) as BrandLogoInput['mimeType'],
+  };
+}
 
 export function BrandLogosPage() {
-  const navigate = useNavigate();
   const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const search = params.get('q') ?? '';
+  const selectedId = params.get('logo') ?? 'new';
   const logos = useBrandLogos(false);
   const brands = useProductBrands();
   const create = useCreateBrandLogo();
   const update = useUpdateBrandLogo();
   const archive = useArchiveBrandLogo();
-  const [selectedId, setSelectedId] = useState<string | 'new'>('new');
-  const [draft, setDraft] = useState<DraftLogo>(emptyDraft);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const once = useSingleSubmit();
+
+  const selected = logos.data?.find((logo) => logo.id === selectedId);
+  // A new logo opened from a brand's chip starts with that brand's name; that alone is nothing typed.
+  const [seed, setSeed] = useState('');
+  const source = selected ? draftOf(selected) : { ...emptyDraft, displayName: seed };
+  const key = selected?.id ?? 'new';
+  const [editing, setEditing] = useState(() => ({ key, base: source, draft: source, round: 0 }));
+  if (editing.key !== key) setEditing({ key, base: source, draft: source, round: editing.round + 1 });
+  else if (!sameDraft(editing.base, source)) setEditing({ ...editing, base: source, draft: mergeUntouched(editing.draft, editing.base, source) });
+  const { draft, base } = editing;
+  const [fileProblem, setFileProblem] = useState('');
+  const [changed, setChanged] = useState<string | null>(null);
+  const [problem, setProblem] = useState<unknown>(null);
+  const [archiving, setArchiving] = useState(false);
+  const dirty = !sameDraft(draft, base);
+  const leave = useLeaveWarning(dirty);
 
   const missing = useMemo(() => topMissingBrands(brands.data ?? [], logos.data ?? []), [brands.data, logos.data]);
 
-  if (user?.role !== 'ADMIN') {
-    return (
-      <div className="mx-auto max-w-3xl space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-6 text-amber-900">
-        <h1 className="text-xl font-semibold">Brand logos are admin-only</h1>
-        <button type="button" onClick={() => navigate('/pricing-cards')} className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900">Back to pricing cards</button>
-      </div>
-    );
-  }
+  if (user?.role !== 'ADMIN') return <AdminOnly what="Brand logos" />;
 
-  const selectLogo = (logo: BrandLogo | 'new') => {
-    setUploadError(null);
-    if (logo === 'new') { setSelectedId('new'); setDraft(emptyDraft); return; }
-    setSelectedId(logo.id);
-    setDraft({ displayName: logo.displayName, canonicalName: logo.canonicalName, dataBase64: null, mimeType: null, previewUrl: null });
-  };
+  const address = (name: string, value: string) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (value) next.set(name, value); else next.delete(name);
+    return next;
+  }, { replace: true });
+  const open = (id: string, brand = '') => leave.ask(() => {
+    setChanged(null); setProblem(null); setFileProblem('');
+    const next = { ...emptyDraft, displayName: brand };
+    setSeed(id === 'new' ? brand : '');
+    // What was typed is dropped; moving to another logo fills the form from it above.
+    setEditing((current) => current.key === 'new' && id === 'new'
+      ? { key: 'new', base: next, draft: next, round: current.round + 1 }
+      : { ...current, draft: current.base, round: current.round + 1 });
+    address('logo', id === 'new' ? '' : id);
+  });
+  const set = (patch: Partial<DraftLogo>) => setEditing((current) => ({ ...current, draft: { ...current.draft, ...patch } }));
 
-  const seedFromBrand = (displayName: string) => {
-    setUploadError(null); setSelectedId('new');
-    setDraft({ ...emptyDraft, displayName });
-  };
+  const term = search.trim().toLowerCase();
+  const all = logos.data ?? [];
+  const shown = all.filter((logo) => !term || `${logo.displayName} ${logo.canonicalName}`.toLowerCase().includes(term));
+  const nameProblem = draft.displayName.trim() ? '' : 'Enter the brand name';
+  const needsImage = !draft.dataBase64 && !(selected && selected.logoDataUrl);
+  const invalid = Boolean(nameProblem) || needsImage;
+  const archivedMatch = (problem as { response?: { data?: { error?: { code?: string } } } } | null)?.response?.data?.error?.code === 'BRAND_ARCHIVED'
+    ? all.find((logo) => !logo.isActive && [draft.canonicalName, draft.displayName].some((name) => name && compact(name) === compact(logo.canonicalName)))
+    : undefined;
 
   const onFile = (event: ChangeEvent<HTMLInputElement>) => {
-    setUploadError(null);
+    setFileProblem('');
+    set({ dataBase64: '', mimeType: '' });
     const file = event.target.files?.[0];
     if (!file) return;
-    const mimeType = LOGO_MIME[file.type];
-    if (!mimeType) { setUploadError('Logo must be a PNG, JPEG, WEBP, or GIF.'); return; }
-    if (file.size > LOGO_MAX_BYTES) { setUploadError('Logo must be 512 KB or smaller.'); return; }
-    void file.arrayBuffer().then((buffer) => {
-      const bytes = new Uint8Array(buffer);
-      let binary = '';
-      for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
-      setDraft((current) => ({ ...current, dataBase64: btoa(binary), mimeType, previewUrl: URL.createObjectURL(file) }));
-    });
+    const wrong = imageFileProblem(file, LOGO_TYPES);
+    if (wrong) { setFileProblem(wrong); return; }
+    void fileToBase64(file).then(
+      (dataBase64) => set({ dataBase64, mimeType: file.type }),
+      () => setFileProblem('This file could not be read.'),
+    );
   };
 
-  const save = () => {
-    if (selectedId === 'new' && (!draft.dataBase64 || !draft.mimeType)) { toast.error('Choose a logo file first'); return; }
-    if (!draft.displayName.trim()) { toast.error('Display name is required'); return; }
-
-    const done = { onSuccess: () => { toast.success('Brand logo saved'); if (selectedId === 'new') { setDraft(emptyDraft); } }, onError: (error: unknown) => toast.error(errorMessage(error) ?? 'Unable to save brand logo') };
-
-    if (selectedId === 'new') {
-      create.mutate({
-        attachToProductBrand: true,
-        displayName: draft.displayName.trim(),
-        canonicalName: draft.canonicalName.trim() || undefined,
-        dataBase64: draft.dataBase64!, mimeType: draft.mimeType!,
-      }, done);
-    } else {
-      const existing = logos.data?.find((logo) => logo.id === selectedId);
-      if (!existing) return;
-      update.mutate({ id: selectedId, input: {
-        displayName: draft.displayName.trim(),
-        canonicalName: draft.canonicalName.trim() || existing.canonicalName,
-        dataBase64: draft.dataBase64 ?? '',
-        mimeType: draft.mimeType ?? (existing.logoMimeType as BrandLogoInput['mimeType']),
-      } }, done);
+  const save = once(async () => {
+    if (invalid) return;
+    setChanged(null); setProblem(null);
+    try {
+      if (selected) {
+        const answer = await logos.refetch();
+        if (answer.isError || !answer.data) throw answer.error;
+        const now = answer.data.find((logo) => logo.id === selected.id);
+        if (!now) { setProblem('This brand logo no longer exists.'); return; }
+        const fresh = draftOf(now);
+        const clashes = clashingFields(draft, base, fresh);
+        const imageClash = Boolean(draft.dataBase64) && fresh.stored !== base.stored;
+        if (clashes.length || imageClash) {
+          setEditing((current) => ({ key: selected.id, base: fresh, round: current.round + 1, draft: { ...mergeUntouched(draft, base, fresh), ...Object.fromEntries(clashes.map((name) => [name, fresh[name]])) } }));
+          setChanged('This brand logo');
+          return;
+        }
+        await update.mutateAsync({ id: selected.id, input: updateLogoInput(mergeUntouched(draft, base, fresh), now) });
+      } else {
+        await create.mutateAsync({
+          attachToProductBrand: true,
+          displayName: draft.displayName.trim(),
+          canonicalName: draft.canonicalName.trim() || undefined,
+          dataBase64: draft.dataBase64, mimeType: draft.mimeType as BrandLogoInput['mimeType'],
+        });
+      }
+      toast.success('Brand logo saved');
+      setSeed('');
+      setEditing((current) => selected
+        ? { ...current, base: { ...current.draft, dataBase64: '', mimeType: '' }, draft: { ...current.draft, dataBase64: '', mimeType: '' }, round: current.round + 1 }
+        : { ...current, base: emptyDraft, draft: emptyDraft, round: current.round + 1 });
+    } catch (error) {
+      setProblem(error);
     }
-  };
+  });
 
-  const archiveLogo = () => {
-    if (selectedId === 'new') return;
-    if (!window.confirm(`Archive the logo for "${draft.displayName || draft.canonicalName}"? Cards using this brand will fall back to plain text.`)) return;
-    archive.mutate({ id: selectedId }, {
-      onSuccess: () => { toast.success('Brand logo archived'); selectLogo('new'); },
-      onError: (error) => toast.error(errorMessage(error) ?? 'Unable to archive brand logo'),
-    });
-  };
+  const archiveLogo = once(async () => {
+    setArchiving(false);
+    if (!selected) return;
+    setProblem(null);
+    try {
+      await archive.mutateAsync({ id: selected.id });
+      toast.success('Brand logo archived');
+      setEditing((current) => ({ ...current, draft: current.base }));
+      address('logo', '');
+    } catch (error) {
+      setProblem(error);
+    }
+  });
 
   const pending = create.isPending || update.isPending || archive.isPending;
-  const canSubmitExisting = selectedId !== 'new' && (draft.displayName.trim().length > 0 || Boolean(draft.dataBase64));
+  const preview = draft.dataBase64 ? `data:${draft.mimeType};base64,${draft.dataBase64}` : selected?.logoDataUrl;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <button type="button" onClick={() => navigate('/pricing-cards')} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm">
-        <ArrowLeft className="h-4 w-4" /> Back to pricing cards
-      </button>
-      <header>
-        <h1 className="text-2xl font-bold text-slate-900">Brand logos</h1>
-        <p className="mt-1 text-sm text-slate-500">A logo shows in the header of every printed pricing card whose product uses this brand. Missing entries render the brand as text.</p>
-      </header>
+    <div className="mx-auto max-w-6xl space-y-4">
+      <PageHeader title="Brand logos" description="A logo prints at the top of the price card of every product of that brand. Without one the brand name prints as text."
+        actions={<><BackButton to="/pricing-cards" leave={leave} /><Button icon={<Plus />} onClick={() => open('new')}>Add logo</Button></>} />
+      <LeaveDialog leave={leave} />
+      {archiving && <ConfirmPopup title="Archive this logo?" message={`Price cards of "${base.displayName}" will print the brand name as text.`} onCancel={() => setArchiving(false)} onConfirm={() => void archiveLogo()} />}
+      <ReadState reads={[logos, brands]} loading="Loading brand logos…" />
+      {selectedId !== 'new' && logos.data && !selected && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">That brand logo no longer exists.</p>}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <section aria-label="Brand logo catalog" className="space-y-3">
-          {missing.length > 0 && (
-            <aside className="rounded-xl border border-amber-200 bg-amber-50 p-3" aria-label="Brands missing logos">
-              <div className="flex items-center gap-2 pb-2 text-sm font-semibold text-amber-900"><Sparkles className="h-4 w-4" /> Brands with products but no logo</div>
-              <ul className="flex flex-wrap gap-2">
-                {missing.map((brand) => (
-                  <li key={brand.canonical}>
-                    <button type="button" onClick={() => seedFromBrand(brand.displayName)}
-                      className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-white px-3 py-1 text-xs text-amber-900 hover:bg-amber-100">
-                      <Plus className="h-3 w-3" /> {brand.displayName}
-                      <span className="text-[10px] text-amber-700">×{brand.productCount}</span>
+      {logos.data && (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <section aria-label="Brand logo catalog" className="min-w-0 space-y-3">
+            {missing.length > 0 && (
+              <aside className="rounded-xl border border-amber-200 bg-amber-50 p-3" aria-label="Brands missing logos">
+                <div className="flex items-center gap-2 pb-2 text-sm font-semibold text-amber-900"><Sparkles className="h-4 w-4" /> Brands with products but no logo</div>
+                <ul className="flex flex-wrap gap-2">
+                  {missing.map((brand) => (
+                    <li key={brand.canonical} className="min-w-0 max-w-full">
+                      <button type="button" onClick={() => open(all.find((logo) => compact(logo.canonicalName) === compact(brand.displayName))?.id ?? 'new', brand.displayName)}
+                        className="inline-flex max-w-full items-center gap-2 rounded-full border border-amber-300 bg-white px-3 py-1 text-left text-xs text-amber-900 hover:bg-amber-100">
+                        <Plus className="h-3 w-3 shrink-0" /> <span className="min-w-0 break-words" dir="auto">{brand.displayName}</span>
+                        <span className="text-[10px] text-amber-700">×{brand.productCount}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </aside>
+            )}
+
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Palette className="h-4 w-4 text-slate-500" /> Catalog</div>
+              <input type="search" aria-label="Search logos" value={search} onChange={(event) => address('q', event.target.value)} placeholder="Search by brand" className={inputClass} />
+              {shown.length === 0 && <p className="p-3 text-sm text-slate-500">{all.length ? 'No brand logos match the search.' : 'No brand logos yet. Add the first one in the form.'}</p>}
+              <ul className="grid max-h-[70vh] grid-cols-2 gap-2 overflow-y-auto p-1">
+                {shown.map((logo) => (
+                  <li key={logo.id} className="min-w-0">
+                    <button type="button" onClick={() => open(logo.id)} aria-pressed={selected?.id === logo.id}
+                      className={`flex h-full w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-xs transition ${selected?.id === logo.id ? 'border-brand-500 ring-2 ring-brand-200' : 'border-slate-200 hover:border-slate-300'} ${logo.isActive ? 'bg-white' : 'bg-slate-50 opacity-70'}`}>
+                      {logo.logoDataUrl
+                        ? <SafeImage src={logo.logoDataUrl} alt={`${logo.displayName} logo`} className="h-8 max-w-full object-contain" />
+                        : <span className="text-[11px] text-slate-400">No image</span>}
+                      <span className="w-full break-words font-medium text-slate-900" dir="auto">{logo.displayName}</span>
+                      <span className="w-full break-words font-mono text-[10px] text-slate-500">{logo.canonicalName}</span>
+                      {!logo.isActive && <span className="text-[10px] text-amber-700">Archived</span>}
                     </button>
                   </li>
                 ))}
               </ul>
-            </aside>
-          )}
-
-          <div className="rounded-xl border border-slate-200 bg-white p-3">
-            <div className="flex items-center justify-between pb-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-800"><Palette className="h-4 w-4 text-slate-500" /> Catalog</div>
-              <button type="button" onClick={() => selectLogo('new')} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white"><Plus className="h-3.5 w-3.5" /> Add logo</button>
             </div>
-            {logos.isLoading && <p className="p-3 text-sm text-slate-500">Loading brand logos…</p>}
-            {logos.isError && <p role="alert" className="p-3 text-sm text-red-700">Unable to load brand logos.</p>}
-            {logos.data && logos.data.length === 0 && <p className="p-3 text-sm text-slate-500">No brand logos yet.</p>}
-            <ul className="grid grid-cols-2 gap-2">
-              {(logos.data ?? []).map((logo) => (
-                <li key={logo.id}>
-                  <button type="button" onClick={() => selectLogo(logo)}
-                    className={`flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-xs transition ${selectedId === logo.id ? 'border-blue-500 ring-2 ring-blue-200' : 'border-slate-200 hover:border-slate-300'} ${logo.isActive ? 'bg-white' : 'bg-slate-50 opacity-70'}`}>
-                    {logo.logoDataUrl
-                      ? <img src={logo.logoDataUrl} alt={`${logo.displayName} logo`} className="h-8 max-w-full" />
-                      : <span className="text-[11px] text-slate-400">No image</span>}
-                    <span className="w-full truncate font-medium text-slate-900">{logo.displayName}</span>
-                    <span className="font-mono text-[10px] text-slate-500">{logo.canonicalName}</span>
-                    {!logo.isActive && <span className="text-[10px] text-amber-700">Archived</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
+          </section>
 
-        <section aria-label="Brand logo editor" className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">{selectedId === 'new' ? 'New brand logo' : 'Edit brand logo'}</h2>
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Display name</span>
-              <input type="text" value={draft.displayName} onChange={(event) => setDraft((current) => ({ ...current, displayName: event.target.value }))} maxLength={120} className={inputClass} />
-            </label>
-            <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Canonical name (override)</span>
-              <input type="text" value={draft.canonicalName} onChange={(event) => setDraft((current) => ({ ...current, canonicalName: event.target.value.toLowerCase() }))} maxLength={120} className={`${inputClass} font-mono`} placeholder="derived from display name" />
-              <span className="text-xs text-slate-500">Case-folded, whitespace-collapsed. Leave blank to derive from the display name.</span>
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-start gap-6">
-            <figure className="flex h-24 w-40 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50">
-              {draft.previewUrl
-                ? <img src={draft.previewUrl} alt="New brand logo preview" className="max-h-full max-w-full" />
-                : (() => { const existing = selectedId !== 'new' ? logos.data?.find((logo) => logo.id === selectedId) : null; return existing?.logoDataUrl ? <img src={existing.logoDataUrl} alt="Current brand logo" className="max-h-full max-w-full" /> : <span className="text-xs text-slate-400">No logo</span>; })()}
-            </figure>
-            <div className="flex-1 space-y-2">
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={onFile} className="block text-sm" />
-              <p className="text-xs text-slate-500">PNG, JPEG, WEBP, or GIF. Maximum 512 KB. When editing an existing logo, leave empty to keep the current image.</p>
-              {uploadError && <p role="alert" className="text-xs text-red-700">{uploadError}</p>}
+          <section aria-label="Brand logo editor" className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="text-lg font-semibold text-slate-900">{selected ? 'Edit brand logo' : 'New brand logo'}</h2>
+            {selected && !selected.isActive && <p className="text-sm text-amber-700">This logo is archived. Saving brings it back.</p>}
+            <ChangedMeanwhile what={changed} />
+            <SaveProblem error={problem} />
+            {archivedMatch && <Button variant="secondary" onClick={() => open(archivedMatch.id)}>Open the archived brand</Button>}
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Display name</span>
+                <input type="text" dir="auto" value={draft.displayName} onChange={(event) => set({ displayName: event.target.value })} maxLength={120} className={inputClass} aria-invalid={dirty && Boolean(nameProblem)} />
+                <FieldProblem message={dirty ? nameProblem : ''} />
+              </label>
+              <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Matching name (optional)</span>
+                <input type="text" value={draft.canonicalName} onChange={(event) => set({ canonicalName: event.target.value.toLowerCase() })} maxLength={120} className={`${inputClass} font-mono`} placeholder="from display name" />
+                <span className="block text-xs text-slate-500">Must match the brand written on the products.</span>
+              </label>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-end gap-3 border-t border-slate-100 pt-3">
-            <div className="flex-1" />
-            <button type="button" onClick={save} disabled={pending || (selectedId === 'new' ? !draft.displayName || !draft.dataBase64 : !canSubmitExisting)} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300">{pending ? 'Saving…' : selectedId === 'new' ? 'Create logo' : 'Save changes'}</button>
-            {selectedId !== 'new' && (
-              <button type="button" onClick={archiveLogo} disabled={pending} className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900">Archive</button>
-            )}
-          </div>
-        </section>
-      </div>
+            <div className="flex flex-wrap items-start gap-6">
+              <figure className="flex h-24 w-40 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 p-1 text-center">
+                {preview ? <SafeImage src={preview} alt="Brand logo preview" className="max-h-full max-w-full" /> : <span className="text-xs text-slate-400">No logo</span>}
+              </figure>
+              <div className="min-w-0 flex-1 space-y-2">
+                <input key={editing.round} type="file" aria-label="Logo file" accept={LOGO_TYPES.join(',')} onChange={onFile} className="block max-w-full text-sm" />
+                <p className="text-xs text-slate-500">PNG, JPEG, WEBP or GIF, up to 512 KB.{selected?.logoDataUrl ? ' Choose nothing to keep the current image.' : ''}</p>
+                <FieldProblem message={fileProblem || (needsImage && dirty ? 'Choose an image' : '')} />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-3">
+              {selected?.isActive && <Button variant="secondary" onClick={() => setArchiving(true)} disabled={pending}>Archive</Button>}
+              <Button onClick={save} disabled={pending || invalid || (!dirty && selected?.isActive !== false)}>{pending ? 'Saving…' : selected ? 'Save changes' : 'Create logo'}</Button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
-
-const inputClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500';
 
 export interface BrandCoverage {
   canonical: string;
@@ -218,13 +271,15 @@ export interface BrandCoverage {
 
 export function topMissingBrands(
   productBrands: Array<{ canonical: string; productCount: number; spellings?: string[] }>,
-  logos: Array<{ canonicalName: string }>,
+  logos: Array<{ canonicalName: string; hasLogo?: boolean; isActive?: boolean }>,
   limit = 10,
 ): BrandCoverage[] {
-  const covered = new Set(logos.map((logo) => logo.canonicalName));
+  // Product brands keep the case they were typed in; logo names do not. A catalog
+  // row without a picture, or an archived one, prints no logo.
+  const covered = new Set(logos.filter((logo) => logo.hasLogo !== false && logo.isActive !== false).map((logo) => compact(logo.canonicalName)));
   const missing: BrandCoverage[] = [];
   for (const brand of productBrands) {
-    if (covered.has(brand.canonical)) continue;
+    if (!brand.productCount || covered.has(compact(brand.canonical))) continue;
     const displayName = brand.spellings?.[0] ?? brand.canonical;
     missing.push({ canonical: brand.canonical, displayName, productCount: brand.productCount });
   }

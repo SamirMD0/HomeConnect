@@ -1,4 +1,5 @@
 import { Currency, type ExpenseCategoryKind, type Prisma } from '@prisma/client';
+import { AUTO_NOTE, noteOr } from '../../lib/automatic-notes';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
 import { businessDateToPrisma, parseBusinessDate } from '../financial/domain/business-date';
@@ -8,10 +9,11 @@ import { assertExpenseKindAllowed, treasuryActor, treasuryAdmin, treasuryConcurr
 import { treasuryFingerprint } from './treasury-posting';
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
+import { pageAnswer, pageWindow, type PageQuery } from './treasury-page';
 
 export interface ExpenseCommand {
   branchId: string; userId: string; categoryId: string; boxId: string; businessDate: string;
-  amount: string; currency: Currency; payee?: string | null; note: string; reference?: string | null; requestId: string;
+  amount: string; currency: Currency; payee?: string | null; note?: string | null; reference?: string | null; requestId: string;
 }
 
 export async function recordExpense(tx: TreasuryTx, input: ExpenseCommand) {
@@ -23,8 +25,7 @@ export async function recordExpense(tx: TreasuryTx, input: ExpenseCommand) {
   const date = parseBusinessDate(input.businessDate);
   const amount = treasuryAmount(input.amount, input.currency);
   if (amount.lte(0)) throw new ValidationError('Expense amount must be positive');
-  const note = input.note.trim();
-  if (!note) throw new ValidationError('An expense note is required');
+  const note = noteOr(input.note, AUTO_NOTE.expenseRecorded);
   const fingerprint = treasuryFingerprint({ branchId: input.branchId, userId: input.userId, categoryId: input.categoryId, boxId: input.boxId,
     date, amount: amount.toFixed(2), currency: input.currency, payee: input.payee?.trim() || null, note, reference: input.reference?.trim() || null });
   const previous = await tx.expense.findUnique({ where: { requestId: input.requestId } });
@@ -43,11 +44,10 @@ export async function recordExpense(tx: TreasuryTx, input: ExpenseCommand) {
   return expense;
 }
 
-export async function reverseExpense(tx: TreasuryTx, input: { branchId: string; userId: string; expenseId: string; reason: string }) {
+export async function reverseExpense(tx: TreasuryTx, input: { branchId: string; userId: string; expenseId: string; reason?: string | null }) {
   await treasuryActor(tx, input.userId, input.branchId);
   await treasuryAdmin(tx, input.userId, 'REVERSE_EXPENSE', input.expenseId);
-  const reason = input.reason.trim();
-  if (!reason) throw new ValidationError('A reversal reason is required');
+  const reason = noteOr(input.reason, AUTO_NOTE.expenseReversed);
   const expense = await tx.expense.findFirst({ where: { id: input.expenseId, branchId: input.branchId } });
   if (!expense) throw new NotFoundError('Expense not found');
   if (expense.reversedAt) {
@@ -67,7 +67,8 @@ export async function listExpenseCategories(tx: TreasuryTx, userId: string, scop
   return tx.expenseCategory.findMany({ where: actor.role === 'ADMIN' ? {} : { isActive: true, kind: 'EXPENSE' }, orderBy: [{ kind: 'asc' }, { nameEn: 'asc' }] });
 }
 
-export async function saveExpenseCategory(tx: TreasuryTx, input: { userId: string; id?: string; nameEn?: string; nameAr?: string; kind?: ExpenseCategoryKind; isActive?: boolean }) {
+/** `requestId` becomes the new category's id, so a retry after a lost answer finds it instead of adding a second. */
+export async function saveExpenseCategory(tx: TreasuryTx, input: { userId: string; id?: string; requestId?: string; nameEn?: string; nameAr?: string; kind?: ExpenseCategoryKind; isActive?: boolean }) {
   await treasuryAdmin(tx, input.userId, 'SAVE_EXPENSE_CATEGORY', input.id);
   const data = { ...(input.nameEn === undefined ? {} : { nameEn: input.nameEn.trim() }), ...(input.nameAr === undefined ? {} : { nameAr: input.nameAr.trim() }),
     ...(input.isActive === undefined ? {} : { isActive: input.isActive }) };
@@ -79,7 +80,15 @@ export async function saveExpenseCategory(tx: TreasuryTx, input: { userId: strin
     return tx.expenseCategory.update({ where: { id: input.id }, data });
   }
   if (!data.nameEn || !data.nameAr) throw new ValidationError('English and Arabic names are required');
-  return tx.expenseCategory.create({ data: { nameEn: data.nameEn, nameAr: data.nameAr, kind: input.kind ?? 'EXPENSE', isActive: input.isActive ?? true } });
+  const kind = input.kind ?? 'EXPENSE';
+  if (input.requestId) {
+    const previous = await tx.expenseCategory.findUnique({ where: { id: input.requestId } });
+    if (previous) {
+      if (previous.nameEn !== data.nameEn || previous.nameAr !== data.nameAr || previous.kind !== kind) throw new AppError('This category request was already used differently', 409, 'IDEMPOTENCY_CONFLICT');
+      return previous;
+    }
+  }
+  return tx.expenseCategory.create({ data: { ...(input.requestId ? { id: input.requestId } : {}), nameEn: data.nameEn, nameAr: data.nameAr, kind, isActive: input.isActive ?? true } });
 }
 
 export async function expenseReadWhere(tx: TreasuryTx, userId: string, scope: BranchScope): Promise<Prisma.ExpenseWhereInput> {
@@ -88,11 +97,24 @@ export async function expenseReadWhere(tx: TreasuryTx, userId: string, scope: Br
   return { branchId: { in: branchIds }, ...(actor.role === 'ADMIN' ? {} : { createdById: actor.id }) };
 }
 
-export async function listExpenses(tx: TreasuryTx, userId: string, scope: BranchScope, query: { from?: string; to?: string; categoryId?: string } = {}) {
+type ExpenseListQuery = { from?: string; to?: string; categoryId?: string };
+const listInclude = { category: true, branch: { select: { name: true } }, createdBy: { select: { fullName: true } }, photo: { select: { id: true, mime: true } } } satisfies Prisma.ExpenseInclude;
+const listOrder: Prisma.ExpenseOrderByWithRelationInput[] = [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }];
+
+async function listWhere(tx: TreasuryTx, userId: string, scope: BranchScope, query: ExpenseListQuery): Promise<Prisma.ExpenseWhereInput> {
   const where = await expenseReadWhere(tx, userId, scope);
   if (query.from && query.to && query.from > query.to) throw new ValidationError('The start date must be on or before the end date');
-  return tx.expense.findMany({ where: { ...where, ...(query.categoryId ? { categoryId: query.categoryId } : {}), businessDate: {
+  return { ...where, ...(query.categoryId ? { categoryId: query.categoryId } : {}), businessDate: {
     ...(query.from ? { gte: businessDateToPrisma(parseBusinessDate(query.from)) } : {}), ...(query.to ? { lte: businessDateToPrisma(parseBusinessDate(query.to)) } : {}),
-  } }, include: { category: true, branch: { select: { name: true } }, createdBy: { select: { fullName: true } }, photo: { select: { id: true, mime: true } } },
-  orderBy: [{ businessDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }] });
+  } };
+}
+
+export async function listExpenses(tx: TreasuryTx, userId: string, scope: BranchScope, query: ExpenseListQuery = {}) {
+  return tx.expense.findMany({ where: await listWhere(tx, userId, scope, query), include: listInclude, orderBy: listOrder });
+}
+
+export async function pageExpenses(tx: TreasuryTx, userId: string, scope: BranchScope, query: ExpenseListQuery & PageQuery) {
+  const where = await listWhere(tx, userId, scope, query);
+  const rows = await tx.expense.findMany({ where, include: listInclude, orderBy: listOrder, ...pageWindow(query) });
+  return pageAnswer(rows, await tx.expense.count({ where }), query);
 }

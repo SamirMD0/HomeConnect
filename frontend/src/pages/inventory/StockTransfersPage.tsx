@@ -260,7 +260,7 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
   const validCounts = row.items.every(line => /^\d+$/.test(counts[line.id] ?? '') && Number(counts[line.id]) <= line.quantity);
   const hasShort = validCounts && row.items.some(line => Number(counts[line.id]) < line.quantity);
   const intoKnown = !receivingPlaces.blocked && row.items.every(line => !receivingPlaces.gone(receiveInto[line.id]));
-  const receiveAllowed = validCounts && intoKnown && (!hasShort || user?.role === 'ADMIN' && Boolean(shortReason.trim()));
+  const receiveAllowed = validCounts && intoKnown && (!hasShort || user?.role === 'ADMIN');
   const canCancel = scope.canWrite && (row.status === 'DRAFT' && source || row.status === 'SENT' && user?.role === 'ADMIN');
   const history = [ ['Created', row.createdAt, row.createdBy], ['Sent', row.sentAt, row.sentBy], ['Received', row.receivedAt, row.receivedBy], ['Cancelled', row.cancelledAt, row.cancelledBy] ] as const;
   const columns: Column<TransferLine>[] = [
@@ -297,7 +297,7 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
         {line.product.name} · {line.available} available / {line.quantity} requested
       </p>)}
       <Button icon={<Send />} isLoading={availability.isPending} onClick={() => { mutation.reset(); availability.mutate(); }}>Send goods</Button></Card>}
-    {receiving && <Card className="no-print space-y-4"><h2 className="font-semibold">Receive goods</h2><p className="text-sm text-slate-500">Enter the quantity actually received for every product above. The remainder is recorded as short.</p><PlaceError places={receivingPlaces} />{hasShort && <><p className="text-sm text-amber-900">Short goods need an administrator and a reason.</p><FormField label="Reason for shortage" required>{field => <Textarea {...field} dir="auto" maxLength={1000} required value={shortReason} onChange={e => setShortReason(e.target.value)} />}</FormField></>}<Button icon={<PackageCheck />} disabled={!receiveAllowed} isLoading={mutation.isPending && mutation.variables === 'receive'} onClick={() => act('receive')}>Confirm receipt</Button></Card>}
+    {receiving && <Card className="no-print space-y-4"><h2 className="font-semibold">Receive goods</h2><p className="text-sm text-slate-500">Enter the quantity actually received for every product above. The remainder is recorded as short.</p><PlaceError places={receivingPlaces} />{hasShort && <><p className="text-sm text-amber-900">Short goods need an administrator.</p><FormField label="Note (optional)">{field => <Textarea {...field} dir="auto" maxLength={1000} value={shortReason} onChange={e => setShortReason(e.target.value)} />}</FormField></>}<Button icon={<PackageCheck />} disabled={!receiveAllowed} isLoading={mutation.isPending && mutation.variables === 'receive'} onClick={() => act('receive')}>Confirm receipt</Button></Card>}
     {(row.status === 'DRAFT' && !source || row.status === 'SENT' && !destination && !source) && <p className="text-sm text-slate-600">Choose the sending branch to send or cancel, or the receiving branch to receive.</p>}
     {mutation.isError && mutation.variables !== 'cancel' && <StockError error={mutation.error} />}
     <Card dense><h2 className="mb-3 font-semibold">Receipt history</h2><ol className="space-y-3 border-s border-slate-300 ps-4 text-sm">{history.filter(([, at]) => at).map(([label, at, by]) => <li key={label} className="flex flex-wrap justify-between gap-2"><span>{label} · <bdi>{by?.fullName ?? 'System'}</bdi></span><time dateTime={at!} className="text-slate-500">{new Date(at!).toLocaleString('en-GB')}</time></li>)}</ol>{row.shortReason && <p className="mt-4 whitespace-pre-wrap text-amber-900" dir="auto">Shortage: {row.shortReason}</p>}{row.cancelReason && <p className="mt-4 whitespace-pre-wrap" dir="auto">Cancellation: {row.cancelReason}</p>}</Card>
@@ -311,10 +311,10 @@ function TransferDocument({ document: row }: { document: StockTransfer }) {
       </li>)}</ul>
     </Modal>
     <Modal isOpen={cancelling && canCancel} onClose={() => { if (!acting.current) setCancelling(false); }} title="Cancel transfer" description={row.number}
-      footer={<><Button variant="secondary" disabled={mutation.isPending} onClick={() => setCancelling(false)}>Keep transfer</Button><Button variant="danger" icon={<Ban />} disabled={!cancelReason.trim()} isLoading={mutation.isPending} onClick={() => act('cancel')}>Confirm cancellation</Button></>}>
+      footer={<><Button variant="secondary" disabled={mutation.isPending} onClick={() => setCancelling(false)}>Keep transfer</Button><Button variant="danger" icon={<Ban />} isLoading={mutation.isPending} onClick={() => act('cancel')}>Confirm cancellation</Button></>}>
       <div className="space-y-3">
         <p className="text-sm">{row.status === 'SENT' ? 'Confirm all goods are back at the source. Cancellation returns them to source stock.' : 'Cancel this draft without moving stock.'}</p>
-        <FormField label="Cancellation reason" required>{field => <Textarea {...field} dir="auto" maxLength={1000} value={cancelReason} onChange={e => setCancelReason(e.target.value)} />}</FormField>
+        <FormField label="Note (optional)">{field => <Textarea {...field} dir="auto" maxLength={1000} value={cancelReason} onChange={e => setCancelReason(e.target.value)} />}</FormField>
         {mutation.isError && mutation.variables === 'cancel' && <StockError error={mutation.error} />}
       </div>
     </Modal>

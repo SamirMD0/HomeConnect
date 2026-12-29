@@ -14,12 +14,10 @@ interface Props {
 }
 
 export function validateOpeningCountForm(
-  verifiedCount: number,
-  reason: string
+  verifiedCount: number
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!Number.isInteger(verifiedCount) || verifiedCount < 0) errors.verifiedCount = 'Enter a non-negative whole count';
-  if (!reason.trim()) errors.reason = 'Reason is required';
   return errors;
 }
 
@@ -28,7 +26,6 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
   const mutation = useVerifyOpeningCount();
   const saving = useRef(false);
   const [verifiedCount, setVerifiedCount] = useState<number | ''>('');
-  const [reason, setReason] = useState('Physical opening count');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
@@ -39,7 +36,6 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
   useEffect(() => {
     if (!open) return;
     setVerifiedCount('');
-    setReason('Physical opening count');
     setNote('');
     setErrors({});
     setServerError('');
@@ -51,7 +47,7 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
     event.preventDefault();
     if (!scope.canWrite || placeUnknown) return;
     const parsedCount = verifiedCount === '' ? Number.NaN : verifiedCount;
-    const nextErrors = validateOpeningCountForm(parsedCount, reason);
+    const nextErrors = validateOpeningCountForm(parsedCount);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length || saving.current) return;
     saving.current = true;
@@ -59,7 +55,7 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
     try {
       await mutation.mutateAsync({ productId, input: {
         verifiedCount: parsedCount,
-        reason: reason.trim(),
+        reason: 'Physical opening count',
         note: note.trim() || null,
         ...(place && { warehouseId: place }),
       } });
@@ -86,7 +82,6 @@ export const VerifyOpeningCountDialog: React.FC<Props> = ({ productId, productNa
         <div><dt className="text-xs">Now</dt><dd className="text-lg font-bold tabular-nums">0</dd></div>
         <div><dt className="text-xs">After saving</dt><dd className="text-lg font-bold tabular-nums">{verifiedCount === '' ? '—' : verifiedCount}</dd></div>
       </dl>
-      <FormField label="Reason" required error={errors.reason}>{field => <Textarea {...field} dir="auto" value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
       <FormField label="Note (optional)">{field => <Textarea {...field} dir="auto" value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>
     </form>
   </Modal>;

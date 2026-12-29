@@ -100,6 +100,27 @@ database('M10 New sale: payments, cash boxes and stock', () => {
     expect(await db.salesOrderStockFulfillment.count({ where: { salesOrderId: order.id, status: 'ACTIVE' } })).toBe(1);
   });
 
+  it('sells below the minimum or at its own rate only when the admin says so, reason or not', async () => {
+    const productId = await product({ [a]: 5 });
+    await db.product.update({ where: { id: productId }, data: { costPrice: '90.00', price: '200.00' } });
+    const cheap = (extra: Record<string, unknown>) => NewSaleService.checkout(sale({
+      items: [{ productId, quantity: 1, unitPrice: '50.00' }], payments: [{ method: 'CASH', currency: 'USD', amount: '50.00', boxId: boxes.branchUsd }], ...extra,
+    }), admin, {}, scope(a));
+    await expect(cheap({})).rejects.toMatchObject({ statusCode: 400 });
+    await expect(cheap({ confirmBelowMinimumPrice: false, overrideReason: 'A note, not a yes' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(cheap({ confirmBelowMinimumPrice: true })).resolves.toMatchObject({ paymentStatus: 'PAID' });
+    await expect(cheap({ overrideReason: 'Old screen reason' })).resolves.toMatchObject({ paymentStatus: 'PAID' });
+    // A rate of its own is a separate yes; only a sale in pounds can have one.
+    const inPounds = await product({ [a]: 1 });
+    await db.product.update({ where: { id: inPounds }, data: { priceCurrency: 'LBP', costPrice: null } });
+    const ownRate = (extra: Record<string, unknown>) => cheap({ currency: 'LBP', exchangeRate: '89000', items: [{ productId: inPounds, quantity: 1, unitPrice: '30000000' }],
+      payments: [{ method: 'CASH', currency: 'LBP', amount: '30000000', boxId: boxes.branchLbp }], ...extra });
+    await expect(ownRate({})).rejects.toMatchObject({ statusCode: 400 });
+    await expect(ownRate({ confirmCustomRate: false, overrideReason: 'A note, not a yes' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(ownRate({ confirmCustomRate: true })).resolves.toMatchObject({ paymentStatus: 'PAID' });
+    expect(await quantity(productId, a)).toBe(3);
+  });
+
   it('refuses a box staff do not keep, and leaves nothing behind', async () => {
     const productId = await product({ [a]: 2 });
     const input = sale({ items: [{ productId, quantity: 1, unitPrice: '10.00' }], payments: [{ method: 'CASH', currency: 'USD', amount: '10.00', boxId: boxes.unkeptUsd }] });

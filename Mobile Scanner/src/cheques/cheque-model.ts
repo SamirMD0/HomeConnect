@@ -83,8 +83,7 @@ export function chequeDecisionPayload(decision: ChequeDecision, chequeId: string
   }
   if (decision === 'clear') return { type: 'cheque.clear' as const, payload: { chequeId } };
   const reason = input.reason?.trim();
-  if (!reason) throw new Error('Say why the cheque bounced.');
-  return { type: 'cheque.bounce' as const, payload: { chequeId, reason } };
+  return { type: 'cheque.bounce' as const, payload: { chequeId, ...(reason ? { reason } : {}) } };
 }
 
 /** What a customer's cheque goes against: one open debt or plan, or kept as a deposit, for one invoice or none. */
@@ -99,10 +98,12 @@ export interface TakeChequeForm {
   bankName: string; number: string; dueDate: string; amount: string; currency: Currency;
   /** The drawer as written on the cheque; the customer's name when left empty. */
   drawer: string; target: ChequeTarget | null; note: string;
+  /** The ticked box: this number and bank may repeat. */
+  allowDuplicate?: boolean;
 }
 export interface ChequeReceivePayload {
   target: 'DEBT' | 'INSTALLMENT_PLAN' | 'ADVANCE'; targetId?: string; salesOrderId?: string; customerId: string; amount: string; currency: Currency;
-  cheque: { number: string; bankName: string; partyName: string; issueDate: string; dueDate: string }; note?: string;
+  cheque: { number: string; bankName: string; partyName: string; issueDate: string; dueDate: string; allowDuplicate?: true }; note?: string;
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /**
@@ -124,7 +125,7 @@ export function buildChequeReceivePayload(form: TakeChequeForm, context: { custo
   const note = form.note.trim();
   return { ...(form.target.target === 'ADVANCE' ? { target: 'ADVANCE' as const, ...(form.target.salesOrderId ? { salesOrderId: form.target.salesOrderId } : {}) } : { target: form.target.target, targetId: form.target.targetId }),
     customerId: context.customerId, amount, currency: form.currency,
-    cheque: { number, bankName, partyName, issueDate, dueDate: form.dueDate }, ...(note ? { note } : {}) };
+    cheque: { number, bankName, partyName, issueDate, dueDate: form.dueDate, ...(form.allowDuplicate ? { allowDuplicate: true as const } : {}) }, ...(note ? { note } : {}) };
 }
 export type ChequeSide = 'front' | 'back';
 /** Each photo follows its cheque, naming the cheque.receive action id. */

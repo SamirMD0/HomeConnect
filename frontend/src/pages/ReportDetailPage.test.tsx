@@ -176,7 +176,8 @@ describe('Report detail page — ERP reports', () => {
     expect(html).toContain('Over 90 days');
     expect(html).toContain('90+ days');
     expect(html).toContain('108');
-    expect(html).toContain('OVERDUE');
+    expect(html).toContain('Overdue / <span lang="ar" dir="rtl">متأخر</span>');
+    expect(html).not.toContain('OVERDUE');
     expect(html).toContain('Rami');
   });
 
@@ -288,7 +289,10 @@ it('renders Collections Follow-up with the month and the agreed printable column
       [{ customer: { id: 'c1', name: 'Rami', phone: '70' }, contacts: 3, noAnswer: 2, promised: '100.00', kept: '0.00', broken: 1, collected: '40.00', status: 'Broke promise · 2026-12-03' }]);
     const html = render('collections-follow-up');
     expect(html).toContain('Collections Follow-up — December 2026</h1>');
-    expect([...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map(match => match[1])).toEqual(['Customer', 'Phone', 'Contacts', 'No answer', 'Promised', 'Kept', 'Broken', 'Collected', 'Status at month end']);
+    // The name and phone take the row's first line, the figures the second.
+    const lines = [...html.matchAll(/<tr[^>]*>(<th.*?)<\/tr>/g)].map(match => match[1]);
+    expect(lines[0]).toMatch(/Customer.*Phone/);
+    expect([...lines[1].matchAll(/<th\b[^>]*>([^<]*)/g)].map(match => match[1])).toEqual(['Contacts', 'No answer', 'Promised', 'Kept', 'Broken', 'Collected', 'Status at month end']);
     expect(html).toContain('Broke promise · 2026-12-03');
     expect(html).toContain('Customers contacted');
   } finally { vi.useRealTimers(); }

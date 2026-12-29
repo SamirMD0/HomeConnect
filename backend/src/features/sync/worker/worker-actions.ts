@@ -12,6 +12,7 @@ import type { ServiceJobStatus } from '@prisma/client';
 import { approvalReasonWords } from '../../sales/returns/return-policy';
 import { notifyAction } from './action-notifications';
 import { MONEY_ACTIONS, type CashOwner } from './worker-figures';
+import { optionalNote } from '../../../lib/automatic-notes';
 
 export interface ClaimedAction {
   id: string; type: string; userId: string; branchId: string; payload: unknown; attempts: number; hasBlob: boolean;
@@ -68,15 +69,15 @@ const money = z.string().trim().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/);
 const text = (max: number) => z.string().trim().min(1).max(max);
 const handoverCreate = z.object({ fromBoxId: id, toBoxId: id, amount: money, reason: text(1000).optional() }).strict();
 const handoverDecision = z.object({ voucherId: id }).strict();
-const handoverReject = z.object({ voucherId: id, reason: text(1000) }).strict();
-const expenseCreate = z.object({ categoryId: id, boxId: id, amount: money, currency: z.enum(['USD', 'LBP']), note: text(1000),
+const handoverReject = z.object({ voucherId: id, reason: optionalNote() }).strict();
+const expenseCreate = z.object({ categoryId: id, boxId: id, amount: money, currency: z.enum(['USD', 'LBP']), note: optionalNote(),
   payee: text(160).optional(), reference: text(160).optional() }).strict();
 /** A follow-up: the receipt photo of an expense queued earlier by its action id. */
 const expensePhoto = z.object({ expenseActionId: id }).strict();
 // Cheques (M2). A customer cheque goes in through the same routes the desktop
 // uses for a cheque payment: a debt or plan payment, or a customer advance.
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const chequeDetails = z.object({ number: text(100), bankName: text(160), partyName: text(160), issueDate: day, dueDate: day }).strict();
+const chequeDetails = z.object({ number: text(100), bankName: text(160), partyName: text(160), issueDate: day, dueDate: day, allowDuplicate: z.boolean().optional() }).strict();
 const chequeReceive = z.discriminatedUnion('target', [
   z.object({ target: z.enum(['DEBT', 'INSTALLMENT_PLAN']), targetId: id, customerId: id, amount: money, currency: z.enum(['USD', 'LBP']),
     cheque: chequeDetails, note: text(1000).optional() }).strict(),
@@ -95,7 +96,7 @@ const depositCancelOld = z.object({ customerId: id, prepaidId: id, boxIds: z.obj
 const chequePhoto = z.object({ chequeActionId: id, side: z.enum(['front', 'back']) }).strict();
 const chequeDeposit = z.object({ chequeId: id, bankBoxId: id }).strict();
 const chequeClear = z.object({ chequeId: id }).strict();
-const chequeBounce = z.object({ chequeId: id, reason: text(1000) }).strict();
+const chequeBounce = z.object({ chequeId: id, reason: optionalNote() }).strict();
 // Repairs (M3). Every rule (who may move a job where, edit the estimate, cancel or
 // reopen) stays in the PC's service routes; these only shape the request.
 const OPEN_STATUSES = ['RECEIVED', 'INSPECTION_PENDING', 'IN_WORKSHOP_REPAIR', 'SENT_TO_COMPANY', 'COMPANY_HOME_MAINTENANCE',
@@ -140,7 +141,7 @@ const transferSend = z.union([z.object({ transferActionId: id, places: newTransf
 const transferReceive = z.object({ transferId: id, shortReason: text(1000).optional(),
   items: z.array(z.object({ lineId: id, receivedQuantity: units, shortQuantity: units, warehouseId: id.optional() }).strict()).min(1).max(100) }).strict();
 /** `fromStatus`: what the phone saw. A draft that was sent since is not cancelled on the draft's terms. */
-const transferCancel = z.object({ transferId: id, fromStatus: z.enum(['DRAFT', 'SENT']), reason: text(1000) }).strict();
+const transferCancel = z.object({ transferId: id, fromStatus: z.enum(['DRAFT', 'SENT']), reason: optionalNote() }).strict();
 const productFields = {
   name: text(200), model: text(120), barcode: z.string().trim().min(4).max(64), brand: text(120), categoryId: id,
   price: money, notes: text(2000),
@@ -155,7 +156,7 @@ const productUpdate = z.object({ productId: id, name: productFields.name.optiona
   categoryId: productFields.categoryId.nullable().optional(), price: productFields.price.nullable().optional(),
   discount: productFields.price.nullable().optional(), notes: productFields.notes.nullable().optional() }).strict()
   .refine((input) => Object.keys(input).length > 1, 'Change at least one field');
-const productPricing = z.object({ productId: id, costPrice: money, reason: z.string().trim().min(5).max(1000) }).strict();
+const productPricing = z.object({ productId: id, costPrice: money, reason: optionalNote() }).strict();
 /** A follow-up photo for a product just added, or a new photo for one the PC has. */
 const productImage = z.union([z.object({ productActionId: id }).strict(), z.object({ productId: id }).strict()]);
 // Returns and approvals (M5). The return window, the accountant limits, who may post
@@ -164,17 +165,19 @@ const productImage = z.union([z.object({ productActionId: id }).strict(), z.obje
 const returnLine = z.object({ salesOrderItemId: id, quantity: z.number().int().min(1).max(999),
   stockDisposition: z.enum(['SELLABLE', 'DAMAGED', 'QUARANTINE']), conditionNote: optionalText(1000), warehouseId: id.optional() }).strict();
 const returnCreate = z.object({ salesOrderId: id, items: z.array(returnLine).min(1).max(50),
-  refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']), reason: z.string().trim().min(5).max(1000),
-  returnDeliveryFee: z.boolean().optional() }).strict();
+  refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']), reason: optionalNote(),
+  returnDeliveryFee: z.boolean().optional(),
+  /** Admins only, as the PC rules: take the goods back after the return window. */
+  overrideReturnWindow: z.boolean().optional() }).strict();
 const returnReview = z.discriminatedUnion('decision', [
-  z.object({ decision: z.literal('approve'), requestId: id, reason: z.string().trim().min(5).max(1000).optional(),
-    windowOverrideReason: z.string().trim().min(5).max(1000).optional(), refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']).optional() }).strict(),
-  z.object({ decision: z.literal('reject'), requestId: id, reason: z.string().trim().min(5).max(1000) }).strict(),
+  z.object({ decision: z.literal('approve'), requestId: id, reason: optionalNote(),
+    overrideReturnWindow: z.boolean().optional(), windowOverrideReason: optionalNote(), refundMethod: z.enum(['NONE', 'CASH_OUT', 'STORE_CREDIT']).optional() }).strict(),
+  z.object({ decision: z.literal('reject'), requestId: id, reason: optionalNote() }).strict(),
   /** An accountant's posted return, marked as looked at by an admin. */
   z.object({ decision: z.literal('reviewed'), salesReturnId: id }).strict(),
 ]);
-const returnReverse = z.object({ salesReturnId: id, reason: z.string().trim().min(5).max(1000),
-  cashRefundRecovered: z.boolean().optional(), cashRefundNote: z.string().trim().min(5).max(1000).optional() }).strict();
+const returnReverse = z.object({ salesReturnId: id, reason: optionalNote(),
+  cashRefundRecovered: z.boolean().optional(), cashRefundNote: optionalNote() }).strict();
 // Price cards and labels (M6). The PC renders and prints; this only queues the request on the PC's own
 // print queue, with the action id as its repeat key. Who may print, and where, stay the PC's rules.
 const printJobCreate = z.object({ kind: z.enum(['PRICING_CARD', 'LABEL']), productIds: z.array(id).min(1).max(100),
@@ -183,7 +186,7 @@ const printJobCreate = z.object({ kind: z.enum(['PRICING_CARD', 'LABEL']), produ
 // the write-off rules stay in the PC's stock-exception routes; these only shape the request.
 // The action id is the PC's repeat key for a report; a status move or close repeated is a no-op.
 const exceptionReport = z.object({ productId: id, warehouseId: id.optional(), kind: z.enum(['MISSING', 'NOT_SELLABLE']), quantity: units.min(1),
-  reason: text(1000), notes: text(2000).optional(), status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER']).optional() }).strict();
+  reason: optionalNote(), notes: text(2000).optional(), status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER']).optional() }).strict();
 const exceptionStatus = z.object({ exceptionId: id, status: z.enum(['WAITING_REPAIR', 'SENT_TO_SUPPLIER', 'BACK_TO_STOCK', 'WRITTEN_OFF']),
   note: text(2000).optional() }).strict();
 /** A phone closes a Missing entry as found or lost; "it was a sale" needs the PC's sale page. */

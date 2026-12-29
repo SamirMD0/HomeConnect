@@ -78,7 +78,7 @@ export function BranchBreakdownTable<T>({ title, description, total, rows, metri
           </tbody>
           <tfoot className="border-t border-border bg-slate-50/60">
             <tr>
-              <th scope="row" className="px-5 py-2.5 font-semibold text-slate-900">All branches</th>
+              <th scope="row" className="px-5 py-2.5 font-semibold text-slate-900">All branches / كل الفروع</th>
               {metrics.map((metric) => (
                 <td key={metric.label} className={cn('px-5 py-2.5 font-semibold text-slate-900', metric.numeric && 'text-right tabular-nums')}>
                   {metric.value(total)}

@@ -15,13 +15,15 @@ import { userTextSchema } from '../../../validators/user-text';
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 
 import { creditLimitOverrideFields } from '../../financial/credit-limits/credit-limit.validator';
+import { AUTO_NOTE, noteOr, noteSchema, nullableNote, optionalNote } from '../../../lib/automatic-notes';
 
 const uuidSchema = databaseUuidSchema();
 const dateSchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-MM-DD format');
 const moneySchema = z.string().trim().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Money must be a non-negative decimal string with up to 2 decimal places');
 const positiveMoneySchema = moneySchema.refine((value) => !/^0(?:\.0{1,2})?$/.test(value), 'Amount must be greater than zero');
 const optionalText = (field: string, max: number) => userTextSchema({ field, max }).optional().nullable();
-const reasonSchema = userTextSchema({ field: 'Reason', min: 5, max: 1000 });
+const typedReason = userTextSchema({ field: 'Reason', max: 1000 });
+const reasonSchema = optionalNote(typedReason);
 const inventoryActionIds = (field: string) => z.array(uuidSchema).min(1).max(50).superRefine((ids, context) => {
   if (new Set(ids).size !== ids.length) {
     context.addIssue({ code: 'custom', message: `${field} must not contain duplicates` });
@@ -52,7 +54,10 @@ const createOrderObject = z.object({
   currency: z.nativeEnum(Currency).optional(),
   exchangeRate: z.string().trim().regex(/^[0-9]+(?:\.[0-9]{1,6})?$/).optional(),
   /** Admin only: why a custom exchange rate or a below-minimum price is used. */
-  overrideReason: reasonSchema.optional(),
+  overrideReason: reasonSchema,
+  /** Admin only: the explicit choice to sell below the minimum price or at a custom rate. */
+  confirmBelowMinimumPrice: z.boolean().optional(),
+  confirmCustomRate: z.boolean().optional(),
   customerId: uuidSchema.optional().nullable(),
   salesChannel: z.nativeEnum(SalesChannel),
   orderDate: dateSchema,
@@ -104,7 +109,7 @@ export const updateSalesOrderSchema = z.object({
   deliveryAddressSnapshot: optionalText('Delivery address', 1000),
   deliveryNotes: optionalText('Delivery notes', 1000),
   notes: optionalText('Notes', 1000),
-  reason: reasonSchema.optional(),
+  reason: reasonSchema,
   accountPassword: ignoredAccountPassword,
 }).superRefine((value, context) => {
   if (value.deliveryTaxTreatment === DeliveryTaxTreatment.EXEMPT && value.deliveryTaxProfileId) {
@@ -115,7 +120,8 @@ export const updateSalesOrderSchema = z.object({
 export const addSalesOrderItemSchema = itemSchema.and(z.object({
   ...creditLimitOverrideFields,
   debtDueDate: dateSchema.optional().nullable(),
-  reason: reasonSchema.optional(),
+  reason: reasonSchema,
+  confirmBelowMinimumPrice: z.boolean().optional(),
   accountPassword: ignoredAccountPassword,
 }));
 
@@ -131,12 +137,13 @@ export const updateSalesOrderItemSchema = z.object({
   priceIncludesVat: z.boolean().optional(),
   debtDueDate: dateSchema.optional().nullable(),
   notes: optionalText('Item notes', 1000),
-  reason: reasonSchema.optional(),
+  reason: reasonSchema,
+  confirmBelowMinimumPrice: z.boolean().optional(),
   accountPassword: ignoredAccountPassword,
 });
 
 export const salesOrderActionSchema = z.object({
-  reason: reasonSchema,
+  reason: noteSchema(AUTO_NOTE.orderLinkRemoved, typedReason),
   accountPassword: ignoredAccountPassword,
 });
 
@@ -164,9 +171,9 @@ export const returnSalesOrderSchema = z.object({
   }).strict()).min(1).max(50),
   returnDeliveryFee: z.boolean().default(false),
   refundMethod: z.nativeEnum(SalesReturnRefundMethod),
-  reason: reasonSchema,
+  reason: noteSchema(AUTO_NOTE.goodsReturned, typedReason),
   overrideReturnWindow: z.boolean().default(false),
-  windowOverrideReason: userTextSchema({ field: 'Return-window override reason', min: 5, max: 1000 }).optional().nullable(),
+  windowOverrideReason: nullableNote(userTextSchema({ field: 'Return-window override reason', max: 1000 })),
   /** Staff confirm a return with their own password; the service enforces it. */
   accountPassword: z.string().optional(),
 }).strict().superRefine((value, context) => {
@@ -174,18 +181,17 @@ export const returnSalesOrderSchema = z.object({
   if (new Set(ids).size !== ids.length) {
     context.addIssue({ code: 'custom', path: ['items'], message: 'Return items must not contain duplicates' });
   }
-  if (value.overrideReturnWindow && !value.windowOverrideReason) {
-    context.addIssue({ code: 'custom', path: ['windowOverrideReason'], message: 'Override reason is required' });
-  }
   if (!value.overrideReturnWindow && value.windowOverrideReason) {
     context.addIssue({ code: 'custom', path: ['windowOverrideReason'], message: 'Override reason is only allowed with an override' });
   }
-});
+}).transform((value) => value.overrideReturnWindow
+  ? { ...value, windowOverrideReason: noteOr(value.windowOverrideReason, AUTO_NOTE.lateReturn) }
+  : value);
 
 export const salesOrderItemActionSchema = z.object({
   ...creditLimitOverrideFields,
   debtDueDate: dateSchema.optional().nullable(),
-  reason: reasonSchema.optional(),
+  reason: reasonSchema,
   accountPassword: ignoredAccountPassword,
 });
 
@@ -198,17 +204,18 @@ export const deductSalesOrderStockSchema = z.object({
 
 export const restoreSalesOrderStockSchema = z.object({
   fulfillmentIds: inventoryActionIds('Fulfillment IDs'),
-  reason: userTextSchema({ field: 'Reason', max: 1000 }).min(1, 'Reason is required / السبب مطلوب'),
+  reason: noteSchema(AUTO_NOTE.orderStockReturned, userTextSchema({ field: 'Reason', max: 1000 })),
   note: userTextSchema({ field: 'Note', max: 2000 }).optional().nullable(),
 }).strict();
 
 export const changeSalesOrderStatusSchema = z.object({
   status: z.nativeEnum(SalesOrderFulfillmentStatus),
-  reason: reasonSchema.optional(),
+  reason: reasonSchema,
   accountPassword: ignoredAccountPassword,
 });
 
 export const restoreSalesOrderSchema = salesOrderActionSchema.extend({
+  reason: noteSchema(AUTO_NOTE.orderRestored, typedReason),
   status: z.enum([
     SalesOrderFulfillmentStatus.DRAFT,
     SalesOrderFulfillmentStatus.CONFIRMED,
@@ -223,7 +230,7 @@ export const changeSalesOrderPaymentSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(128).regex(/^[A-Za-z0-9._:-]+$/).optional(),
   paidAmount: moneySchema,
   debtDueDate: dateSchema.optional().nullable(),
-  reason: reasonSchema,
+  reason: noteSchema(AUTO_NOTE.orderPaymentChanged, typedReason),
   accountPassword: ignoredAccountPassword,
 });
 

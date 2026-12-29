@@ -198,3 +198,31 @@ it('selects all ready rows and sends a bulk brand edit without changing CSV code
     rowEdits: [1,2,3].map(rowNumber => ({ rowNumber, brand: 'TCL' })),
   }));
 });
+
+it('takes only the quantity of a product already counted here, and never asks for its category', async () => {
+  const existing = { ...rows[0], quantity: 4, suggestedDecision: { action: 'MERGE', targetProductId: 'p1', inventoryAction: 'OPEN_BRANCH' },
+    conflicts: [...(rows[0].conflicts as object[]), { kind: 'CATEGORY', message: 'Choose a category mapping for Unknown' }],
+    matches: [{ ...(rows[0].matches as object[])[0], unassignedQuantity: 0, branchStock: [{ branchId: 'barja', quantity: 7, counted: true }] }] };
+  const draft = { ...preview, rows: [existing] };
+  createImport.mockResolvedValue(draft);
+  updateImport.mockImplementation(async ({ categoryMappings }) => ({ ...draft, categoryMappings }));
+  const barja = { id: 'barja', name: 'Barja', isActive: true };
+  act(() => root.render(
+    <BranchScopeContext.Provider value={{ selectedBranch: barja, branches: [barja], selection: { kind: 'branch', branchId: 'barja' }, ready: true, select: () => {} } as never}>
+      <ProductCsvImportDialog open onClose={() => {}} />
+    </BranchScopeContext.Provider>
+  ));
+  const fileInput = container.querySelector('input[type=file]')!;
+  Object.defineProperty(fileInput, 'files', { value: [{ name: 'stock.csv', text: async () => 'csv' }] });
+  act(() => fileInput.dispatchEvent(new Event('change', { bubbles: true })));
+  await act(async () => button('Read CSV').click());
+
+  expect(container.textContent).toContain('7 → 4');
+  expect(container.textContent).toContain('Not changed');
+  expect(container.textContent).not.toContain('Choose a category mapping');
+  expect(button('Save classifications and continue')).toBeUndefined();
+  expect(button('Import products').disabled).toBe(false);
+  await act(async () => button('Import products').click());
+  expect(commitImport).toHaveBeenCalledWith({ id: 'draft', decisions: [{ rowNumber: 1, action: 'MERGE', targetProductId: 'p1', inventoryAction: 'RECONCILE',
+    expectedStock: { branchId: 'barja', quantity: 7, counted: true, unassignedQuantity: 0 } }] });
+});

@@ -26,7 +26,11 @@ export interface SaleLine {
   /** The warehouse the seller chose, in the branch the stock comes from. Absent = the shop floor. */
   warehouseId?: string | null;
 }
-export interface ChequeDraft { number: string; bankName: string; partyName: string; issueDate: string; dueDate: string }
+export interface ChequeDraft { number: string; bankName: string; partyName: string; issueDate: string; dueDate: string;
+  /** The ticked box: this number and bank may repeat. */
+  allowDuplicate?: boolean }
+/** Sent as a note, which a shop PC that is not updated yet also accepts. */
+const chequeBody = ({ allowDuplicate, ...cheque }: ChequeDraft) => ({ ...cheque, ...(allowDuplicate ? { duplicateReason: 'Repeat cheque number confirmed' } : {}) });
 export interface SalePayment {
   key: string; method: PaymentMethod; currency: SaleCurrency; amount: string; boxId: string; cheque?: ChequeDraft;
   /** A cash payment that follows the sale total (Quick sale). Absent in old drafts = false. Never sent to the server. */
@@ -158,6 +162,8 @@ export interface SaleDraft {
   payments: SalePayment[];
   /** Deposits the customer pays with, in the order chosen. Absent in old drafts. */
   deposits?: SaleDeposit[];
+  /** An admin agreed to these prices although one is below the minimum. */
+  confirmBelowMinimum?: boolean;
 }
 
 /** A customer deposit used on the sale; `free` is what is on no invoice yet. How much of it pays is worked out from the total, never kept. */
@@ -263,6 +269,10 @@ export function saleProblems(draft: SaleDraft, lbpRate: number, canInvoice: bool
  * `paymentRate` so a sale saved later (a queued phone sale) keeps what the
  * customer was asked to pay, when that rate was in force that day.
  */
+/** The prices an admin agreed to sell below the minimum at: any other price has to be agreed to again. */
+export const priceSignature = (sale: Pick<SaleDraft, 'currency' | 'lines'>) =>
+  JSON.stringify([sale.currency, sale.lines.map((line) => [line.productId, line.name, line.unitPrice])]);
+
 export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lbpRate = 0) {
   const payments = draft.payments.filter((payment) => !isEmptyAuto(draft, payment));
   const deposits = depositAmounts(draft, lbpRate).filter((deposit) => deposit.cents > 0);
@@ -284,6 +294,7 @@ export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lb
     } : {}),
     debtDueDate: draft.mode === 'INVOICE' && draft.debtDueDate ? draft.debtDueDate : null,
     notes: draft.notes.trim() || null,
+    ...(draft.confirmBelowMinimum ? { confirmBelowMinimumPrice: true } : {}),
     items: draft.lines.map((line) => ({
       productId: line.productId,
       manualProductName: line.productId ? null : line.name,
@@ -299,7 +310,7 @@ export function buildNewSalePayload(draft: SaleDraft, idempotencyKey: string, lb
       currency: payment.currency,
       amount: payment.amount,
       boxId: payment.boxId,
-      ...(payment.method === 'CHECK' && payment.cheque ? { cheque: payment.cheque } : {}),
+      ...(payment.method === 'CHECK' && payment.cheque ? { cheque: chequeBody(payment.cheque) } : {}),
     })),
   };
 }

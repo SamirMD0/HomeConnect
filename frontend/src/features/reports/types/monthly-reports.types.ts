@@ -2,6 +2,7 @@ export type MonthlyDebtSortBy = 'CUSTOMER' | 'OUTSTANDING' | 'OVERDUE' | 'LAST_P
 export type MonthlyDebtSortOrder = 'ASC' | 'DESC';
 export interface MonthlyDebtReportFilters {
   month: string;
+  branchId?: string;
   search?: string;
   includeZero?: boolean;
   includeCancelled?: boolean;
@@ -66,6 +67,7 @@ export interface MonthlyDebtReportResponse {
 
 export interface MonthlyFinancialActivityFilters {
   month: string;
+  branchId?: string;
   customerId?: string;
   page?: number;
   limit?: number;
@@ -95,7 +97,7 @@ export interface MonthlyFinancialActivityItem {
   storeCreditAmount?: string;
   id: string;
   customer: MonthlyDebtCustomer | null;
-  type: 'DEBT_CREATED' | 'INSTALLMENT_PLAN_CREATED' | 'PAYMENT_RECEIVED' | 'SALES_RETURN';
+  type: 'DEBT_CREATED' | 'INSTALLMENT_PLAN_CREATED' | 'PAYMENT_RECEIVED' | 'SALES_RETURN' | 'ADVANCE_RECEIVED' | 'ADVANCE_APPLIED';
   date: string;
   description: string;
   amount: string;

@@ -1,10 +1,11 @@
 import { openCaptureFailures, recapturedLateEvents } from './capture-failures';
 import { createHash } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { businessDateToPrisma, getBusinessTimezone, parseBusinessDate, prismaDateToBusinessDate, timestampToBusinessDate } from '../financial/domain/business-date';
 import { AccountingService, samePosition, writeJournalEntry } from './accounting.service';
 import { capturedEffects, operationalBalances } from './balances';
 import { accountingError, AccountingDecimal as D } from './money';
+import { NotFoundError } from '../../lib/errors';
 import type { JournalLineInput, StoredAccountingSnapshot } from './types';
 
 type Tx = Prisma.TransactionClient;
@@ -116,6 +117,8 @@ export async function openingPreview(tx: Tx, requestedStart?: string): Promise<O
   if (missingRate) blockers.push({ code: 'LBP_RATE_MISSING', message: `Enter the official LBP rate effective on ${startDate}`, messageAr: `أدخل سعر الليرة الرسمي المعتمد في ${startDate}` });
   const capitalRows = [...capital.entries()].filter(([, value]) => !value.eq(0)).sort(([a], [b]) => a.localeCompare(b))
     .map(([branchId, value]) => ({ branchId, side: value.gt(0) ? 'DEBIT' as const : 'CREDIT' as const, amountUsd: value.abs().toFixed(2) }));
+  // The server refuses an empty opening, so the preview must not call it ready.
+  if (!blockers.length && rows.length + capitalRows.length < 2) blockers.push({ code: 'NO_BALANCES', message: 'There are no balances to open on the start date', messageAr: 'لا توجد أرصدة لفتحها في تاريخ البداية' });
   let debit = new D(0), credit = new D(0);
   for (const row of rows) { const usd = new D(row.openingUsd); if (usd.gte(0)) debit = debit.plus(usd); else credit = credit.plus(usd.abs()); }
   const capitalNet = [...capital.values()].reduce((sum, value) => sum.plus(value), new D(0));
@@ -185,44 +188,107 @@ export async function catchUp(tx: Tx) {
 }
 
 export type EventStatus = 'POSTED' | 'OPENING_ABSORBED' | 'NO_MONETARY_EFFECT' | 'WAITING_FOR_OPENING' | 'MISSING' | 'NEEDS_REVIEW' | 'RESOLVED';
+type StoredEvent = Prisma.AccountingEventGetPayload<{ include: { journals: { select: { id: true; number: true; entryDate: true } }; resolution: true } }>;
+function describeEvent(event: StoredEvent, settings: { openingEntryId: string | null; enabledAt: Date | null; startDate: Date }) {
+  const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
+  let status: EventStatus;
+  // An event inside the opening no longer affects the books, whatever its notes say.
+  const absorbed = Boolean(settings.openingEntryId && settings.enabledAt && event.businessDate < settings.startDate && event.capturedAt <= settings.enabledAt);
+  if (event.journals.length) status = 'POSTED';
+  else if (absorbed) status = 'OPENING_ABSORBED';
+  // An admin rebuilt it as a new event or accepted it with no ledger effect.
+  else if (event.resolution) status = 'RESOLVED';
+  else if (snapshot.diagnostics?.length) status = 'NEEDS_REVIEW';
+  else if (samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? [])) status = 'NO_MONETARY_EFFECT';
+  else if (!settings.openingEntryId) status = 'WAITING_FOR_OPENING';
+  else status = 'MISSING';
+  return { eventId: event.id, sourceType: event.sourceType, sourceId: event.sourceId, sourceRevision: event.sourceRevision, kind: event.kind,
+    businessDate: prismaDateToBusinessDate(event.businessDate), capturedAt: event.capturedAt.toISOString(), status,
+    journals: event.journals.map(journal => ({ id: journal.id, number: journal.number, entryDate: prismaDateToBusinessDate(journal.entryDate) })), diagnostics: snapshot.diagnostics ?? [],
+    recapturedLate: snapshot.recapturedLate ?? null,
+    resolution: event.resolution ? { action: event.resolution.action, reason: event.resolution.reason, newEventId: event.resolution.newEventId, userId: event.resolution.userId,
+      resolvedAt: event.resolution.resolvedAt.toISOString() } : null,
+    positionChanged: !samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? []) };
+}
+
+type MovedLine = { accountId: string; side: string; amountUsd: unknown };
+/** Per account: what `lines` hold minus what `before` held, in USD. */
+export function movedByAccount(lines: readonly MovedLine[], before: readonly MovedLine[], accounts: Array<{ id: string; code: string; nameEn: string; nameAr: string }>) {
+  const byId = new Map(accounts.map(account => [account.id, account]));
+  const moved = new Map<string, Dec>();
+  for (const [list, sign] of [[lines, 1], [before, -1]] as const) {
+    for (const line of list) moved.set(line.accountId, (moved.get(line.accountId) ?? new D(0)).plus(new D(String(line.amountUsd)).mul(line.side === 'DEBIT' ? sign : -sign)));
+  }
+  return [...moved.entries()].filter(([, value]) => !value.eq(0)).map(([accountId, value]) => ({
+    code: byId.get(accountId)?.code ?? '', nameEn: byId.get(accountId)?.nameEn ?? '', nameAr: byId.get(accountId)?.nameAr ?? '',
+    side: value.gt(0) ? 'DEBIT' as const : 'CREDIT' as const, amountUsd: value.abs().toFixed(2) })).sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** One event with what it would move, for the review page. Reads only. */
+export async function eventDetail(tx: Tx, eventId: string) {
+  const [event, settings, accounts] = await Promise.all([
+    tx.accountingEvent.findUnique({ where: { id: eventId }, include: { journals: { select: { id: true, number: true, entryDate: true } }, resolution: true } }),
+    tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } }),
+    tx.ledgerAccount.findMany({ select: { id: true, code: true, nameEn: true, nameAr: true } }),
+  ]);
+  if (!event) throw new NotFoundError('Accounting event not found / الحدث المحاسبي غير موجود');
+  const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
+  const effect = movedByAccount(snapshot.lines ?? [], snapshot.beforeLines ?? [], accounts);
+  return { ...describeEvent(event, settings), effect };
+}
+
+/**
+ * The same comparison as `samePosition`, in the database: two lists of lines hold
+ * the same position when their normalized lines match in any order.
+ */
+const positionSql = (lines: Prisma.Sql) => Prisma.sql`ARRAY(
+  SELECT jsonb_build_array(l->'accountId', l->'branchId', l->'side', round((l->>'amountUsd')::numeric,2)::text, round((l->>'nativeAmount')::numeric,2)::text,
+    l->'currency', round((l->>'exchangeRate')::numeric,6)::text, l->>'customerId', l->>'supplierId', l->>'staffUserId', l->>'cashBoxId', l->>'chequeId',
+    l->>'productId', l->>'location', l->>'transferId', l->>'exactInventoryUsd')::text AS line
+  FROM jsonb_array_elements(${lines}) l ORDER BY 1)`;
+const nowLines = Prisma.sql`COALESCE(p.lines,'[]'::jsonb)`, wasLines = Prisma.sql`COALESCE(p."beforeLines",'[]'::jsonb)`;
+
+/** `describeEvent`'s status, decided by the database so a page never reads every stored event. */
+const statusSql = Prisma.sql`CASE
+  WHEN EXISTS(SELECT 1 FROM journal_entries j WHERE j."eventId"=e.id) THEN 'POSTED'
+  WHEN s."openingEntryId" IS NOT NULL AND s."enabledAt" IS NOT NULL AND e."businessDate"<s."startDate" AND e."capturedAt"<=s."enabledAt" THEN 'OPENING_ABSORBED'
+  WHEN EXISTS(SELECT 1 FROM accounting_event_resolutions r WHERE r."eventId"=e.id) THEN 'RESOLVED'
+  WHEN COALESCE(p.diagnostics,'[]'::jsonb)<>'[]'::jsonb THEN 'NEEDS_REVIEW'
+  -- The lines are only read one by one when both sides have as many.
+  WHEN CASE WHEN jsonb_array_length(${nowLines})=jsonb_array_length(${wasLines}) THEN ${positionSql(nowLines)}=${positionSql(wasLines)} ELSE false END THEN 'NO_MONETARY_EFFECT'
+  WHEN s."openingEntryId" IS NULL THEN 'WAITING_FOR_OPENING'
+  ELSE 'MISSING' END`;
+
 /** Every captured event is accounted for, explained, or listed as a problem. */
 export async function completeness(tx: Tx, input: { from?: string; to?: string; status?: EventStatus; page?: number; pageSize?: number } = {}) {
   const settings = await tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } });
-  const where: Prisma.AccountingEventWhereInput = { businessDate: { ...(input.from ? { gte: businessDateToPrisma(input.from) } : {}), ...(input.to ? { lte: businessDateToPrisma(input.to) } : {}) } };
-  const events = await tx.accountingEvent.findMany({ where, orderBy: [{ capturedAt: 'asc' }, { sourceRevision: 'asc' }], include: { journals: { select: { id: true, number: true, entryDate: true } }, resolution: true } });
-  const counts: Record<EventStatus, number> = { POSTED: 0, OPENING_ABSORBED: 0, NO_MONETARY_EFFECT: 0, WAITING_FOR_OPENING: 0, MISSING: 0, NEEDS_REVIEW: 0, RESOLVED: 0 };
-  const rows = events.map(event => {
-    const snapshot = event.snapshot as unknown as StoredAccountingSnapshot;
-    let status: EventStatus;
-    // An event inside the opening no longer affects the books, whatever its notes say.
-    const absorbed = Boolean(settings.openingEntryId && settings.enabledAt && event.businessDate < settings.startDate && event.capturedAt <= settings.enabledAt);
-    if (event.journals.length) status = 'POSTED';
-    else if (absorbed) status = 'OPENING_ABSORBED';
-    // An admin rebuilt it as a new event or accepted it with no ledger effect.
-    else if (event.resolution) status = 'RESOLVED';
-    else if (snapshot.diagnostics?.length) status = 'NEEDS_REVIEW';
-    else if (samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? [])) status = 'NO_MONETARY_EFFECT';
-    else if (!settings.openingEntryId) status = 'WAITING_FOR_OPENING';
-    else status = 'MISSING';
-    counts[status]++;
-    return { eventId: event.id, sourceType: event.sourceType, sourceId: event.sourceId, sourceRevision: event.sourceRevision, kind: event.kind,
-      businessDate: prismaDateToBusinessDate(event.businessDate), capturedAt: event.capturedAt.toISOString(), status,
-      journals: event.journals.map(journal => ({ id: journal.id, number: journal.number, entryDate: prismaDateToBusinessDate(journal.entryDate) })), diagnostics: snapshot.diagnostics ?? [],
-      recapturedLate: snapshot.recapturedLate ?? null,
-      resolution: event.resolution ? { action: event.resolution.action, reason: event.resolution.reason, newEventId: event.resolution.newEventId, userId: event.resolution.userId,
-        resolvedAt: event.resolution.resolvedAt.toISOString() } : null,
-      positionChanged: !samePosition(snapshot.lines ?? [], snapshot.beforeLines ?? []) };
-  });
+  const page = input.page ?? 1, pageSize = input.pageSize ?? 100;
+  const [found] = await tx.$queryRaw<Array<{ counts: Partial<Record<EventStatus, number>>; late: number; ids: string[] }>>`
+    WITH described AS MATERIALIZED (
+      SELECT e.id, e."capturedAt", e."sourceRevision", p."recapturedLate" IS NOT NULL AS late, ${statusSql} AS status
+      FROM accounting_events e CROSS JOIN accounting_settings s
+        -- Unpacks each stored snapshot once.
+        CROSS JOIN LATERAL jsonb_to_record(e.snapshot) AS p(lines jsonb, "beforeLines" jsonb, diagnostics jsonb, "recapturedLate" jsonb)
+      WHERE s.id=1 ${input.from ? Prisma.sql`AND e."businessDate">=${businessDateToPrisma(input.from)}::date` : Prisma.empty}
+        ${input.to ? Prisma.sql`AND e."businessDate"<=${businessDateToPrisma(input.to)}::date` : Prisma.empty})
+    SELECT COALESCE((SELECT jsonb_object_agg(status, n) FROM (SELECT status, count(*) AS n FROM described GROUP BY 1) c), '{}'::jsonb) AS counts,
+      (SELECT count(*)::int FROM described WHERE late) AS late,
+      ARRAY(SELECT id::text FROM described ${input.status ? Prisma.sql`WHERE status=${input.status}` : Prisma.empty}
+        ORDER BY "capturedAt", "sourceRevision", id LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}) AS ids`;
+  const counts: Record<EventStatus, number> = { POSTED: 0, OPENING_ABSORBED: 0, NO_MONETARY_EFFECT: 0, WAITING_FOR_OPENING: 0, MISSING: 0, NEEDS_REVIEW: 0, RESOLVED: 0, ...found.counts };
+  // Only the rows on this page are read in full.
+  const byId = new Map((await tx.accountingEvent.findMany({ where: { id: { in: found.ids } }, include: { journals: { select: { id: true, number: true, entryDate: true } }, resolution: true } }))
+    .map(event => [event.id, describeEvent(event, settings)]));
+  const rows = found.ids.map(id => byId.get(id)!);
+  const total = input.status ? counts[input.status] : Object.values(counts).reduce((sum, value) => sum + value, 0);
   const uncovered = await tx.$queryRaw<Array<{ sourceType: string; count: bigint }>>`
     SELECT c."sourceType", count(*) AS count FROM accounting_source_changes c
     WHERE c."businessDate">=${settings.startDate} AND NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id) GROUP BY 1 ORDER BY 1`;
-  const filtered = input.status ? rows.filter(row => row.status === input.status) : rows;
-  const page = input.page ?? 1, pageSize = input.pageSize ?? 100;
   const captureFailures = await openCaptureFailures(tx);
   return { complete: counts.MISSING === 0 && counts.NEEDS_REVIEW === 0 && uncovered.length === 0 && captureFailures.count === 0, counts, captureFailures,
-    recapturedLate: rows.filter(row => row.recapturedLate).length,
+    recapturedLate: found.late,
     uncapturedChanges: uncovered.map(row => ({ sourceType: row.sourceType, count: Number(row.count) })),
-    total: filtered.length, page, pageSize, rows: filtered.slice((page - 1) * pageSize, page * pageSize) };
+    total, page, pageSize, rows };
 }
 
 /** Start date and home branch can change only until the opening is posted. */

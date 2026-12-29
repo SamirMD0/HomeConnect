@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { chequeDetailsSchema } from '../../treasury/cheque-validation';
 import { userTextSchema } from '../../../validators/user-text';
 import { optionalAdminReasonSchema } from '../corrections/corrections.validator';
+import { optionalNote } from '../../../lib/automatic-notes';
 
 const uuidSchema = z.string().uuid('Invalid ID');
 const moneyStringSchema = z
@@ -107,7 +108,7 @@ export const updateInstallmentPlanSchema = z
     startDate: businessDateSchema.optional(),
     installmentCount: z.coerce.number().int().positive().max(120, 'Installment count is too large').optional(),
     notes: userTextSchema({ field: 'Notes', max: 1000 }).optional().nullable(),
-    cancelReason: userTextSchema({ field: 'Cancellation reason', min: 5, max: 1000 }).optional().nullable(),
+    cancelReason: optionalNote(userTextSchema({ field: 'Cancellation reason', max: 1000 })),
     schedule: z
       .array(
         z

@@ -224,7 +224,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
               {photos.length < MAX_NEW_PHOTOS ? <PrimaryButton size="compact" label="Take photo" icon={Camera} variant="outline" onPress={() => void takePhoto()} /> : null}
             </>
           ) : null}
-          {sheet === 'cancel' || sheet === 'reopen' ? <AppInput label="Reason" value={reason} onChangeText={setReason} /> : null}
+          {sheet === 'cancel' || sheet === 'reopen' ? <AppInput label="Note (optional)" value={reason} onChangeText={setReason} /> : null}
           {sheet === 'reopen' ? (
             <ChoiceChips label="Reopen at" options={OPEN_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }))} value={target} onChange={setTarget} />
           ) : null}

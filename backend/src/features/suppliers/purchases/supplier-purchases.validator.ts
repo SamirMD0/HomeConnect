@@ -7,6 +7,7 @@ import { databaseUuidSchema } from '../../../validators/database-uuid';
 import { userTextSchema } from '../../../validators/user-text';
 import { INVENTORY_QUANTITY_LIMIT } from '../../inventory/inventory.types';
 import { supplierDueDateSchema } from '../transactions/supplier-transactions.validator';
+import { AUTO_NOTE, noteOr } from '../../../lib/automatic-notes';
 
 const uuid = databaseUuidSchema();
 const emptyToNull = (value: unknown) => typeof value === 'string' && value.trim() === '' ? null : value;
@@ -129,9 +130,6 @@ export const createSupplierPurchaseSchema = z.object({
     seenProducts.add(line.productId);
   });
 
-  if (input.amountOverride && !input.amountOverrideReason) {
-    ctx.addIssue({ code: 'custom', path: ['amountOverrideReason'], message: 'A reason is required when the total is set by hand' });
-  }
   if (!input.amountOverride && input.amountOverrideReason) {
     ctx.addIssue({ code: 'custom', path: ['amountOverride'], message: 'An override reason was given without an override amount' });
   }
@@ -143,7 +141,9 @@ export const createSupplierPurchaseSchema = z.object({
       ctx.addIssue({ code: 'custom', path: ['currency'], message: 'LBP purchase amounts must be whole numbers' });
     }
   }
-});
+}).transform((input) => input.amountOverride
+  ? { ...input, amountOverrideReason: noteOr(input.amountOverrideReason, AUTO_NOTE.billTotalByHand) }
+  : input);
 
 export const supplierPurchaseParamsSchema = z.object({ supplierId: uuid });
 export const supplierPurchaseIdParamsSchema = z.object({ purchaseId: uuid });

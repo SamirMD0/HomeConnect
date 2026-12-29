@@ -3,6 +3,7 @@ import { businessDateToPrisma, prismaDateToBusinessDate, todayInBusinessTimezone
 import { samePosition } from './accounting.service';
 import { controlFamilies, homeBranch, ledgerBalances, operationalBalances, type BalanceMap, type BalanceRow } from './balances';
 import { accountingError, AccountingDecimal as D } from './money';
+import { NotFoundError } from '../../lib/errors';
 import { sourceTables } from './source-context';
 import type { ResolvedJournalLine, StoredAccountingSnapshot } from './types';
 
@@ -26,12 +27,30 @@ export async function journalReport(tx: Tx, input: ReportFilter & { sourceType?:
   const page = input.page ?? 1, pageSize = input.pageSize ?? 50;
   const [total, entries, accounts] = await Promise.all([
     tx.journalEntry.count({ where }),
-    tx.journalEntry.findMany({ where, orderBy: [{ entryDate: 'asc' }, { number: 'asc' }], skip: (page - 1) * pageSize, take: pageSize,
-      include: { lines: { orderBy: { position: 'asc' } }, reversalOf: { select: { number: true } }, reversal: { select: { number: true } } } }),
+    tx.journalEntry.findMany({ where, orderBy: [{ entryDate: 'asc' }, { number: 'asc' }], skip: (page - 1) * pageSize, take: pageSize, select: entrySelect }),
     accountMap(tx),
   ]);
+  return { total, page, pageSize, entries: await describeEntries(tx, entries, accounts) };
+}
+
+/** Only the columns the journal shows. */
+const entrySelect = {
+  id: true, number: true, entryDate: true, kind: true, memo: true, sourceType: true, sourceId: true, sourceRevision: true, sourceEvent: true, createdById: true, createdAt: true,
+  reversalOf: { select: { number: true } }, reversal: { select: { number: true } },
+  lines: { orderBy: { position: 'asc' }, select: { side: true, amountUsd: true, currency: true, nativeAmount: true, exchangeRate: true, branchId: true, description: true, accountId: true,
+    customerId: true, supplierId: true, staffUserId: true, cashBoxId: true, productId: true, location: true } },
+} satisfies Prisma.JournalEntrySelect;
+
+/** One entry, for its own page and the page that reverses it. */
+export async function journalEntryDetail(tx: Tx, entryId: string) {
+  const [entry, accounts] = await Promise.all([tx.journalEntry.findUnique({ where: { id: entryId }, select: entrySelect }), accountMap(tx)]);
+  if (!entry) throw new NotFoundError('Journal entry not found / القيد غير موجود');
+  return (await describeEntries(tx, [entry], accounts))[0];
+}
+
+async function describeEntries(tx: Tx, entries: Array<Prisma.JournalEntryGetPayload<{ select: typeof entrySelect }>>, accounts: Awaited<ReturnType<typeof accountMap>>) {
   const users = new Map((await tx.user.findMany({ where: { id: { in: [...new Set(entries.map(entry => entry.createdById))] } }, select: { id: true, fullName: true } })).map(user => [user.id, user.fullName]));
-  return { total, page, pageSize, entries: entries.map(entry => ({
+  return entries.map(entry => ({
     id: entry.id, number: entry.number, entryDate: prismaDateToBusinessDate(entry.entryDate), kind: entry.kind, memo: entry.memo,
     sourceType: entry.sourceType, sourceId: entry.sourceId, sourceRevision: entry.sourceRevision, sourceEvent: entry.sourceEvent,
     reversalOf: entry.reversalOf?.number ?? null, reversedBy: entry.reversal?.number ?? null, createdBy: users.get(entry.createdById) ?? null, createdAt: entry.createdAt.toISOString(),
@@ -40,7 +59,7 @@ export async function journalReport(tx: Tx, input: ReportFilter & { sourceType?:
       code: account.code, nameEn: account.nameEn, nameAr: account.nameAr, side: line.side, amountUsd: money(line.amountUsd), currency: line.currency,
       nativeAmount: line.nativeAmount.toFixed(line.currency === 'LBP' ? 0 : 2), exchangeRate: line.exchangeRate.toString(), branchId: line.branchId, description: line.description,
       customerId: line.customerId, supplierId: line.supplierId, staffUserId: line.staffUserId, cashBoxId: line.cashBoxId, productId: line.productId, location: line.location };
-    }) })) };
+    }) }));
 }
 
 interface AccountTotals { accountId: string; opening: Dec; debit: Dec; credit: Dec }
@@ -119,7 +138,8 @@ export async function ledgerReport(tx: Tx, input: ReportFilter & { accountId: st
   let running = before.reduce((sum, line) => sum.plus(signed(line)), new D(0));
   const openingUsd = running;
   const lines = await tx.journalLine.findMany({ where: { accountId: account.id, ...party, entry: { entryDate: { ...(input.from ? { gte: day(input.from) } : {}), ...(input.to ? { lte: day(input.to) } : {}) } } },
-    include: { entry: { select: { id: true, number: true, entryDate: true, memo: true, kind: true, sourceType: true, sourceId: true } } }, orderBy: [{ entry: { entryDate: 'asc' } }, { entry: { number: 'asc' } }, { position: 'asc' }] });
+    select: { side: true, amountUsd: true, nativeAmount: true, currency: true, description: true, branchId: true,
+      entry: { select: { id: true, number: true, entryDate: true, memo: true, kind: true, sourceType: true, sourceId: true } } }, orderBy: [{ entry: { entryDate: 'asc' } }, { entry: { number: 'asc' } }, { position: 'asc' }] });
   const currencies = new Set([...before, ...lines].map(line => line.currency));
   const native = currencies.size === 1;
   let nativeRunning = native ? before.reduce((sum, line) => sum.plus(new D(line.nativeAmount.toString()).mul(line.side === 'DEBIT' ? 1 : -1)), new D(0)) : new D(0);
@@ -139,14 +159,15 @@ export async function ledgerReport(tx: Tx, input: ReportFilter & { accountId: st
 
 const partyAccounts = { CUSTOMER: ['411111', '419101', '419110'], SUPPLIER: ['401101'] } as const;
 /** Customer or supplier statement from the ledger, per currency, debit = owed to the shop. */
-export async function partyStatement(tx: Tx, input: { party: 'CUSTOMER' | 'SUPPLIER'; partyId: string; from?: string; to?: string }) {
+export async function partyStatement(tx: Tx, input: { party: 'CUSTOMER' | 'SUPPLIER'; partyId: string; from?: string; to?: string; page?: number; pageSize?: number }) {
   const accounts = await tx.ledgerAccount.findMany({ where: { code: { in: [...partyAccounts[input.party]] } } });
   const ids = accounts.map(row => row.id), byId = new Map(accounts.map(row => [row.id, row]));
   const party = input.party === 'CUSTOMER' ? { customerId: input.partyId } : { supplierId: input.partyId };
   const name = input.party === 'CUSTOMER' ? (await tx.customer.findUnique({ where: { id: input.partyId }, select: { name: true } }))?.name : (await tx.supplier.findUnique({ where: { id: input.partyId }, select: { name: true } }))?.name;
   if (!name) throw accountingError('Choose a customer or supplier', 'اختر زبونًا أو موردًا');
   const all = await tx.journalLine.findMany({ where: { accountId: { in: ids }, ...party, ...(input.to ? { entry: { entryDate: { lte: day(input.to) } } } : {}) },
-    include: { entry: { select: { id: true, number: true, entryDate: true, memo: true, sourceType: true, sourceId: true } } }, orderBy: [{ entry: { entryDate: 'asc' } }, { entry: { number: 'asc' } }, { position: 'asc' }] });
+    select: { accountId: true, side: true, currency: true, nativeAmount: true, amountUsd: true, description: true,
+      entry: { select: { id: true, number: true, entryDate: true, memo: true, sourceType: true, sourceId: true } } }, orderBy: [{ entry: { entryDate: 'asc' } }, { entry: { number: 'asc' } }, { position: 'asc' }] });
   const currencies = new Map<string, { opening: Dec; openingUsd: Dec; balance: Dec; balanceUsd: Dec; rows: unknown[] }>();
   for (const line of all) {
     const bucket = currencies.get(line.currency) ?? { opening: new D(0), openingUsd: new D(0), balance: new D(0), balanceUsd: new D(0), rows: [] };
@@ -160,9 +181,12 @@ export async function partyStatement(tx: Tx, input: { party: 'CUSTOMER' | 'SUPPL
       balance: bucket.balance.toFixed(line.currency === 'LBP' ? 0 : 2) });
     currencies.set(line.currency, bucket);
   }
-  return { party: input.party, partyId: input.partyId, name, from: input.from ?? null, to: input.to ?? null,
-    currencies: [...currencies.entries()].map(([currency, bucket]) => ({ currency, opening: bucket.opening.toFixed(currency === 'LBP' ? 0 : 2), openingUsd: money(bucket.openingUsd),
-      closing: bucket.balance.toFixed(currency === 'LBP' ? 0 : 2), closingUsd: money(bucket.balanceUsd), rows: bucket.rows })) };
+  // Each currency is paged on its own; balances are always those of the whole period. No page size means every row.
+  const pageSize = input.pageSize, page = input.page ?? 1;
+  const slice = (rows: unknown[]) => (pageSize ? rows.slice((page - 1) * pageSize, page * pageSize) : rows);
+  return { party: input.party, partyId: input.partyId, name, from: input.from ?? null, to: input.to ?? null, page, pageSize: pageSize ?? null,
+    currencies: [...currencies.entries()].map(([currency, bucket]) => ({ total: bucket.rows.length, currency, opening: bucket.opening.toFixed(currency === 'LBP' ? 0 : 2), openingUsd: money(bucket.openingUsd),
+      closing: bucket.balance.toFixed(currency === 'LBP' ? 0 : 2), closingUsd: money(bucket.balanceUsd), rows: slice(bucket.rows) })) };
 }
 
 export const managementNote = {

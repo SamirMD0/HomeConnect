@@ -24,3 +24,10 @@ export async function printProductLabels(size: LabelPageSize | null): Promise<{ 
 export function canPrintLabelsDirectly(): boolean {
   return typeof window !== 'undefined' && Boolean(window.electronAPI?.printLabels);
 }
+
+/** A print failure in plain words; what the printer driver says is not for the counter. */
+export function printProblem(error: string): string {
+  return error.startsWith('Label ')
+    ? `Could not print. ${error}.`
+    : 'Could not print. Check that the label printer is on and connected, then try again.';
+}

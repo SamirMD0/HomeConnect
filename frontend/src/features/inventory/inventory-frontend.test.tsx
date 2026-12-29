@@ -113,9 +113,9 @@ describe('inventory frontend', () => {
   });
 
   it('accepts zero and nonzero verified counts without a password and uses English-only action buttons', () => {
-    expect(validateOpeningCountForm(0, 'Counted shelf')).toEqual({});
-    expect(validateOpeningCountForm(7, 'Counted shelf')).toEqual({});
-    expect(validateOpeningCountForm(-1, 'Counted shelf')).toMatchObject({ verifiedCount: expect.any(String) });
+    expect(validateOpeningCountForm(0)).toEqual({});
+    expect(validateOpeningCountForm(7)).toEqual({});
+    expect(validateOpeningCountForm(-1)).toMatchObject({ verifiedCount: expect.any(String) });
     const html = renderToStaticMarkup(<VerifyOpeningCountDialog productId="p1" productName="Low fan" open onClose={() => undefined} />);
     expect(html).toContain('Zero is valid for an empty shelf');
     expect(html).not.toContain('Account password');
@@ -130,9 +130,9 @@ describe('inventory frontend', () => {
     expect(movementAfter('DAMAGE_LOSS', 12, 5)).toBe(7);
     expect(movementAfter('RETURN_TO_STOCK', 12, 5)).toBe(17);
     expect(movementAfter('STOCK_COUNT', 12, 5)).toBe(5);
-    expect(validateMovementForm('MANUAL_ADD', 0, '')).toMatchObject({ quantity: expect.any(String), reason: expect.any(String) });
-    expect(validateMovementForm('STOCK_COUNT', 0, 'Counted shelf')).toEqual({});
-    expect(validateMovementForm('MANUAL_REMOVE', 1, 'Correction')).toEqual({});
+    expect(validateMovementForm('MANUAL_ADD', 0)).toEqual({ quantity: expect.any(String) });
+    expect(validateMovementForm('STOCK_COUNT', 0)).toEqual({});
+    expect(validateMovementForm('MANUAL_REMOVE', 1)).toEqual({});
   });
 
   it('omits the reason field and Arabic action labels from the stock-count dialog', () => {

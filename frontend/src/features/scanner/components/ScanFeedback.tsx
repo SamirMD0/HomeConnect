@@ -9,6 +9,7 @@ interface ScanFeedbackProps {
   isError: boolean;
   onOpenProduct?: (productId: string) => void;
   onManualSearch?: () => void;
+  onRetry?: () => void;
 }
 
 const labels = businessLabels.scanner;
@@ -18,7 +19,7 @@ const labels = businessLabels.scanner;
  * `role="status"` so the result is spoken as well as coloured — the counter is
  * often looking at the product, not the screen.
  */
-export const ScanFeedback: React.FC<ScanFeedbackProps> = ({ result, isLooking, isError, onOpenProduct, onManualSearch }) => {
+export const ScanFeedback: React.FC<ScanFeedbackProps> = ({ result, isLooking, isError, onOpenProduct, onManualSearch, onRetry }) => {
   if (isLooking) {
     return (
       <p role="status" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-700">
@@ -29,9 +30,11 @@ export const ScanFeedback: React.FC<ScanFeedbackProps> = ({ result, isLooking, i
 
   if (isError) {
     return (
-      <p role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800">
+      <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-800">
         <XCircle className="h-4 w-4" /> {labels.lookupFailed}
-      </p>
+        <span className="basis-full font-normal">Check the connection and try again. / تحقق من الاتصال وحاول مجدداً.</span>
+        {onRetry && <button type="button" onClick={onRetry} className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold">Retry / إعادة المحاولة</button>}
+      </div>
     );
   }
 
@@ -64,7 +67,7 @@ export const ScanFeedback: React.FC<ScanFeedbackProps> = ({ result, isLooking, i
         <span className="inline-flex items-center gap-2 text-sm font-semibold text-brand-900">
           <CheckCircle2 className="h-4 w-4" /> {labels.productFound}
         </span>
-        <span className="text-sm font-medium text-slate-800" dir="auto">{product.name}</span>
+        <span className="user-text order-first basis-full text-sm font-semibold text-slate-800" dir="auto">{product.name}</span>
         <span className="text-sm text-slate-600">{product.model}</span>
         <span className="font-mono text-xs text-slate-600">{product.sku}</span>
         {product.brand && <span className="text-xs text-slate-500">{product.brand}</span>}

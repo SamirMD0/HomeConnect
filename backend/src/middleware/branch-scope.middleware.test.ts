@@ -42,7 +42,10 @@ describe('request branch scope', () => {
   it.each(['', 'ALL', 'garbage', a + ',' + b, [a, b]])(
     'rejects invalid header %j with 400',
     async (header) => {
-      expect((await resolve(header)).error).toMatchObject({ statusCode: 400 });
+      expect((await resolve(header)).error).toMatchObject({
+        statusCode: 400,
+        message: expect.stringMatching(/^This branch is not valid.*هذا الفرع غير صالح/),
+      });
       expect(accessible).not.toHaveBeenCalled();
     }
   );

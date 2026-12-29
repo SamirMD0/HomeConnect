@@ -309,9 +309,9 @@ describe('receipt correction dialogs', () => {
   const openDialog = async (name: string) => { await open('/inventory/receiving/r1'); await press(name); };
 
   it.each([
-    ['Void receiving / إلغاء الإدخال', 'Reason for voiding / سبب الإلغاء'],
-    ['Correct reference & note / تعديل المرجع والملاحظة', 'Reason for this correction / سبب التصحيح'],
-  ])('asks before Escape drops a half-written reason: %s', async (opener, label) => {
+    ['Void receiving / إلغاء الإدخال', 'Note (optional) / ملاحظة (اختياري)'],
+    ['Correct reference & note / تعديل المرجع والملاحظة', 'Note (optional) / ملاحظة (اختياري)'],
+  ])('asks before Escape drops a half-written note: %s', async (opener, label) => {
     await openDialog(opener);
     await type(named<HTMLTextAreaElement>(label), 'Wrong delivery');
     await escape();

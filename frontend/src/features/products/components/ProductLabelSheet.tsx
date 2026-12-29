@@ -8,6 +8,7 @@ interface ProductLabelSheetProps {
   labels: ProductLabelData[];
   settings: ProductLabelSheetSettings;
   layout: LabelSheetLayout;
+  onFit?: (productId: string, fits: boolean) => void;
 }
 
 /**
@@ -17,7 +18,7 @@ interface ProductLabelSheetProps {
  * millimetres. The preview is therefore the same DOM the printer receives — it
  * matches by construction rather than by keeping two stylesheets in agreement.
  */
-export const ProductLabelSheet: React.FC<ProductLabelSheetProps> = ({ labels, settings, layout }) => {
+export const ProductLabelSheet: React.FC<ProductLabelSheetProps> = ({ labels, settings, layout, onFit }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const scale = usePreviewScale(containerRef, layout.paper.widthMm, settings.mode === 'SHEET');
 
@@ -28,7 +29,7 @@ export const ProductLabelSheet: React.FC<ProductLabelSheetProps> = ({ labels, se
   if (settings.mode === 'STICKER') {
     return (
       <div className="product-label-grid" style={{ '--label-width': `${settings.labelWidthMm}mm` } as React.CSSProperties}>
-        {labels.map((label) => <ProductLabel key={label.id} product={label} dimensions={dimensions} />)}
+        {labels.map((label, index) => <ProductLabel key={`${label.id}-${index}`} product={label} dimensions={dimensions} onFit={onFit} />)}
       </div>
     );
   }
@@ -55,8 +56,8 @@ export const ProductLabelSheet: React.FC<ProductLabelSheetProps> = ({ labels, se
               '--label-gap': `${settings.labelGapMm}mm`,
             } as React.CSSProperties}
           >
-            {page.map((label) => (
-              <ProductLabel key={label.id} product={label} dimensions={dimensions} showCutGuides={settings.showCutGuides} />
+            {page.map((label, position) => (
+              <ProductLabel key={`${label.id}-${position}`} product={label} dimensions={dimensions} showCutGuides={settings.showCutGuides} onFit={onFit} />
             ))}
           </section>
         ))}

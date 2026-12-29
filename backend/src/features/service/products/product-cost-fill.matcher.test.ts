@@ -25,6 +25,11 @@ describe('cost file', () => {
   });
 });
 
+it('reads the stock report with five price columns', () => {
+  const text = ',,"Stock Inventory","Family:","BEAUTY","Code","Description","Qty","Purchase USD","LastCost USD","AverageCost USD","Selling USD","BestPrice USD"," SE-C9","BABYVERSE  HAIR DRYER 1900W",1.00,9.00,9.00,0.00,15.00,0.00,"TOTAL","BEAUTY",227.00';
+  expect(parseCostCsv(text)).toEqual({ sources: [source('SE-C9', 'BABYVERSE  HAIR DRYER 1900W', '9.00')], rowsWithoutCost: 0 });
+});
+
 describe('same product, by code and name only', () => {
   it('accepts the cleaned-up name of the same product', () => {
     expect(costNamesAgree({ code: 'SE-C9', name: 'Babyverse Hair Dryer 1900W - SE-C9' }, { code: 'SE-C9', name: 'BABYVERSE  HAIR DRYER 1900W' })).toBe(true);

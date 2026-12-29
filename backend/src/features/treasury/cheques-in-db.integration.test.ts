@@ -51,7 +51,6 @@ describe.runIf(treasuryDbEnabled)('incoming cheque lifecycle', () => {
   it('rejects a bounced deposit and voids the customer payment atomically so debt and wallet return', async () => {
     const cheque = await receive();
     const deposited = await action(cheque.id, 'DEPOSIT', { bankBoxId: f.bankUsd.id });
-    await expect(action(cheque.id, 'BOUNCE', { reason: ' ' })).rejects.toThrow(/reason/i);
     await action(cheque.id, 'BOUNCE', { reason: 'Insufficient funds' });
     expect((await f.db.cheque.findUniqueOrThrow({ where: { id: cheque.id } })).status).toBe('BOUNCED');
     expect((await f.db.treasuryVoucher.findUniqueOrThrow({ where: { id: deposited.depositVoucherId! } })).status).toBe('REJECTED');
@@ -115,7 +114,7 @@ describe.runIf(treasuryDbEnabled)('incoming cheque lifecycle', () => {
       countedBalance: '100', businessDate: today() }));
     const cheque = await receive();
     await action(cheque.id, 'DEPOSIT', { bankBoxId: f.bankUsd.id });
-    await expect(action(cheque.id, 'BOUNCE', { reason: 'Bank refused payment', bankFee: { amount: '101', boxId: f.bankUsd.id } })).rejects.toThrow(/cash|zero/i);
+    await expect(action(cheque.id, 'BOUNCE', { reason: 'Bank refused payment', bankFee: { amount: '101', boxId: f.bankUsd.id } })).rejects.toThrow(/enough money|cash|zero/i);
     expect((await f.db.cheque.findUniqueOrThrow({ where: { id: cheque.id } })).status).toBe('DEPOSITED');
     expect((await f.db.payment.findUniqueOrThrow({ where: { id: cheque.paymentId! } })).voidedAt).toBeNull();
     const bounced = await action(cheque.id, 'BOUNCE', { reason: 'Bank refused payment', bankFee: { amount: '5', boxId: f.bankUsd.id } });

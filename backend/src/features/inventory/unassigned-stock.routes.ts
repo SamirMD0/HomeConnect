@@ -7,8 +7,9 @@ import { databaseUuidSchema } from '../../validators/database-uuid';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { BranchStockService } from './branch-stock.service';
 import { StockReadService } from './stock-read.service';
+import { AUTO_NOTE, noteSchema } from '../../lib/automatic-notes';
 
-const input = z.object({ productId: databaseUuidSchema(), quantity: z.number().int().min(1).max(100_000), reason: z.string().trim().min(1).max(1000), idempotencyKey: z.string().min(8).max(128) }).strict();
+export const unassignedStockSchema = z.object({ productId: databaseUuidSchema(), quantity: z.number().int().min(1).max(100_000), reason: noteSchema(AUTO_NOTE.unassignedStock), idempotencyKey: z.string().min(8).max(128) }).strict();
 export const unassignedStockRoutes = Router();
 unassignedStockRoutes.get('/', async (req, res, next) => {
   try {
@@ -22,14 +23,14 @@ unassignedStockRoutes.get('/', async (req, res, next) => {
 const mutate = (place: boolean) => async (req: Request, res: Response, next: NextFunction) => {
   try {
     const branchId = BranchStockService.writeBranch(req.branchScope);
-    const body = req.body as z.infer<typeof input>;
+    const body = req.body as z.infer<typeof unassignedStockSchema>;
     const result = await runFinancialTransaction<unknown>((tx) => place
       ? BranchStockService.place(tx, { ...body, branchId, userId: req.user!.userId })
       : BranchStockService.writeOff(tx, { ...body, userId: req.user!.userId }));
     res.json({ success: true, data: result });
   } catch (error) { next(error); }
 };
-unassignedStockRoutes.post('/place', validate(input.extend({ warehouseId: databaseUuidSchema().optional() })), mutate(true));
+unassignedStockRoutes.post('/place', validate(unassignedStockSchema.extend({ warehouseId: databaseUuidSchema().optional() })), mutate(true));
 const placement = z.object({
   idempotencyKey: z.string().min(8).max(80),
   warehouseId: databaseUuidSchema().optional(),
@@ -57,4 +58,4 @@ unassignedStockRoutes.post('/place-all', validate(placement), async (req, res, n
     res.json({ success: true, data: result });
   } catch (error) { next(error); }
 });
-unassignedStockRoutes.post('/write-off', validate(input), mutate(false));
+unassignedStockRoutes.post('/write-off', validate(unassignedStockSchema), mutate(false));

@@ -2,12 +2,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { BoxSelect } from './ExtrasUI';
-import { ChequeList, ChequePhotos } from './ChequesPage';
-import { ExchangeDetail } from './CurrencyExchangesPage';
-import { ExpenseList, recordableCategories } from './ExpensesPage';
+import { chequeActions, ChequePhotos, isOverdue } from './ChequesPage';
+import { ExchangeDetail } from './ExchangeDetailPage';
+import { recordableCategories } from './ExpenseNewPage';
 import { HeldFunds } from './NativeBalances';
 import type { CashBox } from './types';
-import type { ChequeRecord, CurrencyExchangeRecord, ExpenseCategory, ExpenseRecord } from './extras-types';
+import type { ChequeRecord, CurrencyExchangeRecord, ExpenseCategory } from './extras-types';
 const render = (node: React.ReactNode) => renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>);
 describe('treasury extra screens', () => {
   it('never offers owner withdrawals or capital to accountants in the expense form', () => {
@@ -47,28 +47,13 @@ describe('treasury extra screens', () => {
     expect(html).toContain('895,000 LBP');
     expect(html).toContain('15.00 USD');
   });
-  it('only offers pending received-cheque decisions and hides them in read-only scope', () => {
-    const row = {
-      id: 'c',
-      number: 'TEST-001',
-      bankName: 'Example bank',
-      partyName: 'Test customer',
-      direction: 'IN',
-      status: 'DEPOSITED',
-      dueDate: '2020-01-02',
-      amount: '500.00',
-      currency: 'USD',
-      branch: { name: 'Demo' },
-      customer: { name: 'Customer' },
-    } as ChequeRecord;
-    const props = { rows: [row], onAction: () => {}, onHistory: () => {} };
-    const html = render(<ChequeList {...props} canWrite />);
-    expect(html).toContain('Clear /');
-    expect(html).toContain('Bounce /');
-    expect(html).not.toContain('Deposit /');
-    expect(html).toContain('02/01/2020');
-    expect(html).toContain('Overdue');
-    expect(render(<ChequeList {...props} canWrite={false} />)).not.toContain('Clear /');
+  it('only offers the decisions the cheque state allows', () => {
+    expect(chequeActions({ direction: 'IN', status: 'ON_HAND' })).toEqual(['deposit', 'return', 'bounce']);
+    expect(chequeActions({ direction: 'IN', status: 'DEPOSITED' })).toEqual(['clear', 'bounce']);
+    expect(chequeActions({ direction: 'OUT', status: 'ISSUED' })).toEqual(['clear', 'bounce', 'cancel']);
+    expect(chequeActions({ direction: 'IN', status: 'CLEARED' })).toEqual([]);
+    expect(isOverdue({ status: 'DEPOSITED', dueDate: '2020-01-02' })).toBe(true);
+    expect(isOverdue({ status: 'CLEARED', dueDate: '2020-01-02' })).toBe(false);
   });
   it('offers to load each cheque photo side the PC holds, and says when there are none', () => {
     const base = { id: 'c', number: 'TEST-002', amount: '50.00', currency: 'USD' } as ChequeRecord;
@@ -125,28 +110,5 @@ describe('treasury extra screens', () => {
     expect(html).toContain('89500');
     expect(html).toContain('09/12/2026');
     expect(html).toContain('0.56 USD');
-  });
-  it('retains reversal reason and prevents a second expense reversal', () => {
-    const row = {
-      id: 'e',
-      businessDate: '2026-12-09',
-      category: { nameEn: 'Rent', nameAr: 'إيجار' },
-      categoryKind: 'EXPENSE',
-      branch: { name: 'Demo' },
-      amount: '100',
-      currency: 'USD',
-      baseUsd: '100',
-      exchangeRate: '1',
-      note: 'Demo rent',
-      reversedAt: '2026-12-09',
-      reversalReason: 'Duplicate entry',
-      photo: null,
-    } as ExpenseRecord;
-    const html = render(
-      <ExpenseList rows={[row]} canReverse canAttach onReverse={() => {}} onBill={() => {}} />
-    );
-    expect(html).toContain('Duplicate entry');
-    expect(html).toContain('Reversed /');
-    expect(html).not.toContain('Reverse /');
   });
 });

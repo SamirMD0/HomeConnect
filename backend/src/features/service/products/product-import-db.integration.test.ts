@@ -194,23 +194,44 @@ const branchQuantity = async (externalCode: string) => {
     await prisma.branch.update({ where: { id: third }, data: { isActive: false } });
   }, 90_000);
 
-  it('a merge fills a blank category and never replaces a chosen one', async () => {
+  it('a merge leaves the category alone, blank or chosen, unless the admin ticks it', async () => {
     const family = await prisma.category.create({ data: { name: `Family ${marker}` } });
     const category = (name: string) => prisma.category.create({ data: { name: `${name} ${marker}`, parentId: family.id } });
     const [first, other] = [await category('First'), await category('Other')];
-    const importInto = async (categoryId: string) => {
+    const importInto = async (categoryId: string, tick = false) => {
       const preview = await draft(file([2, 3, -1]).replaceAll('Small Appliances', family.name));
       const mapped = await ProductImportService.updateDraft(preview.id, { categoryMappings: Object.fromEntries(preview.categoryGroups.map((group) => [group.key, group.sourceFamily === family.name ? categoryId : null])) }, user);
-      const decisions = suggested(mapped).filter((decision) => decision.rowNumber === 1);
+      const decisions = suggested(mapped).filter((decision) => decision.rowNumber === 1).map((decision) => ({ ...decision, ...(tick && { mergeFields: ['category' as const] }) }));
       for (const row of mapped.rows.slice(1)) decisions.push({ rowNumber: row.rowNumber, action: 'EXCLUDE' } as never);
       await ProductImportService.commit(preview.id, { decisions }, user, context);
     };
     const current = async () => (await prisma.product.findFirstOrThrow({ where: { model: code('MZBL2C') } })).categoryId;
     expect(await current()).toBeNull();
     await importInto(first.id);
+    expect(await current()).toBeNull();
+    await importInto(first.id, true);
     expect(await current()).toBe(first.id);
     await importInto(other.id);
     expect(await current()).toBe(first.id);
+  }, 60_000);
+
+  it('taking the file quantity again reports a shortage once', async () => {
+    const sku = code('SHORT');
+    const text = (quantity: number) => `${header}\nSmall Appliances,X,Y,Queen Kettle 900W - ${sku},${sku},${quantity},Queen,,,,,,,,,,Source only,,SMALL,K,1`;
+    const recount = async (quantity: number) => {
+      const preview = await draft(text(quantity));
+      await ProductImportService.commit(preview.id, { decisions: suggested(preview).map((d) => ({ ...d, inventoryAction: 'RECONCILE' as const })) }, user, context);
+    };
+    const first = await draft(text(-2));
+    await ProductImportService.commit(first.id, { decisions: [] }, user, context);
+    const { productId } = await prisma.productExternalIdentifier.findFirstOrThrow({ where: { sourceSystem, externalCode: sku } });
+    const missing = async () => (await prisma.stockException.findMany({ where: { productId }, orderBy: { quantity: 'desc' } })).map((row) => row.quantity);
+    await recount(-2);
+    expect(await missing()).toEqual([2]);
+    await recount(-3);
+    expect(await missing()).toEqual([2, 1]);
+    await recount(6);
+    expect(await branchQuantity(sku)).toBe(6);
   }, 60_000);
 
   it('rejects stale stock for every changed row before any merge', async () => {

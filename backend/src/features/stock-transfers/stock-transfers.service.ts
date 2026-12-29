@@ -11,6 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { BranchStockService } from '../inventory/branch-stock.service';
 import { StockReadService } from '../inventory/stock-read.service';
 import { normalizeRequiredReason } from '../inventory/inventory.validator';
+import { AUTO_NOTE, noteOr } from '../../lib/automatic-notes';
 
 type Actor = { userId: string; role: string };
 type Tx = Prisma.TransactionClient;
@@ -105,7 +106,6 @@ export class StockTransfersService {
       await BranchStockService.assertAccess(tx, user.userId, document.toBranchId);
       const short = input.items.some((item) => item.shortQuantity > 0);
       if (short) {
-        normalizeRequiredReason(input.shortReason ?? '');
         await requireCurrentAdmin(user.userId, { action: 'RECEIVE_SHORT_TRANSFER', recordType: 'STOCK_TRANSFER', recordId: id }, tx);
       }
       if (document.status === 'RECEIVED') {
@@ -113,20 +113,21 @@ export class StockTransfersService {
         return document;
       }
       if (document.status !== 'SENT') throw conflict('Only a sent transfer can be received');
+      const shortReason = short ? noteOr(input.shortReason, AUTO_NOTE.receivedShort) : input.shortReason?.trim() || null;
       if (input.items.length !== document.items.length) throw new ValidationError('Account for every transfer line as received or short');
       for (const line of document.items) {
         const amount = input.items.find((item) => item.lineId === line.id);
         if (!amount || amount.receivedQuantity + amount.shortQuantity !== line.quantity) throw new ValidationError('Received plus short must equal the sent quantity for every line');
       }
-      const changed = await tx.stockTransfer.updateMany({ where: { id, status: 'SENT' }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedById: user.userId, shortReason: input.shortReason?.trim() || null, receiveFingerprint: fingerprint } });
+      const changed = await tx.stockTransfer.updateMany({ where: { id, status: 'SENT' }, data: { status: 'RECEIVED', receivedAt: new Date(), receivedById: user.userId, shortReason, receiveFingerprint: fingerprint } });
       if (changed.count !== 1) throw conflict('This transfer changed. Refresh and try again.');
       for (const line of document.items) {
         const amount = input.items.find((item) => item.lineId === line.id)!;
         const result = amount.receivedQuantity > 0 ? await BranchStockService.change(tx, { productId: line.productId, branchId: document.toBranchId, warehouseId: amount.warehouseId, quantityChange: amount.receivedQuantity, valuation:{kind:'LOCATION'}, movementType: 'TRANSFER_IN', userId: user.userId, reason: `Received transfer ${document.number}`, referenceType: 'STOCK_TRANSFER_LINE', referenceId: line.id }) : null;
-        if(amount.shortQuantity>0)await BranchStockService.change(tx,{productId:line.productId,branchId:document.fromBranchId,originalMovementId:line.outMovementId??undefined,quantityChange:0,valuation:{kind:'TRANSFER_LOSS',quantity:amount.shortQuantity},movementType:'TRANSFER_OUT',userId:user.userId,reason:input.shortReason!.trim(),referenceType:'STOCK_TRANSFER_LINE',referenceId:line.id});
+        if(amount.shortQuantity>0)await BranchStockService.change(tx,{productId:line.productId,branchId:document.fromBranchId,originalMovementId:line.outMovementId??undefined,quantityChange:0,valuation:{kind:'TRANSFER_LOSS',quantity:amount.shortQuantity},movementType:'TRANSFER_OUT',userId:user.userId,reason:shortReason!,referenceType:'STOCK_TRANSFER_LINE',referenceId:line.id});
         await tx.stockTransferLine.update({ where: { id: line.id }, data: { receivedQuantity: amount.receivedQuantity, shortQuantity: amount.shortQuantity, inMovementId: result?.movement?.id ?? null } });
       }
-      await notifyTransfer(tx, document, 'TRANSFER_RECEIVED', user.userId, short ? `Short: ${input.shortReason!.trim()}` : null);
+      await notifyTransfer(tx, document, 'TRANSFER_RECEIVED', user.userId, short ? `Short: ${shortReason}` : null);
       return load(tx, id);
     });
   }

@@ -10,6 +10,6 @@ export async function treasuryWrite<T = unknown>(
   body?: unknown,
   method: 'post' | 'patch' | 'delete' = 'post'
 ): Promise<T> {
-  return (await api.request<{ data: T }>({ url: `/treasury/${path}`, method, data: body })).data
+  return (await api.request<{ data: T }>({ url: path.startsWith('/') ? path : `/treasury/${path}`, method, data: body })).data
     .data;
 }

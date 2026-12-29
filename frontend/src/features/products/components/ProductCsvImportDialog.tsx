@@ -118,14 +118,24 @@ export function suggestedCategoryMappings(preview: ProductImportPreview, categor
   );
 }
 
-/** The preview's own suggestions: merge the same product, combine repeated codes, add look-alikes as new. */
-export function suggestedImportDecisions(preview: ProductImportPreview): Record<number, ProductImportDecision> {
+/** Takes the file's quantity for a linked product: a new count, or a changed one where this branch already counted it. */
+export const withFileQuantity = (row: ProductImportPreviewRow, decision: ProductImportDecision, branchId?: string): ProductImportDecision =>
+  decision.action === 'MERGE' && decision.targetProductId && decision.inventoryAction === 'OPEN_BRANCH' && branchCount(row, decision, branchId)
+    ? { ...decision, inventoryAction: 'RECONCILE' }
+    : decision;
+
+/** The preview's own suggestions: take the quantity of an existing product, combine repeated codes, add look-alikes as new. */
+export function suggestedImportDecisions(preview: ProductImportPreview, branchId?: string): Record<number, ProductImportDecision> {
   return Object.fromEntries(
     preview.rows.flatMap((row) =>
-      row.suggestedDecision ? [[row.rowNumber, { rowNumber: row.rowNumber, ...row.suggestedDecision }]] : []
+      row.suggestedDecision ? [[row.rowNumber, withFileQuantity(row, { rowNumber: row.rowNumber, ...row.suggestedDecision }, branchId)]] : []
     )
   );
 }
+
+/** Only a new product takes the file's category; an existing one keeps its own unless the admin ticks "category". */
+export const takesFileCategory = (decision?: ProductImportDecision) =>
+  !decision || decision.action === 'CREATE' || (decision.action === 'MERGE' && Boolean(decision.mergeFields?.includes('category')));
 
 /** An invalid row never blocks the import once it is excluded or its quantity typed. */
 export function invalidRowResolved(row: ProductImportPreviewRow, decision?: ProductImportDecision) {
@@ -133,8 +143,8 @@ export function invalidRowResolved(row: ProductImportPreviewRow, decision?: Prod
   return Boolean(row.quantityFixable && decision?.quantity !== undefined && decision.quantity >= 0);
 }
 
-export function retainDecisions(before: ProductImportPreview, after: ProductImportPreview, decisions: Record<number, ProductImportDecision>) {
-  const next = suggestedImportDecisions(after);
+export function retainDecisions(before: ProductImportPreview, after: ProductImportPreview, decisions: Record<number, ProductImportDecision>, branchId?: string) {
+  const next = suggestedImportDecisions(after, branchId);
   const byNumber = new Map(after.rows.map(row => [row.rowNumber, row]));
   const previous = new Map(before.rows.map(row => [row.rowNumber, row]));
   for (const row of after.rows) {
@@ -159,6 +169,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
 }) => {
   const categories = useCategories();
   const branchScope = useContext(BranchScopeContext);
+  const branch = branchScope?.selectedBranch;
   const brands = useProductBrands();
   const createImport = useCreateProductImport();
   const updateImport = useUpdateProductImport();
@@ -239,7 +250,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
       const analyzed = await updateImport.mutateAsync({ id: data.id, categoryMappings: suggested, ...(data.updatedAt && { updatedAt: data.updatedAt }) });
       setPreview(analyzed);
       setMappings(suggested);
-      setDecisions(suggestedImportDecisions(analyzed));
+      setDecisions(suggestedImportDecisions(analyzed, branch?.id));
       setClassificationDirty(false);
     } catch (cause) {
       setError(messageOf(cause));
@@ -253,7 +264,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     try {
       const data = await updateImport.mutateAsync({ id: preview.id, categoryMappings: mappings, rowEdits: Object.values(edits), updatedAt: preview.updatedAt });
       setPreview(data);
-      setDecisions(current => retainDecisions(preview, data, current));
+      setDecisions(current => retainDecisions(preview, data, current, branch?.id));
       setEdits({});
       setClassificationDirty(false);
     } catch (cause) {
@@ -261,7 +272,6 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
     }
   };
 
-  const branch = branchScope?.selectedBranch;
   const stock = React.useMemo(() => importStock(preview?.rows ?? [], decisions, branch?.id, place), [preview, decisions, branch?.id, place]);
   const intoWarehouse = place ? { id: place, name: places.name(place) } : null;
   const setAllStock = (useFile: boolean) => {
@@ -278,7 +288,8 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
   const invalidRows = preview?.rows.filter((row) => row.status === 'INVALID') ?? [];
   const hasPendingCategoryMappings =
     classificationDirty ||
-    conflictRows.some((row) => row.conflicts.some((conflict) => conflict.kind === 'CATEGORY'));
+    conflictRows.some((row) => takesFileCategory(decisions[row.rowNumber]) && row.conflicts.some((conflict) => conflict.kind === 'CATEGORY'));
+  const classified = preview && { ...preview, rows: preview.rows.filter((row) => takesFileCategory(decisions[row.rowNumber])) };
   const allConflictsResolved =
     !hasPendingCategoryMappings &&
     conflictRows.every((row) => validProductImportDecision(row, decisions[row.rowNumber]));
@@ -330,7 +341,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
         const changed = new Set(failure.details?.changedRows?.map(item => item.rowNumber));
         try {
           const fresh = await productsApi.getImport(preview.id);
-          const next = retainDecisions(preview, fresh, decisions);
+          const next = retainDecisions(preview, fresh, decisions, branch?.id);
           for (const id of changed) delete next[id];
           setPreview(fresh);
           setMappings(fresh.categoryMappings);
@@ -389,7 +400,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
       isOpen={open}
       onClose={close}
       title="Import products from CSV"
-      description="Preview every row and resolve conflicts before anything is written. Existing products are never skipped automatically."
+      description="Check every row before anything is saved. A product already in the app only takes the file's quantity; its name, category and cost stay as they are."
       maxWidth="max-w-7xl"
       footer={
         <>
@@ -513,11 +524,12 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                 <h3 className="font-bold text-slate-800">Families and categories</h3>
                 <p className="text-xs text-slate-500">
                   Detected categories are assigned automatically under their logical family.
-                  Classify only the unidentified products below.
+                  Classify only the unidentified products below. Products already in the app
+                    keep their own category.
                 </p>
               </div>
               <div className="space-y-5">
-                {importFamilySections(preview)
+                {importFamilySections(classified!)
                   .filter(({ family }) => family !== 'Needs classification')
                   .map(({ family, groups }) => (
                     <fieldset key={family} className="rounded-lg border border-slate-200 p-3">
@@ -560,10 +572,10 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                     </fieldset>
                   ))}
               </div>
-              {preview.rows.some((row) => !productCategoryGroup(row).suggestedCategory) && (
+              {classified!.rows.some((row) => !productCategoryGroup(row).suggestedCategory) && (
                 <div className="mt-5 space-y-3">
                   <h4 className="font-semibold text-slate-800">Products needing classification</h4>
-                  {preview.rows
+                  {classified!.rows
                     .filter((row) => !productCategoryGroup(row).suggestedCategory)
                     .map((row) => (
                       <div
@@ -658,7 +670,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                       <td className="w-1/4 p-1"><input aria-label={'Name ' + id} className={control} maxLength={200} value={value.name} onChange={e => editRows([id], () => ({ name: e.target.value }))}/></td>
                       <td className="w-40 p-1"><BrandCombobox label={'Brand ' + id} value={value.brand ?? ''} onChange={brand => editRows([id], () => ({ brand: brand || null }))}/></td>
                       <td className="w-40 p-1"><input aria-label={'Model ' + id} className={control} maxLength={120} value={value.model} onChange={e => editRows([id], () => ({ model: e.target.value }))}/></td>
-                      <td className="w-48 p-1"><CategorySelect
+                      <td className="w-48 p-1">{!takesFileCategory(decisions[id]) ? <span className="px-2 text-slate-500">Not changed</span> : <CategorySelect
                         label={'Category ' + id}
                         hideLabel
                         categories={categories.data ?? []}
@@ -667,7 +679,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                         emptyLabel={category === undefined ? 'Choose a category' : undefined}
                         onChange={next => next ? chooseCategory(key, next) : chooseFamily(key, '__none__')}
                         footer={({ parentId, close }) => <AddCategory rows={categories.data ?? []} defaultParentId={parentId} onCreated={created => { chooseCategory(key, created); close(); }} />}
-                      /></td>
+                      />}</td>
                       <td className="p-2">{row.missingQuantity ? -row.missingQuantity : row.fileQuantity ?? row.quantity}</td>
                       <td className="p-2 whitespace-nowrap">{count.now} → {count.after}{count.place && intoWarehouse && <div className="whitespace-normal text-slate-500"><bdi>{intoWarehouse.name}</bdi>: {count.place.now} → {count.place.after}</div>}<div className="text-slate-500">{count.sum}</div></td>
                       <td className="p-2">{edits[id] ? 'Re-check' : statusLabel(row)}</td>
@@ -676,7 +688,7 @@ export const ProductCsvImportDialog: React.FC<ProductCsvImportDialogProps> = ({
                       {row.status === 'CONFLICT' ? <ConflictRow quantity={count.quantity} row={row} allRows={preview.rows} branch={branchScope?.selectedBranch ?? null} warehouse={intoWarehouse}
                         error={errorRow === id ? rowError?.[2] : undefined} decision={decisions[id]} onChange={onChange} />
                       : row.status === 'INVALID' ? <RowShell row={row}><p className="text-red-700">{row.quantityFixable && <>Check quantity, the file says {row.fileQuantity}. </>}{row.issues.join(' · ')}</p>
-                        <InvalidRowDecision row={row} decision={decisions[id]} onChange={onChange}/>
+                        <InvalidRowDecision row={row} decision={decisions[id]} onChange={(decision) => onChange(withFileQuantity(row, decision, branch?.id))}/>
                         {decisions[id]?.action === 'MERGE' && decisions[id].quantity !== undefined && row.matches.filter(m => m.id === decisions[id].targetProductId).map(target =>
                           <StockQuestion key={target.id} row={row} inFile={count.quantity} target={target} branch={branch ?? null} warehouse={intoWarehouse} decision={decisions[id]} onChange={onChange} />
                         )}</RowShell>
@@ -933,7 +945,7 @@ const ConflictRow: React.FC<{
         <p className="mb-2 text-sm text-amber-900">This code stays with its first owner. A separate product needs a different model and will have no link to this CSV code.</p>
       )}
       <ul className="mb-3 list-disc pl-5 text-xs text-amber-800">
-        {row.conflicts.map((conflict) => (
+        {row.conflicts.filter((conflict) => conflict.kind !== 'CATEGORY' || takesFileCategory(decision)).map((conflict) => (
           <li key={`${conflict.kind}-${conflict.productId ?? ''}`}>{conflict.message}</li>
         ))}
       </ul>
@@ -1013,7 +1025,7 @@ const ConflictRow: React.FC<{
               <select
                 className={`${control} mt-1`}
                 value={decision?.targetProductId ?? ''}
-                onChange={(event) => set({ placeUnassignedIn: undefined, targetProductId: event.target.value || undefined })}
+                onChange={(event) => onChange(withFileQuantity(row, { ...decision!, placeUnassignedIn: undefined, targetProductId: event.target.value || undefined, inventoryAction: 'OPEN_BRANCH' }, branch?.id))}
               >
                 <option value="">Choose…</option>
                 {row.matches.map((match) => (

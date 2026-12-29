@@ -58,17 +58,17 @@ describe('sale price floor', () => {
   const adminUser = { userId: 'a', role: 'ADMIN' };
 
   it('lets anyone sell at or above the floor', async () => {
-    await expect(checkPriceFloors([line('380.00')], employee, null, on, txWith(productOf()) as never)).resolves.toEqual([]);
+    await expect(checkPriceFloors([line('380.00')], employee, false, on, txWith(productOf()) as never)).resolves.toEqual([]);
   });
 
   it('refuses an employee below the floor without revealing it', async () => {
-    await expect(checkPriceFloors([line('400.00', '21.00')], employee, null, on, txWith(productOf()) as never)).rejects.toMatchObject({ statusCode: 403 });
-    await expect(checkPriceFloors([line('379.00')], employee, null, on, txWith(productOf()) as never)).rejects.not.toThrow('380');
+    await expect(checkPriceFloors([line('400.00', '21.00')], employee, false, on, txWith(productOf()) as never)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(checkPriceFloors([line('379.00')], employee, false, on, txWith(productOf()) as never)).rejects.not.toThrow('380');
   });
 
-  it('requires an admin reason below the floor and returns the lines to audit', async () => {
-    await expect(checkPriceFloors([line('370.00')], adminUser, null, on, txWith(productOf()) as never)).rejects.toMatchObject({ statusCode: 400 });
-    await expect(checkPriceFloors([line('370.00')], adminUser, 'Clearance of display unit', on, txWith(productOf()) as never)).resolves.toEqual([{
+  it('requires an admin to confirm below the floor and returns the lines to audit', async () => {
+    await expect(checkPriceFloors([line('370.00')], adminUser, false, on, txWith(productOf()) as never)).rejects.toMatchObject({ statusCode: 400, code: 'BELOW_MINIMUM_PRICE' });
+    await expect(checkPriceFloors([line('370.00')], adminUser, true, on, txWith(productOf()) as never)).resolves.toEqual([{
       productId: 'p1', productName: 'LG QNED 55', effectiveUnitPrice: '370.00', effectiveUnitPriceExVat: '370.00',
       floorExVat: '380.00', floorSource: 'LABEL_HIDDEN_PRICE', priceIncludesVat: false,
     }]);
@@ -79,35 +79,35 @@ describe('sale price floor', () => {
     const vatInclusive = productOf({ priceIncludesVat: true, taxProfileId: 'standard' });
 
     it('compares an ex-VAT cost with an ex-VAT quoted price (product price excludes VAT)', async () => {
-      await expect(checkPriceFloors([line('370.00')], employee, null, on, txWith(productOf(), null) as never)).resolves.toEqual([]);
-      await expect(checkPriceFloors([line('369.99')], employee, null, on, txWith(productOf(), null) as never)).rejects.toMatchObject({ statusCode: 403 });
+      await expect(checkPriceFloors([line('370.00')], employee, false, on, txWith(productOf(), null) as never)).resolves.toEqual([]);
+      await expect(checkPriceFloors([line('369.99')], employee, false, on, txWith(productOf(), null) as never)).rejects.toMatchObject({ statusCode: 403 });
       expect(taxRepository.requireEffectiveProfile).not.toHaveBeenCalled();
     });
 
     it('takes VAT out of a VAT-inclusive quoted price before comparing it with the ex-VAT cost', async () => {
       // $400 including 11% VAT is $360.36 without it: below a $370 cost, even though 400 > 370.
-      const lines = await checkPriceFloors([line('400.00')], adminUser, 'Matching a competitor', on, txWith(vatInclusive, null) as never);
+      const lines = await checkPriceFloors([line('400.00')], adminUser, true, on, txWith(vatInclusive, null) as never);
       expect(lines).toEqual([expect.objectContaining({ effectiveUnitPrice: '400.00', effectiveUnitPriceExVat: '360.36', floorExVat: '370.00', floorSource: 'COST_PRICE', priceIncludesVat: true })]);
       expect(taxRepository.requireEffectiveProfile).toHaveBeenCalledWith('standard', on, expect.anything());
       // $411 including VAT is $370.27 without it: at or above cost.
-      await expect(checkPriceFloors([line('411.00')], employee, null, on, txWith(vatInclusive, null) as never)).resolves.toEqual([]);
+      await expect(checkPriceFloors([line('411.00')], employee, false, on, txWith(vatInclusive, null) as never)).resolves.toEqual([]);
     });
 
     it('compares a VAT-inclusive label price with a VAT-inclusive quoted price on the same basis', async () => {
       // The hidden price comes from the same engine as the shelf price, so both carry VAT here.
-      await expect(checkPriceFloors([line('380.00')], employee, null, on, txWith(vatInclusive) as never)).resolves.toEqual([]);
-      const lines = await checkPriceFloors([line('379.00')], adminUser, 'Matching a competitor', on, txWith(vatInclusive) as never);
+      await expect(checkPriceFloors([line('380.00')], employee, false, on, txWith(vatInclusive) as never)).resolves.toEqual([]);
+      const lines = await checkPriceFloors([line('379.00')], adminUser, true, on, txWith(vatInclusive) as never);
       expect(lines[0]).toMatchObject({ floorSource: 'LABEL_HIDDEN_PRICE', effectiveUnitPriceExVat: '341.44', floorExVat: '342.34' });
     });
 
     it('uses the product flag, not the line flag, for a catalog line', async () => {
-      await expect(checkPriceFloors([line('400.00', null, { priceIncludesVat: false })], employee, null, on, txWith(vatInclusive, null) as never))
+      await expect(checkPriceFloors([line('400.00', null, { priceIncludesVat: false })], employee, false, on, txWith(vatInclusive, null) as never))
         .rejects.toMatchObject({ statusCode: 403 });
     });
 
     it('applies no floor to a manual line, whatever its VAT flag', async () => {
       const tx = txWith(productOf());
-      await expect(checkPriceFloors([{ productId: null, quantity: 1, unitPrice: '1.00', priceIncludesVat: true } as never], employee, null, on, tx as never)).resolves.toEqual([]);
+      await expect(checkPriceFloors([{ productId: null, quantity: 1, unitPrice: '1.00', priceIncludesVat: true } as never], employee, false, on, tx as never)).resolves.toEqual([]);
       expect(tx.product.findMany).not.toHaveBeenCalled();
     });
   });

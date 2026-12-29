@@ -1,4 +1,5 @@
 import { cloudMode, cloudRequest } from '../offline/cloud-mode';
+import { explainOlderPc } from '../lib/older-pc';
 import { handleBranchRejection, selectedBranchHeaders } from '../branches/branch-selection';
 import { ApiFailure, ApiSuccess, ConnectionSettings } from '../types/scanner.types';
 import { accessTokenNeedsRefresh } from '../utils/jwt-expiry';
@@ -293,7 +294,7 @@ export function parseJsonEnvelope<T>(
   }
   const failure = parsed as ApiFailure | null;
   const code = failure?.error?.code ?? null;
-  const message = failure?.error?.message ?? defaultMessage(status);
+  const message = explainOlderPc(failure?.error?.message ?? defaultMessage(status));
   handleBranchRejection(status, code, sentBranch);
   if (status === 401 && notifySession && sessionRecovery?.getToken())
     void recoverSession().catch(() => undefined);

@@ -57,7 +57,7 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
   const placeUnknown = restocked.length > 0 && (places.blocked || restocked.some((item) => places.gone(lineOf(item.id).warehouseId)));
   const submitProblem = returnSubmitProblem({
     selectedQuantity: selectedItems.reduce((total, item) => total + lineOf(item.id).quantity, 0),
-    reason, password, needsPassword: !isAdmin, override: overrideActive, overrideReason,
+    password, needsPassword: !isAdmin,
   });
   const mutation = useMutation({
     mutationFn: () => salesOrdersApi.returnOrder(order.id, {
@@ -118,8 +118,8 @@ export function SalesReturnDialog({ order, onClose }: { order: SalesOrder; onClo
       {method === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={order.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
       <label className="flex gap-2 text-sm"><input type="checkbox" disabled={deliveryAlreadyReturned || Number(order.deliveryFee) === 0} checked={returnDeliveryFee} onChange={(event) => setReturnDeliveryFee(event.target.checked)} /> Return original delivery fee / إرجاع رسم التوصيل</label>
       {isAdmin && windowExpired && <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> Return window expired — admin override / انتهت مهلة الإرجاع — تجاوز المسؤول</label>}
-      {overrideActive && <FormField label="Override reason / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
-      <FormField label="Return reason / سبب الإرجاع" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
+      {overrideActive && <FormField label="Override note (optional) / ملاحظة التجاوز (اختياري)">{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
+      <FormField label="Note (optional) / ملاحظة (اختياري)">{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
       {!isAdmin && <FormField label="Account password / كلمة مرور الحساب" required>{(field) => <Input {...field} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />}</FormField>}
       {restocked.length > 0 && <PlaceError places={places} bilingual />}
       {submitProblem && <p className="text-sm text-slate-500">{submitProblem}</p>}

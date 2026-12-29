@@ -6,6 +6,7 @@ import { databaseUuidSchema } from '../../validators/database-uuid';
 import { parseBusinessDate } from '../financial/domain/business-date';
 import { StockReadService } from '../inventory/stock-read.service';
 import { StockTransfersService, TRANSFER_STATUSES } from './stock-transfers.service';
+import { AUTO_NOTE, noteSchema } from '../../lib/automatic-notes';
 
 const uuid = databaseUuidSchema();
 const quantity = z.number().int().min(0).max(100_000);
@@ -14,8 +15,8 @@ const receive = z.object({ items: z.array(z.object({ lineId: uuid, receivedQuant
 /** Older screens send no body at all. */
 /** A place names its line, or (from a phone that queued create and send together) the line's product. */
 const place = z.union([z.object({ lineId: uuid, warehouseId: uuid }).strict(), z.object({ productId: uuid, warehouseId: uuid }).strict()]);
-const send = z.object({ places: z.array(place).max(100).optional() }).strict().default({});
-const cancel = z.object({ reason: z.string().trim().min(1).max(1000) }).strict();
+const send = z.object({ places: z.array(place).max(100).optional() }).strict().prefault({});
+export const transferCancelSchema = z.object({ reason: noteSchema(AUTO_NOTE.transferCancelled) }).strict().prefault({});
 const params = z.object({ transferId: uuid });
 const pagination = z.object({ page: z.coerce.number().int().positive().default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) });
 const businessDate = z.string().refine((value) => { try { parseBusinessDate(value); return true; } catch { return false; } }, 'Use a real date as YYYY-MM-DD');
@@ -41,4 +42,4 @@ stockTransfersRoutes.post('/', validate(create), action((req) => StockTransfersS
 stockTransfersRoutes.get('/:transferId', validate(params, 'params'), action((req) => StockTransfersService.get(req.params.transferId, req.user!, req.branchScope!)));
 stockTransfersRoutes.post('/:transferId/send', validate(params, 'params'), validate(send), action((req) => StockTransfersService.send(req.params.transferId, req.user!, req.branchScope!, req.body)));
 stockTransfersRoutes.post('/:transferId/receive', validate(params, 'params'), validate(receive), action((req) => StockTransfersService.receive(req.params.transferId, req.body, req.user!, req.branchScope!)));
-stockTransfersRoutes.post('/:transferId/cancel', validate(params, 'params'), validate(cancel), action((req) => StockTransfersService.cancel(req.params.transferId, req.body, req.user!, req.branchScope!)));
+stockTransfersRoutes.post('/:transferId/cancel', validate(params, 'params'), validate(transferCancelSchema), action((req) => StockTransfersService.cancel(req.params.transferId, req.body, req.user!, req.branchScope!)));

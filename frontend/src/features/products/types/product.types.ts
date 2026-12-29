@@ -219,6 +219,9 @@ export interface ProductFilters {
   stockStatus?: ProductStockFilter;
   /** Admin only; the server ignores it for other roles. */
   costMissing?: boolean;
+  /** Products whose price card prints with this template, or with none at all. */
+  cardTemplateId?: string;
+  missingCardTemplate?: boolean;
   sortBy?: ProductSortBy;
   sortOrder?: ProductSortOrder;
   page?: number;

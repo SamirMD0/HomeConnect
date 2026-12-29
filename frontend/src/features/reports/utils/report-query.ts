@@ -13,6 +13,7 @@ export function normalizeMonthlyDebtFilters(
   MonthlyDebtReportFilters {
   return {
     month: filters.month,
+    ...(filters.branchId ? { branchId: filters.branchId } : {}),
     search: filters.search?.trim() || undefined,
     includeZero: filters.includeZero ?? false,
     includeCancelled: filters.includeCancelled ?? false,
@@ -48,11 +49,13 @@ export function normalizeActivityFilters(
   return {
     month: filters.month,
     customerId: filters.customerId,
+    ...(filters.branchId ? { branchId: filters.branchId } : {}),
     page: filters.page ?? 1,
     limit: filters.limit ?? 50,
   };
 }
 
 export function buildActivityParams(filters: MonthlyFinancialActivityFilters) {
-  return normalizeActivityFilters(filters);
+  const { branchId: _branchId, ...params } = normalizeActivityFilters(filters);
+  return params;
 }

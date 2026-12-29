@@ -115,11 +115,11 @@ function Posted({ record, approver }: { record: ReturnRecord; approver: boolean 
       </ScrollView>
       <BottomSheet title="Reverse return" visible={reversing} onClose={() => setReversing(false)}>
         <View className="gap-3">
-          <AppInput label="Reason" required testID="return-reverse-reason" value={reason} onChangeText={setReason} />
+          <AppInput label="Note (optional)" testID="return-reverse-reason" value={reason} onChangeText={setReason} />
           {record.cashRefund ? (
             <>
               <ChoiceChips label="Was the cash paid back to the shop?" options={[{ value: 'yes', label: 'Yes, recovered' }, { value: 'no', label: 'No' }]} value={recovered} onChange={setRecovered} />
-              {recovered === 'no' ? <AppInput label="Who holds the cash?" required testID="return-reverse-note" value={note} onChangeText={setNote} /> : null}
+              {recovered === 'no' ? <AppInput label="Who holds the cash? (optional)" testID="return-reverse-note" value={note} onChangeText={setNote} /> : null}
             </>
           ) : null}
           {error ? <InlineError message={error} /> : null}

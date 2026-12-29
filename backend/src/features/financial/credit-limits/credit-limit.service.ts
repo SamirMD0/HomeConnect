@@ -5,6 +5,7 @@ import { AppError, AuthorizationError, ValidationError } from '../../../lib/erro
 import { CustomerFinancialSummaryService } from '../customer-summary/customer-financial-summary.service';
 import { customerFinancialSummaryQuerySchema } from '../customer-summary/customer-financial-summary.validator';
 import { moneyToApiString, parseMoney } from '../domain/money';
+import { AUTO_NOTE, noteOr } from '../../../lib/automatic-notes';
 
 export interface CreditLimitOverrideInput {
   overrideCreditLimit?: boolean;
@@ -45,8 +46,7 @@ export class CreditLimitService {
       409, 'CREDIT_LIMIT_EXCEEDED', projection
     );
     if (user.role !== 'ADMIN') throw new AuthorizationError('Only an ADMIN can override a customer credit limit');
-    const reason = input.creditLimitOverrideReason?.trim();
-    if (!reason || reason.length < 5) throw new ValidationError('A credit-limit override reason (at least 5 characters) is required');
+    const reason = noteOr(input.creditLimitOverrideReason, AUTO_NOTE.creditLimitOverride);
     return { ...projection, reason };
   }
 

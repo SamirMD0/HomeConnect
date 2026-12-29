@@ -19,10 +19,13 @@ export interface MobileScannerPanelProps {
   onGenerateCode: () => void;
   /** Passed in rather than read here, so rendering stays pure and testable. */
   now: number;
+  /** The status read failed: it is never shown as "off". */
+  isError?: boolean;
+  onRetry?: () => void;
 }
 
 const toneClasses: Record<string, string> = {
-  good: 'bg-emerald-100 text-emerald-800',
+  good: 'bg-brand-100 text-brand-800',
   bad: 'bg-red-100 text-red-800',
   busy: 'bg-amber-100 text-amber-900',
   muted: 'bg-slate-200 text-slate-700',
@@ -34,9 +37,12 @@ const toneClasses: Record<string, string> = {
  */
 export const MobileScannerPanel: React.FC<MobileScannerPanelProps> = ({
   status, isLoading, canManage, pairingCode, isEnabling, isGeneratingCode,
-  onEnable, onRequestDisable, onGenerateCode, now,
+  onEnable, onRequestDisable, onGenerateCode, now, isError = false, onRetry,
 }) => {
-  const mode = describeLanMode(status?.mode);
+  const unread = !status && (isLoading || isError);
+  const mode = unread
+    ? { tone: 'muted' as const, label: isError ? 'Status unknown / الحالة غير معروفة' : 'Checking… / جارٍ الفحص', reachable: false }
+    : describeLanMode(status?.mode);
   const [copied, setCopied] = useState(false);
   const [selectedUrl, setSelectedUrl] = useState<string | null>(null);
 
@@ -65,7 +71,7 @@ export const MobileScannerPanel: React.FC<MobileScannerPanelProps> = ({
         </h2>
         <div className="flex items-center gap-3">
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${toneClasses[mode.tone]}`}>{mode.label}</span>
-          {canManage && (mode.reachable ? (
+          {canManage && !unread && (mode.reachable ? (
             <button type="button" onClick={onRequestDisable} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">
               {labels.disableLan}
             </button>
@@ -79,6 +85,13 @@ export const MobileScannerPanel: React.FC<MobileScannerPanelProps> = ({
 
       <div className="space-y-4 p-4">
         {!canManage && <p className="text-xs text-slate-500">{labels.adminOnly}</p>}
+
+        {isError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <span>{status ? 'Could not refresh. This may be old. / تعذّر التحديث، قد يكون هذا قديماً.' : 'Could not read the scanner status. / تعذّر قراءة حالة الماسح.'}</span>
+            {onRetry && <button type="button" onClick={onRetry} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold">Retry / إعادة المحاولة</button>}
+          </div>
+        )}
 
         {status?.error && (
           <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">

@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { ConfirmPopup } from '../../../../components/ui/ConfirmPopup';
 import { Button, FormField, Modal, Textarea } from '../../../../components/ui';
 import { useVoidSupplierReceiving } from '../hooks/useSupplierReceivings';
-import { correctionReasonError, receivingCorrectionErrorMessage, reversibleLines } from '../utils/receiving-correction';
+import { receivingCorrectionErrorMessage, reversibleLines } from '../utils/receiving-correction';
 import type { SupplierReceiving } from '../types/supplier-receiving.types';
 
 /**
@@ -32,8 +32,6 @@ export const ReceivingVoidDialog: React.FC<{
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
-    const invalid = correctionReasonError(reason);
-    if (invalid) return setError(invalid);
     try {
       await mutation.mutateAsync({ reason: reason.trim() });
       onClose();
@@ -77,7 +75,7 @@ export const ReceivingVoidDialog: React.FC<{
         </ul>
       </section>
 
-      <FormField label="Reason for voiding / سبب الإلغاء" required hint="Recorded on the document and on every reversal movement / يُسجَّل على المستند وعلى كل حركة عكسية">
+      <FormField label="Note (optional) / ملاحظة (اختياري)" hint="Recorded on the document and on every reversal movement / يُسجَّل على المستند وعلى كل حركة عكسية">
         {(field) => <Textarea {...field} value={reason} onChange={(event) => setReason(event.target.value)} rows={2} maxLength={1000} />}
       </FormField>
 

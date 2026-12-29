@@ -101,7 +101,7 @@ export const businessLabels = {
     editPurchase: 'Edit Purchase / تعديل الشراء',
     recordPayment: 'Record Payment / تسجيل دفعة',
     cancelPurchase: 'Cancel Purchase / إلغاء الشراء',
-    reason: 'Reason / السبب',
+    reason: 'Note (optional) / ملاحظة (اختياري)',
     empty: 'No prepaid purchases / لا توجد مشتريات مدفوعة مسبقاً',
     balance: 'Prepaid Balance / الرصيد المسبق',
     history: 'Prepaid History / سجل المدفوعات المسبقة',

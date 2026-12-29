@@ -99,6 +99,8 @@ describe.runIf(accountingDbEnabled)('opening preview, post and catch-up', () => 
       await updateAccountingSettings(tx, { startDate: START, homeBranchId: f.branchId });
       const preview = await openingPreview(tx, START);
       expect(preview.homeBranchId).toBe(f.branchId);
+      // An opening with nothing in it is refused when posted, so the preview says so first.
+      expect(preview.blockers.some(item => item.code === 'NO_BALANCES')).toBe(preview.blockers.every(item => item.code === 'NO_BALANCES') && preview.rows.length + preview.capital.length < 2);
     });
   });
 

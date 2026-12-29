@@ -1,11 +1,12 @@
 import { branchLabel } from '../../branches/branch-breakdown';
-import { withEnvelopeBranchBreakdown } from '../../branches/branch-breakdown';
+import { withEnvelopeBranchesInTurn } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
 import { DashboardAlertsService } from '../../dashboard/alerts/dashboard-alerts.service';
 import { CustomerAnalyticsService } from '../../dashboard/customer/customer-analytics.service';
 import { MonthEndService } from '../../dashboard/month-end/month-end.service';
 import { SalesAnalyticsService } from '../../dashboard/sales/sales-analytics.service';
 import { resolveDashboardRange } from '../../dashboard/shared/dashboard-range';
+import { inTurn, withSharedReads } from '../../dashboard/shared/shared-load';
 import { SupplierAnalyticsService } from '../../dashboard/supplier/supplier-analytics.service';
 import { todayInBusinessTimezone } from '../../financial';
 import { InventoryService } from '../../inventory/inventory.service';
@@ -27,7 +28,33 @@ export class MonthlyReviewService {
     query: MonthlyReviewQueryInput,
     options: MonthlyReviewOptions = {}, scope: BranchScope
   ) {
-    return withEnvelopeBranchBreakdown(scope, scope => this.calculateGet(query, options, scope));
+    // The period being compared with is read for its totals only, so its per-branch copies are not made.
+    if (query.breakdown === 'none') return withSharedReads(() => this.calculateGet(query, options, scope));
+    return withEnvelopeBranchesInTurn(scope, scope => this.calculateGet(query, options, scope));
+  }
+
+  /** The few figures beside the report names, worked out exactly as in the full review but without the rest of it. */
+  static async headlines(options: MonthlyReviewOptions = {}, scope: BranchScope) {
+    const businessDate = options.businessDate ?? todayInBusinessTimezone();
+    const period = resolveReportsPeriod({ period: 'thisMonth' }, businessDate);
+    return withSharedReads(async () => {
+      const [metrics, monthEnd, notPaid] = await inTurn([
+        () => ReportsMetricsService.get(period, scope),
+        () => MonthEndService.get({ from: period.from, to: period.to }, scope),
+        () => ReportRowsService.calculateGet('customers-not-paid', { period: 'thisMonth' }, options, scope),
+      ]);
+      const { orderCount, totalAmount, netSalesAmount, unpaidAmount } = metrics.sales;
+      return {
+        sales: { orderCount, totalAmount, netSalesAmount, unpaidAmount },
+        customers: {
+          newCustomers: metrics.customers.newCustomers,
+          paidCount: metrics.customers.paidCount,
+          didNotPayCount: notPaid.data.rows.length,
+          movement: { closing: monthEnd.customers.closing, collected: monthEnd.customers.collected },
+        },
+        suppliers: { movement: { closing: monthEnd.suppliers.closing } },
+      };
+    });
   }
 
   static async calculateGet(
@@ -44,24 +71,24 @@ export class MonthlyReviewService {
       includeArchived: false,
     }, businessDate);
 
-    const [monthEnd, metrics, customer, supplier, sales, inventory, risk, profit, notPaid] = await Promise.all([
-      MonthEndService.get({ from: period.from, to: period.to }, scope),
-      ReportsMetricsService.get(period, scope),
-      CustomerAnalyticsService.get(dashboardRange, {
+    const [monthEnd, metrics, customer, supplier, sales, inventory, risk, profit, notPaid] = await inTurn([
+      () => MonthEndService.get({ from: period.from, to: period.to }, scope),
+      () => ReportsMetricsService.get(period, scope),
+      () => CustomerAnalyticsService.get(dashboardRange, {
         includeArchived: false,
         includeAdminData: true,
         businessDate,
       }, scope),
-      SupplierAnalyticsService.get(dashboardRange, false, businessDate, scope),
-      SalesAnalyticsService.get(dashboardRange, businessDate, scope),
-      InventoryService.getInventorySummary(),
-      DashboardAlertsService.get(dashboardRange, {
+      () => SupplierAnalyticsService.get(dashboardRange, false, businessDate, scope),
+      () => SalesAnalyticsService.get(dashboardRange, businessDate, scope),
+      () => InventoryService.getInventorySummary(),
+      () => DashboardAlertsService.get(dashboardRange, {
         includeArchived: false,
         includeAdminData: true,
         businessDate,
       }, scope),
-      getPeriodProfit(period, scope),
-      ReportRowsService.calculateGet('customers-not-paid', query, options, scope),
+      () => getPeriodProfit(period, scope),
+      () => ReportRowsService.calculateGet('customers-not-paid', query, options, scope),
     ]);
 
     // The same list as the report, so the count and the page can never disagree.

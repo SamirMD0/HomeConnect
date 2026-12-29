@@ -14,15 +14,15 @@ import { ProductPicker } from '../../features/products/components/ProductPicker'
 import { useCreateProduct, useProduct } from '../../features/products/hooks/useProducts';
 import type { Product } from '../../features/products/types/product.types';
 import { productSellingPrice } from '../../features/sales-orders/utils/quick-order-payload';
-import { setLeaveGuard } from '../../lib/leave-guard';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
 import { useBusyLock } from '../../features/updates/UpdateBusyContext';
 import { todayString as today } from '../../features/sales-orders/utils/sales-order-dates';
 import { CHECK_ORDER_LIST, saveError } from '../../features/sales-orders/utils/sales-errors';
 import { useCheckout, useSaleBoxes, useSaleRate, useSaleStock, type ProductStock } from '../../features/sales-orders/new-sale/new-sale.api';
 import { SaleDeposits } from '../../features/sales-orders/new-sale/SaleDeposits';
 import {
-  buildNewSalePayload, depositTotal, dropAutoPayments, dueIn, followCash, isEmptyAuto, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate, placeProblems, lineStockBranch,
-  type BranchStock, type PaymentMethod, type PlaceProblem, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
+  buildNewSalePayload, depositTotal, dropAutoPayments, dueIn, followCash, isEmptyAuto, lineTotal, money, paidTotal, priceIn, saleProblems, saleTotal, startCash, suggestSource, todaysRate, placeProblems, lineStockBranch, priceSignature,
+  type BranchStock, type ChequeDraft, type PaymentMethod, type PlaceProblem, type SaleCurrency, type SaleDraft, type SaleLine, type SaleMode, type SalePayment, type StockSource,
 } from '../../features/sales-orders/new-sale/new-sale-model';
 
 const key = () => crypto.randomUUID();
@@ -66,6 +66,9 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
   const saveOnce = useSingleSubmit();
   const addOnce = useSingleSubmit();
   const [failure, setFailure] = useState<{ message: string; alreadySaved: boolean } | null>(null);
+  // Offered once the server says a price is below the minimum; it never shows the minimum itself.
+  const [askBelow, setAskBelow] = useState(false);
+  const [belowAgreed, setBelowAgreed] = useState<string | null>(null);
   const leave = useLeaveWarning(Boolean(draft?.lines.length), onRestart);
 
   // An automatic cash payment follows every change to the lines, the currency or the delivery fee.
@@ -173,12 +176,14 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
   const submit = () => saveOnce(async () => {
     if (problems.length) return;
     setFailure(null);
+    const confirmBelowMinimum = belowAgreed === priceSignature(draft);
     try {
-      const order = await checkout.mutateAsync(buildNewSalePayload({ ...draft, orderDate: today() }, saleKey.current, lbpRate));
+      const order = await checkout.mutateAsync(buildNewSalePayload({ ...draft, orderDate: today(), confirmBelowMinimum }, saleKey.current, lbpRate));
       toast.success(`Sale ${order.orderNumber} saved / تم حفظ البيع`);
       navigate(`/sales-orders/${order.id}`);
     } catch (error) {
       const code = (error as { response?: { data?: { error?: { code?: string } } } }).response?.data?.error?.code;
+      if (code === 'BELOW_MINIMUM_PRICE') setAskBelow(true);
       // The sale key already did its work, with other contents: a sale exists.
       setFailure(code === 'PAYMENT_IDEMPOTENCY_CONFLICT'
         ? { alreadySaved: true, message: 'This sale was already saved from an earlier try, before these changes. Open the order list and check it. / حُفظ هذا البيع في محاولة سابقة قبل هذه التغييرات. افتح قائمة الطلبات وتحقق منه.' }
@@ -290,6 +295,9 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
             <p dir="auto">{failure.message}</p>
             {failure.alreadySaved && <Link to="/sales-orders" className="font-semibold text-brand-700 underline">Open the order list / قائمة الطلبات</Link>}
           </div>}
+          {askBelow && user?.role === 'ADMIN' && <label className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+            <input type="checkbox" checked={belowAgreed === priceSignature(draft)} onChange={(event) => setBelowAgreed(event.target.checked ? priceSignature(draft) : null)} /> Sell below the minimum price / البيع بأقل من الحد الأدنى
+          </label>}
           <div className="flex justify-end">
             <Button className="w-full sm:w-auto" size="lg" icon={<ShoppingCart />} isLoading={checkout.isPending} disabled={problems.length > 0} onClick={submit}>
               {draft.mode === 'QUICK' ? 'Confirm sale / تأكيد البيع' : 'Save invoice / حفظ الفاتورة'}
@@ -300,33 +308,6 @@ function NewSale({ onRestart }: { onRestart: () => void }) {
     </Card>
     {leave.asking && <ConfirmPopup title="Leave this sale?" message="The products and payments you entered will be lost. Confirm leaves; Cancel stays on this sale." onConfirm={leave.confirm} onCancel={leave.cancel} />}
   </div>;
-}
-
-/**
- * Asks before the app throws the sale away. The router here cannot block a navigation
- * itself, so a link's click is held, and the page search, notifications and signing out
- * ask through the leave guard; Back is not covered.
- */
-function useLeaveWarning(active: boolean, onLeft: () => void) {
-  const navigate = useNavigate();
-  const [held, setHeld] = useState<{ leave: () => void } | null>(null);
-  useEffect(() => active ? setLeaveGuard((leave) => setHeld({ leave })) : undefined, [active]);
-  useEffect(() => {
-    if (!active) return;
-    const hold = (event: MouseEvent) => {
-      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const link = (event.target as Element).closest?.('a[href]');
-      const href = link?.getAttribute('href') ?? '';
-      if (link?.getAttribute('target') === '_blank' || !(href.startsWith('/') || href.startsWith('#/'))) return;
-      event.preventDefault();
-      event.stopPropagation();
-      const to = href.replace(/^#/, '');
-      setHeld({ leave: () => navigate(to) });
-    };
-    document.addEventListener('click', hold, true);
-    return () => document.removeEventListener('click', hold, true);
-  }, [active, navigate]);
-  return { asking: held !== null, cancel: () => setHeld(null), confirm: () => { held?.leave(); setHeld(null); onLeft(); } };
 }
 
 const LINE_GRID = 'flex flex-wrap items-center gap-2 md:grid md:grid-cols-[minmax(0,1fr)_9.5rem_7rem_8rem_2.5rem] md:items-center md:gap-3';
@@ -416,7 +397,7 @@ function PaymentRow({ payment, branchId, onChange, onRemove }: { payment: SalePa
     if (!options.length) return;
     if (!options.some((box) => box.id === payment.boxId)) onChange({ boxId: (options.find((box) => box.isDefault) ?? options[0]).id });
   }, [options, payment.boxId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const cheque = payment.cheque ?? { number: '', bankName: '', partyName: '', issueDate: today(), dueDate: today() };
+  const cheque: ChequeDraft = payment.cheque ?? { number: '', bankName: '', partyName: '', issueDate: today(), dueDate: today() };
   return <div className="space-y-2 rounded-xl border border-slate-200 p-3">
     <div className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
       <Select aria-label="Payment method" value={payment.method} onChange={(event) => onChange({ method: event.target.value as PaymentMethod, boxId: '' })}>
@@ -441,6 +422,10 @@ function PaymentRow({ payment, branchId, onChange, onRemove }: { payment: SalePa
       <Input aria-label="Drawer" placeholder="Drawer (who wrote it)" userText className="sm:col-span-2" value={cheque.partyName} onChange={(event) => onChange({ cheque: { ...cheque, partyName: event.target.value } })} />
       <FormField label="Issued">{(field) => <Input {...field} type="date" value={cheque.issueDate} onChange={(event) => onChange({ cheque: { ...cheque, issueDate: event.target.value } })} />}</FormField>
       <FormField label="Due">{(field) => <Input {...field} type="date" value={cheque.dueDate} onChange={(event) => onChange({ cheque: { ...cheque, dueDate: event.target.value } })} />}</FormField>
+      <label className="flex min-h-11 items-center gap-3 text-sm sm:col-span-2">
+        <input type="checkbox" className="h-4 w-4 shrink-0" checked={cheque.allowDuplicate ?? false} onChange={(event) => onChange({ cheque: { ...cheque, allowDuplicate: event.target.checked } })} />
+        Record it even if this number and bank already exist / سجّله حتى لو تكرر الرقم والمصرف
+      </label>
     </div>}
   </div>;
 }

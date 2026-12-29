@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { pricingCardApi } from '../api/pricing-card.api';
 import type { PricingCardQuery, PricingCardSecretPreviewInput, RecordPricingCardPrintInput } from '../types/pricing-card.types';
+import { retryUnlessRefused } from './retry';
 
 export const pricingCardKeys = {
   all: ['pricing-cards'] as const,
@@ -13,6 +14,7 @@ export function usePricingCard(productId: string, query: PricingCardQuery) {
     queryKey: pricingCardKeys.single(productId, query),
     queryFn: () => pricingCardApi.pricingCard(productId, query),
     enabled: Boolean(productId && query.templateId),
+    retry: retryUnlessRefused,
   });
 }
 
@@ -21,6 +23,7 @@ export function usePricingCards(productIds: string[], query: PricingCardQuery) {
     queryKey: pricingCardKeys.bulk(productIds, query),
     queryFn: () => pricingCardApi.pricingCards(productIds, query),
     enabled: productIds.length > 0 && Boolean(query.templateId),
+    retry: retryUnlessRefused,
   });
 }
 

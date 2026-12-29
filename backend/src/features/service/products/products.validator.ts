@@ -9,6 +9,7 @@ import { MAX_PRODUCT_SPECIFICATIONS, MAX_PRODUCT_SPECIFICATIONS_BYTES, normalize
 import { PRODUCT_SKU_PATTERN } from './product-sku';
 import { PRODUCT_STOCK_FILTERS } from './product-stock';
 import { MAX_PRODUCT_FEATURES, normalizeProductPricingCardFeatures } from './product-pricing-card-features';
+import { AUTO_NOTE, noteSchema, optionalNote } from '../../../lib/automatic-notes';
 
 const uuidSchema = databaseUuidSchema('Invalid product ID');
 const moneyPattern = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/;
@@ -175,7 +176,7 @@ export const updateProductFeaturesSchema = z.object({
  * gets a fixed reason. An older client that still sends a reason is accepted.
  */
 export const productActionSchema = z.object({
-  reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }).optional(),
+  reason: optionalNote(userTextSchema({ field: 'Reason', max: 1000 })),
   accountPassword: ignoredAccountPassword,
 });
 
@@ -185,7 +186,7 @@ export const normalizeProductBrandsSchema = z.object({
     .max(20, 'Select at most 20 source brands')
     .refine((values) => new Set(values).size === values.length, 'Source brands must be unique'),
   targetBrand: userTextSchema({ field: 'Target brand', min: 1, max: 120 }),
-  reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }),
+  reason: noteSchema(AUTO_NOTE.brandsTidied, userTextSchema({ field: 'Reason', max: 1000 })),
   dryRun: z.boolean().optional().default(false),
 }).strict();
 
@@ -210,6 +211,9 @@ export const productListQuerySchema = z.object({
   stockStatus: z.enum(PRODUCT_STOCK_FILTERS).optional(),
   /** Admin only: products with no cost (see isProductCostMissing). Ignored for other roles. */
   costMissing: z.preprocess((value) => value === 'true' ? true : undefined, z.literal(true).optional()),
+  /** The template a product's price card resolves to, and products that resolve to none. */
+  cardTemplateId: databaseUuidSchema('Invalid template ID').transform((id) => id.toLowerCase()).optional(),
+  missingCardTemplate: z.preprocess((value) => value === 'true' ? true : undefined, z.literal(true).optional()),
   sortBy: z.enum(['name', 'model', 'brand', 'price', 'stock', 'createdAt', 'updatedAt']).default('name'),
   sortOrder: z.enum(['asc', 'desc']).default('asc'),
   page: z.coerce.number().int().positive().default(1),
@@ -286,7 +290,7 @@ export const productAuditQuerySchema = z.object({
 export const updateProductPricingSchema = z.object({
   ...productPricingValues,
   ...productTaxValues,
-  reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }),
+  reason: noteSchema(AUTO_NOTE.priceChanged, userTextSchema({ field: 'Reason', max: 1000 })),
   accountPassword: ignoredAccountPassword,
 }).strict().superRefine((values, context) => {
   const fields = Object.keys(values).filter((field) => !['reason', 'accountPassword'].includes(field));

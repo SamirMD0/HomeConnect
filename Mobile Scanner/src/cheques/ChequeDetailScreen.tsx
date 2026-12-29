@@ -122,7 +122,7 @@ function Detail() {
               <Text className="text-sm text-muted-foreground">{`No ${cheque.currency} bank box in this branch on this phone`}</Text>
             )
           ) : null}
-          {decision === 'bounce' ? <AppInput label="Reason" required testID="cheque-bounce-reason" value={reason} onChangeText={setReason} /> : null}
+          {decision === 'bounce' ? <AppInput label="Note (optional)" testID="cheque-bounce-reason" value={reason} onChangeText={setReason} /> : null}
           {decision === 'clear' ? <Text className="text-sm text-foreground">The bank paid this cheque.</Text> : null}
         </View>
       </BottomSheet>

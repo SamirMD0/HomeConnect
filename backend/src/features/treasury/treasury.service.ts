@@ -1,7 +1,7 @@
 import { Currency, PaymentMethod, Prisma, type CashRefund, type Payment, type SupplierTransaction, type SupplierPaymentMethod } from '@prisma/client';
 import { AppError, AuthorizationError, ValidationError } from '../../lib/errors';
 import { activeBox, movementFingerprint, postTreasuryVoucher, replayVoucher, type TreasurySource, type TreasuryMovement } from './treasury-posting';
-import { ADMIN_CUSTODY_CASH_MESSAGE, assertExpenseKindAllowed, staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
+import { ADMIN_CUSTODY_CASH_MESSAGE, BOX_CASH_MESSAGE, REVERSAL_CASH_MESSAGE, assertExpenseKindAllowed, staffPaymentDate, treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryActor, type TreasuryTx } from './treasury-policy';
 import { prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
 import { adjustBox, decideTransfer, finalizePendingTransfer, openBox, transfer } from './treasury-operations';
 import { treasuryFingerprint } from './treasury-posting';
@@ -58,7 +58,7 @@ export class TreasuryService {
       if (actor.role !== 'ACCOUNTANT' || box.kind !== 'CUSTODY' || box.ownerUserId !== actor.id) throw new AuthorizationError('Accountants record expenses only from their own custody');
       staffPaymentDate(actor, input.businessDate);
     }
-    return postTreasuryVoucher(tx, { ...input, type: input.capital ? 'RECEIPT' : 'PAYMENT', sourceDirection: input.capital ? 'IN' : 'OUT',
+    return postTreasuryVoucher(tx, { ...input, cashFailureMessage: BOX_CASH_MESSAGE, type: input.capital ? 'RECEIPT' : 'PAYMENT', sourceDirection: input.capital ? 'IN' : 'OUT',
       fromBoxId: input.capital ? null : box.id, toBoxId: input.capital ? box.id : null, requireCashOnHand: !input.capital });
   }
 
@@ -138,7 +138,7 @@ export class TreasuryService {
     const reverse = await postTreasuryVoucher(tx, { ...input, businessDate: todayInBusinessTimezone(), amount: original.amount, currency: original.currency,
       exchangeRate: original.exchangeRate, baseUsd: original.baseUsd, type: 'REVERSAL', sourceDirection: input.reversalDirection ?? 'REVERSAL',
       reversesVoucherId: original.id, fromBoxId: receipt ? boxId : null, toBoxId: receipt ? null : boxId, requireCashOnHand: receipt,
-      custodyCashMessage: ADMIN_CUSTODY_CASH_MESSAGE });
+      cashFailureMessage: REVERSAL_CASH_MESSAGE, custodyCashMessage: ADMIN_CUSTODY_CASH_MESSAGE });
     const changed = await tx.treasuryVoucher.updateMany({ where: { id: original.id, status: 'POSTED' }, data: { status: 'REVERSED' } });
     if (changed.count !== 1) throw treasuryConcurrent();
     return reverse;

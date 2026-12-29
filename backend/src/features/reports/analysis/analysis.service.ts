@@ -1,8 +1,9 @@
 import { branchFields } from '../../branches/branch-breakdown';
 import { branchLabel } from '../../branches/branch-breakdown';
-import { withEnvelopeBranchBreakdown } from '../../branches/branch-breakdown';
+import { withEnvelopeBranchesInTurn } from '../../branches/branch-breakdown';
 import { type BranchScope } from '../../branches/branch-scope';
 import { Decimal } from '@prisma/client/runtime/library';
+import { inTurn } from '../../dashboard/shared/shared-load';
 import { moneyToApiString, subtractMoney, todayInBusinessTimezone, ZERO_MONEY } from '../../financial';
 import { buildCsv } from '../shared/csv';
 import { resolveReportsPeriod } from '../shared/reports-period';
@@ -25,7 +26,7 @@ interface AnalysisOptions { businessDate?: string; generatedAt?: Date }
  */
 export class AnalysisService {
   static async get(query: MonthlyReviewQueryInput, options: AnalysisOptions = {}, scope: BranchScope) {
-    return withEnvelopeBranchBreakdown(scope, scope => this.calculateGet(query, options, scope));
+    return withEnvelopeBranchesInTurn(scope, scope => this.calculateGet(query, options, scope));
   }
 
   static async calculateGet(query: MonthlyReviewQueryInput, options: AnalysisOptions = {}, scope: BranchScope): Promise<AnalysisEnvelope> {
@@ -34,13 +35,14 @@ export class AnalysisService {
     const period = resolveReportsPeriod(query, businessDate);
     const previousQuery = { period: 'custom' as const, from: period.previousFrom, to: period.previousTo };
 
-    const [current, previous, received, previousReceived, soldByProduct, previousSold] = await Promise.all([
-      MonthlyReviewService.get(query, { businessDate, generatedAt: options.generatedAt }, scope),
-      MonthlyReviewService.get(previousQuery, { businessDate, generatedAt: options.generatedAt }, scope),
-      ReportRowsRepository.receivedQuantityTotal(period),
-      ReportRowsRepository.receivedQuantityTotal({ ...period, from: period.previousFrom, to: period.previousTo }),
-      ReportRowsRepository.soldQuantityByProduct(period),
-      ReportRowsRepository.soldQuantityByProduct({ ...period, from: period.previousFrom, to: period.previousTo }),
+    const [current, previous, received, previousReceived, soldByProduct, previousSold] = await inTurn([
+      // Only this scope's figures are compared, so the reviews' own per-branch copies are not made.
+      () => MonthlyReviewService.calculateGet(query, { businessDate, generatedAt: options.generatedAt }, scope),
+      () => MonthlyReviewService.calculateGet(previousQuery, { businessDate, generatedAt: options.generatedAt }, scope),
+      () => ReportRowsRepository.receivedQuantityTotal(period),
+      () => ReportRowsRepository.receivedQuantityTotal({ ...period, from: period.previousFrom, to: period.previousTo }),
+      () => ReportRowsRepository.soldQuantityByProduct(period),
+      () => ReportRowsRepository.soldQuantityByProduct({ ...period, from: period.previousFrom, to: period.previousTo }),
     ]);
 
     const receivedProducts = await ReportRowsRepository.receivedProducts(period);

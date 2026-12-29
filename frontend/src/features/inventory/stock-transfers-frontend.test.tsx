@@ -261,13 +261,13 @@ describe('transfer actions', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('needs a count for every line, and an admin with a reason for a shortage', async () => {
+  it('needs a count for every line, and an admin for a shortage', async () => {
     stored = [transfer({ status: 'SENT' })];
     auth.role = 'EMPLOYEE';
     await mount('/inventory/transfers/t1', jadra);
     expect((button('Confirm receipt') as HTMLButtonElement).disabled).toBe(true);
     await type(labelled('Received: Fan'), '1');
-    await type(field('Reason for shortage'), 'Box was open');
+    await type(field('Note (optional)'), 'Box was open');
     expect((button('Confirm receipt') as HTMLButtonElement).disabled).toBe(true);
     expect(button('Cancel transfer')).toBeUndefined();
   });
@@ -284,17 +284,17 @@ describe('transfer actions', () => {
     expect(labelled('Received: Fan').value).toBe('2');
   });
 
-  it('cancels once with a reason, and keeps the reason when it fails', async () => {
+  it('cancels once, and keeps the note when it fails', async () => {
     post.mockRejectedValue(rejected('Only a draft can be cancelled'));
     await mount('/inventory/transfers/t1');
     await click(button('Cancel transfer'));
     const dialog = () => document.querySelector('[role="dialog"]')!;
-    await type(field('Cancellation reason'), 'Not needed');
+    await type(field('Note (optional)'), 'Not needed');
     await clickTwice([...dialog().querySelectorAll('button')].find((item) => item.textContent?.trim() === 'Confirm cancellation')!);
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith('/inventory/transfers/t1/cancel', { reason: 'Not needed' });
     expect(dialog().textContent).toContain('Only a draft can be cancelled');
-    expect(field('Cancellation reason').value).toBe('Not needed');
+    expect(field('Note (optional)').value).toBe('Not needed');
   });
 
   it('offers the destination nothing on a draft', async () => {

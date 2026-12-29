@@ -2,17 +2,18 @@ import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { AuthenticationError, ValidationError } from '../../lib/errors';
+import { optionalNote } from '../../lib/automatic-notes';
 import { requireCurrentAdmin } from '../../lib/admin-verification';
 import { requireRole } from '../../middleware/role.middleware';
 import { databaseUuidSchema } from '../../validators/database-uuid';
 import { parseBusinessDate } from '../financial/domain/business-date';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
-import { catchUp, completeness, openingPreview, postOpening, updateAccountingSettings } from './opening.service';
-import { rebuildReviewEvent, sweepUncoveredChanges } from './capture-transaction';
-import { acceptNoLedgerEffect } from './review-resolution';
-import { closePeriod, listPeriods, reopenPeriod } from './period-close.service';
+import { catchUp, completeness, eventDetail, openingPreview, postOpening, updateAccountingSettings } from './opening.service';
+import { sweepUncoveredChanges } from './capture-transaction';
+import { acceptNoLedgerEffect, previewRebuild, rebuildAsShown } from './review-resolution';
+import { closePeriod, listPeriods, periodDetail, reopenPeriod } from './period-close.service';
 import { createManualJournal, reverseManualJournal } from './manual-journals';
-import { balanceSheet, journalReport, ledgerReport, partyStatement, profitAndLoss, reconciliation, traceEntry, trialBalance } from './reports.service';
+import { balanceSheet, journalEntryDetail, journalReport, ledgerReport, partyStatement, profitAndLoss, reconciliation, traceEntry, trialBalance } from './reports.service';
 
 type Tx = Prisma.TransactionClient;
 export const accountingUuid = databaseUuidSchema();
@@ -61,9 +62,11 @@ accountingRoutes.post('/opening', accountingEndpoint('ACCOUNTING_OPENING_POST', 
   return withSweep(tx, () => postOpening(tx, { ...input, userId }));
 }, { status: 201, timeoutMs: 300_000 }));
 accountingRoutes.post('/events/:eventId/rebuild', accountingEndpoint('ACCOUNTING_EVENT_REBUILD', (req, tx, userId) =>
-  rebuildReviewEvent(tx, { eventId: accountingUuid.parse(req.params.eventId), userId })));
+  rebuildAsShown(tx, { eventId: accountingUuid.parse(req.params.eventId), userId, ...z.object({ expected: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict().parse(req.body ?? {}) })));
+accountingRoutes.get('/events/:eventId/rebuild', accountingEndpoint('ACCOUNTING_EVENT_REBUILD_PREVIEW', (req, tx, userId) =>
+  previewRebuild(tx, { eventId: accountingUuid.parse(req.params.eventId), userId })));
 accountingRoutes.post('/events/:eventId/accept', accountingEndpoint('ACCOUNTING_EVENT_ACCEPT', (req, tx, userId) => {
-  const input = z.object({ reason: z.string().trim().min(1).max(500), confirmed: z.boolean().optional() }).strict().parse(req.body);
+  const input = z.object({ reason: optionalNote(z.string().trim().max(500)), confirmed: z.boolean().optional() }).strict().parse(req.body);
   return acceptNoLedgerEffect(tx, { eventId: accountingUuid.parse(req.params.eventId), userId, ...input });
 }));
 accountingRoutes.post('/catch-up', accountingEndpoint('ACCOUNTING_CATCH_UP', (_req, tx) => withSweep(tx, () => catchUp(tx)), { timeoutMs: 300_000 }));
@@ -75,7 +78,8 @@ accountingRoutes.get('/completeness', accountingEndpoint('ACCOUNTING_COMPLETENES
   return withSweep(tx, () => completeness(tx, input));
 }, { timeoutMs: 300_000 }));
 
-const reasonText = z.string().trim().min(1, 'Give a reason').max(1000);
+// A typed note is never required: a blank one becomes the automatic sentence in the service.
+const reason = optionalNote();
 const monthBody = z.object({ year: z.coerce.number().int().min(2000).max(9999), month: z.coerce.number().int().min(1).max(12) });
 const amountText = z.string().trim().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact positive amount');
 accountingRoutes.get('/periods', accountingEndpoint('ACCOUNTING_PERIODS_READ', (_req, tx) => listPeriods(tx)));
@@ -84,14 +88,16 @@ accountingRoutes.post('/periods/close', accountingEndpoint('ACCOUNTING_PERIOD_CL
   return withSweep(tx, () => closePeriod(tx, { ...input, userId }));
 }, { timeoutMs: 300_000 }));
 accountingRoutes.post('/periods/reopen', accountingEndpoint('ACCOUNTING_PERIOD_REOPEN', (req, tx, userId) =>
-  reopenPeriod(tx, { ...monthBody.extend({ reason: reasonText }).strict().parse(req.body), userId })));
+  reopenPeriod(tx, { ...monthBody.extend({ reason }).strict().parse(req.body), userId })));
+accountingRoutes.get('/periods/:year/:month', accountingEndpoint('ACCOUNTING_PERIOD_READ', (req, tx) =>
+  withSweep(tx, () => periodDetail(tx, monthBody.strict().parse(req.params))), { timeoutMs: 300_000 }));
 accountingRoutes.post('/manual-journals', accountingEndpoint('ACCOUNTING_MANUAL_JOURNAL', (req, tx, userId) => createManualJournal(tx, {
-  ...z.object({ requestId: accountingUuid, entryDate: accountingDate, reason: reasonText, lines: z.array(z.object({
+  ...z.object({ requestId: accountingUuid, entryDate: accountingDate, reason, lines: z.array(z.object({
     accountId: accountingUuid, side: z.enum(['DEBIT', 'CREDIT']), branchId: accountingUuid, currency: z.enum(['USD', 'LBP']),
     nativeAmount: amountText, amountUsd: amountText.optional(), description: z.string().trim().max(500).optional(),
   }).strict()).min(2).max(100) }).strict().parse(req.body), userId }), { status: 201 }));
 accountingRoutes.post('/manual-journals/:entryId/reverse', accountingEndpoint('ACCOUNTING_MANUAL_REVERSAL', (req, tx, userId) => reverseManualJournal(tx, {
-  ...z.object({ entryDate: accountingDate, reason: reasonText }).strict().parse(req.body), entryId: accountingUuid.parse(req.params.entryId), userId }), { status: 201 }));
+  ...z.object({ entryDate: accountingDate, reason }).strict().parse(req.body), entryId: accountingUuid.parse(req.params.entryId), userId }), { status: 201 }));
 
 const range = { from: accountingDate.optional(), to: accountingDate.optional(), branchId: accountingUuid.optional() };
 const paging = { page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(500).default(50) };
@@ -106,7 +112,9 @@ accountingRoutes.get('/reports/profit-and-loss', accountingEndpoint('ACCOUNTING_
 accountingRoutes.get('/reports/balance-sheet', accountingEndpoint('ACCOUNTING_BALANCE_SHEET', (req, tx) =>
   balanceSheet(tx, z.object({ asOf: accountingDate.optional(), branchId: accountingUuid.optional() }).strict().parse(req.query))));
 accountingRoutes.get('/reports/statements/:party/:partyId', accountingEndpoint('ACCOUNTING_STATEMENT', (req, tx) => partyStatement(tx, {
-  ...z.object({ from: accountingDate.optional(), to: accountingDate.optional() }).strict().parse(req.query),
+  ...z.object({ from: accountingDate.optional(), to: accountingDate.optional(), page: paging.page.optional(), pageSize: paging.pageSize.optional() }).strict().parse(req.query),
   party: z.enum(['CUSTOMER', 'SUPPLIER']).parse(String(req.params.party).toUpperCase()), partyId: accountingUuid.parse(req.params.partyId) })));
 accountingRoutes.get('/reconciliation', accountingEndpoint('ACCOUNTING_RECONCILIATION', (_req, tx) => reconciliation(tx), { timeoutMs: 120_000 }));
+accountingRoutes.get('/entries/:entryId', accountingEndpoint('ACCOUNTING_ENTRY_READ', (req, tx) => journalEntryDetail(tx, accountingUuid.parse(req.params.entryId))));
+accountingRoutes.get('/events/:eventId', accountingEndpoint('ACCOUNTING_EVENT_READ', (req, tx) => eventDetail(tx, accountingUuid.parse(req.params.eventId))));
 accountingRoutes.get('/entries/:entryId/trace', accountingEndpoint('ACCOUNTING_TRACE', (req, tx) => traceEntry(tx, accountingUuid.parse(req.params.entryId))));

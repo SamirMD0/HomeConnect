@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
 import { accountingDbEnabled, withAccountingFixture } from '../../test/accounting-fixture';
 import { captureAccountingTransaction, rebuildReviewEvent, sweepUncoveredChanges } from './capture-transaction';
-import { completeness, openingPreview } from './opening.service';
+import { completeness, eventDetail, openingPreview, type EventStatus } from './opening.service';
 import { closePeriod } from './period-close.service';
-import { acceptNoLedgerEffect } from './review-resolution';
+import { acceptNoLedgerEffect, previewRebuild, rebuildAsShown } from './review-resolution';
 
 type Tx = Prisma.TransactionClient;
 async function leftover(tx: Tx, sourceType: string, sourceId: string, before: object, after: object, businessDate: string) {
@@ -33,6 +33,17 @@ const reviewEvent = async (tx: Tx, sourceId: string) =>
   (await tx.accountingEvent.findMany({ where: { sourceId }, orderBy: { sourceRevision: 'asc' } })).find(row => (row.snapshot as { diagnostics?: string[] }).diagnostics?.length)!;
 const receivable = async (tx: Tx, customerId: string) =>
   (await tx.journalLine.findMany({ where: { customerId, account: { code: '411111' } } })).reduce((sum, line) => sum + (line.side === 'DEBIT' ? 1 : -1) * Number(line.amountUsd), 0);
+/** The database decides each status; the row itself, read in full, must agree. */
+async function expectSameStatuses(tx: Tx) {
+  const all = await completeness(tx, { pageSize: 500 });
+  for (const status of Object.keys(all.counts) as EventStatus[]) {
+    const some = await completeness(tx, { status, pageSize: 500 });
+    expect(some.total).toBe(all.counts[status]);
+    expect(some.rows.filter(row => row.status !== status)).toEqual([]);
+    expect(some.rows).toHaveLength(Math.min(500, some.total));
+  }
+  return all.counts;
+}
 const postedLines = (tx: Tx) => tx.$queryRaw<Array<{ hash: string }>>`SELECT md5(string_agg(l::text, '|' ORDER BY l.id))::text AS hash FROM journal_lines l`;
 
 describe.runIf(accountingDbEnabled)('resolving events that need review', () => {
@@ -51,7 +62,10 @@ describe.runIf(accountingDbEnabled)('resolving events that need review', () => {
       await closePeriod(tx, { userId: f.actorId, year: 2032, month: 1 });
       await expect(closePeriod(tx, { userId: f.actorId, year: 2032, month: 2 })).rejects.toThrow(/review/);
 
-      await expect(acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId, reason: '   ' })).rejects.toThrow(/reason is required/);
+      // The review page reads this one event and what it would have moved.
+      const shown = await eventDetail(tx, event.id);
+      expect(shown).toMatchObject({ status: 'NEEDS_REVIEW', positionChanged: false, effect: [] });
+      await expect(eventDetail(tx, randomUUID())).rejects.toThrow(/not found/);
       const lines = await postedLines(tx);
       const journals = await tx.journalEntry.count();
       const accepted = await acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId, reason: 'Leftover from an old repair; the debt was never 90' });
@@ -65,6 +79,16 @@ describe.runIf(accountingDbEnabled)('resolving events that need review', () => {
       expect((await openingPreview(tx, '2032-01-01')).blockers.map(item => item.code)).not.toContain('EVENTS_NEED_REVIEW');
       await expect(acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId, reason: 'again' })).rejects.toThrow(/unresolved/);
       expect((await closePeriod(tx, { userId: f.actorId, year: 2032, month: 2 })).status).toBe('CLOSED');
+    }, true);
+  }, 30_000);
+
+  it('accepts with no typed note and keeps the automatic sentence', async () => {
+    await withAccountingFixture(async (tx, f) => {
+      const { debt, left } = await reviewedDebt(tx, f, '90.00');
+      await sweepUncoveredChanges(tx, { transactionId: await left() });
+      const event = await reviewEvent(tx, debt.id);
+      await acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId });
+      expect((await eventDetail(tx, event.id)).resolution).toMatchObject({ action: 'ACCEPTED_NO_EFFECT', reason: 'Accepted with no ledger effect' });
     }, true);
   }, 30_000);
 
@@ -82,9 +106,23 @@ describe.runIf(accountingDbEnabled)('resolving events that need review', () => {
       // It changes the position, so accepting it needs an explicit confirmation.
       await expect(acceptNoLedgerEffect(tx, { eventId: event.id, userId: f.actorId, reason: 'no' })).rejects.toThrow(/confirm/);
 
+      // The page shows what the rebuild would post, and showing it saves nothing.
+      const count = async () => [await tx.journalEntry.count(), await tx.accountingEvent.count(), await tx.accountingEventResolution.count()];
+      const untouched = await count();
+      const shown = await previewRebuild(tx, { eventId: event.id, userId: f.actorId });
+      expect(shown).toMatchObject({ possible: true, status: 'POSTED' });
+      if (!shown.possible) throw new Error(shown.message);
+      expect(shown.effect.find(line => line.code === '411111')).toMatchObject({ side: 'DEBIT', amountUsd: '30.00' });
+      expect(await count()).toEqual(untouched);
+      expect((await expectSameStatuses(tx)).NEEDS_REVIEW).toBeGreaterThanOrEqual(1);
+      await tx.$executeRawUnsafe('SAVEPOINT stale_figures');
+      await expect(rebuildAsShown(tx, { eventId: event.id, userId: f.actorId, expected: '0'.repeat(64) })).rejects.toThrow(/changed since this page was opened/);
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT stale_figures');
+
       const lines = await postedLines(tx);
       const before = await tx.journalLine.findMany({ orderBy: { id: 'asc' } });
-      const rebuilt = await rebuildReviewEvent(tx, { eventId: event.id, userId: f.actorId });
+      const rebuilt = await rebuildAsShown(tx, { eventId: event.id, userId: f.actorId, expected: shown.hash });
+      await expectSameStatuses(tx);
       expect(rebuilt.status).toBe('POSTED');
       expect(await receivable(tx, customer.id)).toBeCloseTo(90, 2);
       // Every line that existed before is unchanged; the rebuild only added a reversal and a new entry.
@@ -115,6 +153,7 @@ describe.runIf(accountingDbEnabled)('resolving events that need review', () => {
       await sweepUncoveredChanges(tx, { transactionId: (await tx.$queryRaw<Array<{ id: string }>>`SELECT txid_current()::text AS id`)[0].id });
       const event = await reviewEvent(tx, product.id);
       const events = await tx.accountingEvent.count();
+      expect(await previewRebuild(tx, { eventId: event.id, userId: f.actorId })).toMatchObject({ possible: false, message: expect.stringMatching(/still needs review|cannot be rebuilt/) });
       await tx.$executeRawUnsafe('SAVEPOINT rebuild_attempt');
       await expect(rebuildReviewEvent(tx, { eventId: event.id, userId: f.actorId })).rejects.toThrow(/still needs review|cannot be rebuilt/);
       await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT rebuild_attempt');

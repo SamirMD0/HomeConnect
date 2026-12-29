@@ -34,10 +34,3 @@ export const receivingStatusLabel: Record<SupplierReceivingStatus, string> = {
   POSTED: 'Posted / مُرحَّل',
   VOIDED: 'Voided / ملغى',
 };
-
-const REASON_REQUIRED = 'A reason of at least 5 characters is required / يجب ذكر سبب من 5 أحرف على الأقل';
-
-/** The same minimum the server enforces, so an admin is told before the round trip. */
-export function correctionReasonError(reason: string): string | null {
-  return reason.trim().length < 5 ? REASON_REQUIRED : null;
-}

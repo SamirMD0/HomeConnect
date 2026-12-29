@@ -142,9 +142,10 @@ export class ProductsRepository {
     });
   }
 
-  static findManyForTemplateResolution(ids: string[], tx?: Prisma.TransactionClient) {
+  /** The given products, or every product with that status. */
+  static findManyForTemplateResolution(products: string[] | { isActive?: boolean }, tx?: Prisma.TransactionClient) {
     return (tx ?? prisma).product.findMany({
-      where: { id: { in: ids } },
+      where: Array.isArray(products) ? { id: { in: products } } : products,
       select: {
         id: true,
         pricingCardTemplateId: true,
@@ -221,13 +222,17 @@ export class ProductsRepository {
     trackStock?: boolean;
     stockStatus?: ProductStockFilter;
     costMissing?: boolean;
+    /** Only these products, when a filter was already worked out elsewhere. */
+    onlyIds?: string[];
     stockQuery?: StockSelectionSql;
     sortBy: ProductListSortBy;
     sortOrder: 'asc' | 'desc';
     skip: number;
     take: number;
   }) {
-    const searchMatchIds = await findSearchMatchIds('product', params.search);
+    const found = params.onlyIds?.length === 0 ? [] : await findSearchMatchIds('product', params.search);
+    const only = params.onlyIds && new Set(params.onlyIds);
+    const searchMatchIds = only && found ? found.filter((id) => only.has(id)) : params.onlyIds ?? found;
     if (searchMatchIds?.length === 0) return { items: [] as ProductListRow[], total: 0 };
     if (params.stockQuery) {
       const conditions = [stockStatusSql(params.stockStatus, params.stockQuery)];

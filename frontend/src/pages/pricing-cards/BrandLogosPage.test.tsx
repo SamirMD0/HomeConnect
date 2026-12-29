@@ -79,6 +79,12 @@ describe('BrandLogosPage', () => {
       expect(result).toEqual([{ canonical: 'tcl', displayName: 'TCL', productCount: 12 }]);
     });
 
+    it('still lists a brand whose catalog row has no picture or is archived', () => {
+      const brands = [{ canonical: 'TCL', productCount: 2 }, { canonical: 'LG', productCount: 1 }, { canonical: 'Beko', productCount: 1 }];
+      const logos = [{ canonicalName: 'tcl', hasLogo: false }, { canonicalName: 'lg', hasLogo: true, isActive: false }, { canonicalName: 'beko', hasLogo: true, isActive: true }];
+      expect(topMissingBrands(brands, logos).map((brand) => brand.canonical)).toEqual(['TCL', 'LG']);
+    });
+
     it('sorts by product count desc and caps at the requested limit', () => {
       const result = topMissingBrands([
         { canonical: 'a', productCount: 2, spellings: ['A'] },

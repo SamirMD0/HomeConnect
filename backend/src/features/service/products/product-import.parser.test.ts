@@ -42,6 +42,29 @@ describe('product inventory CSV parser', () => {
     ]);
   });
 
+  describe('stock report with five price columns', () => {
+    const priced = (values: string) => `,,"Stock Inventory","--","WH : ALL,Till Date:27/12/2026",,,"Family:","BEAUTY","Code","Description","Qty","Purchase USD","LastCost USD","AverageCost USD","Selling USD","BestPrice USD"," SE-C9","BABYVERSE  HAIR DRYER 1900W",${values},"TOTAL","BEAUTY",227.00,"2,553.18","2,556.58",0.00,"4,289.00",144.00,"TOTAL","4,291.00","234,663.24","233,379.38","9,017.50","266,725.51","22,802.00","Page -1 of 1"`;
+
+    it('reads the product, its quantity and its cost', () => {
+      expect(parseProductInventoryCsv(priced('1.00,9.00,9.00,0.00,15.00,0.00'))).toEqual([{
+        rowNumber: 1, family: 'BEAUTY', externalCode: 'SE-C9', description: 'BABYVERSE  HAIR DRYER 1900W', quantity: 1, costUsd: '9.00', issues: [],
+      }]);
+    });
+
+    it('takes the last cost, then purchase, then average, and never a selling price', () => {
+      const cost = (values: string) => parseProductInventoryCsv(priced(values))[0].costUsd;
+      expect(cost('1.00,8.00,"1,009.50",7.00,15.00,14.00')).toBe('1009.50');
+      expect(cost('1.00,8.00,0.00,7.00,15.00,14.00')).toBe('8.00');
+      expect(cost('1.00,0.00,0.00,7.00,15.00,14.00')).toBe('7.00');
+      expect(cost('1.00,0.00,0.00,0.00,15.00,14.00')).toBeNull();
+    });
+
+    it('keeps the quantity rules, and refuses a cost that is not a number', () => {
+      expect(parseProductInventoryCsv(priced('-2.00,9.00,9.00,0.00,15.00,0.00'))[0]).toMatchObject({ quantity: 0, missingQuantity: 2, issues: [] });
+      expect(parseProductInventoryCsv(priced('1.00,9.00,x,0.00,15.00,0.00'))[0].issues).toEqual(['Cost USD must be a non-negative number']);
+    });
+  });
+
   it('retains invalid quantities when cost headers are blank', () => {
     const invalid = hiddenCostHeadersRow.replace(',1.00,0.00,0.00,', ',1.50,0.00,0.00,');
     expect(parseProductInventoryCsv(invalid)[0].issues).toContain('Quantity must be a whole number between 0 and 100,000');

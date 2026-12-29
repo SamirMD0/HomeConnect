@@ -1,4 +1,5 @@
 import { FinancialCorrectionSourceScreen, SupplierAuditAction, SupplierAuditRecordType, type ChequeStatus, type Payment, type Prisma, type SupplierTransaction } from '@prisma/client';
+import { AUTO_NOTE, noteOr } from '../../lib/automatic-notes';
 import { AppError, AuthorizationError, NotFoundError, ValidationError } from '../../lib/errors';
 import type { BranchScope } from '../branches/branch-scope';
 import { businessDateToPrisma, parseBusinessDate, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
@@ -7,6 +8,7 @@ import { chequeIdentity, parseChequeDetails, type ChequeDetails } from './cheque
 import { treasuryActor, treasuryAdmin, treasuryConcurrent, type TreasuryTx } from './treasury-policy';
 import { treasuryReadContext } from './treasury-reads';
 import { TreasuryService } from './treasury.service';
+import { pageAnswer, pageWindow, type PageQuery } from './treasury-page';
 import { recordExpense } from './expenses';
 import { activeBox } from './treasury-posting';
 import { ExchangeRatesService } from '../financial/exchange-rates/exchange-rates.service';
@@ -47,9 +49,9 @@ export async function decideOutgoingCheque(tx: TreasuryTx, input: OutgoingCheque
   if (cheque.status !== 'ISSUED' || source.status !== 'ACTIVE') throw new AppError('Only an issued cheque can be cleared, bounced or cancelled', 409, 'CHEQUE_STATE_CONFLICT');
   if (source.type !== 'SUPPLIER_PAYMENT' || source.paymentMethod !== 'CHEQUE' || source.branchId !== cheque.branchId || source.supplierId !== cheque.supplierId
     || source.currency !== cheque.currency || !source.amount.eq(cheque.amount)) throw new ValidationError('The cheque does not match its supplier payment; review treasury checks');
-  const reason = input.reason?.trim(), date = parseBusinessDate(input.businessDate);
+  const reason = input.action === 'CLEAR' ? input.reason?.trim() : noteOr(input.reason, input.action === 'BOUNCE' ? AUTO_NOTE.chequeBounced : AUTO_NOTE.chequeCancelled);
+  const date = parseBusinessDate(input.businessDate);
   await chequeActionDate(tx, cheque.id, date);
-  if (input.action !== 'CLEAR' && !reason) throw new ValidationError('A cheque cancellation or bounce reason is required');
   const status = input.action === 'CLEAR' ? 'CLEARED' : input.action === 'BOUNCE' ? 'BOUNCED' : 'CANCELLED';
   const changed = await tx.cheque.updateMany({ where: { id: cheque.id, status: 'ISSUED', version: cheque.version }, data: { status, version: { increment: 1 } } });
   if (changed.count !== 1) throw treasuryConcurrent();
@@ -80,7 +82,7 @@ export async function decideOutgoingCheque(tx: TreasuryTx, input: OutgoingCheque
 async function duplicateReason(tx: TreasuryTx, branchId: string, direction: 'IN' | 'OUT', details: ChequeDetails) {
   const duplicateKey = chequeIdentity(details);
   const duplicate = await tx.cheque.findFirst({ where: { branchId, direction, duplicateKey }, select: { id: true } });
-  if (duplicate && !details.duplicateReason?.trim()) throw new AppError('This cheque number and bank already exist in this branch. Explain the duplicate to continue.', 409, 'CHEQUE_DUPLICATE_REASON_REQUIRED');
+  if (duplicate && !details.duplicateReason?.trim()) throw new AppError('This cheque number and bank already exist in this branch. To record it anyway, tick the box for a repeated cheque number. / رقم الشيك والمصرف مسجّلان في هذا الفرع. لتسجيله رغم ذلك ضع علامة في المربع.', 409, 'CHEQUE_DUPLICATE_REASON_REQUIRED');
   return duplicateKey;
 }
 
@@ -134,8 +136,8 @@ export async function decideIncomingCheque(tx: TreasuryTx, input: IncomingCheque
   const allowed = input.action === 'DEPOSIT' || input.action === 'RETURN' ? cheque.status === 'ON_HAND'
     : input.action === 'CLEAR' ? cheque.status === 'DEPOSITED' : ['ON_HAND', 'DEPOSITED'].includes(cheque.status);
   if (!allowed) throw new AppError('This action is not available for the cheque status', 409, 'CHEQUE_STATE_CONFLICT');
-  const reason = input.reason?.trim();
-  if (['BOUNCE', 'RETURN'].includes(input.action) && !reason) throw new ValidationError('A cheque reversal reason is required');
+  const reason = input.action === 'BOUNCE' ? noteOr(input.reason, AUTO_NOTE.chequeBounced)
+    : input.action === 'RETURN' ? noteOr(input.reason, AUTO_NOTE.chequeReturned) : input.reason?.trim();
   if (input.bankFee && input.action !== 'BOUNCE') throw new ValidationError('A bank fee is only recorded for a bounced cheque');
   const target: ChequeStatus = ({ DEPOSIT: 'DEPOSITED', CLEAR: 'CLEARED', BOUNCE: 'BOUNCED', RETURN: 'RETURNED_TO_CUSTOMER' } as const)[input.action];
   const changed = await tx.cheque.updateMany({ where: { id: cheque.id, version: cheque.version, status: cheque.status }, data: { status: target, version: { increment: 1 } } });
@@ -158,7 +160,7 @@ export async function decideIncomingCheque(tx: TreasuryTx, input: IncomingCheque
     if (input.bankFee) {
       const category = await tx.expenseCategory.findUniqueOrThrow({ where: { seedKey: 'bank_fees' } });
       const fee = await recordExpense(tx, { branchId: input.branchId, userId: input.userId, categoryId: category.id, boxId: input.bankFee.boxId,
-        amount: input.bankFee.amount, currency: cheque.currency, businessDate: date, note: input.bankFee.note?.trim() || `Bank fee for cheque ${cheque.number}: ${reason}`,
+        amount: input.bankFee.amount, currency: cheque.currency, businessDate: date, note: noteOr(input.bankFee.note, `Bank fee for cheque ${cheque.number}: ${reason}`),
         requestId: cheque.id });
       data.bankFeeExpenseId = fee.id;
     }
@@ -168,20 +170,65 @@ export async function decideIncomingCheque(tx: TreasuryTx, input: IncomingCheque
   return tx.cheque.update({ where: { id: cheque.id }, data });
 }
 
-export async function listCheques(tx: TreasuryTx, userId: string, scope: BranchScope,
-  query: { direction?: 'IN' | 'OUT'; status?: ChequeStatus; view?: 'DUE_WEEK' | 'OVERDUE' | 'UNDEPOSITED' } = {}) {
+type ChequeListQuery = { id?: string; direction?: 'IN' | 'OUT'; status?: ChequeStatus; view?: 'DUE_WEEK' | 'OVERDUE' | 'UNDEPOSITED' };
+const listInclude = { branch: { select: { name: true } }, customer: { select: { name: true } }, supplier: { select: { name: true } },
+  history: { include: { changedBy: { select: { fullName: true } } }, orderBy: { changedAt: 'asc' } },
+  photos: { select: { side: true }, orderBy: { side: 'asc' } } } satisfies Prisma.ChequeInclude;
+const listOrder: Prisma.ChequeOrderByWithRelationInput[] = [{ dueDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }];
+
+async function listWhere(tx: TreasuryTx, userId: string, scope: BranchScope, query: ChequeListQuery): Promise<Prisma.ChequeWhereInput> {
   const { actor, branchIds } = await treasuryReadContext(tx, userId, scope);
   if (actor.role !== 'ADMIN') throw new AuthorizationError('Only administrators may view the cheque register');
   const today = todayInBusinessTimezone(), end = businessDateToPrisma(today); end.setUTCDate(end.getUTCDate() + 7);
   const active: ChequeStatus[] = ['ON_HAND', 'DEPOSITED', 'ISSUED'];
-  return tx.cheque.findMany({ where: { branchId: { in: branchIds }, ...(query.direction ? { direction: query.direction } : {}),
-    ...(query.status ? { status: query.status } : {}), ...(query.view === 'UNDEPOSITED' ? { direction: 'IN', status: 'ON_HAND' } : {}),
-    ...(query.view === 'DUE_WEEK' ? { status: { in: active }, dueDate: { gte: businessDateToPrisma(today), lte: end } } : {}),
-    ...(query.view === 'OVERDUE' ? { status: { in: active }, dueDate: { lt: businessDateToPrisma(today) } } : {}),
-  }, include: { branch: { select: { name: true } }, customer: { select: { name: true } }, supplier: { select: { name: true } },
-    history: { include: { changedBy: { select: { fullName: true } } }, orderBy: { changedAt: 'asc' } },
-    photos: { select: { side: true }, orderBy: { side: 'asc' } } },
-  orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }] });
+  // Each choice is its own condition, so a view narrows the tab instead of replacing it.
+  return { branchId: { in: branchIds }, ...(query.id ? { id: query.id } : {}), AND: [
+    query.direction ? { direction: query.direction } : {},
+    query.status ? { status: query.status } : {},
+    query.view === 'UNDEPOSITED' ? { direction: 'IN', status: 'ON_HAND' } : {},
+    query.view === 'DUE_WEEK' ? { status: { in: active }, dueDate: { gte: businessDateToPrisma(today), lte: end } } : {},
+    query.view === 'OVERDUE' ? { status: { in: active }, dueDate: { lt: businessDateToPrisma(today) } } : {},
+  ] };
+}
+
+export async function listCheques(tx: TreasuryTx, userId: string, scope: BranchScope, query: ChequeListQuery = {}) {
+  return tx.cheque.findMany({ where: await listWhere(tx, userId, scope, query), include: listInclude, orderBy: listOrder });
+}
+
+/** A line of the register: only the columns the list shows. */
+const rowSelect = { id: true, direction: true, status: true, number: true, bankName: true, partyName: true, dueDate: true, amount: true, currency: true,
+  customer: { select: { name: true } }, supplier: { select: { name: true } } } satisfies Prisma.ChequeSelect;
+
+export async function pageCheques(tx: TreasuryTx, userId: string, scope: BranchScope, query: ChequeListQuery & PageQuery) {
+  const where = await listWhere(tx, userId, scope, query);
+  const rows = await tx.cheque.findMany({ where, select: rowSelect, orderBy: listOrder, ...pageWindow(query) });
+  return pageAnswer(rows, await tx.cheque.count({ where }), query);
+}
+
+/** One cheque and, while a received one is open, what its bounce or return would take back. */
+export async function readCheque(tx: TreasuryTx, userId: string, scope: BranchScope, id: string) {
+  const [cheque] = await listCheques(tx, userId, scope, { id });
+  if (!cheque) throw new NotFoundError('Cheque not found');
+  if (cheque.direction !== 'IN' || !cheque.paymentId || !['ON_HAND', 'DEPOSITED'].includes(cheque.status)) return { ...cheque, undo: null };
+  const pays = { debt: { select: { description: true, currency: true } }, installment: { select: { installmentPlan: { select: { description: true, currency: true } } } } } as const;
+  const payment = await tx.payment.findUniqueOrThrow({ where: { id: cheque.paymentId }, select: {
+    allocations: { where: { voidedAt: null }, select: { amount: true, ...pays } },
+    advance: { select: { amountReceived: true, currency: true,
+      applications: { where: { voidedAt: null }, select: { amount: true, currency: true, ...pays, salesOrder: { select: { orderNumber: true } } } } } } } });
+  // Several installments of one plan are one line.
+  const owed = new Map<string, { label: string; amount: Prisma.Decimal; currency: string }>();
+  const undone = [
+    ...payment.allocations.map(row => ({ ...row, currency: cheque.currency, order: undefined })),
+    ...(payment.advance?.applications ?? []).map(row => ({ ...row, order: row.salesOrder?.orderNumber })),
+  ];
+  for (const row of undone) {
+    const target = row.debt ?? row.installment?.installmentPlan;
+    const label = target?.description ?? row.order ?? '', currency = target?.currency ?? row.currency;
+    const key = `${currency}\n${label}`, before = owed.get(key);
+    owed.set(key, { label, currency, amount: before ? before.amount.plus(row.amount) : row.amount });
+  }
+  return { ...cheque, undo: { owed: [...owed.values()].map(row => ({ ...row, amount: row.amount.toFixed(2) })),
+    deposit: payment.advance ? { amount: payment.advance.amountReceived.toFixed(2), currency: payment.advance.currency } : null } };
 }
 
 async function chequeActionDate(tx: TreasuryTx, chequeId: string, date: string) {

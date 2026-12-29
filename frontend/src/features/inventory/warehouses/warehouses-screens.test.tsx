@@ -32,7 +32,6 @@ import { SalesOrderInventoryPanel } from '../../sales-orders/components/SalesOrd
 import { DamagedReturnRecoveryPanel } from '../../sales-orders/components/DamagedReturnRecoveryPanel';
 import { toApiLines, emptyLine, withMode } from '../../suppliers/utils/supplier-purchase-form';
 import { buildOnboardingItems, onboardingPreviewMatches, onboardingItemsSignature } from '../utils/onboarding-batch';
-import { MoveStockDialog } from './MoveStockDialog';
 
 const store = { id: 'w1', branchId: 'b1', name: 'Store A', contact: 'Ali', phone: '70111111', capacity: 2, isActive: true, createdAt: '2026-12-01T00:00:00.000Z', branchName: 'Saida', used: 3, products: 1, utilization: 150 };
 /** Saida has one warehouse holding 3 of 4 fans; Tyre has none. */
@@ -142,28 +141,6 @@ describe('warehouse page', () => {
   });
 });
 
-describe('moving stock', () => {
-  const dialog = () => <MoveStockDialog branchId="b1" product={{ id: 'p1', name: 'Fan' }} onClose={() => undefined} />;
-
-  it('retries the same move with the same key, and a changed one with a new key', async () => {
-    api.post.mockRejectedValue(refused('Stock changed'));
-    await show(dialog());
-    await waitFor(() => expect(byLabel('To')).toBeTruthy());
-    // Out of the warehouse, which holds 3, so a second quantity is still possible.
-    await type(byLabel('From'), 'w1');
-    await type(byLabel('Quantity'), '1');
-    await submit();
-    await submit();
-    await type(byLabel('Quantity'), '2');
-    expect(api.post).toHaveBeenCalledTimes(2);
-    await submit();
-    const keys = api.post.mock.calls.map(([, body]) => body.idempotencyKey);
-    expect(keys[0]).toBe(keys[1]);
-    expect(keys[2]).not.toBe(keys[1]);
-    expect(sent(2)).toEqual(['/inventory/warehouses/moves', expect.objectContaining({ productId: 'p1', quantity: 2, fromWarehouseId: 'w1', toWarehouseId: null }), expect.anything()]);
-  });
-});
-
 describe('a branch without a warehouse', () => {
   it('shows no place anywhere, and the change is sent as before', async () => {
     warehouses = [];
@@ -171,7 +148,6 @@ describe('a branch without a warehouse', () => {
     expect(byLabel('Place')).toBeNull();
     expect(text()).not.toContain('Shop floor');
     await type(byLabel('Quantity'), '1');
-    await type(byLabel('Reason'), 'Found');
     await submit();
     expect(sent()[1]).toMatchObject({ expectedBefore: 6 });
     expect(sent()[1]).not.toHaveProperty('warehouseId');
@@ -202,7 +178,6 @@ describe('the place a change sends', () => {
     await show(dialog('MANUAL_REMOVE'));
     expect((byLabel('Place') as HTMLSelectElement).value).toBe('');
     await type(byLabel('Quantity'), '2');
-    await type(byLabel('Reason'), 'Broken');
     await submit();
     expect(text()).toContain('Cannot reduce 1 by 2');
     expect(api.post).not.toHaveBeenCalled();
@@ -252,7 +227,6 @@ describe('the place a change sends', () => {
 
   it('on a missing report, limited to what that place holds', async () => {
     await show(<ReportStockExceptionDialog productId="p1" productName="Fan" available={4} kind="MISSING" onClose={() => undefined} />);
-    await type(byLabel('Reason'), 'Not found');
     await type(byLabel('Units'), '2');
     expect(findButton('Report missing')).toHaveProperty('disabled', true);
     await type(byLabel('Taken from'), 'w1');
@@ -265,7 +239,6 @@ describe('the place a change sends', () => {
     await type(byLabel('Product'), 'p1');
     await type(byLabel('Place into'), 'w1');
     await type(byLabel('Quantity'), '1');
-    await type(byLabel('Reason'), 'Stored at the back');
     await submit();
     expect(sent()).toEqual(['/inventory/unassigned/place', expect.objectContaining({ warehouseId: 'w1', quantity: 1 })]);
   });
@@ -293,8 +266,7 @@ describe('the place a change sends', () => {
     await show(<SalesOrderInventoryPanel order={large} isAdmin />);
     await act(async () => (byLabel('Select Fan') as unknown as HTMLInputElement).click());
     await click('Deduct Stock / إخراج من المخزون');
-    await settle(20);
-    expect(text()).toContain('No single place holds 4: bring the stock together');
+    await waitFor(() => expect(text()).toContain('No single place holds 4: bring the stock together'));
   });
 
   it('on receiving a transfer', async () => {
@@ -366,7 +338,7 @@ describe('the place a change sends', () => {
     await show(<SalesReturnDialog order={order} onClose={() => undefined} />);
     await type(byLabel('Return quantity / كمية الإرجاع'), '1');
     await type(byLabel('Goes back to / تعود إلى'), 'w1');
-    await type(byLabel('Return reason / سبب الإرجاع'), 'Changed mind');
+    await type(byLabel('Note (optional) / ملاحظة (اختياري)'), 'Changed mind');
     const disposition = [...document.querySelectorAll('select')].find((item) => [...item.options].some((option) => option.value === 'DAMAGED'))!;
     await type(disposition, 'DAMAGED');
     expect(byLabel('Goes back to / تعود إلى')).toBeNull();

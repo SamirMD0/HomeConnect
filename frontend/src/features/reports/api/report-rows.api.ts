@@ -1,4 +1,5 @@
 import { api } from '../../../services/api';
+import { branchRead } from './branch-read';
 import type { ReportRowsEnvelope, ReportRowsQuery, ReportSlice } from '../types/report-rows.types';
 
 const paths: Record<ReportSlice, string> = {
@@ -43,15 +44,15 @@ export const reportRowsApi = {
   get: async (slice: ReportSlice, query: ReportRowsQuery): Promise<ReportRowsEnvelope> => {
     const response = await api.get<{ success: true } & ReportRowsEnvelope>(
       `/reports/${paths[slice]}`,
-      { params: params(query) }
+      branchRead(query.branchId, { params: { ...params(query), ...(query.pageSize ? { page: query.page, pageSize: query.pageSize } : {}) } })
     );
     return { meta: response.data.meta, data: response.data.data };
   },
   exportCsv: async (slice: ReportSlice, query: ReportRowsQuery): Promise<Blob> => {
-    const response = await api.get<Blob>(`/reports/${paths[slice]}/export.csv`, {
+    const response = await api.get<Blob>(`/reports/${paths[slice]}/export.csv`, branchRead(query.branchId, {
       params: params(query),
-      responseType: 'blob',
-    });
+      responseType: 'blob' as const,
+    }));
     return response.data;
   },
 };

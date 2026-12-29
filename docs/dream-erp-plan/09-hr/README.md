@@ -1,5 +1,7 @@
 # 09 · HR, payroll and recruitment
 
+> **Skipped.** The owner took this phase out of the plan on 2026-12-29. Build nothing below. Kept for reference only.
+
 [Master plan](../README.md) · Previous [Point of sale and printing](../08-pos/README.md) · Next [CRM, pipeline and campaigns](../10-crm/README.md)
 **Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
 

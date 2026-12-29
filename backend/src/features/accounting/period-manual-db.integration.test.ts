@@ -6,7 +6,8 @@ import { recordExpense } from '../treasury/expenses';
 import { captureAccountingTransaction } from './capture-transaction';
 import { ledgerAccountId } from './chart-seed';
 import { createManualJournal, reverseManualJournal } from './manual-journals';
-import { closePeriod, listPeriods, reopenPeriod } from './period-close.service';
+import { closePeriod, listPeriods, periodDetail, reopenPeriod } from './period-close.service';
+import { journalEntryDetail } from './reports.service';
 
 // Books start in 2032 so events other suites left in the shared test database
 // count as absorbed in the fixture's opening.
@@ -18,7 +19,7 @@ describe.runIf(accountingDbEnabled)('month close and manual journals', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2032-03-15T10:00:00Z')); });
   afterEach(() => { vi.useRealTimers(); });
 
-  it('closes ended months, moves later postings forward and reopens only with a reason', async () => {
+  it('closes ended months, moves later postings forward and reopens with a note kept in the history', async () => {
     await withAccountingFixture(async (tx, f) => {
       await booksFrom2032(tx);
       const capital = await tx.expenseCategory.create({ data: { nameEn: 'Capital', nameAr: 'رأس المال', kind: 'CAPITAL_IN' } });
@@ -37,7 +38,6 @@ describe.runIf(accountingDbEnabled)('month close and manual journals', () => {
       const moved = await tx.journalEntry.findFirstOrThrow({ where: { sourceType: 'EXPENSE', sourceId: expense.id } });
       expect(moved.entryDate.toISOString().slice(0, 10)).toBe('2032-02-01');
 
-      await expect(reopenPeriod(tx, { userId: f.actorId, year: 2032, month: 1, reason: '  ' })).rejects.toThrow(/reason/);
       await reopenPeriod(tx, { userId: f.actorId, year: 2032, month: 1, reason: 'Supplier bill found / فاتورة مورد' });
       await expect(reopenPeriod(tx, { userId: f.actorId, year: 2032, month: 1, reason: 'again' })).rejects.toThrow(/already open/);
       const list = await listPeriods(tx);
@@ -45,6 +45,13 @@ describe.runIf(accountingDbEnabled)('month close and manual journals', () => {
       expect(january.status).toBe('OPEN');
       expect(january.history.map(item => [item.action, item.reason])).toEqual([['CLOSE', null], ['REOPEN', 'Supplier bill found / فاتورة مورد']]);
       expect(list.periods.map(row => row.from)).toEqual(['2032-03-01', '2032-02-01', '2032-01-01']);
+
+      // The month page: what closing would lock, then a close and a reopen with no typed note.
+      expect(await periodDetail(tx, { year: 2032, month: 1 })).toMatchObject({ status: 'OPEN', ended: true, openingPosted: true, missing: 0, needsReview: 0, uncovered: 0 });
+      await closePeriod(tx, { userId: f.actorId, year: 2032, month: 1 });
+      await reopenPeriod(tx, { userId: f.actorId, year: 2032, month: 1, reason: '  ' });
+      expect((await periodDetail(tx, { year: 2032, month: 1 })).history.at(-1)).toMatchObject({ action: 'REOPEN', reason: 'Month reopened' });
+      await expect(periodDetail(tx, { year: 2033, month: 1 })).rejects.toThrow(/not in the books/);
     }, true);
   });
 
@@ -57,7 +64,20 @@ describe.runIf(accountingDbEnabled)('month close and manual journals', () => {
 
       await expect(createManualJournal(tx, { ...base, requestId: randomUUID(), lines: [line(expense, 'DEBIT', '50'), line(cash, 'CREDIT', '50')] })).rejects.toThrow(/kept by business operations/);
       await expect(createManualJournal(tx, { ...base, requestId: randomUUID(), lines: [line(expense, 'DEBIT', '50'), line(owner, 'CREDIT', '49.99')] })).rejects.toThrow(/differ by USD 0.01/);
-      await expect(createManualJournal(tx, { ...base, reason: ' ', requestId: randomUUID(), lines: [line(expense, 'DEBIT', '50'), line(owner, 'CREDIT', '50')] })).rejects.toThrow(/reason/);
+      // No note: the journal, its lines and its reversal carry the automatic sentence.
+      const blankId = randomUUID(), blankLines = [line(expense, 'DEBIT', '1'), line(owner, 'CREDIT', '1')];
+      const blank = await createManualJournal(tx, { ...base, reason: ' ', requestId: blankId, lines: blankLines });
+      expect([blank.memo, blank.lines[0].description]).toEqual(['Manual journal', 'Manual journal']);
+      expect((await createManualJournal(tx, { ...base, reason: undefined, requestId: blankId, lines: blankLines })).id).toBe(blank.id);
+      // The same key with other figures is not the same save.
+      await expect(createManualJournal(tx, { ...base, reason: '', requestId: blankId, lines: [line(expense, 'DEBIT', '2'), line(owner, 'CREDIT', '2')] })).rejects.toThrow(/already posted from an earlier try/);
+      // Nor is one with another line note; the refusal names the journal that was posted.
+      await expect(createManualJournal(tx, { ...base, reason: '', requestId: blankId, lines: [{ ...blankLines[0], description: 'December rent' }, blankLines[1]] }))
+        .rejects.toMatchObject({ details: { posted: { id: blank.id, number: blank.number } } });
+      const undone = await reverseManualJournal(tx, { userId: f.actorId, entryId: blank.id, entryDate: base.entryDate });
+      expect(undone.memo).toContain('Journal reversed');
+      expect((await journalEntryDetail(tx, blank.id)).reversedBy).toBe(undone.number);
+      expect((await createManualJournal(tx, { ...base, reason: '', requestId: blankId, lines: blankLines })).id).toBe(blank.id);
       await expect(createManualJournal(tx, { ...base, entryDate: '2032-04-01', requestId: randomUUID(), lines: [line(expense, 'DEBIT', '50'), line(owner, 'CREDIT', '50')] })).rejects.toThrow(/future/);
 
       const requestId = randomUUID();

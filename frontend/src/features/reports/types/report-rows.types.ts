@@ -36,6 +36,8 @@ export interface ReportRowsEnvelope<Row = ReportRow> {
   data: {
     summary: Record<string, string | number | boolean | Record<string, unknown>>;
     rows: Row[];
+    /** Present when a page was asked for; the totals still cover every row. */
+    pagination?: { page: number; pageSize: number; totalRows: number; totalPages: number };
     label?: string;
     labelAr?: string;
     details?: ManagementProfitDetail[];
@@ -260,7 +262,7 @@ export interface ManagementProfitDetail {
   categoryId?: string;
   estimated?: boolean;
 }
-export type ReportRowsQuery = MonthlyReviewQuery;
+export type ReportRowsQuery = MonthlyReviewQuery & { page?: number; pageSize?: number };
 
 export interface ReportSliceDefinition {
   slice: ReportSlice;

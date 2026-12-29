@@ -7,6 +7,8 @@ import { ProductPricingCardsPage } from './ProductPricingCardsPage';
 
 const state = vi.hoisted(() => ({ cards: {} as Record<string, unknown> }));
 
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1', role: 'ADMIN' } }) }));
+
 vi.mock('../../features/pricing-card/hooks/useShopProfile', () => ({ useShopProfile: () => ({ data: profile, isLoading: false }) }));
 vi.mock('../../features/pricing-card/hooks/usePricingCardTemplates', () => ({
   usePricingCardTemplates: () => ({ data: [template], isLoading: false }),

@@ -57,7 +57,7 @@ describe.runIf(treasuryDbEnabled)('paired single-currency exchange vouchers', ()
     expect(await f.db.treasuryVoucher.count({ where: { sourceType: 'CURRENCY_EXCHANGE', branchId: f.branch.id } })).toBe(0);
     expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: f.cashUsd.id } })).balance.toFixed(2)).toBe('1000.00');
     await f.db.cashBox.update({ where: { id: f.cashLbp.id }, data: { closedThrough: null } });
-    await expect(runFinancialTransaction(tx => recordCurrencyExchange(tx, { ...input, fromAmount: '1001' }))).rejects.toThrow(/cash|zero/i);
+    await expect(runFinancialTransaction(tx => recordCurrencyExchange(tx, { ...input, fromAmount: '1001' }))).rejects.toThrow(/enough money|cash|zero/i);
   });
 
   it('refuses same currency, wallet use, cross-branch choices and non-admin access', async () => {
@@ -75,7 +75,7 @@ describe.runIf(treasuryDbEnabled)('paired single-currency exchange vouchers', ()
     await runFinancialTransaction(tx => TreasuryService.pay(tx, { branchId: f.branch.id, userId: f.admin.id, amount: '9100000', currency: 'LBP',
       exchangeRate: '90000', businessDate: today(), boxId: f.cashLbp.id, method: 'CASH_LBP', sourceType: 'TEST_PAYOUT', sourceId: randomUUID() }));
     await expect(runFinancialTransaction(tx => reverseCurrencyExchange(tx, { branchId: f.branch.id, userId: f.admin.id,
-      exchangeId: exchange.id, reason: 'Cannot recover the received currency' }))).rejects.toThrow(/cash|zero/i);
+      exchangeId: exchange.id, reason: 'Cannot recover the received currency' }))).rejects.toThrow(/enough money|cash|zero/i);
     expect((await f.db.currencyExchange.findUniqueOrThrow({ where: { id: exchange.id } })).reversedAt).toBeNull();
     expect(await f.db.treasuryVoucher.count({ where: { sourceType: 'CURRENCY_EXCHANGE', sourceId: exchange.id, status: 'REVERSED' } })).toBe(0);
     expect((await f.db.cashBox.findUniqueOrThrow({ where: { id: f.cashUsd.id } })).balance.toFixed(2)).toBe('900.00');

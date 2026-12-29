@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
 import { barcodeLayout, type BarcodeLayout } from '../../../products/utils/barcode-geometry';
 
@@ -7,7 +7,8 @@ export function Barcode({ value, targetWidthMm, showDigits }: { value: string; t
   const [failed, setFailed] = useState(false);
   const layout = useMemo(() => safeLayout(value, targetWidthMm), [value, targetWidthMm]);
 
-  useEffect(() => {
+  // Drawn before the card is measured (card-fit.ts): the bars take their room first.
+  useLayoutEffect(() => {
     setFailed(false);
     if (!ref.current || !layout?.fits) return;
     try {

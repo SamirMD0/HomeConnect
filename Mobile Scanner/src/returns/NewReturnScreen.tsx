@@ -11,6 +11,7 @@ import { OutboxStatus } from '../offline/OutboxStatus';
 import { DockedBar, InlineError, PrimaryButton, SectionHeader } from '../kit';
 import { ChoiceChips } from '../funds/FundsParts';
 import { nextSubmission, type Submission } from '../funds/funds-model';
+import { CheckRow } from '../screens/CheckRow';
 import { ScanPanel } from '../stock/ScanPanel';
 import { QuantityStepper } from '../stock/QuantityStepper';
 import { NeedsCloud } from '../transfers/TransferParts';
@@ -46,6 +47,7 @@ function Form({ order }: { order: ReturnableOrder }) {
   const [picks, setPicks] = useState<Picks>({});
   const [refund, setRefund] = useState<RefundMethod | null>(null);
   const [reason, setReason] = useState('');
+  const [allowLate, setAllowLate] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [queued, setQueued] = useState<string | null>(null);
@@ -57,7 +59,9 @@ function Form({ order }: { order: ReturnableOrder }) {
     picksRef.current = next;
     setPicks(next);
   };
-  const selected = useLookup().scope.branchId;
+  const { scope, session } = useLookup();
+  const isAdmin = session.cloudPairing?.role === 'ADMIN';
+  const selected = scope.branchId;
   const branchId = order.branchId ?? selected;
   const placesOf = useProductPlaces(order.items.flatMap((item) => (picks[item.id]?.condition === 'SELLABLE' && item.product ? [{ productId: item.product.id, branchId }] : [])));
   const placeUnknown = order.items.some((item) => picks[item.id]?.condition === 'SELLABLE' && item.product
@@ -77,7 +81,7 @@ function Form({ order }: { order: ReturnableOrder }) {
     setError('');
     let payload;
     try {
-      payload = createReturnPayload({ order, picks, refundMethod: refund, reason });
+      payload = createReturnPayload({ order, picks, refundMethod: refund, reason, allowLate: isAdmin && allowLate });
     } catch (failure) {
       setError((failure as Error).message);
       return;
@@ -140,7 +144,8 @@ function Form({ order }: { order: ReturnableOrder }) {
             <>
               <ChoiceChips label="Pay the customer back" options={REFUND_METHODS.map(({ value, label }) => ({ value, label }))} value={refund} onChange={setRefund} />
               {refund ? <Text className="text-xs text-muted-foreground">{REFUND_METHODS.find((item) => item.value === refund)?.hint}</Text> : null}
-              <AppInput label="Why is it coming back?" required testID="return-reason" value={reason} onChangeText={setReason} />
+              <AppInput label="Note (optional)" placeholder="Why is it coming back?" testID="return-reason" value={reason} onChangeText={setReason} />
+              {isAdmin ? <CheckRow checked={allowLate} label="Allow a late return" hint="Tick this if the return period may be over" onPress={() => setAllowLate((value) => !value)} /> : null}
               {error ? <InlineError message={error} /> : null}
               <Text className="text-xs text-muted-foreground">The shop PC decides whether this posts now or waits for an admin, and tells you why.</Text>
             </>

@@ -98,22 +98,22 @@ describe('stock adjustment form', () => {
     post.mockImplementation(() => new Promise(() => undefined));
     await mount(dialog());
     await type(field('Quantity'), '3');
-    await type(field('Reason'), 'Found on a shelf');
+    await type(field('Note (optional)'), 'Found on a shelf');
     await pressTwice(document.querySelector('form')!);
     expect(post).toHaveBeenCalledTimes(1);
-    expect(post).toHaveBeenCalledWith('/products/p1/stock-movements', expect.objectContaining({ movementType: 'MANUAL_ADD', quantity: 3, expectedBefore: 4, reason: 'Found on a shelf' }));
+    expect(post).toHaveBeenCalledWith('/products/p1/stock-movements', expect.objectContaining({ movementType: 'MANUAL_ADD', quantity: 3, expectedBefore: 4, reason: '', note: 'Found on a shelf' }));
   });
 
   it('keeps what was typed after a failed save, shows the reason and retries with the same key', async () => {
     post.mockRejectedValue(rejected('Stock changed meanwhile'));
     await mount(dialog());
     await type(field('Quantity'), '3');
-    await type(field('Reason'), 'Found on a shelf');
+    await type(field('Note (optional)'), 'Found on a shelf');
     await act(async () => document.querySelector('form')!.requestSubmit());
     await settle();
     expect(document.body.textContent).toContain('Stock changed meanwhile');
     expect(field('Quantity').value).toBe('3');
-    expect(field('Reason').value).toBe('Found on a shelf');
+    expect(field('Note (optional)').value).toBe('Found on a shelf');
     await act(async () => document.querySelector('form')!.requestSubmit());
     await settle();
     expect(post).toHaveBeenCalledTimes(2);
@@ -185,7 +185,7 @@ describe('place stock', () => {
     await mount(<PlaceStockPage />);
     await type(field('Product') as unknown as HTMLSelectElement, 'p1');
     await type(field('Quantity'), '3');
-    await type(field('Reason'), 'Kept in Barja');
+    await type(field('Note (optional)'), 'Kept in Barja');
   };
 
   it('places once however fast it is pressed, into the branch named on the button', async () => {
@@ -204,7 +204,7 @@ describe('place stock', () => {
     await settle();
     expect(host.textContent).toContain('Only 2 units are unassigned');
     expect(field('Quantity').value).toBe('3');
-    expect(field('Reason').value).toBe('Kept in Barja');
+    expect(field('Note (optional)').value).toBe('Kept in Barja');
   });
 });
 

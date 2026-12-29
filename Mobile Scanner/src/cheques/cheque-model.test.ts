@@ -43,12 +43,12 @@ describe('admin decisions', () => {
     expect(chequeDecisions(cheque('a', today, 'CLEARED'))).toEqual([]);
     expect(chequeDecisions(cheque('a', today, 'ISSUED', { direction: 'OUT' }))).toEqual([]);
   });
-  it('shapes the worker payloads and asks for the box and the reason', () => {
+  it('shapes the worker payloads, asks for the box and needs no reason', () => {
     expect(chequeDecisionPayload('deposit', 'c', { bankBoxId: 'bank' })).toEqual({ type: 'cheque.deposit', payload: { chequeId: 'c', bankBoxId: 'bank' } });
     expect(chequeDecisionPayload('clear', 'c', {})).toEqual({ type: 'cheque.clear', payload: { chequeId: 'c' } });
     expect(chequeDecisionPayload('bounce', 'c', { reason: ' No funds ' })).toEqual({ type: 'cheque.bounce', payload: { chequeId: 'c', reason: 'No funds' } });
     expect(() => chequeDecisionPayload('deposit', 'c', {})).toThrow(/bank box/);
-    expect(() => chequeDecisionPayload('bounce', 'c', { reason: '  ' })).toThrow(/why/);
+    expect(chequeDecisionPayload('bounce', 'c', { reason: '  ' })).toEqual({ type: 'cheque.bounce', payload: { chequeId: 'c' } });
   });
   it('deposits only into an active bank box of the branch and currency', () => {
     const box = (id: string, extra: object) => ({ id, branchId: 'b', name: id, currency: 'USD' as const, kind: 'BANK', ownerUserId: null, isActive: true, keepers: [], ...extra });
@@ -91,5 +91,14 @@ describe('owner boxes', () => {
     const box = (id: string, kind: string, isActive = true) => ({ id, name: id, kind, currency: 'USD' as const, isActive, balance: '1', reservedAmount: '0', spendableBalance: '1', notCountedYet: false, ownerName: null });
     expect(boxesByKind([box('bank', 'BANK'), box('cash', 'BRANCH_CASH'), box('off', 'BRANCH_CASH', false), box('custody', 'CUSTODY')]).map((row) => row.id))
       .toEqual(['cash', 'bank', 'custody']);
+  });
+});
+
+describe('a repeated cheque number', () => {
+  const context = { customerId: 'c', customerName: 'Rami', today };
+  it('is allowed only when the box is ticked', () => {
+    expect(buildChequeReceivePayload(form(), context).cheque).not.toHaveProperty('allowDuplicate');
+    expect(buildChequeReceivePayload(form({ allowDuplicate: false }), context).cheque).not.toHaveProperty('allowDuplicate');
+    expect(buildChequeReceivePayload(form({ allowDuplicate: true }), context).cheque).toMatchObject({ number: '123', allowDuplicate: true });
   });
 });

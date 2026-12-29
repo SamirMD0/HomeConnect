@@ -8,8 +8,8 @@ const { auth, review } = vi.hoisted(() => ({
   review: { data: undefined as unknown },
 }));
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => auth }));
-vi.mock('../features/reports/hooks/useMonthlyReview', () => ({
-  useMonthlyReview: () => review,
+vi.mock('../features/reports/hooks/useReportHeadlines', () => ({
+  useReportHeadlines: () => review,
 }));
 
 import { ReportsPage } from './ReportsPage';
@@ -58,12 +58,9 @@ describe('Reports portal', () => {
     expect(renderPage()).not.toContain('Sales</p>');
 
     review.data = {
-      meta: {},
-      data: {
-        sales: { totalAmount: '1250.00', orderCount: 7, unpaidAmount: '300.00' },
-        customers: { newCustomers: 4, movement: { closing: '890.00', collected: '210.00' } },
-        suppliers: { movement: { closing: '640.00' } },
-      },
+      sales: { totalAmount: '1250.00', orderCount: 7, unpaidAmount: '300.00' },
+      customers: { newCustomers: 4, movement: { closing: '890.00', collected: '210.00' } },
+      suppliers: { movement: { closing: '640.00' } },
     };
     const html = renderPage();
 

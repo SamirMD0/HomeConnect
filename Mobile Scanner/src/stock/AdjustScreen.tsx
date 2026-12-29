@@ -37,7 +37,7 @@ import {
 
 type Banner = { tone: 'success' | 'warning' | 'danger'; message: string } | null;
 
-/** Quick reasons per change; a tap fills the Reason field, which stays editable. */
+/** Quick notes per change; a tap picks one, a second tap clears it. Neither is needed. */
 const QUICK_REASONS: Record<MovementType, string[]> = {
   MANUAL_ADD: ['Found in store', 'Opening stock', 'Correction'],
   RETURN_TO_STOCK: ['Customer return', 'Display back', 'Correction'],
@@ -88,7 +88,7 @@ export function AdjustScreen() {
   const difference = before !== undefined && after !== null ? after - before : null;
   const placeProblem = at.problem(parsed ?? 0);
   const stockReady = hasBranchStockSnapshot(product.data);
-  const ready = stockReady && !placeProblem && !((!cloud && (before === undefined || at.expectedBefore === undefined)) || !quantity || !reason.trim());
+  const ready = stockReady && !placeProblem && !((!cloud && (before === undefined || at.expectedBefore === undefined)) || !quantity);
 
   const save = async () => {
     if (placeProblem || (!cloud && (before === undefined || at.expectedBefore === undefined))) return;
@@ -244,13 +244,12 @@ export function AdjustScreen() {
                 />
               </View>
               <View className="gap-2">
-                <Text className="font-sans-semibold text-sm text-muted-foreground">Reason</Text>
+                <Text className="font-sans-semibold text-sm text-muted-foreground">Quick note (optional)</Text>
                 <View className="flex-row flex-wrap gap-2">
                   {(QUICK_REASONS[type] ?? []).map((option) => (
-                    <BigChip key={option} label={option} selected={reason === option} onPress={() => setReason(option)} />
+                    <BigChip key={option} label={option} selected={reason === option} onPress={() => setReason(reason === option ? '' : option)} />
                   ))}
                 </View>
-                <AppInput label="Reason" value={reason} onChangeText={setReason} maxLength={1000} />
               </View>
               <AppInput label="Note (optional)" value={note} onChangeText={setNote} maxLength={2000} />
             </>
@@ -284,7 +283,7 @@ export function AdjustScreen() {
             ['Place', places.status === 'ready' ? (type === 'STOCK_COUNT' && !place ? 'Whole branch' : placeName(places.data, place)) : null],
             [type === 'STOCK_COUNT' ? 'Counted total' : 'Quantity', quantity || '—'],
             ['Stock', before !== undefined ? `${before} → ${after ?? '—'}${difference !== null ? ` (${signed(difference)})` : ''}` : null],
-            ['Reason', reason || '—'],
+            ['Quick note', reason || null],
             ['Note', note.trim() || null],
           ]}
         />

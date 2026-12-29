@@ -63,6 +63,5 @@ export function updateProductPayload(product: EditableProduct, form: ProductForm
 export function pricingPayload(productId: string, costPrice: string, reason: string) {
   const text = reason.trim();
   const cost = money(costPrice, 'cost price');
-  if (text.length < 5) throw new Error('Give a reason of at least 5 characters.');
-  return { productId, costPrice: cost, reason: text };
+  return { productId, costPrice: cost, ...(text && { reason: text }) };
 }

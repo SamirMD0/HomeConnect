@@ -296,13 +296,12 @@ describe('what waits for the admin', () => {
     expect(text()).not.toContain('Nothing is waiting');
   });
 
-  it('stops a note the server would refuse, and allows none', async () => {
+  it('allows a short note or none', async () => {
     await openList();
     await rowAction(/^Approve/);
     const note = Array.from(box()!.querySelectorAll<HTMLInputElement>('input')).pop()!;
     await type(note, 'ok');
-    expect((buttonIn(/^Approve/) as HTMLButtonElement).disabled).toBe(true);
-    expect(box()!.textContent).toContain('Write at least 5 letters');
+    expect((buttonIn(/^Approve/) as HTMLButtonElement).disabled).toBe(false);
     await type(note, '');
     expect((buttonIn(/^Approve/) as HTMLButtonElement).disabled).toBe(false);
   });

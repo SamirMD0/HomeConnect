@@ -62,11 +62,44 @@ export interface ProductCostChangeEvidence {
   reason: string;
 }
 
+/** One page of a long list, cut by the database. */
+export interface RowWindow { skip: number; take: number }
+
 function boundaries(period: ResolvedReportsPeriod) {
   return {
     from: businessDateToPrisma(period.from),
     toExclusive: businessDateToPrisma(addDays(period.to, 1)),
   };
+}
+
+function newCustomersWhere(period: ResolvedReportsPeriod, scope: BranchScope) {
+  const { from, toExclusive } = boundaries(period);
+  return { ...scopeWhere(scope),  deletedAt: null, createdAt: { gte: from, lt: toExclusive } };
+}
+
+function customerPaymentsWhere(period: ResolvedReportsPeriod, scope: BranchScope) {
+  const { from, toExclusive } = boundaries(period);
+  return { ...scopeWhere(scope), paymentDate: { gte: from, lt: toExclusive }, OR: [{ voidedAt: null }, { voidedAt: { gte: toExclusive } }], };
+}
+
+function supplierTransactionsWhere(period: ResolvedReportsPeriod, scope: BranchScope) {
+  const { from, toExclusive } = boundaries(period);
+  return { ...scopeWhere(scope),  status: SupplierTransactionStatus.ACTIVE, transactionDate: { gte: from, lt: toExclusive } };
+}
+
+function supplierReceivingsWhere(period: ResolvedReportsPeriod, scope: BranchScope) {
+  const { from, toExclusive } = boundaries(period);
+  return { ...scopeWhere(scope),  receivedOn: { gte: from, lt: toExclusive } };
+}
+
+function salesOrdersWhere(period: ResolvedReportsPeriod, scope: BranchScope) {
+  const { from, toExclusive } = boundaries(period);
+  return { ...scopeWhere(scope), orderDate: { gte: from, lt: toExclusive }, fulfillmentStatus: { notIn: excludedSalesStatuses }, };
+}
+
+function stockMovementsWhere(period: ResolvedReportsPeriod, scope?: BranchScope) {
+  const { from, toExclusive } = boundaries(period);
+  return { ...(scope ? { OR: [{ branchId: { in: scope.branchIds } }, ...(scope.mode === 'all' && scope.includeUnassigned ? [{ branchId: null }] : [])] } : {}), createdAt: { gte: from, lt: toExclusive } };
 }
 
 export class ReportRowsRepository {
@@ -105,22 +138,39 @@ export class ReportRowsRepository {
   static productCategories(ids: string[]) {
     return prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, categoryId: true, category: { include: categoryInclude } } });
   }
-  static newCustomers(period: ResolvedReportsPeriod, scope: BranchScope) {
-    const { from, toExclusive } = boundaries(period);
+  // Totals over every row of a paged list, without reading the rows.
+  static newCustomersCount(period: ResolvedReportsPeriod, scope: BranchScope) {
+    return prisma.customer.count({ where: newCustomersWhere(period, scope) });
+  }
+
+  static customerPaymentsTotals(period: ResolvedReportsPeriod, scope: BranchScope) {
+    return prisma.payment.aggregate({ where: customerPaymentsWhere(period, scope), _count: { _all: true }, _sum: { baseAmount: true } });
+  }
+
+  static supplierTransactionsTotals(period: ResolvedReportsPeriod, scope: BranchScope) {
+    return prisma.supplierTransaction.groupBy({ by: ['direction'], where: supplierTransactionsWhere(period, scope), _count: { _all: true }, _sum: { baseAmount: true }, orderBy: { direction: 'asc' } });
+  }
+
+  static supplierReceivingsTotals(period: ResolvedReportsPeriod, scope: BranchScope) {
+    return prisma.supplierReceiving.groupBy({ by: ['status'], where: supplierReceivingsWhere(period, scope), _count: { _all: true }, orderBy: { status: 'asc' } });
+  }
+
+  static stockMovementsTotals(period: ResolvedReportsPeriod, scope: BranchScope) {
+    return prisma.stockMovement.groupBy({ by: ['movementType'], where: stockMovementsWhere(period, scope), _count: { _all: true }, _sum: { quantityChange: true }, orderBy: { movementType: 'asc' } });
+  }
+
+  static newCustomers(period: ResolvedReportsPeriod, scope: BranchScope, window?: RowWindow) {
     return prisma.customer.findMany({
-      where: { ...scopeWhere(scope),  deletedAt: null, createdAt: { gte: from, lt: toExclusive } },
+      where: newCustomersWhere(period, scope),
       select: { branchId: true, branch: {select:{name:true}},  id: true, name: true, phone: true, isActive: true, createdAt: true },
       orderBy: [{ createdAt: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+      ...window,
     });
   }
 
-  static customerPayments(period: ResolvedReportsPeriod, scope: BranchScope) {
-    const { from, toExclusive } = boundaries(period);
+  static customerPayments(period: ResolvedReportsPeriod, scope: BranchScope, window?: RowWindow) {
     return prisma.payment.findMany({
-      where: { ...scopeWhere(scope),
-        paymentDate: { gte: from, lt: toExclusive },
-        OR: [{ voidedAt: null }, { voidedAt: { gte: toExclusive } }],
-      },
+      where: customerPaymentsWhere(period, scope),
       select: { branchId: true, branch: {select:{name:true}},
         id: true, totalAmount: true, paymentDate: true, paymentMethod: true,
         reference: true, notes: true,
@@ -130,26 +180,26 @@ export class ReportRowsRepository {
         createdBy: { select: { fullName: true, username: true } },
       },
       orderBy: [{ paymentDate: 'asc' }, { id: 'asc' }],
+      ...window,
     });
   }
 
-  static supplierTransactions(period: ResolvedReportsPeriod, scope: BranchScope) {
-    const { from, toExclusive } = boundaries(period);
+  static supplierTransactions(period: ResolvedReportsPeriod, scope: BranchScope, window?: RowWindow) {
     return prisma.supplierTransaction.findMany({
-      where: { ...scopeWhere(scope),  status: SupplierTransactionStatus.ACTIVE, transactionDate: { gte: from, lt: toExclusive } },
+      where: supplierTransactionsWhere(period, scope),
       select: { branchId: true, branch: {select:{name:true}},
         id: true, type: true, direction: true, amount: true, baseAmount:true, transactionDate: true,
         description: true, reference: true, receiptNumber: true, supplierReceivingId: true,
         supplier: { select: { id: true, name: true, companyName: true } },
       },
       orderBy: [{ transactionDate: 'asc' }, { id: 'asc' }],
+      ...window,
     });
   }
 
-  static supplierReceivings(period: ResolvedReportsPeriod, scope: BranchScope) {
-    const { from, toExclusive } = boundaries(period);
+  static supplierReceivings(period: ResolvedReportsPeriod, scope: BranchScope, window?: RowWindow) {
     return prisma.supplierReceiving.findMany({
-      where: { ...scopeWhere(scope),  receivedOn: { gte: from, lt: toExclusive } },
+      where: supplierReceivingsWhere(period, scope),
       select: { branchId: true, branch: {select:{name:true}},
         id: true, referenceNumber: true, receivedOn: true, status: true,
         supplier: { select: { id: true, name: true } },
@@ -161,16 +211,13 @@ export class ReportRowsRepository {
         },
       },
       orderBy: [{ receivedOn: 'asc' }, { id: 'asc' }],
+      ...window,
     });
   }
 
-  static salesOrders(period: ResolvedReportsPeriod, scope: BranchScope) {
-    const { from, toExclusive } = boundaries(period);
+  static salesOrders(period: ResolvedReportsPeriod, scope: BranchScope, window?: RowWindow) {
     return prisma.salesOrder.findMany({
-      where: { ...scopeWhere(scope),
-        orderDate: { gte: from, lt: toExclusive },
-        fulfillmentStatus: { notIn: excludedSalesStatuses },
-      },
+      where: salesOrdersWhere(period, scope),
       select: { branchId: true, branch: {select:{name:true}},
         id: true, orderNumber: true, orderDate: true, salesChannel: true,
         fulfillmentStatus: true, paymentStatus: true, settlement: true,
@@ -179,6 +226,7 @@ export class ReportRowsRepository {
         customer: { select: { id: true, name: true, phone: true } },
       },
       orderBy: [{ orderDate: 'asc' }, { orderNumber: 'asc' }],
+      ...window,
     });
   }
 
@@ -201,10 +249,9 @@ export class ReportRowsRepository {
     });
   }
 
-  static stockMovements(period: ResolvedReportsPeriod, scope?: BranchScope) {
-    const { from, toExclusive } = boundaries(period);
+  static stockMovements(period: ResolvedReportsPeriod, scope?: BranchScope, window?: RowWindow) {
     return prisma.stockMovement.findMany({
-      where: { ...(scope ? { OR: [{ branchId: { in: scope.branchIds } }, ...(scope.mode === 'all' && scope.includeUnassigned ? [{ branchId: null }] : [])] } : {}), createdAt: { gte: from, lt: toExclusive } },
+      where: stockMovementsWhere(period, scope),
       select: {
         branchId: true, branch: { select: { name: true } },
         id: true, movementType: true, quantityChange: true, quantityBefore: true,
@@ -214,6 +261,7 @@ export class ReportRowsRepository {
         createdBy: { select: { fullName: true, username: true } },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      ...window,
     });
   }
 

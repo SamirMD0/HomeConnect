@@ -351,7 +351,7 @@ export function CountScreen() {
               testID="count-submit"
               label={toSend ? `Submit ${toSend}` : 'Nothing to send'}
               loading={submitting}
-              disabled={!toSend || !form.reason.trim() || linesToSubmit(form).some((line) => Boolean(lineProblem(line)))}
+              disabled={!toSend || linesToSubmit(form).some((line) => Boolean(lineProblem(line)))}
               onPress={() => void submit()}
             />
           </>
@@ -378,7 +378,6 @@ export function CountScreen() {
               />
             ))}
           </View>
-          <AppInput label="Reason" value={form.reason} maxLength={1000} onChangeText={(reason) => void update((f) => ({ ...f, reason }))} />
           <AppInput label="Note (optional)" value={form.note} maxLength={2000} onChangeText={(note) => void update((f) => ({ ...f, note }))} />
         </View>
       </BottomSheet>

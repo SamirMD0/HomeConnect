@@ -13,6 +13,26 @@ export async function accountingWrite<T = unknown>(path: string, body?: unknown,
   return (await api.request<{ data: T }>({ url: `/accounting/${path}`, method, data: body })).data.data;
 }
 
+/** The journal an earlier, unanswered try already posted, when the server names it. */
+export function postedEarlier(error: unknown): { id: string; number: string } | null {
+  const details = (error as { response?: { data?: { error?: { details?: { posted?: { id: string; number: string } } } } } } | null)?.response?.data?.error?.details;
+  return details?.posted ?? null;
+}
+
+/** Why the books would refuse a date, known before saving. Empty while it is not known; the server still checks. */
+export function useDateProblem() {
+  const periods = useAccountingQuery<{ startDate: string; openingPosted: boolean; periods: Array<{ from: string; to: string; status: 'OPEN' | 'CLOSED' }> }>('periods');
+  const problem = (date: string) => {
+    const data = periods.data;
+    if (!data || !date) return '';
+    if (!data.openingPosted) return 'Post the opening entry first (Setup). / رحّل القيد الافتتاحي أولًا (الإعداد).';
+    if (date < data.startDate) return 'This date is before the books start. / هذا التاريخ يسبق بداية الدفاتر.';
+    return data.periods.some(month => month.status === 'CLOSED' && month.from <= date && date <= month.to)
+      ? 'This month is closed. Choose a date in an open month. / هذا الشهر مقفل. اختر تاريخًا في شهر مفتوح.' : '';
+  };
+  return { problem, failed: periods.isError && !periods.data, retry: () => void periods.refetch() };
+}
+
 /** Accounting is read only by admins; the query never runs for anyone else. */
 export function useAccountingQuery<T>(path: string, params?: Params, enabled = true) {
   const { user } = useAuth();
@@ -27,13 +47,7 @@ export function useAccountingMutation<T = unknown>() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: { path: string; body?: unknown; method?: 'post' | 'patch' }) => accountingWrite<T>(input.path, input.body, input.method),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['accounting'] }),
+    // A refusal usually means the figures moved, so they are read again either way.
+    onSettled: () => client.invalidateQueries({ queryKey: ['accounting'] }),
   });
-}
-
-export function accountingErrorText(error: unknown): string {
-  const response = (error as { response?: { status?: number; data?: { message?: string; error?: { message?: string } } } })?.response;
-  if (!response) return 'The request failed. Check the connection and try again. / فشل الطلب. تحقّق من الاتصال وحاول مجددًا.';
-  if (response.status === 403) return 'Only an admin can use accounting. / المحاسبة للمسؤول فقط.';
-  return response.data?.error?.message ?? response.data?.message ?? 'Something went wrong. Try again. / حدث خطأ. حاول مجددًا.';
 }

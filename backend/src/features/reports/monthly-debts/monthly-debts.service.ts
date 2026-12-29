@@ -41,6 +41,7 @@ import {
   MonthlyFinancialActivityQueryInput,
   MonthlyFinancialActivityCsvQueryInput,
 } from './monthly-debts.validator';
+import { pageOf } from '../rows/report-pages';
 import { buildCsv } from '../shared/csv';
 
 interface MonthBoundaries {
@@ -216,11 +217,8 @@ export class MonthlyDebtsService {
       ...advanceItems.flatMap(item => item.customer ? [item.customer.id] : []),
     ]);
 
-    const page = query.page;
-    const limit = query.limit;
-    const total = items.length;
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-    const pagedItems = items.slice((page - 1) * limit, page * limit);
+    const { pagination, window } = pageOf({ page: query.page, pageSize: query.limit }, items.length);
+    const pagedItems = items.slice(window.skip, window.skip + window.take);
 
     return {
       summary: {
@@ -244,7 +242,7 @@ export class MonthlyDebtsService {
         customerCountAffected: affectedCustomerIds.size,
       },
       items: pagedItems,
-      pagination: { page, limit, total, totalPages },
+      pagination: { page: pagination.page, limit: query.limit, total: items.length, totalPages: pagination.totalPages },
     };
   }
 
@@ -295,11 +293,8 @@ export class MonthlyDebtsService {
       .sort((left, right) => this.compareRows(left, right, query.sortBy, query.sortOrder));
 
     const summaryRows = rows;
-    const total = rows.length;
-    const totalPages = Math.max(1, Math.ceil(total / query.limit));
-    const pageRows = includeCompleteDataset
-      ? rows
-      : rows.slice((query.page - 1) * query.limit, query.page * query.limit);
+    const { pagination, window } = pageOf({ page: query.page, pageSize: query.limit }, rows.length);
+    const pageRows = includeCompleteDataset ? rows : rows.slice(window.skip, window.skip + window.take);
     const monthlyPaymentsTotal = this.sumUniqueValidPayments(
       records.monthlyPayments,
       boundaries.nextDayAfterEnd
@@ -336,10 +331,10 @@ export class MonthlyDebtsService {
       },
       rows: pageRows,
       pagination: {
-        page: query.page,
+        page: pagination.page,
         limit: query.limit,
-        total,
-        totalPages,
+        total: rows.length,
+        totalPages: pagination.totalPages,
       },
     };
   }

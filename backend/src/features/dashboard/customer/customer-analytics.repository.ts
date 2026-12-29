@@ -6,29 +6,42 @@ import { addDays } from '../shared/dashboard-range';
 import type { ResolvedDashboardRange } from '../dashboard.types';
 import { scopeKey, sharedLoad } from '../shared/shared-load';
 
-const allocationInclude = {
-  include: { payment: { select: { voidedAt: true, paymentDate: true, currency: true, exchangeRate: true } } },
+const allocationSelect = {
+  select: {
+    amount: true, paymentAmount: true, fxDifferenceUsd: true,
+    payment: { select: { voidedAt: true, currency: true, exchangeRate: true } },
+  },
 } satisfies Prisma.PaymentAllocationFindManyArgs;
 
-const debtInclude = {
-  customer: { select: { id: true, name: true, phone: true } },
-  returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true,
-  paymentAllocations: allocationInclude,
-} satisfies Prisma.DebtInclude;
+const settlementSelect = {
+  returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } },
+  advanceApplications: { select: { amount: true, baseUsd: true, fxDifferenceUsd: true, businessDate: true, appliedAt: true, voidedAt: true } },
+  paymentAllocations: allocationSelect,
+} satisfies Prisma.DebtSelect;
 
-const planInclude = {
+const debtSelect = {
+  id: true, branchId: true, branch: { select: { name: true } },
   customer: { select: { id: true, name: true, phone: true } },
+  kind: true, status: true, originalAmount: true, baseOriginalAmount: true,
+  dueDate: true, createdAt: true, cancelledAt: true,
+  ...settlementSelect,
+} satisfies Prisma.DebtSelect;
+
+const planSelect = {
+  id: true, branchId: true, branch: { select: { name: true } },
+  customer: { select: { id: true, name: true, phone: true } },
+  status: true, totalAmount: true, baseTotalAmount: true, createdAt: true, cancelledAt: true,
   installments: {
-    include: { paymentAllocations: allocationInclude, returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true },
+    select: { dueDate: true, amountDue: true, baseAmountDue: true, status: true, ...settlementSelect },
     orderBy: { installmentNumber: 'asc' as const },
   },
-} satisfies Prisma.InstallmentPlanInclude;
+} satisfies Prisma.InstallmentPlanSelect;
 
-export type CustomerAnalyticsDebt = Prisma.DebtGetPayload<{ include: typeof debtInclude }>;
-export type CustomerAnalyticsPlan = Prisma.InstallmentPlanGetPayload<{ include: typeof planInclude }>;
+export type CustomerAnalyticsDebt = Prisma.DebtGetPayload<{ select: typeof debtSelect }>;
+export type CustomerAnalyticsPlan = Prisma.InstallmentPlanGetPayload<{ select: typeof planSelect }>;
 /** A deposit held for a customer: a prepaid record not yet delivered. */
 export type CustomerAnalyticsDeposit = Prisma.DebtGetPayload<{
-  select: { sourceCustomerImportId: true; paymentAllocations: typeof allocationInclude };
+  select: { sourceCustomerImportId: true; paymentAllocations: typeof allocationSelect };
 }>;
 export type CustomerAnalyticsPayment = Prisma.PaymentGetPayload<{
   include: { customer: { select: { id: true; name: true; phone: true } } };
@@ -77,7 +90,7 @@ export class CustomerAnalyticsRepository {
             status: { notIn: [DebtStatus.PAID, DebtStatus.CANCELLED] },
             cancelledAt: null,
           },
-          include: { ...debtInclude, branch: {select:{name:true}} },
+          select: debtSelect,
         }),
         prisma.debt.findMany({
           where: { ...scopeWhere(scope),
@@ -85,7 +98,7 @@ export class CustomerAnalyticsRepository {
             kind: DebtKind.STANDARD,
             createdAt: { gte: historyDate, lt: historyEnd },
           },
-          include: { ...debtInclude, branch: {select:{name:true}} },
+          select: debtSelect,
         }),
         prisma.installmentPlan.findMany({
           where: { ...scopeWhere(scope),
@@ -93,14 +106,14 @@ export class CustomerAnalyticsRepository {
             status: { notIn: [InstallmentPlanStatus.COMPLETED, InstallmentPlanStatus.CANCELLED] },
             cancelledAt: null,
           },
-          include: { ...planInclude, branch: {select:{name:true}} },
+          select: planSelect,
         }),
         prisma.installmentPlan.findMany({
           where: { ...scopeWhere(scope),
             customer: customerWhere,
             createdAt: { gte: historyDate, lt: historyEnd },
           },
-          include: { ...planInclude, branch: {select:{name:true}} },
+          select: planSelect,
         }),
         prisma.payment.findMany({
           where: { ...scopeWhere(scope),
@@ -123,7 +136,7 @@ export class CustomerAnalyticsRepository {
             // A prepaid record with no companion row predates delivery and still counts as held.
             OR: [{ prepaidPurchase: { status: PrepaidPurchaseStatus.PENDING } }, { prepaidPurchase: null }],
           },
-          select: { sourceCustomerImportId: true, paymentAllocations: allocationInclude },
+          select: { sourceCustomerImportId: true, paymentAllocations: allocationSelect },
         }),
       ]);
 

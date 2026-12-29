@@ -12,7 +12,7 @@ import { useColors } from '../theme/ThemeProvider';
 import { BottomSheet, InlineError, PrimaryButton, RowGroup, displayDate } from '../kit';
 import { AsOf, CloudOnly, fundsMoney } from './FundsParts';
 import { queueHandoverDecision } from './funds-actions';
-import { handoversToDecide, rejectPayload, type HandoverFigure } from './funds-model';
+import { handoversToDecide, type HandoverFigure } from './funds-model';
 import { useFunds } from './useFunds';
 
 /** Handovers waiting for my decision (admin, or keeper of the receiving box). The PC checks who may decide. */
@@ -101,18 +101,12 @@ function Waiting() {
             tone="danger"
             onPress={() => {
               if (!rejecting) return;
-              try {
-                rejectPayload(rejecting.id, reason);
-              } catch (failure) {
-                setError((failure as Error).message);
-                return;
-              }
               void decide(rejecting, { reject: reason });
             }}
           />
         }
       >
-        <AppInput label="Reason" required value={reason} onChangeText={setReason} />
+        <AppInput label="Note (optional)" value={reason} onChangeText={setReason} />
       </BottomSheet>
     </>
   );

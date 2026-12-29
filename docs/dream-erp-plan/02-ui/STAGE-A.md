@@ -6,6 +6,8 @@ A1–A28 change the desktop app only. Complete each area in order, then restyle 
 
 **For each desktop session** capture the current screen with fixed data, then apply A2 to every listed route and embedded view. Keep the same requests, identifiers, amounts, decisions, side effects and permissions. No new write model or business logic. If a value cannot be displayed from existing reads, document the missing field and add only that read projection. Run the changed screen tests, relevant named suites on an isolated DB, typecheck and changed-file lint. Finish with the acceptance check before opening the next session. **Merge after each area.** Merge into `develop` after A2, A6, A8, A13, A17, A20, A22, A28 and A30. Run only targeted tests before each merge, and start the next area from the merged code.
 
+**Restrictions** · [RESTRICTIONS.md](../RESTRICTIONS.md) overrides this map from A15 on. Where a row says dialog and the work is a workflow, build a page. Making a reason optional is an allowed logic change, on the server too.
+
 **Long names** · Owner rule: never squeeze a long name into a narrow column that wraps into many lines. Use `titleColumn` from `components/ui` in every `Table`; a name over 32 characters gets its own full-width line with the figures under it, still one row. Added to the A3–A10 lists on 2026-12-24.
 
 **Phone and sync** · Keep existing phone behavior unchanged throughout Stage A. Preserve every phone endpoint, gateway rule, sync contract and role’s visibility. Whenever a shared backend path is touched, run the affected phone tests and `mobile-api-gateway.test.ts` alongside the targeted backend checks. Expo links identify the files for A29–A30 under [Mobile Scanner/app](../../../Mobile%20Scanner/app). Parenthesized directories are navigator groups and index is the parent path.
@@ -243,13 +245,13 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 
 ## A15 · Finance · Expenses, cheques and exchange
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
-| `/treasury/expenses` | [features/treasury/ExpensesPage.tsx](../../../frontend/src/features/treasury/ExpensesPage.tsx) | [049](../../../dream%20erp%20references/full-crawl/pages/049-expenses.png) [050](../../../dream%20erp%20references/full-crawl/pages/050-expense-category.png) | Expense list, category filter and evidence dialog. |
-| `/treasury/cheques` | [features/treasury/ChequesPage.tsx](../../../frontend/src/features/treasury/ChequesPage.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Incoming and outgoing tabs, due-date filters, image and status history. |
-| `/treasury/exchanges` | [features/treasury/CurrencyExchangesPage.tsx](../../../frontend/src/features/treasury/CurrencyExchangesPage.tsx) | [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Two-leg currency form above linked exchange history. |
+| `/treasury/expenses` | [features/treasury/ExpensesPage.tsx](../../../frontend/src/features/treasury/ExpensesPage.tsx) | [049](../../../dream%20erp%20references/full-crawl/pages/049-expenses.png) [050](../../../dream%20erp%20references/full-crawl/pages/050-expense-category.png) | Expense list and category filter. Adding an expense and its details are full pages; only the evidence photo opens in a window. |
+| `/treasury/cheques` | [features/treasury/ChequesPage.tsx](../../../frontend/src/features/treasury/ChequesPage.tsx) | [051](../../../dream%20erp%20references/full-crawl/pages/051-payments.png) [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Incoming and outgoing tabs and due-date filters. Adding a cheque and its details, with image, status history and actions, are full pages. |
+| `/treasury/exchanges` | [features/treasury/CurrencyExchangesPage.tsx](../../../frontend/src/features/treasury/CurrencyExchangesPage.tsx) | [052](../../../dream%20erp%20references/full-crawl/pages/052-cashflow.png) | Exchange history list. The two-leg currency form and the exchange details are full pages. |
 
 **Phone screens for this area (restyled in A29–A30, not in this session)** [`(tabs)/home/cheques.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cheques.tsx) · [`(tabs)/home/expense.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/expense.tsx) · [`(tabs)/home/cheque/[id].tsx`](../../../Mobile%20Scanner/app/%28tabs%29/home/cheque/%5Bid%5D.tsx) · [`(tabs)/sell/customer/[id]/cheque.tsx`](../../../Mobile%20Scanner/app/%28tabs%29/sell/customer/%5Bid%5D/cheque.tsx)
 
@@ -257,9 +259,21 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 
 **Pass when** Evidence, due dates, status history and both currency legs remain intact.
 
+_Built 2026-12-28, on this branch only, not released._
+
+- **Built:** the three lists keep their filters and page in the address. Adding and opening an expense, a cheque or an exchange are full pages with their own address, and so are expense categories (admin). Cheque actions and reversals happen on the record's page. The bill photo is the only window. Old links with `?expense=` or `?exchange=` still open the record. Lists are paged by the server; 1 row and 50 rows take the same number of queries (14 to 15 by list).
+- **Reasons:** optional on the server, PC, phone and phone-to-PC check. An empty note is stored as automatic text. Repeating a cheque number at the same bank is now a box that is ticked.
+- **New:** `Add cheque` on the cheque page. It records through the existing customer payment, deposit and supplier payment routes, so no new money rule.
+- **Fixed:** with the undeposited filter, the Received / Written tab was ignored.
+- **ERP comparison:** [ERPNext](https://docs.frappe.io/erpnext/bank-reconciliation) keeps a cheque's own date apart from the day the bank clears it; taken as the status history with dated steps. [Odoo](https://www.odoo.com/documentation/17.0/applications/finance/accounting/payments/internal_transfers.html) runs a transfer between banks through a transit account; left out, both sides are saved together with the gain or loss at the official rate. Dream's search, print and export were not added.
+- **Checked:** treasury, sync and the two phone model suites against a throwaway database, PC treasury tests, typechecks of all three apps, and the new pages in the browser with made-up data at 1440 and 1024 px, including long names, an empty result, refused saves and the Arabic layout.
+- **Not checked:** the phone screens on a phone, attaching or viewing a real photo, printing, a lost connection in the real app (tests only), and no admin-versus-staff pass on screen.
+- **Left out:** cheque photos still cannot be attached from the PC; the phone has no box to repeat a cheque number, so it is refused there as before.
+- **Release order:** PC first. An older PC refuses the empty note a newer phone sends.
+
 ## A16 · Finance · Accounting
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -269,9 +283,21 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 
 **Pass when** Every accounting tab retains authorization and trial balance totals agree.
 
+_Built 2026-12-28, on this branch only, not released._
+
+- **Built:** every accounting tab has its own address (`/accounting/journal`, `/accounting/months` and so on) with filters and page kept in it; old `?view=` links still open. Manual journal, one journal entry, reversing it, closing or reopening a month, the opening entry and reviewing an event are full pages with a summary beside the form. Posting the opening is the only yes/no window. Journal, ledger, statements and completeness are paged by the server and print every row; 1 row and 50 rows take the same number of queries (also months and month detail). Changing branch no longer empties the books, which are one set for the shop.
+- **Reasons:** optional for manual journals, reversals, reopening a month and accepting a review, on the server and PC. An empty note is stored as automatic text. Accepting a change that moves a balance still needs a ticked box. The phone has none of these actions.
+- **Fixed:** the ledger showed only its first 500 rows with no way to see the rest. Printing the journal gave only the page on screen. A manual journal retried after a lost answer, with its figures edited, returned the earlier journal as if the new figures were posted; the server now refuses and names it. No posting or calculation rule changed.
+- **ERP comparison:** [ERPNext](https://docs.frappe.io/erpnext/period-closing-voucher) moves profit to retained earnings with a year-end voucher and locks postings with a separate accounting period. [Odoo](https://www.odoo.com/documentation/18.0/applications/finance/accounting/reporting/year_end.html) uses lock dates and shows the year's result as a line without a closing entry. Taken: the month close stays a separate lock that lists what blocks it first, the unclosed result stays inside equity, corrections are reversals. Left out: closing voucher, hard lock, lock exceptions.
+- **Checked:** the accounting engine, period and manual journal, review, opening, reports and list query-count tests against a throwaway database; PC accounting tests; typechecks of backend and PC; eslint on the changed folders; the pages in the browser with made-up data at 1024 and 1440 px (not every page at both), with trial balance and balance sheet agreeing.
+- **Not checked:** a statement for a real customer, paper printing, the real shop's data and the Arabic layout.
+- **After the review (2026-12-29), eight faults fixed:** a manual journal retried after a lost answer now links the journal already posted and can post what is typed as a second one (new key); an edited line note is no longer taken as the same save. Completeness and month pages let the database decide each event's status and read only the rows shown (20,000 made-up events: about 7 s before, about 1 s now). Every list shows what was just posted, rebuilt or accepted. A closed month or a date before the books is said beside the date. The review page shows what a rebuild posts by doing it and undoing it, and the save is refused if those figures changed. An opening with no balances is blocked in the preview. "05" is taken as 5, and the trial balance's Arabic headings sit over their figures.
+- **Left out:** the dashboard cards and charts of Dream page 005, search and export, and the phone screens (A29–A30).
+- **Release order:** PC only; server and PC go out in the same installer. No phone update is needed.
+
 ## A17 · Finance · Reports
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -284,9 +310,30 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 
 **Pass when** Every report ID opens with its original scope, filters and export totals.
 
+_Built 2026-12-29, on this branch only, not released._
+
+- **Built:** `/reports` is one card per category with a search by name in English or Arabic, kept in the address. Every report page has the same header, date buttons, its own branch choice, key figures, table, print and export. Dates, branch, page, month and the debt report's search and sort are kept in the address, so Back returns to the same place; old `?period=custom&from=&to=` links still work. Long lists show 25 rows a page (the two month reports 50), totals still cover every row and say so, print loads every row, CSV is unchanged. Without `pageSize` the server answers as before, so installed phones are not affected.
+- **Server paging:** new customers, customer payments, supplier ledger, supplier receiving, sales and stock movements read only the page shown; 1 row and 50 rows take the same number of queries. The other row reports are still calculated in full and then cut to a page, so that no calculation changed.
+- **Fixed:** a wrong date range is said beside the dates and sends nothing. A failed read says why, with Retry where it can help, and a failed refresh keeps the old figures marked as old. An unknown report says so instead of jumping to the list. The debt report search no longer sends a request for every letter. Advance received and advance used had no name in the activity list. Two headings did not sit over their figures and the debt report filters were cut off at 1024 px. Money out is no longer shown in red.
+- **Speed with about 20,000 made-up records, one request, seconds, whole report before → one page after:** sales 1.2 → 0.2, stock movements 0.7 → 0.1, supplier receiving 0.7 → 0.05, customer payments 0.6 → 0.05, unpaid sales 2.1 → 1.1, receivables aging 4.1 → 2.7, customer debts 7.5 → 4.3, customer check 7.1 → 6.3, did not pay 11.2 → 7.3, paid 11.4 → 7.5. Not changed: monthly debt snapshot 5.3, monthly review 45, analysis fails after 26.
+- **Found, not fixed:** at that size the analysis report fails (the server runs out of database connections) and the monthly review takes 45 s. Did-not-pay, paid and the customer check are still slow. Customer debts reads at most 10,000 customers. In cash flow, two methods with equal amounts can swap places between reads.
+- **ERP comparison:** [Odoo](https://www.odoo.com/documentation/saas-19.2/applications/finance/accounting/reporting.html) gives each report its own filter bar with a date range and buttons at the top; [ERPNext](https://discuss.frappe.io/t/how-to-add-from-date-and-to-date-in-erpnext-query-report/57355?page=2) lets each report declare its date filters. Taken: one filter bar per report with a branch choice beside the dates. Left out: comparison-period columns.
+- **Checked:** reports, branch scope and report server tests on a clean throwaway database; PC report tests, including one for each error state; typechecks of backend and PC; eslint (warnings only); every report ID opened with made-up data at 1440 and 1024 px; server answers for every report, screen data and CSV, compared before and after (the only difference is the cash flow tie above); Back from a customer record; print of a paged report sends every row to the print window.
+- **Not checked:** paper printing, saving a CSV file from the real app, the real shop's data, a phone, the Arabic right-to-left layout, a staff sign-in on screen, and a lost connection in the real app (tests only). Stock valuation, low stock, collections follow-up and cost changes had no rows in the made-up data, so their tables were not seen on screen.
+- **Left out:** a tax report (Dream 059): no such report exists and VAT is part of cost here. Dream's charts, column sorting, comparison columns, and Arabic for the report descriptions. The phone screens (A29).
+- **Release order:** PC only; server and PC go out in the same installer. No phone update is needed.
+
+_After review, 2026-12-29:_
+
+- **Reports no longer freezes the app.** The list read the whole monthly review for a few figures; it now has its own small read (`GET /reports/headlines`, admin only, same figures). Monthly review and analysis run their parts one after another, read each record once and let other requests in between. With 4,000 made-up customers and sales, all branches: monthly review 9.6 → about 6 s, analysis 23.5 → about 11 s, longest stop for everyone else 3.7 → 0.5 s. Answers compared field by field before and after: no difference. Still slow on a busy computer (analysis up to 22 s) and not measured again at 20,000 records.
+- **Tables:** names, order numbers, SKUs and descriptions have their own first line, the figures the second, shown as one row. Tallest row 349 → 95 px at 1024. Supplier aging, receivables aging, cash flow and stock movements still scroll sideways inside the table at 1024.
+- **Also fixed:** a page past the end shows the last page in the two month reports; All reports returns to the same search; a wrong or refused branch is said in plain words with a button back to the app's branch, at once instead of after 7 s of retries; statuses, methods, headings, charts and the shared could-not-refresh message have Arabic (product and stock reports stay English); the debt snapshot filters and icons are no longer cut off.
+- **Previous period** in the monthly review asks for totals only (`breakdown=none`). No field was removed from any answer, so installed phones are not affected.
+
+
 ## A18 · POS · Scanner, labels and phone printing
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -301,9 +348,26 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 
 **Pass when** Scan, preview and reprint target the same SKU. Existing rollout and device guards still apply.
 
+_Built 2026-12-29, on this branch only, not released._
+
+- **Built:** `/scanner` has the scanner input and product match beside the phone state, and the matched product stays in the address. Batch and single labels have the settings beside the preview, with Back to the same list. `/print-requests` is a paged table with status filters kept in the address, and each job has its own page `/print-requests/:jobId` with its items, Print, Dismiss and print again. No field or server answer changed, so installed phones are not affected. Label sizes, printer settings, saved presets and the secret preset flag are unchanged.
+- **Fixed:** an old scan answer can no longer replace a newer one; an unread phone or session list is no longer shown as off or empty; a refused scanner action says the server's reason. Printing several copies gave two labels the same internal key. A wrong size or copy count is said beside the field and stops printing. A double click prints or retries once, and a job already handled by someone else says who. A missing product says so instead of retrying for seconds, and an archived one is said.
+- **ERP comparison:** [Odoo](https://apps.odoo.com/apps/modules/17.0/garazd_product_label) label wizards set a count per product, allow removing items and preview before printing; print queues with status and retry are mostly [add-on modules](https://apps.odoo.com/apps/modules/20.0/label_queue). Taken: preview beside settings, and a queue with status and print again. Left out: a count per product in a batch and label designers (B08C). The one search found nothing on ERPNext.
+- **Checked:** frontend typecheck; tests of the changed code (print requests 13 of 13 after the last change; label pages, scanner and product component tests in the run before it); the four screens with a few made-up products and jobs at 1440 and 1024 px (the request list at 1440 before its last column merge); print layout of the single and batch label pages emulated on screen.
+- **Not checked:** `print-jobs.db.integration.test.ts` and `branch-scope-db.integration.test.ts` (not run, on the owner's order), a real printer or paper, PDF export from the real app, a phone, Arabic right-to-left layout, a staff sign-in on screen, a lost connection and the failed or archived states on screen (tests only).
+- **Found, not fixed:** on the default custom 50×30 mm sheet label a two-line product name with a price pushes the barcode out of the label, so it is missing on screen and would be on paper (3 of 5 made-up products). Label dimensions were left as they are. The 72×50 and 58×40 sizes were not checked for this.
+- **Release order:** PC only, server unchanged. No phone update is needed.
+
+_After review, 2026-12-29:_
+
+- **Fixed:** the barcode is now always whole on a printed label. The bars keep their size and the text gives way in steps (`label-fit.ts`, `[data-density]` in `index.css`); a label that already fitted is unchanged. If the barcode still cannot fit, the page says so and Print is off. This was already wrong in 2.16.0. On compact labels the price prints without the word "Price".
+- **Fixed:** label warnings count the products and fold the names away; an empty label page leads to Products; the scan result no longer has an Open button that did nothing; a print request row shows its first product, "+N more", and who printed or dismissed it; recent scans are kept per person.
+- **Checked:** frontend typecheck; the four test files of the changed code; 30 label combinations of 50×30, 58×40 and 72×50 measured in a browser; 800 labels at once; the label and request pages at 1024 px with made-up answers.
+- **Not checked:** real paper and a real scan of a 50×30 label, the desktop app's print and PDF, and the two database tests named above.
+
 ## A19 · POS · Price cards and configuration
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -320,6 +384,25 @@ _Built 2026-12-26. Added: the funds box on the shared header, tabs (My cash firs
 **Targeted tests** `print-jobs.db.integration.test.ts`, `products-create-role-db.integration.test.ts` for affected paths.
 
 **Pass when** Single, bulk and template previews preserve assignments, logos and print dimensions.
+
+_Built 2026-12-29, on this branch only, not released._
+
+- **Built:** all nine screens use the shared headers, Back, loading, read-failed and pager pieces. The card list has its search, brand, template, "missing template" and page in the address, 24 to a page. Template gallery shows real card previews. Editing one card's text is now a full page (`?edit=1`), not a window. Shop profile, template editor and assignments warn before leaving unsaved changes and say when somebody else changed the same record. Card drawing, template sizes, saved assignments and the server are unchanged.
+- **Fixed:** previews now match print (bulk PDF uses A4 paper; the card edit preview shows the shop logo and staff price code; the template preview shows the shop's logo and obeys the feature limit). A bad card tweak or zero width no longer crashes the card, and one person's tweaks no longer show to the next person. Editing a brand logo's name without a new file was always refused. Brands that already had a logo could be listed as having none. The card list asked for 60 products in a way the server ignored, so it stopped at the first page. Saving the shop logo wiped other typed details, and an empty "valid days" box saved 0. The template editor showed an empty form while loading. Wrong entries, wrong or oversized images and taken names are said beside the field, and a double click saves, uploads or prints once.
+- **ERP comparison:** Odoo offers fixed label layouts from a Print Labels button, and [add-on designers](https://apps.odoo.com/apps/modules/20.0/eg_label_designer) add a template form with paper size and a visual preview. Taken: the preview beside the settings and a gallery of templates with previews. Left out: drag-and-drop and X/Y positioning (B08C). The one search found nothing on ERPNext.
+- **Checked:** frontend typecheck; the 18 test files of the changed code, 149 tests (one file rerun alone after its test worker did not start); the nine screens and the card edit page with made-up products at 1440 and 1024 px.
+- **Not checked:** `print-jobs.db.integration.test.ts` and `products-create-role-db.integration.test.ts` (not run, on the owner's order), end-to-end tests, a real printer or paper, PDF export and print from the desktop app, a phone, a staff sign-in on screen, saving or uploading by hand on screen, a lost connection and the refused states on screen (tests only).
+- **Found, not fixed:** on "Legacy Large 72x50" a two-line product name has its second line hidden behind the price, on screen and so on paper. The card layout was left as it is. On the card list the "template" and "missing template" filters look at the current page only (said on screen). Assignments read at most 100 pricing presets.
+- **Release order:** PC only, server unchanged. No phone update is needed.
+
+_After review, 2026-12-29:_
+
+- **Fixed:** a price card always prints its whole name, model and barcode. If they do not fit, the name may take more lines and the text shrinks in steps (`card-fit.ts`, `--pricing-card-fit` in `PricingCard.css`); the bars keep their size and a card that already fitted is unchanged. If they still cannot fit, the page says so and Print is off. Four of the five templates cut names before A19 too.
+- **Fixed on the card edit page:** a rename shows on a card with a staff price code; a clash only replaces the field both people changed; staff may correct specifications while name and model are locked; one Back leaves the card; icon choices apply on Save, and all of the product's icons stay on offer; below 1280 px the preview stands above the form.
+- **Fixed on the lists:** the template and "missing template" filters search all products on the server (`cardTemplateId`, `missingCardTemplate` on `GET /products`); a brand's chip opens the logo form with its name.
+- **Checked:** both typechecks; the 14 test files of the changed code; 25 template and product combinations measured in a browser; the edit, filter and logo steps with made-up products, as admin and as staff; the edit pages at 1024 px.
+- **Not checked:** real paper, the desktop app's print and PDF, and the database tests named above.
+- **Release order:** PC only, server and screens together. No phone update is needed.
 
 ## A20 · Support · Repairs and Warranty
 

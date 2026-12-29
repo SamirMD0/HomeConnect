@@ -4,8 +4,9 @@ import { StockMovementType } from '@prisma/client';
 import { z } from 'zod';
 import { ignoredAccountPassword } from '../../validators/ignored-account-password';
 import { databaseUuidSchema } from '../../validators/database-uuid';
+import { AUTO_NOTE, noteSchema } from '../../lib/automatic-notes';
 
-const reasonSchema = z.string().trim().min(1, 'Reason is required').max(1000, 'Reason is too long');
+const typedReason = z.string().trim().max(1000, 'Reason is too long');
 const optionalText = z.string().trim().max(2000).optional().nullable();
 const expectedBeforeSchema = z.number().int().min(0).optional();
 const uuidSchema = databaseUuidSchema();
@@ -25,7 +26,7 @@ export const stockMovementSchema = z.object({
   quantity: z.number().int('Quantity must be a whole number').min(0).max(INVENTORY_QUANTITY_LIMIT),
   expectedBefore: expectedBeforeSchema,
   warehouseId: uuidSchema.optional().nullable(),
-  reason: reasonSchema,
+  reason: noteSchema(AUTO_NOTE.stockChange, typedReason),
   note: optionalText,
   referenceType: z.string().trim().max(100).optional().nullable(),
   referenceId: uuidSchema.optional().nullable(),
@@ -39,7 +40,7 @@ export const stockMovementSchema = z.object({
 export const verifyOpeningCountSchema = z.object({
   warehouseId: uuidSchema.optional().nullable(),
   verifiedCount: z.number().int('Verified count must be a whole number').min(0, 'Verified count cannot be negative').max(INVENTORY_QUANTITY_LIMIT),
-  reason: reasonSchema,
+  reason: noteSchema(AUTO_NOTE.openingCount, typedReason),
   note: optionalText,
 }).strict();
 

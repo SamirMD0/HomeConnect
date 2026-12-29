@@ -52,7 +52,9 @@ describe('starting a return', () => {
       salesOrderId: 'so-1', refundMethod: 'CASH_OUT', reason: 'Changed mind', items: [{ salesOrderItemId: 'i-1', quantity: 1, stockDisposition: 'SELLABLE', conditionNote: 'dented' }] });
     expect(() => createReturnPayload({ order, picks: {}, refundMethod: 'CASH_OUT', reason: 'Changed mind' })).toThrow('Choose what');
     expect(() => createReturnPayload({ order, picks, refundMethod: null, reason: 'Changed mind' })).toThrow('how the customer');
-    expect(() => createReturnPayload({ order, picks, refundMethod: 'NONE', reason: 'no' })).toThrow('at least 5');
+    expect(createReturnPayload({ order, picks, refundMethod: 'NONE', reason: ' ' })).not.toHaveProperty('reason');
+    expect(createReturnPayload({ order, picks, refundMethod: 'NONE', reason: '' })).not.toHaveProperty('overrideReturnWindow');
+    expect(createReturnPayload({ order, picks, refundMethod: 'NONE', reason: '', allowLate: true })).toMatchObject({ overrideReturnWindow: true });
     expect(() => createReturnPayload({ order, picks: { 'i-1': { quantity: 3, condition: 'SELLABLE', note: '' } }, refundMethod: 'NONE', reason: 'Changed mind' })).toThrow('1 to 2');
   });
 });
@@ -108,21 +110,23 @@ describe('lists and the approvals inbox', () => {
 });
 
 describe('admin decisions', () => {
-  it('needs a reason to reject and letters in any note, and omits an empty note', () => {
-    expect(() => rejectReturnPayload({ id: 'q' }, ' no ')).toThrow('at least 5');
+  it('needs no reason or note, and overrides the window only when the admin says so', () => {
+    expect(rejectReturnPayload({ id: 'q' }, '  ')).toEqual({ decision: 'reject', requestId: 'q' });
     expect(rejectReturnPayload({ id: 'q' }, ' Used and dirty ')).toEqual({ decision: 'reject', requestId: 'q', reason: 'Used and dirty' });
     expect(approvePayload({ id: 'q' }, '', '')).toEqual({ decision: 'approve', requestId: 'q' });
-    expect(approvePayload({ id: 'q' }, 'Known customer', 'Faulty from new')).toEqual({ decision: 'approve', requestId: 'q', reason: 'Known customer', windowOverrideReason: 'Faulty from new' });
-    expect(() => approvePayload({ id: 'q' }, 'ok', '')).toThrow('at least 5');
+    expect(approvePayload({ id: 'q' }, 'Known customer', 'Faulty from new', true)).toEqual({ decision: 'approve', requestId: 'q', reason: 'Known customer', overrideReturnWindow: true, windowOverrideReason: 'Faulty from new' });
+    expect(approvePayload({ id: 'q' }, '', '', true)).toEqual({ decision: 'approve', requestId: 'q', overrideReturnWindow: true });
+    expect(approvePayload({ id: 'q' }, '', 'Faulty from new', false)).toEqual({ decision: 'approve', requestId: 'q' });
+    expect(approvePayload({ id: 'q' }, 'ok', '')).toEqual({ decision: 'approve', requestId: 'q', reason: 'ok' });
   });
 
   it('asks what became of the cash when a cash refund is reversed', () => {
     const withCash = posted();
     expect(() => reversePayload(withCash, { reason: 'Wrong sale', recovered: null, note: '' })).toThrow('recovered');
     expect(reversePayload(withCash, { reason: 'Wrong sale', recovered: true, note: '' })).toEqual({ salesReturnId: 'r-1', reason: 'Wrong sale', cashRefundRecovered: true });
-    expect(() => reversePayload(withCash, { reason: 'Wrong sale', recovered: false, note: 'x' })).toThrow('who holds');
+    expect(reversePayload(withCash, { reason: '', recovered: false, note: ' ' })).toEqual({ salesReturnId: 'r-1', cashRefundRecovered: false });
     expect(reversePayload(withCash, { reason: 'Wrong sale', recovered: false, note: 'Rami holds it' })).toEqual({ salesReturnId: 'r-1', reason: 'Wrong sale', cashRefundRecovered: false, cashRefundNote: 'Rami holds it' });
     expect(reversePayload(posted({ cashRefund: null }), { reason: 'Wrong sale', recovered: null, note: '' })).toEqual({ salesReturnId: 'r-1', reason: 'Wrong sale' });
-    expect(() => reversePayload(withCash, { reason: 'no', recovered: true, note: '' })).toThrow('at least 5');
+    expect(reversePayload(withCash, { reason: '', recovered: true, note: '' })).toEqual({ salesReturnId: 'r-1', cashRefundRecovered: true });
   });
 });

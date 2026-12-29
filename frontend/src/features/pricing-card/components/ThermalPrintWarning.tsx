@@ -22,7 +22,7 @@ export const XP80_PRINTABLE_WIDTH_MM = 76;
  * printer. The generic `BrowserPrintHint` above already covers margins and
  * scale; this one names the thermal-specific failure and points at the fix.
  */
-export function ThermalPrintWarning({ template }: { template: PricingCardTemplate | undefined }) {
+export function ThermalPrintWarning({ template, englishOnly = false }: { template: PricingCardTemplate | undefined; englishOnly?: boolean }) {
   const cardWidthMm = Number(template?.cardWidthMm);
   if (template?.paperMode === 'SINGLE_STICKER' && Number.isFinite(cardWidthMm) && cardWidthMm > XP80_PRINTABLE_WIDTH_MM) {
     return (
@@ -53,10 +53,10 @@ export function ThermalPrintWarning({ template }: { template: PricingCardTemplat
           desktop app</b> instead — it prints thermal cards at their exact size in microns and
           the barcode always scans.
         </p>
-        <p dir="rtl" lang="ar">
-          هذا القالب حراري. الطباعة من المتصفح غير موثوقة لطابعات XP-80T (203 نقطة/بوصة)
-          وقد لا يقرأ الباركود. استخدم تطبيق Home Connect لسطح المكتب للحصول على طباعة دقيقة.
-        </p>
+        {!englishOnly && <p dir="rtl" lang="ar">
+            هذا القالب حراري. الطباعة من المتصفح غير موثوقة لطابعات XP-80T (203 نقطة/بوصة)
+            وقد لا يقرأ الباركود. استخدم تطبيق Home Connect لسطح المكتب للحصول على طباعة دقيقة.
+          </p>}
       </div>
     </div>
   );

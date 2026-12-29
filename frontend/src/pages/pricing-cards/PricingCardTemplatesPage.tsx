@@ -1,62 +1,60 @@
-import { ArrowRight, GitBranch, LayoutTemplate, Plus } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, GitBranch, Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { buttonClasses } from '../../components/ui/Button';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { PricingCard } from '../../features/pricing-card/components/PricingCard';
+import { thumbnailScale } from '../../features/pricing-card/components/PricingCardThumbnail';
+import { AdminOnly, BackButton, paperLabel, ReadState } from '../../features/pricing-card/components/config-parts';
 import { usePricingCardTemplates } from '../../features/pricing-card/hooks/usePricingCardTemplates';
+import { useShopProfile } from '../../features/pricing-card/hooks/useShopProfile';
+import { pricingCardSamples } from '../../features/pricing-card/samples';
+import { previewCard } from '../../features/pricing-card/samples/preview';
 import { useAuth } from '../../hooks/useAuth';
 
 export function PricingCardTemplatesPage() {
-  const navigate = useNavigate();
   const { user } = useAuth();
   const templates = usePricingCardTemplates(false);
+  const profile = useShopProfile();
 
-  if (user?.role !== 'ADMIN') {
-    return (
-      <div className="mx-auto max-w-3xl space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-6 text-amber-900">
-        <h1 className="text-xl font-semibold">Pricing card templates are admin-only</h1>
-        <button type="button" onClick={() => navigate('/pricing-cards')} className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900">Back to pricing cards</button>
-      </div>
-    );
-  }
+  if (user?.role !== 'ADMIN') return <AdminOnly what="Pricing card templates" />;
 
   const rows = templates.data ?? [];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Pricing card templates</h1>
-          <p className="mt-1 text-sm text-slate-500">Each template is a validated JSON config that the renderer consumes with a product to produce one card.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/pricing-cards/templates/assignments" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700"><GitBranch className="h-4 w-4" /> Assignments</Link>
-          <Link to="/pricing-cards/templates/new" className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> New template</Link>
-        </div>
-      </div>
+    <div className="mx-auto max-w-6xl space-y-4">
+      <PageHeader title="Pricing card templates" description="Each template sets the size and layout of a printed card. The previews use a sample product."
+        actions={<>
+          <BackButton to="/pricing-cards" />
+          <Link to="/pricing-cards/templates/assignments" className={buttonClasses('secondary')}><GitBranch className="size-4" /> Assignments</Link>
+          <Link to="/pricing-cards/templates/new" className={buttonClasses()}><Plus className="size-4" /> New template</Link>
+        </>} />
 
-      {templates.isLoading && <p className="rounded-lg border bg-white p-4 text-sm text-slate-500">Loading templates…</p>}
-      {templates.isError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">Unable to load templates.</p>}
-      {!templates.isLoading && rows.length === 0 && <p className="rounded-lg border bg-white p-4 text-sm text-slate-500">No templates yet.</p>}
+      <ReadState reads={[templates, profile]} loading="Loading templates…" />
+      {templates.data && rows.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No templates yet. Add one with New template.</p>}
 
-      <ul className="grid gap-3">
-        {rows.map((template) => (
-          <li key={template.id} className={`rounded-xl border p-4 shadow-sm ${template.isActive ? 'border-slate-200 bg-white' : 'border-amber-200 bg-amber-50/50'}`}>
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <LayoutTemplate className="mt-1 h-5 w-5 text-slate-500" />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-900">{template.name}</span>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{template.paperMode}{template.paperSize ? ` · ${template.paperSize}` : ''}</span>
-                    <span className="text-xs text-slate-500">{template.cardWidthMm} × {template.cardHeightMm} mm</span>
-                    {!template.isActive && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Archived</span>}
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {rows.map((template) => {
+          const preview = profile.data && previewCard(pricingCardSamples[0]!, template, profile.data);
+          return (
+            <li key={template.id} className={`flex min-w-0 flex-col gap-2 rounded-xl border p-3 ${template.isActive ? 'border-slate-200 bg-white' : 'border-amber-200 bg-amber-50/50'}`}>
+              <div className="pricing-card-thumbnail-viewport" aria-hidden="true">
+                {preview && (
+                  <div className="pricing-card-thumbnail-scale" style={{ transform: `scale(${thumbnailScale(template)})` }}>
+                    <PricingCard template={template} shopProfile={profile.data!} product={preview.product} assets={preview.assets} />
                   </div>
-                  {template.description && <p className="mt-1 text-sm text-slate-600">{template.description}</p>}
-                  <p className="mt-1 text-xs text-slate-500">Up to {template.featureMax} features · {template.specKeyOrder.length} spec keys · {template.defaultValidityDays ?? 'shop default'} days valid</p>
-                </div>
+                )}
               </div>
-              <Link to={`/pricing-cards/templates/${template.id}`} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">Edit <ArrowRight className="h-3.5 w-3.5" /></Link>
-            </div>
-          </li>
-        ))}
+              <p className="break-words font-semibold text-slate-900" dir="auto">{template.name}</p>
+              <p className="text-xs text-slate-500">
+                {paperLabel(template)} · {template.cardWidthMm} × {template.cardHeightMm} mm
+                {!template.isActive && <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">Archived</span>}
+              </p>
+              {template.description && <p className="break-words text-sm text-slate-600" dir="auto">{template.description}</p>}
+              <p className="text-xs text-slate-500">Up to {template.featureMax} features · {template.specKeyOrder.length} specification rows · valid {template.defaultValidityDays === null || template.defaultValidityDays === undefined ? 'for the shop default' : `${template.defaultValidityDays} days`}</p>
+              <Link to={`/pricing-cards/templates/${template.id}`} className={`${buttonClasses('secondary', 'sm')} mt-auto self-start`}>Edit <ArrowRight className="size-3.5" /></Link>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

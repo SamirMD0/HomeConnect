@@ -22,10 +22,11 @@ interface PricingCardPageProps {
   pageMarginMm?: number;
   cardGapMm?: number;
   showCutGuides?: boolean;
+  onFit?: (productId: string, fits: boolean) => void;
 }
 
 export function PricingCardPage({
-  cards, template, shopProfile, layout, pageMarginMm = 8, cardGapMm = 3, showCutGuides = false,
+  cards, template, shopProfile, layout, pageMarginMm = 8, cardGapMm = 3, showCutGuides = false, onFit,
 }: PricingCardPageProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const widthMm = finiteMillimetres(template.cardWidthMm);
@@ -35,7 +36,7 @@ export function PricingCardPage({
     paper, labelWidthMm: widthMm, labelHeightMm: heightMm, pageMarginMm, labelGapMm: cardGapMm, columns: 'AUTO',
   }, cards.length), [cardGapMm, cards.length, heightMm, layout, pageMarginMm, paper, widthMm]);
   const isSheet = template.paperMode === 'SHEET';
-  const scale = usePreviewScale(viewportRef, isSheet ? sheetLayout.paper.widthMm : widthMm, true);
+  const scale = usePreviewScale(viewportRef, (isSheet ? sheetLayout.paper.widthMm : widthMm) + 1, true);
   const pages = isSheet ? chunkIntoPages(cards, sheetLayout.perPage) : cards.map((card) => [card]);
   const pageRule = isSheet
     ? `@page { size: ${PAPER_CSS_SIZE[paper]}; margin: 0; }`
@@ -46,7 +47,7 @@ export function PricingCardPage({
   return (
     <div ref={viewportRef} className="pricing-card-page-viewport">
       <style>{pageRule}</style>
-      <div className="pricing-card-page-preview" style={{ '--preview-scale': scale } as CSSProperties}>
+      <div className="pricing-card-page-preview" style={{ '--preview-scale': scale, '--preview-height': `${pages.length * ((isSheet ? sheetLayout.paper.heightMm : heightMm) + 6)}mm` } as CSSProperties}>
         {pages.map((page, pageIndex) => (
           <section
             key={pageIndex}
@@ -69,6 +70,7 @@ export function PricingCardPage({
                 product={item.product}
                 shopProfile={shopProfile}
                 assets={item.assets}
+                onFit={onFit}
                 className={showCutGuides ? 'pricing-card-cut-guides' : ''}
               />
             ))}

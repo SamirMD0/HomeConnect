@@ -47,6 +47,12 @@ describe('cheque.receive goes in as the desktop records a cheque payment', () =>
     expect(final()).toMatchObject({ status: 'applied', result: { paymentId, chequeId } });
   });
 
+  it('passes on the tick for a repeated cheque number', async () => {
+    action.payload = { ...receive, cheque: { ...cheque, allowDuplicate: true } };
+    await run();
+    expect(sent().body).toMatchObject({ cheque: { number: '000123', allowDuplicate: true } });
+  });
+
   it('pays an installment plan through its payment route', async () => {
     action.payload = { ...receive, target: 'INSTALLMENT_PLAN', note: 'Post-dated' };
     await run();
@@ -201,6 +207,7 @@ describe('admin cheque decisions', () => {
     ['cheque.deposit', { chequeId, bankBoxId }, `/treasury/cheques/${chequeId}/deposit`, { bankBoxId }],
     ['cheque.clear', { chequeId }, `/treasury/cheques/${chequeId}/clear`, {}],
     ['cheque.bounce', { chequeId, reason: 'Insufficient funds' }, `/treasury/cheques/${chequeId}/bounce`, { reason: 'Insufficient funds' }],
+    ['cheque.bounce', { chequeId }, `/treasury/cheques/${chequeId}/bounce`, {}],
   ])('%s reaches the existing cheque route with the day it was decided', async (type, payload, path, body) => {
     action = { ...action, type, payload };
     await run();
@@ -210,7 +217,6 @@ describe('admin cheque decisions', () => {
   });
   it.each([
     ['a deposit without a bank box', 'cheque.deposit', { chequeId }],
-    ['a bounce without a reason', 'cheque.bounce', { chequeId }],
     ['a clear with a bank fee', 'cheque.clear', { chequeId, bankFee: { amount: '5', boxId: bankBoxId } }],
     ['a bad cheque id', 'cheque.clear', { chequeId: 'abc' }],
   ])('refuses %s without calling the PC', async (_name, type, payload) => {

@@ -33,8 +33,9 @@ describe('derived customer credit-limit enforcement', () => {
     await expect(CreditLimitService.check(tx, customer, new Decimal('31'), { overrideCreditLimit: true, creditLimitOverrideReason: 'Approved exception', accountPassword: 'secret' }, { ...user, role: 'EMPLOYEE' })).rejects.toMatchObject({ statusCode: 403 });
     expect(verify).not.toHaveBeenCalled();
   });
-  it('requires a reason and permits ADMIN approval without a password', async () => {
-    await expect(CreditLimitService.check(tx, customer, new Decimal('31'), { overrideCreditLimit: true, accountPassword: 'secret' }, user)).rejects.toMatchObject({ statusCode: 400 });
+  it('writes its own reason when the admin types none, without a password', async () => {
+    await expect(CreditLimitService.check(tx, customer, new Decimal('31'), { overrideCreditLimit: true, accountPassword: 'secret' }, user)).resolves.toMatchObject({ reason: 'Credit limit override confirmed by admin' });
+    await expect(CreditLimitService.check(tx, customer, new Decimal('31'), { creditLimitOverrideReason: 'Typed reason only' }, user)).rejects.toMatchObject({ code: 'CREDIT_LIMIT_EXCEEDED' });
     await expect(CreditLimitService.check(tx, customer, new Decimal('31'), { overrideCreditLimit: true, creditLimitOverrideReason: 'Approved exception' }, user)).resolves.toMatchObject({ reason: 'Approved exception' });
     expect(verify).not.toHaveBeenCalled();
   });

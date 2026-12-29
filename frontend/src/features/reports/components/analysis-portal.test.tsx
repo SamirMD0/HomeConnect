@@ -80,10 +80,10 @@ describe('Analysis portal', () => {
   });
 
   /** The portal explains risk in words, which is the point of an ERP report. */
-  it('explains each risk in English rather than only showing numbers', () => {
+  it('explains each risk in both languages rather than only showing numbers', () => {
     const html = render();
     expect(html).toContain('Supplier debt grew faster than collections');
-    expect(html).not.toContain('ديون الموردين نمت أسرع من التحصيل');
+    expect(html).toContain('ديون الموردين نمت أسرع من التحصيل');
     expect(html).toContain('This may create cash pressure');
     expect(html).toContain('Products received but not sold');
   });

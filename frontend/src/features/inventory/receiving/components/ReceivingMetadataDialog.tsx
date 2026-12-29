@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ConfirmPopup } from '../../../../components/ui/ConfirmPopup';
 import { Button, FormField, Input, Modal, Textarea } from '../../../../components/ui';
 import { useUpdateReceivingMetadata } from '../hooks/useSupplierReceivings';
-import { correctionReasonError, receivingCorrectionErrorMessage } from '../utils/receiving-correction';
+import { receivingCorrectionErrorMessage } from '../utils/receiving-correction';
 import type { SupplierReceiving } from '../types/supplier-receiving.types';
 
 /**
@@ -34,8 +34,6 @@ export const ReceivingMetadataDialog: React.FC<{
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
-    const invalid = correctionReasonError(reason);
-    if (invalid) return setError(invalid);
     try {
       await mutation.mutateAsync({ referenceNumber: referenceNumber.trim() || null, note: note.trim() || null, reason: reason.trim() });
       onClose();
@@ -59,7 +57,7 @@ export const ReceivingMetadataDialog: React.FC<{
       <FormField label="Note / الملاحظة">
         {(field) => <Textarea {...field} value={note} onChange={(event) => setNote(event.target.value)} rows={3} maxLength={2000} />}
       </FormField>
-      <FormField label="Reason for this correction / سبب التصحيح" required hint="Recorded in the document's correction history / يُسجَّل في سجل تصحيحات المستند">
+      <FormField label="Note (optional) / ملاحظة (اختياري)" hint="Recorded in the document's correction history / يُسجَّل في سجل تصحيحات المستند">
         {(field) => <Textarea {...field} value={reason} onChange={(event) => setReason(event.target.value)} rows={2} maxLength={1000} />}
       </FormField>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}

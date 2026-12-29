@@ -57,8 +57,7 @@ export function brandFixReducer(state: BrandFixState, action: BrandFixAction): B
 export function validateBrandFix(state: BrandFixState) {
   const errors: { sourceBrands?: string; reason?: string } = {};
   if (state.sourceBrands.length === 0) errors.sourceBrands = 'Select at least one spelling';
-  if (state.reason.trim().length < 5) errors.reason = 'Enter a reason of at least 5 characters';
-  else if (state.reason.length > 1000) errors.reason = 'Reason must be 1000 characters or fewer';
+  if (state.reason.length > 1000) errors.reason = 'Reason must be 1000 characters or fewer';
   return errors;
 }
 
@@ -189,7 +188,7 @@ export const BrandFixDialog: React.FC<BrandFixDialogProps> = ({ brand, open, onC
       </fieldset>
 
       <label className="block space-y-2">
-        <span className="text-sm font-bold text-slate-800">Reason</span>
+        <span className="text-sm font-bold text-slate-800">Note (optional)</span>
         <textarea
           dir="auto"
           value={state.reason}
@@ -197,7 +196,6 @@ export const BrandFixDialog: React.FC<BrandFixDialogProps> = ({ brand, open, onC
           onChange={(event) => { invalidate(); dispatch({ type: 'reason', value: event.target.value }); }}
           className="user-text min-h-20 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
         />
-        <span className="block text-xs text-slate-500">At least 5 characters</span>
         {errors.reason && <span className="block text-xs text-red-600">{errors.reason}</span>}
       </label>
 

@@ -1,8 +1,9 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { Button, buttonClasses } from '../../components/ui/Button';
 import { useTreasuryContext } from './hooks';
+import { ExtrasGate, NeedsBranch } from './extras-page';
 import { Field, fieldClass, State } from './TreasuryUI';
 import type { CashBox, Currency } from './types';
 import { normalizeFinancialError } from '../customer-financial/utils/financial-form-errors';
@@ -12,34 +13,32 @@ export function ExtrasFrame({
   intro,
   children,
   accountant = false,
+  actions,
 }: {
   title: string;
   intro: string;
   children: ReactNode;
   accountant?: boolean;
+  /** The page's main action, and any plain ones beside it. */
+  actions?: ReactNode;
 }) {
   const context = useTreasuryContext();
-  if (
-    !context.allowed ||
-    (!context.admin && !(accountant && context.user?.role === 'ACCOUNTANT')) ||
-    context.scope?.selection?.kind === 'none'
-  )
-    return <State kind="no-access" />;
-  if (!context.enabled) return <State kind="loading" />;
+  const here = useLocation().pathname;
   return (
-    <div className="min-w-0 space-y-6 text-slate-900" data-treasury-extras>
+    <ExtrasGate accountant={accountant}>
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1 basis-96">
           <Link
             to="/treasury"
-            className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand-700"
+            className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-brand-700"
           >
             <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
             Funds box / الصندوق
           </Link>
-          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">{intro}</p>
+          <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+          <p className="mt-1 max-w-3xl text-sm text-slate-600">{intro}</p>
         </div>
+        {actions && <div className="ms-auto flex flex-wrap gap-2">{actions}</div>}
       </header>
       <nav aria-label="Treasury sections / أقسام الصندوق" className="flex flex-wrap gap-2">
         {(!context.admin && accountant
@@ -50,21 +49,19 @@ export function ExtrasFrame({
               ['exchanges', 'Currency exchange / صرف العملات'],
             ]
         ).map(([path, label]) => (
-          <Link key={path} to={`/treasury/${path}`} className={buttonClasses('secondary', 'lg')}>
+          <Link
+            key={path}
+            to={`/treasury/${path}`}
+            aria-current={here === `/treasury/${path}` ? 'page' : undefined}
+            className={buttonClasses('secondary', 'md', here === `/treasury/${path}` ? 'border-brand-600 text-brand-700' : '')}
+          >
             {label}
           </Link>
         ))}
       </nav>
-      {!context.canWrite && (
-        <p
-          role="status"
-          className="rounded-lg border border-brand-200 bg-brand-50 p-3 text-sm text-brand-800"
-        >
-          Select one branch to record a movement / اختر فرعًا واحدًا لتسجيل حركة
-        </p>
-      )}
+      {!context.canWrite && <NeedsBranch />}
       {children}
-    </div>
+    </ExtrasGate>
   );
 }
 export function FormError({ error }: { error: unknown }) {

@@ -31,6 +31,7 @@ import { ReportRowsRepository } from './report-rows.repository';
 import { categoryPath } from '../../categories/category-hierarchy';
 import type { ReportSlice } from './report-rows.types';
 import { ERP_CSV, isErpReportSlice, loadErpReport } from './erp-reports';
+import { pageOf, type PageRequest, type ReportPagination } from './report-pages';
 import type { ReportRowsQueryInput } from './report-rows.validator';
 
 interface ReportRowsOptions { businessDate?: string; generatedAt?: Date }
@@ -61,7 +62,9 @@ export interface CustomerMovementRow {
 
 export class ReportRowsService {
   static async get(slice: ReportSlice, query: ReportRowsQueryInput, options: ReportRowsOptions = {}, scope: BranchScope) {
-    if (CATEGORY_REPORTS.has(slice)) return this.calculateGet(slice, query, options, scope);
+    // A page is the PC screen's read: it never shows the per-branch copy of the report,
+    // so that copy (the whole calculation again for each branch) is not made.
+    if (CATEGORY_REPORTS.has(slice) || query.pageSize) return this.calculateGet(slice, query, options, scope);
     return withEnvelopeBranchBreakdown(scope, scope => this.calculateGet(slice, query, options, scope));
   }
 
@@ -69,9 +72,12 @@ export class ReportRowsService {
     const businessDate = options.businessDate ?? todayInBusinessTimezone();
     const period = resolveReportsPeriod(query, businessDate);
     const generatedAt = (options.generatedAt ?? new Date()).toISOString();
-    const payload = slice === 'suppliers-aging'
+    // The profit statement is a fixed set of lines, so it is never cut into pages.
+    const request = query.pageSize && slice !== 'management-profit-loss' ? { page: query.page ?? 1, pageSize: query.pageSize } : undefined;
+    const loaded = slice === 'suppliers-aging'
       ? { ...await SupplierPayablesService.get(businessDate, scope), operationalSnapshot: true }
-      : await this.load(slice, period, scope, businessDate);
+      : await this.load(slice, period, scope, businessDate, request);
+    const payload = request && !('pagination' in loaded) ? cutPage(loaded, request) : loaded;
     const classifications = CATEGORY_REPORTS.has(slice) && payload.rows.length
       ? await ReportRowsRepository.productCategories([...new Set(payload.rows.map((row) => reportProductId(row)).filter((id): id is string => Boolean(id)))])
       : [];
@@ -244,17 +250,18 @@ export class ReportRowsService {
     };
   }
 
-  private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope, businessDate: string) {
+  private static async load(slice: ReportSlice, period: ReturnType<typeof resolveReportsPeriod>, scope: BranchScope, businessDate: string, request?: PageRequest) {
     if (slice === 'management-profit-loss') return managementProfit(period, scope);
     if (slice === 'collections-follow-up') return CollectionsService.monthlyReport(period.from, period.to, scope);
     if (isErpReportSlice(slice)) return loadErpReport(slice, period, scope);
     if (slice === 'customers-new') {
-      const records = await ReportRowsRepository.newCustomers(period, scope);
+      const paged = request && pageOf(request, await ReportRowsRepository.newCustomersCount(period, scope));
+      const records = await ReportRowsRepository.newCustomers(period, scope, paged?.window);
       const rows = records.map((record) => ({
         ...branchFields(record), id: record.id, name: record.name, phone: record.phone, isActive: record.isActive,
         createdOn: prismaDateToBusinessDate(record.createdAt),
       }));
-      return { summary: { count: rows.length }, rows };
+      return { summary: { count: paged?.pagination.totalRows ?? rows.length }, rows, ...paginated(paged) };
     }
 
     if (slice === 'customers-debts') {
@@ -267,7 +274,9 @@ export class ReportRowsService {
     }
 
     if (slice === 'customers-payments') {
-      const records = await ReportRowsRepository.customerPayments(period, scope);
+      const totals = request && await ReportRowsRepository.customerPaymentsTotals(period, scope);
+      const paged = request && totals && pageOf(request, totals._count._all);
+      const records = await ReportRowsRepository.customerPayments(period, scope, paged?.window);
       const rows = records.map((record) => ({
         ...branchFields(record), id: record.id, customer: record.customer, amount: moneyToApiString(record.totalAmount, record.currency),
         currency: record.currency, exchangeRate: record.exchangeRate?.toFixed(6) ?? '1.000000',
@@ -275,7 +284,10 @@ export class ReportRowsService {
         paymentDate: prismaDateToBusinessDate(record.paymentDate), paymentMethod: record.paymentMethod,
         reference: record.reference, notes: record.notes, receivedBy: record.createdBy,
       }));
-      return { summary: { count: rows.length, totalAmount: moneyToApiString(sumMoney(records.map((record) => record.baseAmount ?? record.totalAmount))) }, rows };
+      const summary = totals
+        ? { count: totals._count._all, totalAmount: moneyToApiString(totals._sum.baseAmount ?? ZERO_MONEY) }
+        : { count: rows.length, totalAmount: moneyToApiString(sumMoney(records.map((record) => record.baseAmount ?? record.totalAmount))) };
+      return { summary, rows, ...paginated(paged) };
     }
 
     if (slice === 'customers-aging') {
@@ -415,26 +427,34 @@ export class ReportRowsService {
     }
 
     if (slice === 'suppliers-debts') {
-      const records = await ReportRowsRepository.supplierTransactions(period, scope);
-      const increases = records.filter((record) => record.direction === 'INCREASE_OWED').map((record) => record.baseAmount);
-      const decreases = records.filter((record) => record.direction === 'DECREASE_OWED').map((record) => record.baseAmount);
+      const totals = request && await ReportRowsRepository.supplierTransactionsTotals(period, scope);
+      const paged = request && totals && pageOf(request, totals.reduce((count, group) => count + group._count._all, 0));
+      const records = await ReportRowsRepository.supplierTransactions(period, scope, paged?.window);
+      const amounts = (direction: 'INCREASE_OWED' | 'DECREASE_OWED') => sumMoney(totals
+        ? totals.filter((group) => group.direction === direction).map((group) => group._sum.baseAmount ?? ZERO_MONEY)
+        : records.filter((record) => record.direction === direction).map((record) => record.baseAmount));
+      const increased = amounts('INCREASE_OWED');
+      const decreased = amounts('DECREASE_OWED');
       const rows = records.map(({branch, baseAmount: _baseAmount, ...record}) => ({
         ...record, branchName:branch?.name, amount: moneyToApiString(record.amount),
         transactionDate: prismaDateToBusinessDate(record.transactionDate),
       }));
       return {
         summary: {
-          count: rows.length,
-          increased: moneyToApiString(sumMoney(increases)),
-          decreased: moneyToApiString(sumMoney(decreases)),
-          netChange: moneyToApiString(subtractMoney(sumMoney(increases), sumMoney(decreases))),
+          count: paged?.pagination.totalRows ?? rows.length,
+          increased: moneyToApiString(increased),
+          decreased: moneyToApiString(decreased),
+          netChange: moneyToApiString(subtractMoney(increased, decreased)),
         },
         rows,
+        ...paginated(paged),
       };
     }
 
     if (slice === 'suppliers-receiving') {
-      const records = await ReportRowsRepository.supplierReceivings(period, scope);
+      const totals = request && await ReportRowsRepository.supplierReceivingsTotals(period, scope);
+      const paged = request && totals && pageOf(request, totals.reduce((count, group) => count + group._count._all, 0));
+      const records = await ReportRowsRepository.supplierReceivings(period, scope, paged?.window);
       const rows = records.map((record) => ({
         ...branchFields(record), id: record.id, referenceNumber: record.referenceNumber,
         receivedOn: prismaDateToBusinessDate(record.receivedOn), status: record.status,
@@ -445,16 +465,19 @@ export class ReportRowsService {
           id: record.transactions[0].id, amount: moneyToApiString(record.transactions[0].amount),
         } : null,
       }));
-      return { summary: { count: rows.length, posted: rows.filter((row) => row.status === 'POSTED').length, voided: rows.filter((row) => row.status === 'VOIDED').length }, rows };
+      const inState = (status: string) => totals
+        ? totals.find((group) => group.status === status)?._count._all ?? 0
+        : rows.filter((row) => row.status === status).length;
+      return { summary: { count: paged?.pagination.totalRows ?? rows.length, posted: inState('POSTED'), voided: inState('VOIDED') }, rows, ...paginated(paged) };
     }
 
     if (slice === 'sales-orders') {
-      const [records, metrics] = await Promise.all([
-        ReportRowsRepository.salesOrders(period, scope),
-        ReportsMetricsService.get(period, scope),
-      ]);
+      // The order count of the totals is the length of the list: same dates, same statuses.
+      const metrics = await ReportsMetricsService.get(period, scope);
+      const paged = request && pageOf(request, metrics.sales.orderCount);
+      const records = await ReportRowsRepository.salesOrders(period, scope, paged?.window);
       const rows = records.map(serializeSalesOrder);
-      return { summary: metrics.sales, rows };
+      return { summary: metrics.sales, rows, ...paginated(paged) };
     }
 
     if (slice === 'sales-unpaid') {
@@ -486,16 +509,21 @@ export class ReportRowsService {
     }
 
     if (slice === 'inventory-movements') {
-      const records = await ReportRowsRepository.stockMovements(period, scope);
+      const totals = request && await ReportRowsRepository.stockMovementsTotals(period, scope);
+      const paged = request && totals && pageOf(request, totals.reduce((count, group) => count + group._count._all, 0));
+      const records = await ReportRowsRepository.stockMovements(period, scope, paged?.window);
       const rows = records.map((record) => ({
         ...record, branchName: record.branch?.name ?? 'Before branch stock / قبل مخزون الفروع', createdAt: record.createdAt.toISOString(),
       }));
-      const movementsByType = Object.fromEntries(Object.values(StockMovementType).map((type) => [type, {
-        count: records.filter((record) => record.movementType === type).length,
-        quantityChange: records.filter((record) => record.movementType === type)
-          .reduce((total, record) => total + record.quantityChange, 0),
-      }]));
-      return { summary: { count: rows.length, movementsByType }, rows };
+      const movementsByType = Object.fromEntries(Object.values(StockMovementType).map((type) => {
+        const group = totals?.find((item) => item.movementType === type);
+        const ofType = totals ? [] : records.filter((record) => record.movementType === type);
+        return [type, {
+          count: totals ? group?._count._all ?? 0 : ofType.length,
+          quantityChange: totals ? group?._sum.quantityChange ?? 0 : ofType.reduce((total, record) => total + record.quantityChange, 0),
+        }];
+      }));
+      return { summary: { count: paged?.pagination.totalRows ?? rows.length, movementsByType }, rows, ...paginated(paged) };
     }
 
     if (slice === 'customers-financial-integrity') {
@@ -573,6 +601,16 @@ export class ReportRowsService {
     }));
     return { summary: { count: rows.length, ok: rows.filter((row) => row.status === 'OK').length, mismatches: rows.filter((row) => row.status === 'MISMATCH').length }, rows };
   }
+}
+
+function paginated(paged: { pagination: ReportPagination } | undefined) {
+  return paged ? { pagination: paged.pagination } : {};
+}
+
+/** A calculated list: the totals already cover every row, so only the rows are cut. */
+function cutPage<T extends { rows: unknown[] }>(payload: T, request: PageRequest) {
+  const { pagination, window } = pageOf(request, payload.rows.length);
+  return { ...payload, rows: payload.rows.slice(window.skip, window.skip + window.take) as T['rows'], pagination };
 }
 
 // Reports classify products from the current catalogue, never from monetary snapshots.

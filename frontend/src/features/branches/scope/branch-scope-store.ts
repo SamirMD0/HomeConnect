@@ -152,6 +152,8 @@ export function withBranchScope(branchId: string, config: AxiosRequestConfig = {
 const GLOBAL_QUERY_ROOTS = new Set([
   'auth',
   'branches',
+  // The books are one set for the whole shop: a branch change must not empty a half-typed journal.
+  'accounting',
   'products',
   'product',
   'categories',

@@ -14,16 +14,16 @@ export function SalesByDayChart({ data }: { data: SalesAnalyticsData['salesByDay
   return (
     <ChartFrame
       title={{ en: 'Sales by Day', ar: 'المبيعات حسب اليوم' }}
-      subtitle="Sales for each day in the selected range"
+      subtitle={{ en: 'Sales for each day in the selected range', ar: 'مبيعات كل يوم ضمن الفترة' }}
       summary={[
-        { label: 'Sales', value: formatCompactMoney(totalSales), color: 'var(--viz-blue)' },
-        { label: 'Orders', value: totalOrders.toLocaleString('en-US') },
+        { label: 'Sales / المبيعات', value: formatCompactMoney(totalSales), color: 'var(--viz-blue)' },
+        { label: 'Orders / الطلبات', value: totalOrders.toLocaleString('en-US') },
       ]}
       rows={data}
       columns={[
-        { key: 'date', label: 'Date' },
-        { key: 'amount', label: 'Sales', format: (value) => formatMoney(String(value)) },
-        { key: 'orderCount', label: 'Orders' },
+        { key: 'date', label: 'Date / التاريخ' },
+        { key: 'amount', label: 'Sales / المبيعات', format: (value) => formatMoney(String(value)) },
+        { key: 'orderCount', label: 'Orders / الطلبات' },
       ]}
       height={260}
     >

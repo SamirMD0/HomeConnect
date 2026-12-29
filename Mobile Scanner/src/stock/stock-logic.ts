@@ -79,7 +79,6 @@ export function buildMovementPayload(input: {
 }): MovementPayload {
   const quantity = parseWholeQuantity(input.quantity, input.type === 'STOCK_COUNT');
   const reason = input.reason.trim();
-  if (!reason) throw new Error('Reason is required.');
   if (reason.length > 1000) throw new Error('Reason is too long.');
   const held = input.available ?? input.expectedBefore;
   const after = movementAfter(input.type, held, quantity);
@@ -114,7 +113,6 @@ export function buildCloudMovementPayload(input: {
 }) {
   const quantity = parseWholeQuantity(input.quantity, input.type === 'STOCK_COUNT');
   const reason = input.reason.trim();
-  if (!reason) throw new Error('Reason is required.');
   if (reason.length > 1000) throw new Error('Reason is too long.');
   return {
     productId: input.productId,
@@ -264,7 +262,6 @@ export function linesToSubmit(form: CountForm): CountLine[] {
 export function countPayload(form: CountForm, line: CountLine): MovementPayload {
   if (line.stockScope !== 'BRANCH') throw new Error(STOCK_SYNC_MESSAGE);
   const reason = form.reason.trim();
-  if (!reason) throw new Error('Reason is required.');
   return {
     stockScope: 'BRANCH' as const,
     movementType: 'STOCK_COUNT',

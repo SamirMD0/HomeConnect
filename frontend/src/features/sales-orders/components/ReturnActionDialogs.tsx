@@ -80,38 +80,37 @@ export function ReturnPlaces({ request }: { request: SalesReturnRequest }) {
 export function ApproveReturnDialog({ request, onClose }: { request: SalesReturnRequest; onClose: () => void }) {
   const expired = request.approvalReasons.includes('WINDOW_EXPIRED');
   const [note, setNote] = useState('');
-  const [override, setOverride] = useState(expired);
+  const [override, setOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
   const [refundMethod, setRefundMethod] = useState(request.refundMethod);
   const [treasuryBoxId, setTreasuryBoxId] = useState<string>();
-  const shortNote = note.trim().length > 0 && note.trim().length < 5;
   useDialogBranch(request.branchId);
   const approve = useReturnAction(() => salesReturnsApi.approve(request.id, {
     ...(note.trim() ? { reason: note.trim() } : {}),
-    ...(override && overrideReason.trim() ? { windowOverrideReason: overrideReason.trim() } : {}),
+    ...(override ? { overrideReturnWindow: true, ...(overrideReason.trim() ? { windowOverrideReason: overrideReason.trim() } : {}) } : {}),
     ...(refundMethod !== request.refundMethod ? { refundMethod } : {}),
     ...(refundMethod === 'CASH_OUT' && treasuryBoxId ? { treasuryBoxId } : {}),
   }), 'Return approved and posted / تمت الموافقة وتسجيل المرتجع', onClose);
   return <ActionModal title="Approve return / الموافقة على المرتجع" branchId={request.branchId} record={requestLine(request)} action={approve}
-    confirm={{ label: 'Approve and post', blocked: shortNote || (override && overrideReason.trim().length < 5) }} onClose={onClose}>
+    confirm={{ label: 'Approve and post', blocked: expired && !override }} onClose={onClose}>
     <p className="text-sm text-slate-600">The return is posted now: stock, debt and refund change together.</p>
     <ReturnPlaces request={request} />
     <label className="block text-sm font-medium">Refund / الاسترداد<select className="mt-1 block w-full rounded-md border border-slate-300 p-2" value={refundMethod} onChange={(event) => setRefundMethod(event.target.value as typeof refundMethod)}><option value="NONE">No payout — apply to balance / حسم من الرصيد</option><option value="CASH_OUT">Cash out / استرداد نقدي</option><option value="STORE_CREDIT">Store credit / رصيد للعميل</option></select></label>
     {refundMethod === 'CASH_OUT' && <DestinationField direction="refund" method="CASH" currency={request.currency} value={treasuryBoxId} onChange={setTreasuryBoxId} />}
     <label className="flex gap-2 text-sm"><input type="checkbox" checked={override} onChange={(event) => setOverride(event.target.checked)} /> The return window is over — allow it anyway / تجاوز مهلة الإرجاع</label>
-    {override && <FormField label="Why is it allowed? / سبب التجاوز" required>{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
-    <FormField label="Note (optional, 5+ letters) / ملاحظة" error={shortNote ? 'Write at least 5 letters, or leave it empty / ٥ أحرف على الأقل أو اتركها فارغة' : undefined}>{(field) => <Input {...field} userText value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>
+    {override && <FormField label="Why is it allowed? (optional) / سبب التجاوز (اختياري)">{(field) => <Textarea {...field} userText value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />}</FormField>}
+    <FormField label="Note (optional) / ملاحظة (اختياري)">{(field) => <Input {...field} userText value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>
   </ActionModal>;
 }
 
 export function RejectReturnDialog({ request, onClose }: { request: SalesReturnRequest; onClose: () => void }) {
   const [reason, setReason] = useState('');
   useDialogBranch(request.branchId);
-  const reject = useReturnAction(() => salesReturnsApi.reject(request.id, { reason: reason.trim() }), 'Request rejected / تم رفض الطلب', onClose);
+  const reject = useReturnAction(() => salesReturnsApi.reject(request.id, reason.trim() ? { reason: reason.trim() } : {}), 'Request rejected / تم رفض الطلب', onClose);
   return <ActionModal title="Reject return / رفض المرتجع" branchId={request.branchId} record={requestLine(request)} action={reject}
-    confirm={{ label: 'Reject', danger: true, blocked: reason.trim().length < 5 }} onClose={onClose}>
+    confirm={{ label: 'Reject', danger: true }} onClose={onClose}>
     <p className="text-sm text-slate-600">Nothing changes in stock, debt or cash.</p>
-    <FormField label="Reason / السبب" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
+    <FormField label="Note (optional) / ملاحظة (اختياري)">{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
   </ActionModal>;
 }
 
@@ -125,10 +124,10 @@ export function ReverseReturnDialog({ salesReturn, onClose }: {
   const [note, setNote] = useState('');
   useDialogBranch(salesReturn.branchId);
   const reverse = useReturnAction(() => salesReturnsApi.reverse(salesReturn.id, {
-    reason: reason.trim(),
+    ...(reason.trim() ? { reason: reason.trim() } : {}),
     ...(hasCash ? { cashRefundRecovered: recovered === 'YES', ...(note.trim() ? { cashRefundNote: note.trim() } : {}) } : {}),
   }), 'Return reversed / تم عكس المرتجع', onClose);
-  const blocked = reason.trim().length < 5 || (hasCash && (!recovered || (recovered === 'NO' && note.trim().length < 5)));
+  const blocked = hasCash && !recovered;
   return <ActionModal title={`Reverse ${salesReturn.returnNumber} / عكس المرتجع`} branchId={salesReturn.branchId}
     record={<><bdi>{salesReturn.returnNumber}</bdi> · <bdi>{formatMoney(salesReturn.totalIncVat, salesReturn.currency)}</bdi></>}
     action={reverse} confirm={{ label: 'Reverse return', danger: true, blocked }} onClose={onClose}>
@@ -136,8 +135,8 @@ export function ReverseReturnDialog({ salesReturn, onClose }: {
     {hasCash && <fieldset className="rounded-md border border-slate-200 p-3 text-sm"><legend className="px-1 font-semibold">Did the refunded cash come back? / هل تم استرجاع المبلغ؟</legend>
       <label className="flex gap-2"><input type="radio" name="cash-recovered" checked={recovered === 'YES'} onChange={() => setRecovered('YES')} /> Yes, it is back in the box / نعم</label>
       <label className="mt-1 flex gap-2"><input type="radio" name="cash-recovered" checked={recovered === 'NO'} onChange={() => setRecovered('NO')} /> No / كلا</label>
-      {recovered === 'NO' && <FormField className="mt-2" label="Who holds it, and what was agreed? / لدى من المبلغ؟" required>{(field) => <Textarea {...field} userText value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>}
+      {recovered === 'NO' && <FormField className="mt-2" label="Who holds it, and what was agreed? (optional) / لدى من المبلغ؟ (اختياري)">{(field) => <Textarea {...field} userText value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>}
     </fieldset>}
-    <FormField label="Reason / السبب" required>{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
+    <FormField label="Note (optional) / ملاحظة (اختياري)">{(field) => <Textarea {...field} userText value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>
   </ActionModal>;
 }

@@ -19,6 +19,7 @@ import {
   currentDeposits,
   followCash,
   priceIn,
+  priceSignature,
   saleTotal,
   startCash,
   suggestSource,
@@ -68,6 +69,7 @@ import { SaleDeposits, useSaleDeposits } from '../deposits/SaleDeposits';
 import { useNewSaleData, usePaymentBoxes } from './useNewSaleData';
 import { useProductPlaces, placeName } from '../stock/places';
 import { PlaceField } from '../stock/PlaceField';
+import { CheckRow } from '../screens/CheckRow';
 import {
   Avatar,
   BottomSheet,
@@ -107,6 +109,7 @@ export function NewSaleScreen() {
   const { productId, scanKey, customerId: wantedCustomer } = useLocalSearchParams<{ productId?: string; scanKey?: string; customerId?: string }>();
   const [picker, setPicker] = useState<'customer' | 'product' | 'create' | null>(null),
     [reviewing, setReviewing] = useState(false),
+    [belowAgreed, setBelowAgreed] = useState<string | null>(null),
     [adding, setAdding] = useState(false),
     scanInFlight = useRef('');
   const { height } = useWindowDimensions();
@@ -244,7 +247,7 @@ export function NewSaleScreen() {
         const found = [...(sellingBranchId ? [] : ['Choose a branch first.']), ...saleStockProblems(value), ...depositProblems(value)];
         if (found.length) throw new Error(found[0]);
         // The sale happens when it is confirmed: today's date, with the rate the screen showed (kept on retry).
-        return buildPhoneSalePayload({ ...value, orderDate: localDate() }, key, data.lbpRate);
+        return buildPhoneSalePayload({ ...value, orderDate: localDate(), confirmBelowMinimum: data.isAdmin && belowAgreed === priceSignature(value) }, key, data.lbpRate);
       },
       send: async (payload, original) => {
         if (draft.session.mode === 'cloud') {
@@ -576,6 +579,14 @@ export function NewSaleScreen() {
                 </View>
               ))}
             </View>
+            {data.isAdmin ? (
+              <CheckRow
+                checked={belowAgreed === priceSignature(sale)}
+                label="Sell below the minimum price"
+                hint="Tick this if a price here is under the lowest allowed"
+                onPress={() => setBelowAgreed((agreed) => (agreed === priceSignature(sale) ? null : priceSignature(sale)))}
+              />
+            ) : null}
             <Text className="text-[13px] text-muted-foreground">The PC checks the sale again and keeps the final figures.</Text>
           </View>
         </BottomSheet>
@@ -684,6 +695,8 @@ function PaymentRow({
             <DateField label="Issued" value={cheque.issueDate} onChange={(issueDate) => onChange({ cheque: { ...cheque, issueDate } })} />
             <DateField label="Due" value={cheque.dueDate} quick="future" onChange={(dueDate) => onChange({ cheque: { ...cheque, dueDate } })} />
           </View>
+          <CheckRow checked={cheque.allowDuplicate ?? false} label="Repeated cheque number" hint="Tick this if the number and bank are already recorded"
+            onPress={() => onChange({ cheque: { ...cheque, allowDuplicate: !cheque.allowDuplicate } })} />
         </View>
       ) : null}
     </View>

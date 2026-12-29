@@ -1,7 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import { businessDateToPrisma, prismaDateToBusinessDate, todayInBusinessTimezone } from '../financial/domain/business-date';
+import { AUTO_NOTE, noteOr } from '../../lib/automatic-notes';
 import { accountingError } from './money';
 import { completeness } from './opening.service';
+import { NotFoundError } from '../../lib/errors';
 
 type Tx = Prisma.TransactionClient;
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -40,6 +42,34 @@ export async function listPeriods(tx: Tx) {
   return { startDate: start, openingPosted: Boolean(settings.openingEntryId), periods: rows.reverse() };
 }
 
+/** One month and what closing it would lock: what is posted in it and what still blocks. Reads only. */
+export async function periodDetail(tx: Tx, input: { year: number; month: number }) {
+  checkMonth(input.year, input.month);
+  const list = await listPeriods(tx);
+  const period = list.periods.find(row => row.year === input.year && row.month === input.month);
+  if (!period) throw new NotFoundError('This month is not in the books / هذا الشهر غير موجود في الدفاتر');
+  const settings = await tx.accountingSettings.findUniqueOrThrow({ where: { id: 1 } });
+  const inMonth = { entryDate: { gte: businessDateToPrisma(period.from), lte: businessDateToPrisma(period.to) } };
+  const [entries, sides, check, uncovered] = await Promise.all([
+    tx.journalEntry.count({ where: inMonth }),
+    tx.journalLine.groupBy({ by: ['side'], where: { entry: inMonth }, _sum: { amountUsd: true } }),
+    completeness(tx, { to: period.to, pageSize: 1 }),
+    uncoveredChanges(tx, settings.startDate, period.to),
+  ]);
+  const total = (side: string) => (sides.find(row => row.side === side)?._sum.amountUsd?.toFixed(2)) ?? '0.00';
+  return { ...period, openingPosted: list.openingPosted, ended: period.to < todayInBusinessTimezone(), entries,
+    debitUsd: total('DEBIT'), creditUsd: total('CREDIT'), missing: check.counts.MISSING, needsReview: check.counts.NEEDS_REVIEW, uncovered };
+}
+
+/** Saved changes up to a day that nothing covers yet. */
+async function uncoveredChanges(tx: Tx, start: Date, to: string): Promise<number> {
+  const [row] = await tx.$queryRaw<Array<{ count: bigint }>>`
+    SELECT count(*) AS count FROM accounting_source_changes c
+    WHERE c."businessDate" BETWEEN ${start} AND ${businessDateToPrisma(to)}
+      AND NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id)`;
+  return Number(row.count);
+}
+
 /**
  * Admin-only. A month can close once it has ended and every captured event up to
  * its last day is posted or explained. Later postings for it move to the next
@@ -55,12 +85,9 @@ export async function closePeriod(tx: Tx, input: { userId: string; year: number;
   const period = await lockedPeriodForUpdate(tx, input.year, input.month);
   if (period.status === 'CLOSED') throw accountingError(`${from.slice(0, 7)} is already closed`, `الشهر ${from.slice(0, 7)} مقفل مسبقًا`);
   // Raw changes nothing covered may carry a money effect: they must be swept first.
-  const [uncovered] = await tx.$queryRaw<Array<{ count: bigint }>>`
-    SELECT count(*) AS count FROM accounting_source_changes c
-    WHERE c."businessDate" BETWEEN ${settings.startDate} AND ${businessDateToPrisma(to)}
-      AND NOT EXISTS(SELECT 1 FROM accounting_event_changes e WHERE e."changeId"=c.id)`;
-  if (Number(uncovered.count) > 0) throw accountingError(`${uncovered.count} saved change(s) up to ${to} have no accounting event yet; re-capture them before closing`,
-    `${uncovered.count} تغيير محفوظ حتى ${to} بلا حدث محاسبي بعد؛ أعد الالتقاط قبل الإقفال`);
+  const uncovered = await uncoveredChanges(tx, settings.startDate, to);
+  if (uncovered > 0) throw accountingError(`${uncovered} saved change(s) up to ${to} have no accounting event yet; re-capture them before closing`,
+    `${uncovered} تغيير محفوظ حتى ${to} بلا حدث محاسبي بعد؛ أعد الالتقاط قبل الإقفال`);
   const check = await completeness(tx, { to, pageSize: 20 });
   const open = check.counts.MISSING + check.counts.NEEDS_REVIEW;
   if (open > 0) throw accountingError(`Post or review ${open} accounting event(s) up to ${to} before closing`, `رحّل أو راجع ${open} حدثًا محاسبيًا حتى ${to} قبل الإقفال`,
@@ -70,11 +97,10 @@ export async function closePeriod(tx: Tx, input: { userId: string; year: number;
   return closed;
 }
 
-/** Admin-only, with a reason that stays in the month's history. */
-export async function reopenPeriod(tx: Tx, input: { userId: string; year: number; month: number; reason: string }) {
+/** Admin-only; the note (typed or automatic) stays in the month's history. */
+export async function reopenPeriod(tx: Tx, input: { userId: string; year: number; month: number; reason?: string }) {
   checkMonth(input.year, input.month);
-  const reason = input.reason.trim();
-  if (!reason) throw accountingError('Give a reason for reopening the month', 'اذكر سبب إعادة فتح الشهر');
+  const reason = noteOr(input.reason, AUTO_NOTE.monthReopened);
   const period = await lockedPeriodForUpdate(tx, input.year, input.month);
   if (period.status !== 'CLOSED') throw accountingError(`${monthStart(input.year, input.month).slice(0, 7)} is already open`, `الشهر ${monthStart(input.year, input.month).slice(0, 7)} مفتوح مسبقًا`);
   const reopened = await tx.accountingPeriod.update({ where: { id: period.id }, data: { status: 'OPEN', closedAt: null, closedById: null } });

@@ -11,13 +11,14 @@ import { LabelPaperSize } from '../utils/label-sheet-layout';
  * such API, so it falls back to the print dialog where "Save as PDF" is a
  * destination — the same output, one extra step, no bundled PDF library.
  */
-export const ExportPdfButton: React.FC<{ disabled?: boolean; paper: LabelPaperSize; labelCount: number }> = ({ disabled, paper, labelCount }) => {
+export const ExportPdfButton: React.FC<{ disabled?: boolean; paper: LabelPaperSize; labelCount: number; englishOnly?: boolean }> = ({ disabled, paper, labelCount, englishOnly = false }) => {
   const [busy, setBusy] = useState(false);
+  const both = (english: string, arabic: string) => englishOnly ? english : `${english} / ${arabic}`;
 
   const exportPdf = async () => {
     const exporter = window.electronAPI?.exportLabelsPdf;
     if (!exporter) {
-      toast('Choose "Save as PDF" in the print dialog / اختر حفظ كملف PDF');
+      toast(both('Choose "Save as PDF" in the print dialog', 'اختر حفظ كملف PDF'));
       window.print();
       return;
     }
@@ -25,10 +26,10 @@ export const ExportPdfButton: React.FC<{ disabled?: boolean; paper: LabelPaperSi
     setBusy(true);
     try {
       const result = await exporter({ suggestedName: suggestedFileName(labelCount), paper });
-      if (result.saved) toast.success('Labels exported / تم تصدير الملصقات');
-      else if (result.error) toast.error(result.error);
+      if (result.saved) toast.success(both('Labels exported', 'تم تصدير الملصقات'));
+      else if (result.error) toast.error(both('PDF export failed', 'فشل تصدير الملف'));
     } catch {
-      toast.error('PDF export failed / فشل تصدير الملف');
+      toast.error(both('PDF export failed', 'فشل تصدير الملف'));
     } finally {
       setBusy(false);
     }
@@ -42,7 +43,7 @@ export const ExportPdfButton: React.FC<{ disabled?: boolean; paper: LabelPaperSi
       className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
     >
       <FileDown className="h-4 w-4" />
-      {busy ? 'Exporting… / جارٍ التصدير…' : 'Export PDF / تصدير PDF'}
+      {busy ? both('Exporting…', 'جارٍ التصدير…') : both('Export PDF', 'تصدير PDF')}
     </button>
   );
 };

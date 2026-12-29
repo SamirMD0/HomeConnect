@@ -97,11 +97,16 @@ export function useProductBrands() {
 }
 export function useProductPricing(id:string,months?:number){return useQuery({queryKey:productKeys.pricing(id,months),queryFn:()=>productsApi.pricingPreview(id,months),enabled:Boolean(id)});}
 export function useUpdateProductPricing(){const queryClient=useQueryClient();return useMutation({mutationFn:({id,input}:{id:string;input:UpdateProductPricingInput})=>productsApi.updatePricing(id,input),onSuccess:()=>refreshProducts(queryClient)});}
+/** A refusal ("gone", "not allowed") is shown at once; only a lost answer is tried again. */
+const retryUnlessRefused = (count: number, error: unknown) => {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return (status === undefined || status >= 500) && count < 1;
+};
 export function useProduct(id: string) {
-  return useQuery({ queryKey: productKeys.detail(id), queryFn: () => productsApi.get(id), enabled: Boolean(id) });
+  return useQuery({ queryKey: productKeys.detail(id), queryFn: () => productsApi.get(id), enabled: Boolean(id), retry: retryUnlessRefused });
 }
 export function useProductLabel(id: string, includePriceCode = false, includePrice = true) {
-  return useQuery({ queryKey: productKeys.label(id, includePriceCode, includePrice), queryFn: () => productsApi.label(id, includePriceCode, includePrice), enabled: Boolean(id) });
+  return useQuery({ queryKey: productKeys.label(id, includePriceCode, includePrice), queryFn: () => productsApi.label(id, includePriceCode, includePrice), enabled: Boolean(id), retry: retryUnlessRefused });
 }
 /**
  * One request for the whole sheet, replacing a per-product fan-out.

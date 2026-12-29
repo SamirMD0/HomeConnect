@@ -132,18 +132,17 @@ describe('product brand UI', () => {
     expect(html).toContain('Kozano');
     expect(html).toContain('12 products');
     expect(html).toContain('Preview is required before Apply');
-    expect(html).toContain('Reason');
-    expect(html).toContain('At least 5 characters');
+    expect(html).toContain('Note (optional)');
     expect(html).toMatch(/disabled=""[^>]*>Apply/);
   });
 
-  it('refuses preview and surfaces a reason error when the reason is under five characters', async () => {
+  it('accepts an empty or short note, and refuses one that is too long', async () => {
     const state = brandFixReducer(initialBrandFixState(brands[0]), { type: 'reason', value: '  no  ' });
     const normalize = vi.fn();
     const attempt = await requestBrandFixPreview(state, normalize);
-    expect(attempt.errors.reason).toContain('at least 5 characters');
-    expect(normalize).not.toHaveBeenCalled();
-    expect(validateBrandFix({ ...state, reason: 'Valid reason' }).reason).toBeUndefined();
+    expect(attempt.errors.reason).toBeUndefined();
+    expect(normalize).toHaveBeenCalledTimes(1);
+    expect(validateBrandFix({ ...state, reason: 'x'.repeat(1001) }).reason).toContain('1000');
   });
 
   it('lists exact affected product names and SKUs in the preview', () => {

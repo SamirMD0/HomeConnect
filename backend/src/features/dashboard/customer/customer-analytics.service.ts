@@ -22,6 +22,7 @@ import {
 import { DASHBOARD_TOP_RECORD_LIMIT } from '../dashboard.config';
 import type { ResolvedDashboardRange } from '../dashboard.types';
 import { addDays, differenceInDays } from '../shared/dashboard-range';
+import { scopeKey, sharedLoad } from '../shared/shared-load';
 import {
   CustomerAnalyticsRepository,
   type CustomerAnalyticsDebt,
@@ -49,6 +50,16 @@ export class CustomerAnalyticsService {
     options: { includeArchived: boolean; includeAdminData: boolean; businessDate?: string }, scope: BranchScope
   ): Promise<CustomerAnalyticsData> {
     const businessDate = options.businessDate ?? todayInBusinessTimezone();
+    // The alerts of a report ask for the same figures as the report itself.
+    return sharedLoad('customer-figures', [range, options.includeArchived, options.includeAdminData, businessDate, scopeKey(scope)],
+      () => this.calculate(range, options, businessDate, scope));
+  }
+
+  private static async calculate(
+    range: ResolvedDashboardRange,
+    options: { includeArchived: boolean; includeAdminData: boolean },
+    businessDate: string, scope: BranchScope
+  ): Promise<CustomerAnalyticsData> {
     const historyFrom = earliestDate(range.previousFrom, monthStartOffset(businessDate, -5));
     const records = await CustomerAnalyticsRepository.load(
       range,
@@ -212,28 +223,37 @@ export class CustomerAnalyticsService {
 }
 
 function buildTrend(records: CustomerAnalyticsRecords, range: ResolvedDashboardRange): CustomerTrendPoint[] {
-  const buckets = bucketKeys(range.from, range.to, range.granularity);
-  return buckets.map((bucket) => ({
+  const { collected, newDebt } = amountsByDay(records, (day) => bucketFor(day, range.granularity));
+  return bucketKeys(range.from, range.to, range.granularity).map((bucket) => ({
     bucket,
-    collected: moneyToApiString(
-      sumMoney(records.payments.filter((p) => bucketFor(prismaDateToBusinessDate(p.paymentDate), range.granularity) === bucket).map((p) => p.baseAmount ?? p.totalAmount))
-    ),
-    newDebt: moneyToApiString(sumMoney([
-      ...records.debts.filter((d) => notCancelledDebt(d) && bucketFor(createdBusinessDate(d.createdAt), range.granularity) === bucket).map((d) => d.baseOriginalAmount ?? d.originalAmount),
-      ...records.plans.filter((p) => notCancelledPlan(p) && bucketFor(createdBusinessDate(p.createdAt), range.granularity) === bucket).map((p) => p.baseTotalAmount ?? p.totalAmount),
-    ])),
+    collected: moneyToApiString(sumMoney(collected.get(bucket) ?? [])),
+    newDebt: moneyToApiString(sumMoney(newDebt.get(bucket) ?? [])),
   }));
 }
 
 function buildMonthlyComparison(records: CustomerAnalyticsRecords, businessDate: string): CustomerMonthlyPoint[] {
+  const { collected, newDebt } = amountsByDay(records, (day) => day.slice(0, 7));
   return Array.from({ length: 6 }, (_, index) => monthStartOffset(businessDate, index - 5).slice(0, 7)).map((month) => ({
     month,
-    collected: moneyToApiString(sumMoney(records.payments.filter((p) => prismaDateToBusinessDate(p.paymentDate).startsWith(month)).map((p) => p.baseAmount ?? p.totalAmount))),
-    newDebt: moneyToApiString(sumMoney([
-      ...records.debts.filter((d) => notCancelledDebt(d) && createdBusinessDate(d.createdAt).startsWith(month)).map((d) => d.baseOriginalAmount ?? d.originalAmount),
-      ...records.plans.filter((p) => notCancelledPlan(p) && createdBusinessDate(p.createdAt).startsWith(month)).map((p) => p.baseTotalAmount ?? p.totalAmount),
-    ])),
+    collected: moneyToApiString(sumMoney(collected.get(month) ?? [])),
+    newDebt: moneyToApiString(sumMoney(newDebt.get(month) ?? [])),
   }));
+}
+
+/** One pass over the records: each date is worked out once, not once per point of the chart. */
+function amountsByDay(records: CustomerAnalyticsRecords, keyOf: (day: string) => string) {
+  const collected = new Map<string, Decimal[]>();
+  const newDebt = new Map<string, Decimal[]>();
+  const add = (group: Map<string, Decimal[]>, day: string, amount: Decimal) => {
+    const key = keyOf(day);
+    const amounts = group.get(key);
+    if (amounts) amounts.push(amount);
+    else group.set(key, [amount]);
+  };
+  for (const payment of records.payments) add(collected, prismaDateToBusinessDate(payment.paymentDate), payment.baseAmount ?? payment.totalAmount);
+  for (const debt of records.debts) if (notCancelledDebt(debt)) add(newDebt, createdBusinessDate(debt.createdAt), debt.baseOriginalAmount ?? debt.originalAmount);
+  for (const plan of records.plans) if (notCancelledPlan(plan)) add(newDebt, createdBusinessDate(plan.createdAt), plan.baseTotalAmount ?? plan.totalAmount);
+  return { collected, newDebt };
 }
 
 function buildAgeDistribution(items: OpenItem[], businessDate: string): CustomerAgeBucket[] {

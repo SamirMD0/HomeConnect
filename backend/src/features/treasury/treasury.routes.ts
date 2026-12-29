@@ -9,80 +9,85 @@ import { badges, boxStatement, dailyCloses, destinations, handovers, listBoxes, 
 import { TreasuryService } from './treasury.service';
 import { closeDaysMatched } from './treasury-close';
 import { treasuryBalances, treasuryHistory, treasuryMovements, treasuryReconciliation } from './treasury-reports';
-import { expenseReadWhere, listExpenseCategories, listExpenses, recordExpense, reverseExpense, saveExpenseCategory } from './expenses';
+import { expenseReadWhere, listExpenseCategories, listExpenses, pageExpenses, recordExpense, reverseExpense, saveExpenseCategory } from './expenses';
 import { getExpensePhoto, storeExpensePhoto } from './expense-photo';
 import { chequePhotoSide, getChequePhoto, storeChequePhoto } from './cheque-photo';
 import { NotFoundError } from '../../lib/errors';
 import { RECEIPT_LIMITS } from '../suppliers/receipts/receipts.service';
-import { decideCheque, listCheques } from './cheques';
+import { decideCheque, listCheques, pageCheques, readCheque } from './cheques';
 import { CollectionsService } from '../financial/collections/collections.service';
-import { listCurrencyExchanges, recordCurrencyExchange, reverseCurrencyExchange } from './currency-exchanges';
+import { listCurrencyExchanges, pageCurrencyExchanges, recordCurrencyExchange, reverseCurrencyExchange } from './currency-exchanges';
 import { applyCustomerAdvance, customerAdvanceBalances, customerAdvanceTargets, recordCustomerAdvance, refundCustomerAdvance } from './customer-advances';
 import { chequeDetailsSchema } from './cheque-validation';
 import { depositsRoutes } from './deposits/deposits.routes';
 import { endpoint } from './treasury-endpoint';
+import { AUTO_NOTE, noteSchema, optionalNote } from '../../lib/automatic-notes';
 
 const uuid = databaseUuidSchema();
 const money = z.string().trim().regex(/^-?(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Enter an exact decimal amount');
 const date = z.string().refine(value => { try { parseBusinessDate(value); return true; } catch { return false; } }, 'Use a valid YYYY-MM-DD business date');
 const businessDate = date.default(() => todayInBusinessTimezone());
-const reason = userTextSchema({ field: 'Reason', min: 1, max: 1000 });
+const typedReason = userTextSchema({ field: 'Reason', max: 1000 });
 const boxFields = { name: userTextSchema({ field: 'Box name', min: 1, max: 160 }), kind: z.enum(['BRANCH_CASH', 'BANK']), currency: z.enum(['USD', 'LBP']), allowNegative: z.boolean().optional() };
 const createBoxSchema = z.object(boxFields).strict().refine(value => !value.allowNegative || value.kind === 'BANK', { message: 'Only bank boxes may allow overdraft', path: ['allowNegative'] });
 const updateBoxSchema = z.object({ name: boxFields.name.optional(), isActive: z.boolean().optional(), allowNegative: z.boolean().optional() }).strict().refine(value => Object.keys(value).length > 0, 'Choose a field to update');
-const transferSchema = z.object({ fromBoxId: uuid, toBoxId: uuid, amount: money, businessDate, requestId: uuid, reason: reason.optional() }).strict();
-const countSchema = z.object({ countedBalance: money, businessDate, reason: reason.optional(), expectedVersion: z.number().int().nonnegative().optional() }).strict();
-const adjustmentSchema = z.object({ amount: money, businessDate, requestId: uuid, reason }).strict();
+const transferSchema = z.object({ fromBoxId: uuid, toBoxId: uuid, amount: money, businessDate, requestId: uuid, reason: optionalNote(typedReason) }).strict();
+const countSchema = z.object({ countedBalance: money, businessDate, reason: optionalNote(typedReason), expectedVersion: z.number().int().nonnegative().optional() }).strict();
+export const boxAdjustmentSchema = z.object({ amount: money, businessDate, requestId: uuid, reason: noteSchema(AUTO_NOTE.boxAdjusted, typedReason) }).strict();
+export const handoverRejectSchema = z.object({ reason: noteSchema(AUTO_NOTE.handoverRejected, typedReason) }).strict().prefault({});
+export const shortageWriteOffSchema = z.object({ businessDate, reason: noteSchema(AUTO_NOTE.shortageWrittenOff, typedReason) }).strict();
+export const advanceRefundSchema = z.object({ amount: money, requestId: uuid, boxId: uuid, businessDate, reason: noteSchema(AUTO_NOTE.depositRefunded, typedReason) }).strict();
 const settlementSchema = z.object({ businessDate, method: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']), boxId: uuid.optional() }).strict();
 const statementSchema = z.object({ from: date.optional(), to: date.optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(50) }).strict();
 const id = (req: Request, name: string) => uuid.parse(req.params[name]);
+const paging = { page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).max(100).default(10) };
+const note = optionalNote(typedReason);
 export const treasuryRoutes = Router();
 treasuryRoutes.use('/deposits', depositsRoutes);
 treasuryRoutes.get('/customers/:customerId/advances', endpoint((req, tx, c) => customerAdvanceBalances(tx, id(req, 'customerId'), c.userId, c.scope)));
 treasuryRoutes.get('/customers/:customerId/advance-targets', endpoint((req, tx, c) => customerAdvanceTargets(tx, id(req, 'customerId'), c.userId, c.scope)));
 treasuryRoutes.post('/customers/:customerId/advances', endpoint((req, tx, c) => recordCustomerAdvance(tx, {
   ...z.object({ amount: money, currency: z.enum(['USD', 'LBP']), businessDate, paymentMethod: z.enum(['CASH', 'CARD', 'BANK_TRANSFER', 'CHECK', 'OTHER']),
-    requestId: uuid, boxId: uuid.optional(), note: reason.optional(), cheque: chequeDetailsSchema.optional(), salesOrderId: uuid.optional() }).strict().parse(req.body),
+    requestId: uuid, boxId: uuid.optional(), note, cheque: chequeDetailsSchema.optional(), salesOrderId: uuid.optional() }).strict().parse(req.body),
   branchId: c.branchId, userId: c.userId, customerId: id(req, 'customerId') }), true, 201, scope => CollectionsService.refreshAfterPayment(scope)));
 treasuryRoutes.post('/customers/:customerId/advances/:advanceId/apply', endpoint((req, tx, c) => applyCustomerAdvance(tx, {
   ...z.object({ amount: money, requestId: uuid, debtId: uuid.optional(), installmentId: uuid.optional(), salesOrderId: uuid.optional() }).strict().parse(req.body),
   branchId: c.branchId, userId: c.userId, customerId: id(req, 'customerId'), advanceId: id(req, 'advanceId') }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
 treasuryRoutes.post('/customers/:customerId/advances/:advanceId/refund', endpoint((req, tx, c) => refundCustomerAdvance(tx, {
-  ...z.object({ amount: money, requestId: uuid, boxId: uuid, businessDate, reason }).strict().parse(req.body), branchId: c.branchId,
+  ...advanceRefundSchema.parse(req.body), branchId: c.branchId,
   userId: c.userId, customerId: id(req, 'customerId'), advanceId: id(req, 'advanceId') }), true));
-treasuryRoutes.get('/currency-exchanges', endpoint((req, tx, c) => listCurrencyExchanges(tx, c.userId, c.scope,
-  z.object({ from: date.optional(), to: date.optional() }).strict().parse(req.query))));
+treasuryRoutes.get('/currency-exchanges', endpoint((req, tx, c) => {
+  const { page, pageSize, ...query } = z.object({ from: date.optional(), to: date.optional(), ...paging }).strict().parse(req.query);
+  return page ? pageCurrencyExchanges(tx, c.userId, c.scope, { ...query, page, pageSize }) : listCurrencyExchanges(tx, c.userId, c.scope, query);
+}));
 treasuryRoutes.get('/currency-exchanges/:exchangeId', endpoint(async (req, tx, c) => {
-  const rows = await listCurrencyExchanges(tx, c.userId, c.scope), exchangeId = id(req, 'exchangeId');
-  const exchange = rows.find(row => row.id === exchangeId);
+  const [exchange] = await listCurrencyExchanges(tx, c.userId, c.scope, { id: id(req, 'exchangeId') });
   if (!exchange) throw new NotFoundError('Currency exchange not found');
   return exchange;
 }));
 treasuryRoutes.post('/currency-exchanges', endpoint((req, tx, c) => recordCurrencyExchange(tx, {
-  ...z.object({ fromBoxId: uuid, toBoxId: uuid, fromAmount: money, toAmount: money, businessDate, reason, requestId: uuid,
+  ...z.object({ fromBoxId: uuid, toBoxId: uuid, fromAmount: money, toAmount: money, businessDate, reason: note, requestId: uuid,
     rateUsed: z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/).optional() }).strict().parse(req.body), userId: c.userId, branchId: c.branchId }), true, 201));
 treasuryRoutes.post('/currency-exchanges/:exchangeId/reverse', endpoint((req, tx, c) => reverseCurrencyExchange(tx, {
-  ...z.object({ reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, exchangeId: id(req, 'exchangeId') }), true));
+  ...z.object({ reason: note }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, exchangeId: id(req, 'exchangeId') }), true));
 const chequeStatuses = z.enum(['ON_HAND', 'DEPOSITED', 'CLEARED', 'BOUNCED', 'RETURNED_TO_CUSTOMER', 'ISSUED', 'CANCELLED']);
-treasuryRoutes.get('/cheques', endpoint((req, tx, c) => listCheques(tx, c.userId, c.scope, z.object({ direction: z.enum(['IN', 'OUT']).optional(),
-  status: chequeStatuses.optional(), view: z.enum(['DUE_WEEK', 'OVERDUE', 'UNDEPOSITED']).optional() }).strict().parse(req.query))));
-treasuryRoutes.get('/cheques/:chequeId', endpoint(async (req, tx, c) => {
-  const rows = await listCheques(tx, c.userId, c.scope), chequeId = id(req, 'chequeId');
-  const cheque = rows.find(row => row.id === chequeId);
-  if (!cheque) throw new NotFoundError('Cheque not found');
-  return cheque;
+treasuryRoutes.get('/cheques', endpoint((req, tx, c) => {
+  const { page, pageSize, ...query } = z.object({ direction: z.enum(['IN', 'OUT']).optional(), status: chequeStatuses.optional(),
+    view: z.enum(['DUE_WEEK', 'OVERDUE', 'UNDEPOSITED']).optional(), ...paging }).strict().parse(req.query);
+  return page ? pageCheques(tx, c.userId, c.scope, { ...query, page, pageSize }) : listCheques(tx, c.userId, c.scope, query);
 }));
+treasuryRoutes.get('/cheques/:chequeId', endpoint((req, tx, c) => readCheque(tx, c.userId, c.scope, id(req, 'chequeId'))));
 treasuryRoutes.post('/cheques/:chequeId/deposit', endpoint((req, tx, c) => decideCheque(tx, {
   ...z.object({ bankBoxId: uuid, businessDate }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'DEPOSIT' }), true));
 treasuryRoutes.post('/cheques/:chequeId/clear', endpoint((req, tx, c) => decideCheque(tx, {
   ...z.object({ businessDate, bankBoxId: uuid.optional() }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CLEAR' }), true));
 treasuryRoutes.post('/cheques/:chequeId/bounce', endpoint((req, tx, c) => decideCheque(tx, {
-  ...z.object({ businessDate, reason, bankFee: z.object({ amount: money, boxId: uuid, note: reason.optional() }).strict().optional() }).strict().parse(req.body),
+  ...z.object({ businessDate, reason: note, bankFee: z.object({ amount: money, boxId: uuid, note }).strict().optional() }).strict().parse(req.body),
   branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'BOUNCE' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
 treasuryRoutes.post('/cheques/:chequeId/return', endpoint((req, tx, c) => decideCheque(tx, {
-  ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'RETURN' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
+  ...z.object({ businessDate, reason: note }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'RETURN' }), true, 200, scope => CollectionsService.refreshAfterPayment(scope)));
 treasuryRoutes.post('/cheques/:chequeId/cancel', endpoint((req, tx, c) => decideCheque(tx, {
-  ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CANCEL' }), true));
+  ...z.object({ businessDate, reason: note }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, chequeId: id(req, 'chequeId'), action: 'CANCEL' }), true));
 const photoSide = (req: Request) => chequePhotoSide(z.object({ side: z.enum(['front', 'back']) }).strict().parse(req.query).side);
 treasuryRoutes.post('/cheques/:chequeId/photo', raw({ type: RECEIPT_LIMITS.allowedMimes, limit: '8mb' }), async (req, res, next) => {
   try {
@@ -103,10 +108,10 @@ treasuryRoutes.get('/cheques/:chequeId/photo', async (req, res, next) => {
   } catch (error) { next(error instanceof z.ZodError ? new ValidationError('Choose the cheque side: front or back') : error); }
 });
 const categoryNames = { nameEn: userTextSchema({ field: 'English category name', min: 1, max: 160 }), nameAr: userTextSchema({ field: 'Arabic category name', min: 1, max: 160 }) };
-const categoryCreate = z.object({ ...categoryNames, kind: z.enum(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']).default('EXPENSE'), isActive: z.boolean().optional() }).strict();
+const categoryCreate = z.object({ ...categoryNames, kind: z.enum(['EXPENSE', 'OWNER_WITHDRAWAL', 'CAPITAL_IN']).default('EXPENSE'), isActive: z.boolean().optional(), requestId: uuid.optional() }).strict();
 const categoryUpdate = z.object({ nameEn: categoryNames.nameEn.optional(), nameAr: categoryNames.nameAr.optional(), isActive: z.boolean().optional() }).strict();
 const expenseCreate = z.object({ categoryId: uuid, boxId: uuid, businessDate, amount: money, currency: z.enum(['USD', 'LBP']),
-  payee: userTextSchema({ field: 'Payee', max: 160 }).optional().nullable(), note: reason,
+  payee: userTextSchema({ field: 'Payee', max: 160 }).optional().nullable(), note,
   reference: userTextSchema({ field: 'Reference', max: 160 }).optional().nullable(), requestId: uuid }).strict();
 treasuryRoutes.get('/expense-categories', endpoint((_req, tx, c) => listExpenseCategories(tx, c.userId, c.scope)));
 treasuryRoutes.post('/expense-categories', endpoint(async (req, tx, c) => {
@@ -117,17 +122,20 @@ treasuryRoutes.patch('/expense-categories/:categoryId', endpoint(async (req, tx,
   await treasuryActor(tx, c.userId, c.branchId);
   return saveExpenseCategory(tx, { ...categoryUpdate.parse(req.body), userId: c.userId, id: id(req, 'categoryId') });
 }, true));
-treasuryRoutes.get('/expenses', endpoint((req, tx, c) => listExpenses(tx, c.userId, c.scope,
-  z.object({ from: date.optional(), to: date.optional(), categoryId: uuid.optional() }).strict().parse(req.query))));
+treasuryRoutes.get('/expenses', endpoint((req, tx, c) => {
+  const { page, pageSize, ...query } = z.object({ from: date.optional(), to: date.optional(), categoryId: uuid.optional(), ...paging }).strict().parse(req.query);
+  return page ? pageExpenses(tx, c.userId, c.scope, { ...query, page, pageSize }) : listExpenses(tx, c.userId, c.scope, query);
+}));
 treasuryRoutes.get('/expenses/:expenseId', endpoint(async (req, tx, c) => {
   const where = await expenseReadWhere(tx, c.userId, c.scope);
   const expense = await tx.expense.findFirst({ where: { AND: [where, { id: id(req, 'expenseId') }] }, include: { category: true,
     createdBy: { select: { fullName: true } }, branch: { select: { name: true } }, photo: { select: { id: true, mime: true } } } });
   if (!expense) throw new NotFoundError('Expense not found');
-  return expense;
+  const voucher = await tx.treasuryVoucher.findFirst({ where: { sourceType: 'EXPENSE', sourceId: expense.id, type: { in: ['RECEIPT', 'PAYMENT'] } }, select: { fromBoxId: true, toBoxId: true } });
+  return { ...expense, boxId: voucher?.fromBoxId ?? voucher?.toBoxId ?? null };
 }));
 treasuryRoutes.post('/expenses', endpoint((req, tx, c) => recordExpense(tx, { ...expenseCreate.parse(req.body), branchId: c.branchId, userId: c.userId }), true, 201));
-treasuryRoutes.post('/expenses/:expenseId/reverse', endpoint((req, tx, c) => reverseExpense(tx, { ...z.object({ reason }).strict().parse(req.body),
+treasuryRoutes.post('/expenses/:expenseId/reverse', endpoint((req, tx, c) => reverseExpense(tx, { ...z.object({ reason: note }).strict().parse(req.body),
   branchId: c.branchId, userId: c.userId, expenseId: id(req, 'expenseId') }), true));
 treasuryRoutes.post('/expenses/:expenseId/photo', raw({ type: RECEIPT_LIMITS.allowedMimes, limit: '8mb' }), async (req, res, next) => {
   try {
@@ -185,7 +193,7 @@ treasuryRoutes.patch('/boxes/:boxId', endpoint((req, tx, c) => TreasuryService.u
 treasuryRoutes.post('/boxes/:boxId/keepers', endpoint((req, tx, c) => TreasuryService.setKeeper(tx, { branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId'), keeperUserId: z.object({ userId: uuid }).strict().parse(req.body).userId }), true));
 treasuryRoutes.delete('/boxes/:boxId/keepers/:userId', endpoint((req, tx, c) => TreasuryService.setKeeper(tx, { branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId'), keeperUserId: id(req, 'userId'), remove: true }), true));
 treasuryRoutes.post('/boxes/:boxId/open', endpoint((req, tx, c) => TreasuryService.openBox(tx, { ...countSchema.parse(req.body), branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true));
-treasuryRoutes.post('/boxes/:boxId/adjustments', endpoint((req, tx, c) => TreasuryService.adjustBox(tx, { ...adjustmentSchema.parse(req.body), branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true, 201));
+treasuryRoutes.post('/boxes/:boxId/adjustments', endpoint((req, tx, c) => TreasuryService.adjustBox(tx, { ...boxAdjustmentSchema.parse(req.body), branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true, 201));
 treasuryRoutes.post('/boxes/:boxId/close-days', endpoint((req, tx, c) => closeDaysMatched(tx, { ...z.object({ through: date }).strict().parse(req.body),
   branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true, 201));
 treasuryRoutes.post('/boxes/:boxId/close', endpoint((req, tx, c) => TreasuryService.closeDay(tx, { ...countSchema.parse(req.body), branchId: c.branchId, userId: c.userId, boxId: id(req, 'boxId') }), true, 201));
@@ -203,6 +211,6 @@ treasuryRoutes.post('/transfers', endpoint(async (req, tx, c) => {
   return TreasuryService.transfer(tx, { ...input, branchId: c.branchId, userId: c.userId });
 }, true, 201));
 treasuryRoutes.post('/handovers/:voucherId/confirm', endpoint((req, tx, c) => TreasuryService.decideTransfer(tx, { branchId: c.branchId, userId: c.userId, voucherId: id(req, 'voucherId'), decision: 'CONFIRM' }), true));
-treasuryRoutes.post('/handovers/:voucherId/reject', endpoint((req, tx, c) => TreasuryService.decideTransfer(tx, { branchId: c.branchId, userId: c.userId, voucherId: id(req, 'voucherId'), decision: 'REJECT', reason: z.object({ reason }).strict().parse(req.body).reason }), true));
+treasuryRoutes.post('/handovers/:voucherId/reject', endpoint((req, tx, c) => TreasuryService.decideTransfer(tx, { branchId: c.branchId, userId: c.userId, voucherId: id(req, 'voucherId'), decision: 'REJECT', reason: handoverRejectSchema.parse(req.body).reason }), true));
 treasuryRoutes.post('/shortages/:shortageId/settle', endpoint((req, tx, c) => TreasuryService.settleShortage(tx, { ...settlementSchema.parse(req.body), branchId: c.branchId, userId: c.userId, shortageId: id(req, 'shortageId') }), true));
-treasuryRoutes.post('/shortages/:shortageId/write-off', endpoint((req, tx, c) => TreasuryService.writeOffShortage(tx, { ...z.object({ businessDate, reason }).strict().parse(req.body), branchId: c.branchId, userId: c.userId, shortageId: id(req, 'shortageId') }), true));
+treasuryRoutes.post('/shortages/:shortageId/write-off', endpoint((req, tx, c) => TreasuryService.writeOffShortage(tx, { ...shortageWriteOffSchema.parse(req.body), branchId: c.branchId, userId: c.userId, shortageId: id(req, 'shortageId') }), true));

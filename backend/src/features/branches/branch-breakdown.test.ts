@@ -2,7 +2,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { branches } = vi.hoisted(() => ({ branches: vi.fn() }));
 vi.mock('../../lib/prisma', () => ({ prisma: { branch: { findMany: branches } } }));
-import { withBranchBreakdown, withEnvelopeBranchBreakdown } from './branch-breakdown';
+import { withBranchBreakdown, withEnvelopeBranchBreakdown, withEnvelopeBranchesInTurn } from './branch-breakdown';
 
 describe('branch aggregate breakdown', () => {
   beforeEach(() => branches.mockReset());
@@ -37,6 +37,24 @@ describe('branch aggregate breakdown', () => {
       expect(branches).not.toHaveBeenCalled();
     }
   );
+  it('answers a heavy report exactly as the parallel version, one branch at a time', async () => {
+    branches.mockResolvedValue([
+      { id: 'a', code: 'A', name: 'Alpha' },
+      { id: 'b', code: 'B', name: 'Beta' },
+    ]);
+    let busy = 0;
+    let most = 0;
+    const calculate = async (scope: { branchIds: string[] }) => {
+      most = Math.max(most, ++busy);
+      await new Promise((resolve) => setImmediate(resolve));
+      busy -= 1;
+      return { meta: { currency: 'USD' }, data: { count: scope.branchIds.length } };
+    };
+    const scope = { mode: 'all' as const, branchIds: ['a', 'b'] };
+    const inTurn = await withEnvelopeBranchesInTurn(scope, calculate);
+    expect(most).toBe(1);
+    expect(inTurn).toEqual(await withEnvelopeBranchBreakdown(scope, calculate));
+  });
   it('preserves report metadata and places breakdown beside the data fields', async () => {
     branches.mockResolvedValue([
       { id: 'a', code: 'A', name: 'Alpha' },

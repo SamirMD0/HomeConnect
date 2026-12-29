@@ -157,9 +157,8 @@ describeDb('sales return review and reversal (section 12.3)', () => {
     const sale = await fx.sale();
     const posted = await post(sale);
     await expect(reverse(posted.id)).rejects.toMatchObject({ statusCode: 400 });
-    await expect(reverse(posted.id, { cashRefundRecovered: false })).rejects.toMatchObject({ statusCode: 400 });
-    const reversal = await reverse(posted.id, { cashRefundRecovered: false, cashRefundNote: 'Customer kept the cash' });
-    expect(reversal).toMatchObject({ refundMethod: 'NONE', cashRefundRecovered: false, cashRefundNote: 'Customer kept the cash' });
+    const reversal = await reverse(posted.id, { cashRefundRecovered: false });
+    expect(reversal).toMatchObject({ refundMethod: 'NONE', cashRefundRecovered: false, cashRefundNote: 'Refund cash not recovered' });
     const cashOut = await db.salesReturn.aggregate({ where: { salesOrderId: sale.orderId, refundMethod: 'CASH_OUT' }, _sum: { baseRefundableAmount: true } });
     expect(cashOut._sum.baseRefundableAmount?.toFixed(2)).toBe('100.00');
     expect(await db.cashRefund.count({ where: { salesReturnId: posted.id } })).toBe(1);

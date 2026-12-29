@@ -62,7 +62,7 @@ Keep existing phone behavior unchanged throughout Stage A. Preserve every phone 
 
 **Checklist**
 
-- [x] Match centered dialogs for short forms, wide history and permission panels, side drawers for CRM and QR, full pages for long documents. Preserve labeled required fields, populated edit state, close and cancel, bottom actions, focus return, Escape and recoverable validation errors. Retain entered data on failure. Avoid double submit. _Shared dialog, drawer and form pieces; pages adopt them from A3._
+- [x] _Workflows are full pages since 2026-12-28: see [RESTRICTIONS.md](../RESTRICTIONS.md)._ Match centered dialogs for short forms, wide history and permission panels, side drawers for CRM and QR, full pages for long documents. Preserve labeled required fields, populated edit state, close and cancel, bottom actions, focus return, Escape and recoverable validation errors. Retain entered data on failure. Avoid double submit. _Shared dialog, drawer and form pieces; pages adopt them from A3._
 - [ ] Cover accordion, collapse, popover, progress, tabs, keyboard-reorderable drag, copy, range, lightbox, editors, selects and pickers. Check nested overlays and scrollable long forms. _Open: no rich-text editor was added. The other controls exist._
 - [ ] Build dashboard panels from existing feature queries. Keep range, export and contextual create actions above the grid. Display period and units, legends, accessible values and comparison period. Link View All to the matching filtered list. Distinguish zero, unavailable, no permission, loading, failure with retry, empty dataset and no matches. _Open: the panel and its states exist and are tested, but no dashboard is connected to them yet._
 

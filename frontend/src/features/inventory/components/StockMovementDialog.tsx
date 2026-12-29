@@ -23,7 +23,6 @@ export const StockMovementDialog: React.FC<Props> = ({ productId, productName, c
   const mutation = useCreateStockMovement();
   const saving = useRef(false);
   const [quantity, setQuantity] = useState<number | ''>('');
-  const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
@@ -33,7 +32,7 @@ export const StockMovementDialog: React.FC<Props> = ({ productId, productName, c
   useEffect(() => {
     if (!type) return;
     request.current = null;
-    setQuantity(''); setReason(''); setNote(''); setErrors({}); setServerError(''); setPlace('');
+    setQuantity(''); setNote(''); setErrors({}); setServerError(''); setPlace('');
   }, [type]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A count with no warehouse counts the whole branch; every other change with none is made on the shop floor.
@@ -47,8 +46,9 @@ export const StockMovementDialog: React.FC<Props> = ({ productId, productName, c
     event.preventDefault();
     if (!scope.canWrite || placeUnknown) return;
     const parsed = quantity === '' ? Number.NaN : quantity;
-    const submittedReason = type === 'STOCK_COUNT' ? 'Physical stock count' : reason.trim();
-    const nextErrors = validateMovementForm(type, parsed, submittedReason);
+    // No reason is asked: the PC writes its own when this is empty.
+    const submittedReason = type === 'STOCK_COUNT' ? 'Physical stock count' : '';
+    const nextErrors = validateMovementForm(type, parsed);
     if (after != null && after < 0) nextErrors.quantity = `Cannot reduce ${now} by ${parsed}`;
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length || saving.current) return;
@@ -87,7 +87,6 @@ export const StockMovementDialog: React.FC<Props> = ({ productId, productName, c
         <div><dt className="text-xs">Now</dt><dd className="text-lg font-bold tabular-nums">{now}</dd></div>
         <div><dt className="text-xs">After saving</dt><dd className="text-lg font-bold tabular-nums">{after ?? '—'}</dd></div>
       </dl>
-      {type !== 'STOCK_COUNT' && <FormField label="Reason" required error={errors.reason}>{field => <Textarea {...field} dir="auto" value={reason} onChange={(event) => setReason(event.target.value)} />}</FormField>}
       <FormField label="Note (optional)">{field => <Textarea {...field} dir="auto" value={note} onChange={(event) => setNote(event.target.value)} />}</FormField>
     </form>
   </Modal>;

@@ -78,6 +78,8 @@ describe('expense form', () => {
   it('pays from my own box of the chosen currency', () => {
     expect(buildExpensePayload({ categoryId: 'rent', amount: '75', currency: 'LBP', note: ' Generator ', payee: '' }, { ...context, categories }))
       .toEqual({ categoryId: 'rent', boxId: 'me-lbp', amount: '75', currency: 'LBP', note: 'Generator' });
+    expect(buildExpensePayload({ categoryId: 'rent', amount: '75', currency: 'LBP', note: '  ', payee: '' }, { ...context, categories }))
+      .toEqual({ categoryId: 'rent', boxId: 'me-lbp', amount: '75', currency: 'LBP' });
     expect(buildExpensePayload({ categoryId: 'rent', amount: '75', currency: 'USD', note: 'x', payee: ' Abu Ali ' }, { ...context, categories }))
       .toMatchObject({ boxId: 'me-usd', payee: 'Abu Ali' });
   });
@@ -86,16 +88,15 @@ describe('expense form', () => {
     [{ categoryId: 'old' }, /category/],
     [{ amount: '' }, /amount/],
     [{ amount: 'abc' }, /above zero/],
-    [{ note: '  ' }, /note/],
   ])('refuses %j', (change, message) => {
     expect(() => buildExpensePayload({ categoryId: 'rent', amount: '5', currency: 'USD', note: 'n', payee: '', ...change }, { ...context, categories })).toThrow(message);
   });
 });
 
 describe('decisions', () => {
-  it('needs a reason to reject', () => {
+  it('needs no reason to reject', () => {
     expect(rejectPayload('v', ' short ')).toEqual({ voucherId: 'v', reason: 'short' });
-    expect(() => rejectPayload('v', ' ')).toThrow(/why/);
+    expect(rejectPayload('v', ' ')).toEqual({ voucherId: 'v' });
     expect(cleanAmount('')).toBeNull();
   });
 });

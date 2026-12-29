@@ -249,8 +249,8 @@ describe('product actions', () => {
     expect(final()).toMatchObject({ status: 'refused', result: { message: 'Validation failed: costPrice: too high' } });
   });
 
-  it('refuses an empty update and a pricing change without a reason', async () => {
-    for (const [type, payload] of [['product.update', { productId }], ['product.pricing', { productId, costPrice: '1', reason: 'no' }]] as const) {
+  it('refuses an empty update and an over-long pricing reason', async () => {
+    for (const [type, payload] of [['product.update', { productId }], ['product.pricing', { productId, costPrice: '1', reason: 'x'.repeat(1001) }]] as const) {
       vi.clearAllMocks();
       set(type, payload);
       await run();

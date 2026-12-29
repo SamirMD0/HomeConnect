@@ -238,6 +238,26 @@ describe('MonthlyDebtsService', () => {
     expect(report.summary.totalOutstanding).toBe('300.00');
   });
 
+  it('shows the last page when the page asked for is past the end', async () => {
+    repositoryMock.loadSnapshotRecords.mockResolvedValue({
+      debts: [
+        debt({ customer: customerA, originalAmount: '100.00', dueDate: '2026-08-10' }),
+        debt({ customer: customerB, originalAmount: '200.00', dueDate: '2026-08-10' }),
+      ],
+      plans: [], paymentsThroughCutoff: [], monthlyPayments: [],
+    });
+    const snapshot = await MonthlyDebtsService.getMonthlyDebtReport({ ...baseSnapshotQuery(), page: 999, limit: 1 }, phase3cScope);
+    expect(snapshot.rows).toHaveLength(1);
+    expect(snapshot.pagination).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
+
+    repositoryMock.loadActivityRecords.mockResolvedValue({
+      debts: [], plans: [], payments: [payment(customerA, '200.00', '2026-07-15'), payment(customerA, '50.00', '2026-07-16')],
+    });
+    const activity = await MonthlyDebtsService.getMonthlyFinancialActivity({ month: '2026-07', page: 999, limit: 1 }, phase3cScope);
+    expect(activity.items).toHaveLength(1);
+    expect(activity.pagination).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
+  });
+
   it('excludes payments voided by cutoff and keeps payments voided after cutoff', async () => {
     repositoryMock.loadSnapshotRecords.mockResolvedValue({
       debts: [

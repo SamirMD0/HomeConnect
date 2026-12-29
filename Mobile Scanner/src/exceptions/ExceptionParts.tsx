@@ -90,7 +90,6 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
   onClose: () => void; onQueued: (id: string) => void;
 }) {
   const [quantity, setQuantity] = useState(1);
-  const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState<'WAITING_REPAIR' | 'SENT_TO_SUPPLIER'>('WAITING_REPAIR');
   const [error, setError] = useState('');
@@ -106,7 +105,7 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
     setError('');
     let payload;
     try {
-      payload = reportPayload({ productId, kind, quantity, available, reason, notes, status, warehouseId });
+      payload = reportPayload({ productId, kind, quantity, available, reason: '', notes, status, warehouseId });
     } catch (failure) {
       setError((failure as Error).message);
       return;
@@ -117,7 +116,7 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
       submission.current = nextSubmission(submission.current, payload, randomUUID);
       const row = await queueReport(submission.current.key, payload, productName, branchId);
       submission.current = null;
-      setQuantity(1); setReason(''); setNotes(''); setChosen({ branchId, warehouseId: '' });
+      setQuantity(1); setNotes(''); setChosen({ branchId, warehouseId: '' });
       onQueued(row.id);
     } catch (failure) {
       setError((failure as Error).message);
@@ -144,8 +143,7 @@ function ReportSheet({ kind, productId, productName, available, branchId, onClos
           <ChoiceChips label="Status" value={status} onChange={setStatus}
             options={[{ value: 'WAITING_REPAIR', label: 'Waiting for repair' }, { value: 'SENT_TO_SUPPLIER', label: 'Sent to supplier' }]} />
         ) : null}
-        <AppInput label="Reason" required testID="exception-reason" value={reason} onChangeText={setReason} maxLength={1000} />
-        <AppInput label="Notes" testID="exception-notes" value={notes} onChangeText={setNotes} maxLength={2000} />
+        <AppInput label="Note (optional)" testID="exception-notes" value={notes} onChangeText={setNotes} maxLength={2000} />
         {error ? <InlineError message={error} /> : null}
         <PrimaryButton testID="exception-report" label={missing ? 'Report missing' : 'Mark not sellable'} icon={Check} tone={missing ? 'danger' : 'brand'} loading={saving} disabled={Boolean(placeProblem)} onPress={() => void save()} />
       </View>

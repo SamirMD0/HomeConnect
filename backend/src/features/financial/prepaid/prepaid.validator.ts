@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { InstallmentPlanFrequency, PrepaidPurchaseStatus } from '@prisma/client';
 import { userTextSchema } from '../../../validators/user-text';
+import { AUTO_NOTE, noteSchema } from '../../../lib/automatic-notes';
 
 const uuidSchema = z.string().uuid('Invalid identifier');
 const businessDateSchema = z
@@ -54,7 +55,7 @@ export const convertPrepaidSchema = z.discriminatedUnion('mode', [
 
 export const revertPrepaidDeliverySchema = z
   .object({
-    reason: userTextSchema({ field: 'Reason', min: 5, max: 1000 }),
+    reason: noteSchema(AUTO_NOTE.none, userTextSchema({ field: 'Reason', max: 1000 })),
     accountPassword: z.string().optional(),
   })
   .strict();

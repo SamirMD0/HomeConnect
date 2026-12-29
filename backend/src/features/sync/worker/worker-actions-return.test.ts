@@ -54,6 +54,13 @@ describe('sales_return.create', () => {
     expect(final()).toMatchObject({ status: 'applied', result: { outcome: 'POSTED', returnId, returnNumber: 'RET-2027-0001', refundMethod: 'CASH_OUT', refundableAmount: '12.00' } });
   });
 
+  it('passes on that an admin allowed a late return', async () => {
+    set('sales_return.create', { ...draft, overrideReturnWindow: true });
+    routes[`POST /sales-orders/${orderId}/return`] = () => [201, { data: { id: returnId } }];
+    await run();
+    expect(writes()[0]!.body).toMatchObject({ overrideReturnWindow: true });
+  });
+
   it('shows the PC reasons when it keeps the return as a request for an admin (202)', async () => {
     set('sales_return.create', draft);
     routes[`POST /sales-orders/${orderId}/return`] = () => [202, { data: { id: requestId, status: 'PENDING', approvalReasons: ['AFTER_TWO_DAYS', 'EMPLOYEE'] } }];
@@ -74,7 +81,7 @@ describe('sales_return.create', () => {
   it('refuses bad payloads without calling the PC', async () => {
     const line = draft.items[0]!;
     for (const payload of [{ ...draft, items: [] }, { ...draft, items: [{ ...line, quantity: 0 }] }, { ...draft, items: [{ ...line, quantity: 1.5 }] },
-      { ...draft, items: [{ ...line, stockDisposition: 'LOST' }] }, { ...draft, refundMethod: 'BANK' }, { ...draft, reason: 'no' },
+      { ...draft, items: [{ ...line, stockDisposition: 'LOST' }] }, { ...draft, refundMethod: 'BANK' }, { ...draft, reason: 'x'.repeat(1001) },
       { ...draft, salesOrderId: 'x' }, { ...draft, returnDate: '2020-01-01' }, { ...draft, treasuryBoxId: orderId }, { ...draft, idempotencyKey: 'mine' }]) {
       vi.clearAllMocks();
       set('sales_return.create', payload);
@@ -142,8 +149,8 @@ describe('sales_return.review', () => {
     expect(final()).toMatchObject({ status: 'applied', result: { alreadyDone: true } });
   });
 
-  it('refuses bad payloads (short reject reason, mixed fields) without calling the PC', async () => {
-    for (const payload of [{ decision: 'reject', requestId, reason: 'no' }, { decision: 'reject', requestId }, { decision: 'approve', requestId, salesReturnId: returnId },
+  it('refuses bad payloads (over-long reason, mixed fields) without calling the PC', async () => {
+    for (const payload of [{ decision: 'reject', requestId, reason: 'x'.repeat(1001) }, { decision: 'approve', requestId, salesReturnId: returnId },
       { decision: 'hold', requestId }, { decision: 'approve', requestId: 'x' }]) {
       vi.clearAllMocks();
       set('sales_return.review', payload);
@@ -183,8 +190,8 @@ describe('sales_return.reverse', () => {
     expect(final()).toEqual({ status: 'refused', result: { code: 'FORBIDDEN', message: 'Admin only' } });
   });
 
-  it('refuses a short reason without calling the PC', async () => {
-    set('sales_return.reverse', { ...body, reason: 'no' });
+  it('refuses an over-long reason without calling the PC', async () => {
+    set('sales_return.reverse', { ...body, reason: 'x'.repeat(1001) });
     await run();
     expect(deps.fetch).not.toHaveBeenCalled();
     expect(final()).toMatchObject({ status: 'refused', result: { code: 'VALIDATION_ERROR' } });

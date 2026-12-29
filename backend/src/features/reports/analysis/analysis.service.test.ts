@@ -2,7 +2,7 @@ import { Decimal } from '@prisma/client/runtime/library';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { review, repository } = vi.hoisted(() => ({
-  review: { get: vi.fn() },
+  review: { calculateGet: vi.fn() },
   repository: { supplierReceivings:vi.fn(), receivedQuantityTotal: vi.fn(), soldQuantityByProduct: vi.fn(), receivedProducts: vi.fn() },
 }));
 vi.mock('../monthly-review/monthly-review.service', () => ({ MonthlyReviewService: review }));
@@ -49,7 +49,7 @@ describe('AnalysisService', () => {
   it('compares saved COGS and profit and retains estimated flags and separate losses', async () => {
     const current = envelope({profit: {costOfGoods: '200.00', grossProfit: '500.00', costBasis: 'MIXED', estimatedLineCount: 1, estimatedSalesValue: '100.00'}});
     const previous = envelope({profit: {costOfGoods: '100.00', grossProfit: '300.00', costBasis: 'ACTUAL', estimatedLineCount: 0, estimatedSalesValue: '0.00'}});
-    review.get.mockResolvedValueOnce(current).mockResolvedValueOnce(previous);
+    review.calculateGet.mockResolvedValueOnce(current).mockResolvedValueOnce(previous);
     const report = await AnalysisService.get({period: 'thisMonth'}, options, phase3cScope);
     expect(report.data.profit).toMatchObject({current: current.data.sales.profit,
       grossProfit: {current: '500.00', previous: '300.00', change: '200.00'},
@@ -64,11 +64,11 @@ describe('AnalysisService', () => {
       const records = await repository.receivedProducts.mock.results.at(-1)?.value ?? [];
       return [...new Map(records.map((row: {receiving:{id:string;transactions:unknown[]}}) => [row.receiving.id,{...row.receiving,items:[row]}])).values()];
     });
-    review.get.mockResolvedValue(envelope());
+    review.calculateGet.mockResolvedValue(envelope());
   });
 
   it('compares the period against the one before it', async () => {
-    review.get
+    review.calculateGet
       .mockResolvedValueOnce(envelope({ sales: { totalAmount: '1000.00', orderCount: 10 } }))
       .mockResolvedValueOnce(envelope({ sales: { totalAmount: '800.00', orderCount: 8 } }));
 
@@ -79,7 +79,7 @@ describe('AnalysisService', () => {
   });
 
   it('reports no percentage when the previous period was zero rather than dividing by it', async () => {
-    review.get
+    review.calculateGet
       .mockResolvedValueOnce(envelope({ sales: { totalAmount: '500.00' } }))
       .mockResolvedValueOnce(envelope({ sales: { totalAmount: '0.00' } }));
 
@@ -89,7 +89,7 @@ describe('AnalysisService', () => {
   });
 
   it('keeps each ledger in its own section and never merges them', async () => {
-    review.get.mockResolvedValue(envelope({
+    review.calculateGet.mockResolvedValue(envelope({
       customerMovement: { closing: '300.00' }, supplierMovement: { closing: '700.00' },
     }));
 
@@ -101,7 +101,7 @@ describe('AnalysisService', () => {
   });
 
   it('warns when supplier debt grew faster than collections', async () => {
-    review.get
+    review.calculateGet
       .mockResolvedValueOnce(envelope({ supplierMovement: { closing: '900.00' }, customerMovement: { collected: '100.00' } }))
       .mockResolvedValueOnce(envelope({ supplierMovement: { closing: '200.00' } }));
 
@@ -115,7 +115,7 @@ describe('AnalysisService', () => {
   });
 
   it('warns when collections fell short of newly created debt', async () => {
-    review.get.mockResolvedValue(envelope({ customerMovement: { newAmount: '500.00', collected: '100.00' } }));
+    review.calculateGet.mockResolvedValue(envelope({ customerMovement: { newAmount: '500.00', collected: '100.00' } }));
 
     const report = await AnalysisService.get({ period: 'thisMonth' }, options, phase3cScope);
 
@@ -124,7 +124,7 @@ describe('AnalysisService', () => {
   });
 
   it('flags a receivable concentrated in one customer', async () => {
-    review.get.mockResolvedValue(envelope({
+    review.calculateGet.mockResolvedValue(envelope({
       customerMovement: { closing: '1000.00' },
       topDebtors: [{ customerId: 'c1', customerName: 'Rami', outstanding: '600.00' }],
     }));
@@ -137,10 +137,10 @@ describe('AnalysisService', () => {
   });
 
   it('reports the unpaid share of sales and leaves it null when there were no sales', async () => {
-    review.get.mockResolvedValue(envelope({ sales: { totalAmount: '400.00', unpaidAmount: '100.00' } }));
+    review.calculateGet.mockResolvedValue(envelope({ sales: { totalAmount: '400.00', unpaidAmount: '100.00' } }));
     expect((await AnalysisService.get({ period: 'thisMonth' }, options, phase3cScope)).data.salesVsDebt.unpaidPercentOfSales).toBe(25);
 
-    review.get.mockResolvedValue(envelope());
+    review.calculateGet.mockResolvedValue(envelope());
     expect((await AnalysisService.get({ period: 'thisMonth' }, options, phase3cScope)).data.salesVsDebt.unpaidPercentOfSales).toBeNull();
   });
 
@@ -162,7 +162,7 @@ describe('AnalysisService', () => {
   });
 
   it('raises stock findings by severity, preferring out-of-stock over low-stock', async () => {
-    review.get.mockResolvedValue(envelope({ inventory: { lowStockProducts: 3, outOfStockProducts: 2 } }));
+    review.calculateGet.mockResolvedValue(envelope({ inventory: { lowStockProducts: 3, outOfStockProducts: 2 } }));
     const keys = (await AnalysisService.get({ period: 'thisMonth' }, options, phase3cScope)).data.findings.map((item) => item.key);
 
     expect(keys).toContain('OUT_OF_STOCK');
@@ -174,7 +174,7 @@ describe('AnalysisService', () => {
   });
 
   it('exports a CSV of the analysis alone, with a BOM and its own filename', async () => {
-    review.get.mockResolvedValue(envelope({ sales: { totalAmount: '1000.00' } }));
+    review.calculateGet.mockResolvedValue(envelope({ sales: { totalAmount: '1000.00' } }));
 
     const result = await AnalysisService.exportCsv({ period: 'thisMonth' }, options, phase3cScope);
 
@@ -187,7 +187,7 @@ describe('AnalysisService', () => {
   it('never writes: every collaborator it uses is a read', async () => {
     await AnalysisService.get({ period: 'thisMonth' }, options, phase3cScope);
 
-    expect(review.get).toHaveBeenCalled();
+    expect(review.calculateGet).toHaveBeenCalled();
     for (const mock of Object.values(repository)) {
       for (const call of mock.mock.calls) expect(call[0]).not.toHaveProperty('data');
     }
@@ -196,7 +196,7 @@ describe('AnalysisService', () => {
 
 describe('AnalysisService money handling', () => {
   it('keeps decimal money exact through comparison', async () => {
-    review.get
+    review.calculateGet
       .mockResolvedValueOnce(envelope({ customerMovement: { closing: '0.10' } }))
       .mockResolvedValueOnce(envelope({ customerMovement: { closing: '0.20' } }));
     repository.receivedQuantityTotal.mockResolvedValue({ units: 0, lines: 0 });

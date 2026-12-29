@@ -119,7 +119,7 @@ function Expense() {
           <ChoiceChips<Currency> label="Currency" options={CURRENCIES.map((value) => ({ value, label: value }))} value={form.currency} onChange={(currency) => setForm((current) => ({ ...current, currency }))} />
           <AppInput label={`Amount (${form.currency})`} testID="expense-amount" keyboardType="decimal-pad" value={form.amount} onChangeText={set('amount')}
             hint={`Paid from my box · ${fundsMoney(held?.balance, form.currency)}`} />
-          <AppInput label="Note" required value={form.note} onChangeText={set('note')} />
+          <AppInput label="Note (optional)" value={form.note} onChangeText={set('note')} />
           <AppInput label="Paid to" value={form.payee} onChangeText={set('payee')} />
           {photo ? (
             <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-3">

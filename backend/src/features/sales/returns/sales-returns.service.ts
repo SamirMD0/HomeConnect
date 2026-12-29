@@ -178,11 +178,9 @@ export async function prepareReturn(
   const windowStart = prismaDateToBusinessDate(order.deliveredAt ?? order.orderDate);
   const deadline = addDays(windowStart, settings.returnWindowDays);
   const expired = compareBusinessDates(returnDate, deadline) > 0;
-  if (expired && options.enforceWindow && (!input.overrideReturnWindow || !input.windowOverrideReason)) {
-    throw new SalesConflictError(`Return window expired on ${deadline}; an admin override reason is required`);
-  }
-  if (!expired && input.overrideReturnWindow) {
-    throw new ValidationError('Return-window override is not allowed before the configured deadline');
+  // The box may also be ticked in time (the phone cannot know the deadline): then it changes nothing.
+  if (expired && options.enforceWindow && !input.overrideReturnWindow) {
+    throw new SalesConflictError(`Return window expired on ${deadline}. An admin has to allow the late return.`);
   }
 
   const preparedLines = prepareLines(order, input, order.currency);

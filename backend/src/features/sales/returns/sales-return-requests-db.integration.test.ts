@@ -187,6 +187,16 @@ describeDb('returns policy: requests, limits and approval (section 12)', () => {
       const sale = await fx.sale({ orderedDaysAgo: 30, deliveredDaysAgo: 15 });
       await expect(submit(sale, fx.admin)).rejects.toThrow('Return window expired');
       expect((await submit(sale, fx.admin, { overrideReturnWindow: true, windowOverrideReason: 'Agreed with the owner' })).outcome).toBe('POSTED');
+      const refusal = await submit(await fx.sale({ orderedDaysAgo: 30, deliveredDaysAgo: 15 }), fx.admin).catch((error: Error) => error.message);
+      expect(refusal).not.toMatch(/reason/i);
+    }, 30_000);
+
+    it('takes the box alone with no reason, and records no override when the return was in time', async () => {
+      const late = await fx.sale({ orderedDaysAgo: 30, deliveredDaysAgo: 15 });
+      expect((await submit(late, fx.admin, { overrideReturnWindow: true })).outcome).toBe('POSTED');
+      const inTime = await fx.sale({ orderedDaysAgo: 30, deliveredDaysAgo: 3 });
+      expect((await submit(inTime, fx.admin, { overrideReturnWindow: true })).outcome).toBe('POSTED');
+      expect(await db.salesReturn.findFirstOrThrow({ where: { salesOrderId: inTime.orderId } })).toMatchObject({ windowOverride: false, windowOverrideReason: null });
     }, 30_000);
 
     it('falls back to the order date when there is no delivery date', async () => {

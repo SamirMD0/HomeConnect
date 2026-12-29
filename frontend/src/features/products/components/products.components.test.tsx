@@ -423,8 +423,8 @@ describe('product management frontend', () => {
 
   it('prints the selling price above the barcode', () => {
     const html = renderToStaticMarkup(<ProductLabel product={{ id: product.id, name: 'Coffee grinder', model: 'KA3083', brand: 'DSL', sku: 'HC-000003', barcodeValue: 'HC-000003', barcodeSource: 'SKU', internalPriceCode: null, staffLabelCode: null, cashPrice: '29.00' }} />);
-    expect(html).toContain('Price: $29');
-    expect(html.indexOf('Price: $29')).toBeLessThan(html.indexOf('product-label-barcode'));
+    expect(html).toContain('Price: </span>$29');
+    expect(html.indexOf('Price: </span>$29')).toBeLessThan(html.indexOf('product-label-barcode'));
   });
 
   it('prints the encoded value under every barcode, SKU and manufacturer alike', () => {
@@ -449,7 +449,7 @@ describe('product management frontend', () => {
     // The server only sends cashPrice when the page asked for the price.
     const largeHtml = renderToStaticMarkup(<ProductLabel product={{ ...base, ...(large.showPrice ? { cashPrice: '29.00' } : {}) }} dimensions={{ widthMm: large.widthMm, heightMm: large.heightMm, autoFit: false }} />);
     const smallHtml = renderToStaticMarkup(<ProductLabel product={{ ...base, ...(small.showPrice ? { cashPrice: '29.00' } : {}) }} dimensions={{ widthMm: small.widthMm, heightMm: small.heightMm, autoFit: false }} />);
-    expect(largeHtml).toContain('Price: $29');
+    expect(largeHtml).toContain('Price: </span>$29');
     expect(smallHtml).not.toContain('Price');
     expect(smallHtml).toContain('product-label-barcode');
   });
@@ -550,7 +550,7 @@ describe('bulk label sheet', () => {
     expect(html).toContain('Model: <span>M-1</span>');
     expect(html).toContain('Ariete');
     expect(html).toContain('SKU: HC-000001');
-    expect(html).toContain('Price: $101');
+    expect(html).toContain('Price: </span>$101');
     for (const forbidden of ['Cost', 'Installment', 'Supplier']) expect(html).not.toContain(forbidden);
   });
 

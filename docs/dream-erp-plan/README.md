@@ -1,16 +1,18 @@
 # Home Connect · Dream ERP implementation plan
 
+> **Read [RESTRICTIONS.md](RESTRICTIONS.md) first.** The owner’s final decisions of 2026-12-28: no mini panels for workflows, no required reasons, clean screens, meaningful colors, full error handling, no N+1 queries, ERP references and graphify. It overrides this plan and the screenshots.
+
 ## Owner’s direction
 
-Home Connect’s architecture and backend logic are sound. Mixed features and crowded screens make the data hard for the owner to understand and harder still for clients. Use Dream ERP’s sidebar grouping, dashboards, lists, toolbars, detail pages, forms and dialogs as the model. Preserve Home Connect’s backend, data, business rules and light frosted-glass theme. Build every Dream business feature, including those missing today.
+Home Connect’s architecture and backend logic are sound. Mixed features and crowded screens make the data hard for the owner to understand and harder still for clients. Use Dream ERP’s sidebar grouping, dashboards, lists, toolbars, detail pages, forms and dialogs as the model. Preserve Home Connect’s backend, data, business rules and light frosted-glass theme. Build every Dream business feature, including those missing today, except HR, payroll and projects.
 
 **Applications stays locked.** Keep the group, lock icon and dropdown chevron visible. The dropdown expands for inspection only. Show locked child entries, including the nested Calls menu. No application launches through the sidebar, top bar, search, shortcuts or direct links. [Phase 01](01-shell/README.md) defines the full list and exceptions.
 
-This lock covers Chat, Calls → Voice and Video, Calendar, Email, File Manager, Notes, To Do and Workflow & Approvals. It is the only excluded group. Pages 133–168 guide component design. Reuse one login design, local admin-assisted recovery and an integrations page showing “Not connected”. Provider connections are a separate integration project.
+This lock covers Chat, Calls → Voice and Video, Calendar, Email, File Manager, Notes, To Do and Workflow & Approvals. It is the only locked group. **HR, payroll, recruitment and projects are skipped** (owner, 2026-12-29): no screens, menu entries, dashboards or tables for them. Pages 133–168 guide component design. Reuse one login design, local admin-assisted recovery and an integrations page showing “Not connected”. Provider connections are a separate integration project.
 
 **Refreshed 2026-12-22 against 2.14.0** (`f7d93a21`). The first version was written against 2.8.0. Smart import, M8, M9, M10 and accounts have shipped since then. Sessions B03A, B03C, B04D, B04E and B05B1 now start by checking the shipped work and build only what is missing.
 
-**76 sequential build sessions · 30 in Stage A and 46 in Stage B.** Finish Stage A first, with one exception: the warehouse sessions B04C1–B04C3 run right after A13. Work one session at a time in the order below. The full test suites run once, at the end of the plan (B16B). Lettered and numbered subdivisions are individual build sessions with targeted checks. No parallel builds.
+**68 sequential build sessions · 30 in Stage A and 38 in Stage B.** Finish Stage A first, with one exception: the warehouse sessions B04C1–B04C3 run right after A13. Work one session at a time in the order below. The full test suites run once, at the end of the plan (B16B). Lettered and numbered subdivisions are individual build sessions with targeted checks. No parallel builds.
 
 ## Stage A · Reorganize what exists
 
@@ -68,9 +70,9 @@ Use the same Stage A layouts from the first implementation. Extend the current f
 | [Purchasing, receiving and vendors](06-purchase/README.md) | **B06A** Vendor records and purchase orders<br>**B06B** Receiving and purchase VAT<br>**B06C** Purchase returns and performance |
 | [Finance, treasury, tax and reports](07-finance/README.md) | **B07A** Funds box forms and registers<br>**B07B** Budgets and VAT included in cost<br>**B07C** Statements and dashboard |
 | [Point of sale and printing](08-pos/README.md) | **B08A** Cart and checkout<br>**B08B** Order history, returns and register<br>**B08C** Labels and receipts |
-| [HR, payroll and recruitment](09-hr/README.md) | **B09A** People and organization<br>**B09B** Time and leave<br>**B09C** Payroll<br>**B09D1** Requisitions, sourcing and funnel<br>**B09D2** Candidates, interviews, offers and onboarding<br>**B09E** Performance, training and HR overview |
+| [HR, payroll and recruitment](09-hr/README.md) | **Skipped** by the owner, 2026-12-29 |
 | [CRM, pipeline and campaigns](10-crm/README.md) | **B10A** Records and conversion<br>**B10B1** Activity and correspondence<br>**B10B2** Pipeline, campaigns and analytics |
-| [Projects, tasks and capacity](11-projects/README.md) | **B11A** Projects and tasks<br>**B11B** Resources and reporting |
+| [Projects, tasks and capacity](11-projects/README.md) | **Skipped** by the owner, 2026-12-29 |
 | [Asset lifecycle](12-assets/README.md) | **B12A** Register and custody<br>**B12B** Valuation and disposal |
 | [Document repository and governance](13-documents/README.md) | **B13A** Files and versions<br>**B13B** Compliance and approvals |
 | [Support, knowledge and service levels](14-support/README.md) | **B14A** Tickets and response targets<br>**B14B** Knowledge and dashboard |
@@ -123,6 +125,7 @@ The matrices specify proposed scope for changes. They do not certify current end
 
 ## Delivery rules
 
+0. Follow [RESTRICTIONS.md](RESTRICTIONS.md) and finish its checklist before reporting a session as done.
 1. At each checkpoint run only tests for changed files and the relevant database integration suites named in the session. Use `npm test -- <specific test paths>` with the matching DB flags from [package scripts](../../package.json) on a disposable test database. Confirm selected database tests ran. Also run `npm run typecheck` and `npx eslint <changed source files>`. Include the phone project’s targeted tests and typecheck for phone changes.
 2. Preserve old identifiers, permissions, branch scope and historical balances. Rehearse any additive backfill on a copy. Compare the affected list, detail, print, export and dashboard. Check Arabic only where the screen still has it. Products and Inventory have been English only since 2026-12-21. Do not add Arabic back to them. Record the page IDs, evidence and exceptions.
 3. **Full suites run once, at the end of the plan.** In B16B run `npm run test:ci`, `npm run test:e2e` and `npm run test:e2e:electron`, and record the results before the final merge. Until then run only the targeted tests in rule 1, including before merges into `develop`. The linked end-to-end files are regression anchors for that final run.
