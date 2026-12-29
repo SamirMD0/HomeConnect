@@ -194,7 +194,7 @@ describe('bulk product labels', () => {
     ]);
     catalogs.shop.findSingleton.mockResolvedValue({ categoryDefaultTemplates: { tv: TEMPLATE }, defaultPricingCardTemplateId: null });
     repository.list.mockResolvedValue({ items: [], total: 0 });
-    const page = { isActive: true, page: 1, pageSize: 24, sortBy: 'name', sortOrder: 'asc' } as const;
+    const page = { isActive: true, hasBarcode: undefined, trackStock: undefined, page: 1, pageSize: 24, sortBy: 'name', sortOrder: 'asc' } as const;
 
     await ProductsService.list({ ...page, missingCardTemplate: true });
     expect(repository.list).toHaveBeenLastCalledWith(expect.objectContaining({ onlyIds: [OVEN] }));
