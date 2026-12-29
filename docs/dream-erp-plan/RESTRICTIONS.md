@@ -6,6 +6,14 @@
 - Do not reopen a rule, and do not add an exception yourself. If a rule cannot be followed, stop and ask the owner.
 - A session that breaks a rule is not done, even when its tests pass.
 
+**Testing (owner, 2026-12-29): no full test until the owner says so.** This overrides every "Targeted tests" line in the plan.
+
+- While building: write the tests for the changed code, but do not keep rerunning them.
+- At the end of the session, once: typecheck, and the test files of the code that changed. After a failure, rerun only the file that failed.
+- No whole-folder runs, no database suites, no end-to-end runs and no large made-up data unless the owner asks. The note lists what was not run.
+- One quick look at each changed screen at 1440 and 1024 px.
+- If a change touches money, stock or a database migration, name the database suite it needs and ask; do not run it unasked.
+
 ## 1. No mini panels for a workflow
 
 A workflow gets a **full page with its own address**, not a small window on top of another page.
