@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useReportRetry } from './useReportRetry';
 import { reportRowsApi } from '../api/report-rows.api';
 import type { ReportRowsQuery, ReportSlice } from '../types/report-rows.types';
 
@@ -7,7 +8,9 @@ export const reportRowsQueryKey = (slice: ReportSlice, query: ReportRowsQuery) =
 
 export function useReportRows(slice: ReportSlice, query: ReportRowsQuery) {
   const complete = query.period !== 'custom' || Boolean(query.from && query.to && query.from <= query.to);
+  const retry = useReportRetry();
   return useQuery({
+    retry,
     queryKey: reportRowsQueryKey(slice, query),
     queryFn: () => reportRowsApi.get(slice, query),
     enabled: complete,

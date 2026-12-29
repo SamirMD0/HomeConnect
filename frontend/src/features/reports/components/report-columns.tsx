@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import type { ReportRow, ReportSlice } from '../types/report-rows.types';
+import { valueLabel } from '../report-labels';
 import { CostBasisBadge } from '../../inventory/components/CostBasisBadge';
 
 /**
@@ -15,10 +16,35 @@ import { CostBasisBadge } from '../../inventory/components/CostBasisBadge';
  */
 export interface ReportColumn {
   label: string;
-  render: (row: ReportRow) => ReactNode;
+  render: (row: ReportRow, bilingual?: boolean) => ReactNode;
   /** Right-aligned, tabular figures. */
   numeric?: boolean;
   desktopOnly?: boolean;
+  /** Free text that may run long: it wraps, every other cell stays on one line. */
+  wraps?: boolean;
+  /** Nothing recorded for this row; left out of a name line instead of showing a dash. */
+  isEmpty?: (row: ReportRow) => boolean;
+}
+
+/**
+ * What names a row, in reading order. In a wide report these take the row's own first line,
+ * so a long name never squeezes into a tall narrow column.
+ */
+const NAMES = ['Order', 'Product', 'Customer', 'SKU', 'Supplier', 'Phone', 'Category (current catalogue)', 'Branch / location', 'Receipt', 'Reference', 'Description'];
+
+export function rowLayout(slice: ReportSlice): { names: ReportColumn[]; figures: ReportColumn[] } {
+  const columns = columnsFor(slice);
+  if (columns.length < 6) return { names: [], figures: columns };
+  return {
+    names: NAMES.flatMap((label) => columns.filter((column) => column.label === label)),
+    figures: columns.filter((column) => !NAMES.includes(column.label)),
+  };
+}
+
+/** A stored code in words, with its Arabic where the report is bilingual. */
+function Words({ value, bilingual }: { value: string; bilingual?: boolean }) {
+  const [en, ar] = valueLabel(value);
+  return <>{en}{bilingual && ar && <> / <span lang="ar" dir="rtl">{ar}</span></>}</>;
 }
 
 function categoryColumn(): ReportColumn {
@@ -209,7 +235,7 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
       text('Date', 'createdOn'),
       text('Customer', 'name'),
       text('Phone', 'phone'),
-      text('Status', 'isActive'),
+      words('Status', 'isActive'),
     ];
   if (slice === 'customers-debts')
     return [
@@ -230,7 +256,7 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
           formatMoney(String(record(row).amount), record(row).currency === 'LBP' ? 'LBP' : 'USD'),
       },
       text('Currency', 'currency'),
-      text('Method', 'paymentMethod'),
+      words('Method', 'paymentMethod'),
       text('Reference', 'reference'),
     ];
   if (slice === 'customers-aging')
@@ -257,7 +283,7 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
       money('Kept', 'kept'),
       count('Broken', 'broken'),
       money('Collected', 'collected'),
-      text('Status at month end', 'status'),
+      words('Status at month end', 'status'),
     ];
   if (slice === 'customers-not-paid' || slice === 'customers-paid')
     return [
@@ -267,20 +293,20 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
       money('Remaining', 'remaining'),
       {
         label: 'Last payment',
-        render: (row) =>
-          record(row).lastPaymentDate == null ? 'Never' : display(record(row).lastPaymentDate),
+        render: (row, bilingual) =>
+          record(row).lastPaymentDate == null ? <Words value="NEVER" bilingual={bilingual} /> : display(record(row).lastPaymentDate),
       },
       ...(slice === 'customers-paid'
         ? [
             {
               label: 'Status',
-              render: (row: ReportRow) => {
+              render: (row: ReportRow, bilingual?: boolean) => {
                 const full = record(row).status === 'PAID_IN_FULL';
                 return (
                   <span
                     className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${full ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}
                   >
-                    {full ? 'Paid in full' : 'Partly paid'}
+                    <Words value={full ? 'PAID_IN_FULL' : 'PARTLY_PAID'} bilingual={bilingual} />
                   </span>
                 );
               },
@@ -324,8 +350,8 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
     return [
       text('Date', 'transactionDate'),
       partyLink('Supplier', 'supplier', '/suppliers/'),
-      text('Type', 'type'),
-      text('Direction', 'direction'),
+      words('Type', 'type'),
+      words('Direction', 'direction'),
       money('Amount', 'amount'),
       text('Description', 'description'),
       text('Receipt', 'receiptNumber'),
@@ -343,31 +369,20 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
       count('Days overdue', 'daysOverdue'),
       {
         label: 'Age band',
-        render: (r) => {
+        render: (r, bilingual) => {
           const labels: Record<string, string> = {
-            CURRENT: 'Current / Not Due',
             DAYS_1_30: '1–30',
             DAYS_31_60: '31–60',
             DAYS_61_90: '61–90',
             DAYS_90_PLUS: '90+',
-            NO_DUE_DATE: 'Unscheduled / No Due Date',
           };
           const key = String((r as unknown as Record<string, unknown>).bucket);
-          return labels[key] ?? key;
+          return labels[key] ?? <Words value={key} bilingual={bilingual} />;
         },
       },
       {
         label: 'Status',
-        render: (r) => {
-          const labels: Record<string, string> = {
-            OVERDUE: 'Overdue',
-            DUE_SOON: 'Due soon',
-            FUTURE: 'Future',
-            UNSCHEDULED: 'Unscheduled',
-          };
-          const key = String((r as unknown as Record<string, unknown>).status);
-          return labels[key] ?? key;
-        },
+        render: (r, bilingual) => <Words value={String(record(r).status)} bilingual={bilingual} />,
       },
     ];
   if (slice === 'suppliers-receiving')
@@ -386,7 +401,7 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
       text('Date', 'orderDate'),
       partyText('Customer', 'customer'),
       statusBadge('Payment', 'paymentStatus', (value) => value === 'PAID'),
-      text('Fulfillment', 'fulfillmentStatus'),
+      words('Fulfillment', 'fulfillmentStatus'),
       money('Total', 'totalAmount'),
       money('Paid', 'paidAmount'),
       money('Remaining', 'remainingAmount'),
@@ -714,9 +729,23 @@ function display(value: unknown) {
   return String(value).replaceAll('_', ' ');
 }
 
+/** A code kept by the server, shown in words. */
+function words(label: string, key: string): ReportColumn {
+  return {
+    label,
+    render: (row, bilingual) => {
+      const value = record(row)[key];
+      if (value === null || value === undefined || value === '') return '—';
+      return <Words value={value === true ? 'ACTIVE' : value === false ? 'ARCHIVED' : String(value)} bilingual={bilingual} />;
+    },
+  };
+}
+
 function text(label: string, key: string): ReportColumn {
   return {
     label,
+    ...(['Reason', 'Description', 'Reference'].includes(label) ? { wraps: true } : {}),
+    isEmpty: (row) => display(record(row)[key]) === '—',
     render: (row) => (
       <span className="user-text" dir="auto">
         {display(record(row)[key])}
@@ -831,7 +860,7 @@ function partyText(label: string, key: string): ReportColumn {
 function partyLink(label: string, key: string, base: string): ReportColumn {
   return {
     label,
-    render: (row) => {
+    render: (row, bilingual) => {
       const party = record(row)[key] as Record<string, unknown> | null;
       return party?.id ? (
         <Link
@@ -842,7 +871,7 @@ function partyLink(label: string, key: string, base: string): ReportColumn {
           {display(party.name)}
         </Link>
       ) : key === 'customer' ? (
-        'Walk-in'
+        <Words value="WALK_IN" bilingual={bilingual} />
       ) : (
         '—'
       );
@@ -868,13 +897,13 @@ function linked(label: string, textKey: string, base: string, idKey: string): Re
 function statusBadge(label: string, key: string, isGood: (value: string) => boolean): ReportColumn {
   return {
     label,
-    render: (row) => {
+    render: (row, bilingual) => {
       const value = String(record(row)[key] ?? '');
       return (
         <span
           className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${isGood(value) ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}
         >
-          {display(value)}
+          {value ? <Words value={value} bilingual={bilingual} /> : '—'}
         </span>
       );
     },
@@ -900,6 +929,7 @@ function booleanStatusBadge(label: string, key: string): ReportColumn {
 function issuesColumn(): ReportColumn {
   return {
     label: 'Issues',
+    wraps: true,
     render: (row) => {
       const issues = record(row).issues as string[];
       return issues.length ? (

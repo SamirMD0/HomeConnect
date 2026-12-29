@@ -3,7 +3,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../../app';
 
-const { service } = vi.hoisted(() => ({ service: { get: vi.fn(), exportCsv: vi.fn() } }));
+const { service } = vi.hoisted(() => ({ service: { get: vi.fn(), exportCsv: vi.fn(), headlines: vi.fn() } }));
 vi.mock('./monthly-review.service', () => ({ MonthlyReviewService: service }));
 vi.mock('../../../lib/prisma', async () => ({ prisma: { ...((await import('../../../test/branch-scope-fixture.js')).singleBranchRouteModels()), $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]) },
   transactionModel: {},
@@ -42,6 +42,25 @@ describe('monthly review route', () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ success: true, ...envelope });
     expect(service.get).toHaveBeenCalledWith({ period: 'lastMonth', from: undefined, to: undefined }, undefined, phase3cScope);
+  });
+
+  it('gives the small headline figures to admins only', async () => {
+    service.headlines.mockResolvedValue({ sales: { orderCount: 7 } });
+    expect((await request(app).get('/api/v1/reports/headlines')).status).toBe(401);
+    expect((await request(app).get('/api/v1/reports/headlines').set('Authorization', `Bearer ${employee}`)).status).toBe(403);
+    expect(service.headlines).not.toHaveBeenCalled();
+    const response = await request(app).get('/api/v1/reports/headlines').set('Authorization', `Bearer ${admin}`);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ success: true, data: { sales: { orderCount: 7 } } });
+    expect(service.headlines).toHaveBeenCalledWith(undefined, phase3cScope);
+    expect(service.get).not.toHaveBeenCalled();
+  });
+
+  it('accepts a request for totals only and refuses any other breakdown', async () => {
+    const ask = (value: string) => request(app).get(`/api/v1/reports/monthly-review?period=lastMonth&breakdown=${value}`).set('Authorization', `Bearer ${admin}`);
+    expect((await ask('none')).status).toBe(200);
+    expect(service.get).toHaveBeenCalledWith(expect.objectContaining({ breakdown: 'none' }), undefined, phase3cScope);
+    expect((await ask('some')).status).toBe(400);
   });
 
   it('validates custom business-date ranges before calling the service', async () => {

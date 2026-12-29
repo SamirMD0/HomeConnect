@@ -1,11 +1,10 @@
 import React from 'react';
 import { ChevronRight, Search } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { formatMoney } from '../features/customer-financial/utils/financial-format';
-import { useMonthlyReview } from '../features/reports/hooks/useMonthlyReview';
+import { useReportHeadlines, type ReportHeadlines } from '../features/reports/hooks/useReportHeadlines';
 import { reportCategories, reportsInCategory, type ReportDefinition } from '../features/reports/reports.registry';
-import type { MonthlyReviewData } from '../features/reports/types/monthly-review.types';
 import { ReportsAdminOnlyNotice } from '../features/reports/components/ReportStates';
 import { both, categoryArabic, reportTitleArabic } from '../features/reports/report-labels';
 import { PartFailed } from '../features/accounting/ui';
@@ -13,7 +12,7 @@ import { PartFailed } from '../features/accounting/ui';
 /**
  * Layer 1 — the reports portal: one card per category, one row per report.
  *
- * The headline figure on a row is read from the single monthly-review request —
+ * The headline figure on a row is read from the one small headlines request —
  * a backend-computed value rendered as-is. A report with no matching backend
  * field shows no number rather than an invented one.
  */
@@ -21,7 +20,7 @@ export const ReportsPage: React.FC = () => {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const search = params.get('q') ?? '';
-  const review = useMonthlyReview({ period: 'thisMonth' }, user?.role === 'ADMIN');
+  const headlines = useReportHeadlines(user?.role === 'ADMIN');
 
   if (user?.role !== 'ADMIN') return <ReportsAdminOnlyNotice />;
 
@@ -61,8 +60,8 @@ export const ReportsPage: React.FC = () => {
         </label>
       </header>
 
-      {review.isError && (
-        <PartFailed what="This month's headline figures could not be loaded. / تعذّر تحميل أرقام هذا الشهر." retry={() => void review.refetch()} />
+      {headlines.isError && (
+        <PartFailed what="This month's headline figures could not be loaded. / تعذّر تحميل أرقام هذا الشهر." retry={() => void headlines.refetch()} />
       )}
 
       {categories.length === 0 ? (
@@ -87,7 +86,7 @@ export const ReportsPage: React.FC = () => {
               <ul className="divide-y divide-slate-100">
                 {category.reports.map((definition) => (
                   <li key={definition.id}>
-                    <ReportRow definition={definition} data={review.data?.data} />
+                    <ReportRow definition={definition} data={headlines.data} />
                   </li>
                 ))}
               </ul>
@@ -99,14 +98,16 @@ export const ReportsPage: React.FC = () => {
   );
 };
 
-const ReportRow: React.FC<{ definition: ReportDefinition; data?: MonthlyReviewData }> = ({ definition, data }) => {
+const ReportRow: React.FC<{ definition: ReportDefinition; data?: ReportHeadlines }> = ({ definition, data }) => {
   const Icon = definition.icon;
+  const { search } = useLocation();
   const headline = data && definition.headline ? definition.headline(data) : null;
   const arabic = reportTitleArabic[definition.id];
 
   return (
     <Link
       to={`/reports/${definition.id}`}
+      state={{ from: search }}
       className="group flex items-start gap-3 p-4 transition-colors hover:bg-brand-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500/50"
     >
       <span className="rounded-lg bg-brand-50 p-2 text-brand-700">

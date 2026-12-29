@@ -26,7 +26,13 @@ export class SupplierAnalyticsRepository {
       include: {...include, branch:{select:{name:true}}},
       orderBy: [{ transactionDate: 'asc' }, { id: 'asc' }],
     });
-    const ledgers = new Map([...new Set(rows.map(row => row.supplierId))].map(id => [id, supplierLedger(rows.filter(row => row.supplierId === id))]));
+    const bySupplier = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const own = bySupplier.get(row.supplierId);
+      if (own) own.push(row);
+      else bySupplier.set(row.supplierId, [row]);
+    }
+    const ledgers = new Map([...bySupplier].map(([id, own]) => [id, supplierLedger(own)]));
     return rows.map(row => ({ ...row, amount: ledgers.get(row.supplierId)!.entries.get(row.id)!.bookEffect.abs(), balanceByCurrency: ledgers.get(row.supplierId)!.balances }));
   }
 }

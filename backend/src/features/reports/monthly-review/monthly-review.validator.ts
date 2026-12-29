@@ -15,6 +15,7 @@ export const monthlyReviewQuerySchema = z
     period: z.enum(['thisMonth', 'lastMonth', 'custom', 'thisWeek', 'today']).default('thisMonth'),
     from: businessDateSchema.optional(),
     to: businessDateSchema.optional(),
+    breakdown: z.literal('none').optional(),
   })
   .superRefine((value, context) => {
     if (value.period === 'custom' && (!value.from || !value.to)) {

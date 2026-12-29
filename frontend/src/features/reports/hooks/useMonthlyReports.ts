@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useReportRetry } from './useReportRetry';
 import { monthlyReportsApi } from '../api/monthly-reports.api';
 import {
   MonthlyDebtReportFilters,
@@ -17,7 +18,9 @@ export const monthlyReportsQueryKeyPrefix = ['reports'] as const;
 export function useMonthlyDebtReport(filters: MonthlyDebtReportFilters, enabled = true) {
   const normalized = normalizeMonthlyDebtFilters(filters);
 
+  const retry = useReportRetry();
   return useQuery({
+    retry,
     queryKey: monthlyDebtReportQueryKey(normalized),
     queryFn: () => monthlyReportsApi.getMonthlyDebtReport(normalized),
     enabled,
@@ -28,7 +31,9 @@ export function useMonthlyDebtReport(filters: MonthlyDebtReportFilters, enabled 
 export function useMonthlyFinancialActivity(filters: MonthlyFinancialActivityFilters, enabled = true) {
   const normalized = normalizeActivityFilters(filters);
 
+  const retry = useReportRetry();
   return useQuery({
+    retry,
     queryKey: monthlyActivityReportQueryKey(normalized),
     queryFn: () => monthlyReportsApi.getMonthlyFinancialActivity(normalized),
     enabled,

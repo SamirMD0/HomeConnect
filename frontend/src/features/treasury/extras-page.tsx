@@ -115,6 +115,7 @@ export function ReadProblem({ error, retry, back, goneText = 'Not found in this 
 /** Filters and the page number live in the address, so Back and reload keep them. */
 export function useListAddress() {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
   const page = Math.max(1, Number(params.get('page')) || 1);
   const pageSize = [10, 25, 50, 100].includes(Number(params.get('pageSize'))) ? Number(params.get('pageSize')) : 10;
   /** Any change but the page itself goes back to the first page. */
@@ -129,7 +130,8 @@ export function useListAddress() {
         }
         return next;
       },
-      { replace: true }
+      // The way back to the list this page was opened from is kept too.
+      { replace: true, state }
     );
   return { params, page, pageSize, set };
 }

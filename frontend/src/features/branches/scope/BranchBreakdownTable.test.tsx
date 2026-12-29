@@ -27,6 +27,6 @@ describe('BranchBreakdownTable', () => {
     expect(html).toContain('80.00');
     expect(html).toContain('160.00');
     expect(html).toContain('All branches');
-    expect(html).toMatch(/All branches<\/th><td[^>]*>240\.00<\/td><td[^>]*>5<\/td>/);
+    expect(html).toMatch(/All branches \/ كل الفروع<\/th><td[^>]*>240\.00<\/td><td[^>]*>5<\/td>/);
   });
 });

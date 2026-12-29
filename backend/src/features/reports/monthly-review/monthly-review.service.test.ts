@@ -43,7 +43,7 @@ describe('MonthlyReviewService', () => {
     });
     expect(Object.keys(report.data)).toEqual(['sales', 'customers', 'suppliers', 'inventory', 'risk']);
     expect(report.data.sales).toMatchObject({
-      orderCount: 2, totalAmount: '300.00', paidAmount: '200.00',
+      orderCount: 2, totalAmount: '300.00', netSalesAmount: '300.00', paidAmount: '200.00',
       unpaidAmount: '100.00', averageOrderValue: '150.00',
     });
     expect(report.data.customers.movement.closing).toBe('70.00');
@@ -58,6 +58,18 @@ describe('MonthlyReviewService', () => {
     const report = await MonthlyReviewService.get(query, { businessDate: '2026-08-17' }, phase3cScope);
     expect(services.rows).toHaveBeenCalledWith('customers-not-paid', query, { businessDate: '2026-08-17' }, phase3cScope);
     expect(report.data.customers).toMatchObject({ didNotPayCount: 1, didNotPay: [{ id: 'c9', name: 'Nour', phone: '9' }] });
+  });
+
+  it('shows the same headline figures as the full review, without preparing the rest', async () => {
+    arrangeServices();
+    const { data } = await MonthlyReviewService.get({ period: 'thisMonth' }, { businessDate: '2026-08-17' }, phase3cScope);
+    for (const service of Object.values(services)) service.mockClear();
+
+    const headlines = await MonthlyReviewService.headlines({ businessDate: '2026-08-17' }, phase3cScope);
+
+    expect(data).toMatchObject(headlines);
+    expect(headlines.customers).toMatchObject({ didNotPayCount: 1, movement: { closing: '70.00' } });
+    for (const heavy of ['customer', 'supplier', 'sales', 'inventory', 'risk', 'profit'] as const) expect(services[heavy]).not.toHaveBeenCalled();
   });
 
   it('passes the exact cutoff to point-in-time movement and CP-R3 metrics', async () => {
@@ -103,7 +115,7 @@ function arrangeServices() {
   });
   services.metrics.mockResolvedValue({
     sales: {
-      orderCount: 2, totalAmount: '300.00', paidAmount: '200.00',
+      orderCount: 2, totalAmount: '300.00', netSalesAmount: '300.00', paidAmount: '200.00',
       unpaidAmount: '100.00', averageOrderValue: '150.00',
     },
     customers: { newCustomers: 1, activeCustomers: 3, paidCount: 2 },

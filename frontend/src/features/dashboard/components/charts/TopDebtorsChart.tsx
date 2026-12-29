@@ -8,12 +8,12 @@ export function TopDebtorsChart({ data }: { data: NonNullable<CustomerAnalyticsD
   return (
     <ChartFrame
       title={{ en: 'Top Debtors', ar: 'أكبر المدينين' }}
-      subtitle="Customers owing the most right now"
+      subtitle={{ en: 'Customers owing the most right now', ar: 'العملاء الأكثر مديونية الآن' }}
       rows={data}
       columns={[
-        { key: 'customerName', label: 'Customer' },
-        { key: 'phone', label: 'Phone' },
-        { key: 'outstanding', label: 'Outstanding', format: (v) => formatMoney(String(v)) },
+        { key: 'customerName', label: 'Customer / العميل' },
+        { key: 'phone', label: 'Phone / الهاتف' },
+        { key: 'outstanding', label: 'Outstanding / غير المسدد', format: (v) => formatMoney(String(v)) },
       ]}
       height="auto"
     >

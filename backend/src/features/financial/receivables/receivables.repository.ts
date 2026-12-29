@@ -12,35 +12,30 @@ const customerSelect = {
   isActive: true,
 } satisfies Prisma.CustomerSelect;
 
-const paymentAllocationPaymentSelect = {
-  id: true,
-  voidedAt: true,
-  currency: true,
-  exchangeRate: true,
-} satisfies Prisma.PaymentSelect;
-
-const receivableDebtInclude = {
-  returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true,
+const settlementSelect = {
+  returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } },
+  advanceApplications: { select: { amount: true, baseUsd: true, fxDifferenceUsd: true, businessDate: true, appliedAt: true, voidedAt: true } },
   paymentAllocations: {
-    include: {
-      payment: { select: paymentAllocationPaymentSelect },
+    select: {
+      amount: true, paymentAmount: true, fxDifferenceUsd: true,
+      payment: { select: { voidedAt: true, currency: true, exchangeRate: true } },
     },
   },
-} satisfies Prisma.DebtInclude;
+} satisfies Prisma.DebtSelect;
 
-const receivablePlanInclude = {
+const receivableDebtSelect = {
+  id: true, customerId: true, kind: true, status: true, originalAmount: true, baseOriginalAmount: true,
+  dueDate: true, createdAt: true, cancelledAt: true,
+  ...settlementSelect,
+} satisfies Prisma.DebtSelect;
+
+const receivablePlanSelect = {
+  id: true, customerId: true, status: true, totalAmount: true, baseTotalAmount: true, createdAt: true, cancelledAt: true,
   installments: {
-    include: {
-      returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true } }, advanceApplications: true,
-      paymentAllocations: {
-        include: {
-          payment: { select: paymentAllocationPaymentSelect },
-        },
-      },
-    },
+    select: { dueDate: true, amountDue: true, baseAmountDue: true, status: true, ...settlementSelect },
     orderBy: { installmentNumber: 'asc' },
   },
-} satisfies Prisma.InstallmentPlanInclude;
+} satisfies Prisma.InstallmentPlanSelect;
 
 const receivablePaymentSelect = {
   id: true,
@@ -52,9 +47,9 @@ const receivablePaymentSelect = {
 } satisfies Prisma.PaymentSelect;
 
 export type ReceivableCustomerRecord = Prisma.CustomerGetPayload<{ select: typeof customerSelect }>;
-export type ReceivableDebtRecord = Prisma.DebtGetPayload<{ include: typeof receivableDebtInclude }>;
+export type ReceivableDebtRecord = Prisma.DebtGetPayload<{ select: typeof receivableDebtSelect }>;
 export type ReceivablePlanRecord = Prisma.InstallmentPlanGetPayload<{
-  include: typeof receivablePlanInclude;
+  select: typeof receivablePlanSelect;
 }>;
 export type ReceivablePaymentRecord = Prisma.PaymentGetPayload<{
   select: typeof receivablePaymentSelect;
@@ -107,7 +102,7 @@ export class ReceivablesRepository {
           ...relatedCustomerWhere,
           status: { not: DebtStatus.CANCELLED },
         },
-        include: receivableDebtInclude,
+        select: receivableDebtSelect,
         orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],
       }),
       prisma.installmentPlan.findMany({
@@ -115,7 +110,7 @@ export class ReceivablesRepository {
           ...relatedCustomerWhere,
           status: { not: InstallmentPlanStatus.CANCELLED },
         },
-        include: receivablePlanInclude,
+        select: receivablePlanSelect,
         orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
       }),
       prisma.payment.findMany({

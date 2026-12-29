@@ -1,6 +1,6 @@
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 import type { ReportRow } from '../types/report-rows.types';
-import { columnsFor, rowKey, summariesFor, type ReportColumn, type ReportSummaryItem } from './report-columns';
+import { rowKey, rowLayout, summariesFor, type ReportColumn, type ReportSummaryItem } from './report-columns';
 import type { ReportSlice } from '../types/report-rows.types';
 import { reportArabic } from '../report-labels';
 
@@ -30,38 +30,70 @@ export function ReportTotals({ items, bilingual = false }: { items: ReportSummar
 }
 
 export function ReportDataTable({ slice, rows, total = rows.length, bilingual = false }: { slice: ReportSlice; rows: ReportRow[]; total?: number; bilingual?: boolean }) {
-  const columns = columnsFor(slice);
+  const { names, figures } = rowLayout(slice);
+  const twoLines = names.length > 0;
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600" role="region" aria-label="Report rows / صفوف التقرير" tabIndex={0}>
         <table className="w-full text-start text-sm">
           <thead className="sticky top-0 z-10 bg-slate-100 text-xs text-slate-700 font-semibold">
+            {twoLines && (
+              <tr>
+                <th scope="colgroup" colSpan={figures.length} className="px-3 pt-3 text-start font-semibold">
+                  <span className="flex flex-wrap gap-x-5 gap-y-1">
+                    {names.map((column) => <span key={column.label}><Heading label={column.label} bilingual={bilingual} inline /></span>)}
+                  </span>
+                </th>
+              </tr>
+            )}
             <tr>
-              {columns.map((column) => (
-                <th key={column.label} scope="col" className={`whitespace-nowrap px-4 py-3.5 font-semibold ${alignment(column)}`}>
-                  {column.label}
-                  {bilingual && reportArabic[column.label] && <span lang="ar" className="mt-1 block font-normal"><bdi dir="rtl">{reportArabic[column.label]}</bdi></span>}
+              {figures.map((column) => (
+                <th key={column.label} scope="col" className={`whitespace-nowrap px-3 py-3 font-semibold print:whitespace-normal ${alignment(column)}`}>
+                  <Heading label={column.label} bilingual={bilingual} />
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((row, index) => (
-              <tr key={rowKey(row, index)} className="align-top odd:bg-white even:bg-slate-50/40">
-                {columns.map((column) => (
-                  <td key={column.label} className={`px-4 py-3.5 text-slate-700 ${alignment(column)}`}>
-                    {column.numeric ? <bdi>{column.render(row)}</bdi> : column.render(row)}
+          {/* One group per record: its name on the first line, its figures under it, read as one row. */}
+          {rows.map((row, index) => (
+            <tbody key={rowKey(row, index)} className={`break-inside-avoid border-t border-slate-200 ${index % 2 ? 'bg-slate-50/60' : 'bg-white'}`}>
+              {twoLines && (
+                <tr className="print:break-after-avoid">
+                  <td colSpan={figures.length} className="px-3 pt-3 text-slate-700">
+                    <span className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                      {names.map((column, position) => {
+                        if (position && column.isEmpty?.(row)) return null;
+                        return <span key={column.label} className={position ? 'text-xs text-slate-600' : 'font-semibold text-slate-900'}>{column.render(row, bilingual)}</span>;
+                      })}
+                    </span>
+                  </td>
+                </tr>
+              )}
+              <tr className="align-top">
+                {figures.map((column) => (
+                  <td key={column.label} className={`px-3 text-slate-700 ${twoLines ? 'pb-3 pt-1.5' : 'py-3.5'} ${column.wraps ? 'min-w-40' : 'whitespace-nowrap print:whitespace-normal'} ${alignment(column)}`}>
+                    {column.numeric ? <bdi>{column.render(row, bilingual)}</bdi> : column.render(row, bilingual)}
                   </td>
                 ))}
               </tr>
-            ))}
-          </tbody>
+            </tbody>
+          ))}
         </table>
       </div>
       <p className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-        {total} row{total === 1 ? '' : 's'}
+        {total} row{total === 1 ? '' : 's'}{bilingual && <> / <span lang="ar" dir="rtl">{total} سطر</span></>}
       </p>
     </section>
+  );
+}
+
+function Heading({ label, bilingual, inline = false }: { label: string; bilingual: boolean; inline?: boolean }) {
+  const arabic = bilingual ? reportArabic[label] : undefined;
+  return (
+    <>
+      {label}
+      {arabic && <>{inline && ' / '}<span lang="ar" className={inline ? 'font-normal' : 'mt-1 block font-normal'}><bdi dir="rtl">{arabic}</bdi></span></>}
+    </>
   );
 }
 

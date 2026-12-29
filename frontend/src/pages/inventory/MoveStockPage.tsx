@@ -240,7 +240,7 @@ function MoveForm({ branchId, branchName, back }: { branchId: string; branchName
         </Card>
         {stock.isError && <div className="space-y-2">
           {lines.some((line) => line.item)
-            ? <RefreshFailed onRetry={() => void stock.refetch()} />
+            ? <RefreshFailed englishOnly onRetry={() => void stock.refetch()} />
             : <><p className="text-sm font-semibold text-red-700">Could not load the stock of these products.</p><StockError error={stock.error} /><Button variant="secondary" onClick={() => void stock.refetch()}>Retry</Button></>}
         </div>}
         <TablePanel>

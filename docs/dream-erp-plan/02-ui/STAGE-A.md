@@ -323,6 +323,14 @@ _Built 2026-12-29, on this branch only, not released._
 - **Left out:** a tax report (Dream 059): no such report exists and VAT is part of cost here. Dream's charts, column sorting, comparison columns, and Arabic for the report descriptions. The phone screens (A29).
 - **Release order:** PC only; server and PC go out in the same installer. No phone update is needed.
 
+_After review, 2026-12-29:_
+
+- **Reports no longer freezes the app.** The list read the whole monthly review for a few figures; it now has its own small read (`GET /reports/headlines`, admin only, same figures). Monthly review and analysis run their parts one after another, read each record once and let other requests in between. With 4,000 made-up customers and sales, all branches: monthly review 9.6 → about 6 s, analysis 23.5 → about 11 s, longest stop for everyone else 3.7 → 0.5 s. Answers compared field by field before and after: no difference. Still slow on a busy computer (analysis up to 22 s) and not measured again at 20,000 records.
+- **Tables:** names, order numbers, SKUs and descriptions have their own first line, the figures the second, shown as one row. Tallest row 349 → 95 px at 1024. Supplier aging, receivables aging, cash flow and stock movements still scroll sideways inside the table at 1024.
+- **Also fixed:** a page past the end shows the last page in the two month reports; All reports returns to the same search; a wrong or refused branch is said in plain words with a button back to the app's branch, at once instead of after 7 s of retries; statuses, methods, headings, charts and the shared could-not-refresh message have Arabic (product and stock reports stay English); the debt snapshot filters and icons are no longer cut off.
+- **Previous period** in the monthly review asks for totals only (`breakdown=none`). No field was removed from any answer, so installed phones are not affected.
+
+
 ## A18 · POS · Scanner, labels and phone printing
 
 - [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.

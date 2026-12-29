@@ -38,6 +38,7 @@ export const MonthlyDebtReportTable: React.FC<MonthlyDebtReportTableProps> = ({
           <tr>
             <td className="px-4 py-3" colSpan={2}>
               Total customers: {report.summary.customerCount}
+              <span lang="ar" className="block font-normal"><bdi dir="rtl">عدد العملاء</bdi></span>
             </td>
             <td className="px-4 py-3 text-right">{formatMoney(report.summary.singleDebtOutstandingTotal)}</td>
             <td className="px-4 py-3 text-right">
@@ -48,6 +49,7 @@ export const MonthlyDebtReportTable: React.FC<MonthlyDebtReportTableProps> = ({
             <td className="px-4 py-3 text-right">{formatMoney(report.summary.totalOverdueAtCutoff)}</td>
             <td className="px-4 py-3" colSpan={3}>
               Payments received: {formatMoney(report.summary.totalPaymentsReceivedDuringMonth)}
+              <span lang="ar" className="block font-normal"><bdi dir="rtl">الدفعات المستلمة</bdi></span>
             </td>
           </tr>
         </tfoot>
@@ -70,14 +72,15 @@ const MonthlyDebtReportRowView: React.FC<{
     <td className="px-4 py-3 text-right font-medium text-amber-700">
       {formatMoney(row.overdueAmountAtCutoff)}
     </td>
-    <td className="px-4 py-3 text-slate-600">
+    <td className="whitespace-nowrap px-4 py-3 text-slate-600 print:whitespace-normal">
       {row.activeDebtCount} debt{row.activeDebtCount === 1 ? '' : 's'} · {row.activePlanCount} plan
       {row.activePlanCount === 1 ? '' : 's'}
+      <span lang="ar" className="block text-xs"><bdi dir="rtl">ديون {row.activeDebtCount} · خطط {row.activePlanCount}</bdi></span>
     </td>
     <td className="px-4 py-3 whitespace-nowrap text-slate-600">
       {formatBusinessDate(row.lastPaymentDate)}
       {row.nextDueDateAfterCutoff && (
-        <span className="block text-xs text-slate-400">Next {formatBusinessDate(row.nextDueDateAfterCutoff)}</span>
+        <span className="block text-xs text-slate-500">Next / التالي {formatBusinessDate(row.nextDueDateAfterCutoff)}</span>
       )}
     </td>
     <td className="px-4 py-3 text-right print:hidden">
@@ -87,7 +90,7 @@ const MonthlyDebtReportRowView: React.FC<{
         className="inline-flex items-center justify-center gap-2 rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
       >
         <ExternalLink className="h-4 w-4" />
-        Open
+        Open / فتح
       </button>
     </td>
   </tr>

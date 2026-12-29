@@ -4,6 +4,7 @@ import {
   MonthlyDebtReportSummary,
   MonthlyFinancialActivitySummary,
 } from '../types/monthly-reports.types';
+import { reportArabic } from '../report-labels';
 import { formatMoney } from '../../customer-financial/utils/financial-format';
 
 export const MonthlyDebtSummaryCards: React.FC<{ summary: MonthlyDebtReportSummary }> = ({ summary }) => {
@@ -21,15 +22,16 @@ export const MonthlyDebtSummaryCards: React.FC<{ summary: MonthlyDebtReportSumma
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
       {cards.map((card) => (
         <div key={card.label} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-slate-500">{card.label}</p>
-              <p className="mt-2 text-xl font-semibold text-slate-900">{card.value}</p>
+              {reportArabic[card.label] && <p lang="ar" className="text-xs text-slate-600"><bdi dir="rtl">{reportArabic[card.label]}</bdi></p>}
+              <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900"><bdi>{card.value}</bdi></p>
             </div>
-            <card.icon className="h-5 w-5 text-brand-600" aria-hidden="true" />
+            <card.icon className="h-5 w-5 shrink-0 text-brand-600" aria-hidden="true" />
           </div>
         </div>
       ))}
@@ -53,11 +55,12 @@ export const MonthlyActivitySummaryCards: React.FC<{ summary: MonthlyFinancialAc
       {cards.map((card) => (
         <div key={card.label} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium text-slate-500">{card.label}</p>
-              <p className="mt-2 text-xl font-semibold text-slate-900">{card.value}</p>
+              {reportArabic[card.label] && <p lang="ar" className="text-xs text-slate-600"><bdi dir="rtl">{reportArabic[card.label]}</bdi></p>}
+              <p className="mt-2 text-xl font-semibold tabular-nums text-slate-900"><bdi>{card.value}</bdi></p>
             </div>
-            <card.icon className="h-5 w-5 text-brand-600" aria-hidden="true" />
+            <card.icon className="h-5 w-5 shrink-0 text-brand-600" aria-hidden="true" />
           </div>
         </div>
       ))}

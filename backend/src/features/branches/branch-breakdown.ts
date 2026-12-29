@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma';
+import { inTurn, withSharedReads } from '../dashboard/shared/shared-load';
 import type { BranchScope } from './branch-scope';
 
 export interface BranchIdentity {
@@ -47,6 +48,29 @@ export async function withEnvelopeBranchBreakdown<T extends { data: object }>(
     single === scope ? total.data : (await calculate(single)).data
   );
   return { ...total, data };
+}
+
+/** The same answer for heavy reports: one branch after another, letting other requests in between. */
+export async function withEnvelopeBranchesInTurn<T extends { data: object }>(
+  scope: BranchScope,
+  calculate: (scope: BranchScope) => Promise<T>
+): Promise<T & { data: BranchAggregate<T['data']> }> {
+  const total = await withSharedReads(() => calculate(scope));
+  if (scope.branchIds.length <= 1) return total;
+  const branches = await prisma.branch.findMany({
+    where: { id: { in: scope.branchIds } },
+    select: { id: true, code: true, name: true },
+    orderBy: { code: 'asc' },
+  });
+  const branchBreakdown = await inTurn(
+    branches.map((branch) => async () => ({
+      ...(await withSharedReads(() => calculate({ mode: 'single', branchIds: [branch.id] }))).data,
+      branchId: branch.id,
+      branchCode: branch.code,
+      branchName: branch.name,
+    }))
+  );
+  return { ...total, data: { ...total.data, branchBreakdown } };
 }
 
 /** Display-only ownership metadata; never used to authorize a request. */

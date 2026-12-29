@@ -26,7 +26,7 @@ import {
   BadgeX,
   type LucideIcon,
 } from 'lucide-react';
-import type { MonthlyReviewData } from './types/monthly-review.types';
+import type { ReportHeadlines } from './hooks/useReportHeadlines';
 import type { ReportSlice } from './types/report-rows.types';
 
 export type ReportCategory =
@@ -59,11 +59,11 @@ export interface ReportDefinition {
   /** True when the rows are a live backlog rather than a record of the period. */
   operational?: boolean;
   /**
-   * Optional figure shown on the portal card. It is READ from the backend
-   * monthly-review envelope — never computed here. A card without a matching
+   * Optional figure shown on the portal card. It is READ from the backend's
+   * headlines answer — never computed here. A card without a matching
    * backend field simply shows no number rather than an invented one.
    */
-  headline?: (data: MonthlyReviewData) => ReportHeadline | null;
+  headline?: (data: ReportHeadlines) => ReportHeadline | null;
 }
 
 export const reportCategories: Array<{ key: ReportCategory; label: string }> = [

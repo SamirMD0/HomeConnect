@@ -1,6 +1,7 @@
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
+import { scopeKey, sharedLoad } from '../../dashboard/shared/shared-load';
 
 const customerSelect = {
   branchId:true, branch:{select:{name:true}},
@@ -9,42 +10,53 @@ const customerSelect = {
   phone: true,
 } satisfies Prisma.CustomerSelect;
 
-const allocationPaymentSelect = {
-  id: true,
-  paymentDate: true,
+// The snapshot reads every debt and plan a branch ever had, so it asks only for what it adds up.
+const settlementSelect = {
+  returnAllocations: { select: { amount: true, baseAmount: true, fxDifferenceUsd: true, createdAt: true, salesReturn: { select: { returnDate: true } } } },
+  advanceApplications: { select: { amount: true, baseUsd: true, fxDifferenceUsd: true, businessDate: true, appliedAt: true, voidedAt: true } },
+  paymentAllocations: {
+    select: {
+      amount: true,
+      paymentAmount: true,
+      fxDifferenceUsd: true,
+      payment: { select: { paymentDate: true, currency: true, exchangeRate: true, voidedAt: true } },
+    },
+  },
+} satisfies Prisma.DebtSelect;
+
+const snapshotDebtSelect = {
+  customer: { select: customerSelect },
+  kind: true,
+  originalAmount: true,
+  baseOriginalAmount: true,
+  dueDate: true,
+  cancelledAt: true,
+  ...settlementSelect,
+} satisfies Prisma.DebtSelect;
+
+const snapshotPlanSelect = {
+  customer: { select: customerSelect },
   totalAmount: true,
-  baseAmount: true,
-  currency: true,
-  exchangeRate: true,
+  baseTotalAmount: true,
+  cancelledAt: true,
+  installments: {
+    select: { dueDate: true, amountDue: true, baseAmountDue: true, ...settlementSelect },
+    orderBy: { installmentNumber: 'asc' },
+  },
+} satisfies Prisma.InstallmentPlanSelect;
+
+const lastPaymentSelect = {
+  customer: { select: customerSelect },
+  paymentDate: true,
   voidedAt: true,
 } satisfies Prisma.PaymentSelect;
 
-const debtInclude = {
-  customer: { select: customerSelect },
-  returnAllocations: { include: { salesReturn: { select: { returnDate: true } } } }, advanceApplications: true,
-  paymentAllocations: {
-    include: {
-      payment: { select: allocationPaymentSelect },
-    },
-    orderBy: { createdAt: 'asc' },
-  },
-} satisfies Prisma.DebtInclude;
-
-const planInclude = {
-  customer: { select: customerSelect },
-  installments: {
-    include: {
-      returnAllocations: { include: { salesReturn: { select: { returnDate: true } } } }, advanceApplications: true,
-      paymentAllocations: {
-        include: {
-          payment: { select: allocationPaymentSelect },
-        },
-        orderBy: { createdAt: 'asc' },
-      },
-    },
-    orderBy: { installmentNumber: 'asc' },
-  },
-} satisfies Prisma.InstallmentPlanInclude;
+const receivedPaymentSelect = {
+  id: true,
+  totalAmount: true,
+  baseAmount: true,
+  voidedAt: true,
+} satisfies Prisma.PaymentSelect;
 
 const activityDebtSelect = {
   branchId:true, branch:{select:{name:true}},
@@ -83,18 +95,19 @@ const advanceInclude = { applications: true, refunds: true, payment: { select: {
   customer: { select: customerSelect }, branch: { select: { name: true } } } satisfies Prisma.CustomerAdvanceInclude;
 export type MonthlyAdvanceRecord = Prisma.CustomerAdvanceGetPayload<{ include: typeof advanceInclude }>;
 
-export type MonthlyDebtRecord = Prisma.DebtGetPayload<{ include: typeof debtInclude }>;
-export type MonthlyInstallmentPlanRecord = Prisma.InstallmentPlanGetPayload<{ include: typeof planInclude }>;
+export type MonthlyDebtRecord = Prisma.DebtGetPayload<{ select: typeof snapshotDebtSelect }>;
+export type MonthlyInstallmentPlanRecord = Prisma.InstallmentPlanGetPayload<{ select: typeof snapshotPlanSelect }>;
 export type MonthlyActivityDebtRecord = Prisma.DebtGetPayload<{ select: typeof activityDebtSelect }>;
 export type MonthlyActivityPlanRecord = Prisma.InstallmentPlanGetPayload<{ select: typeof activityPlanSelect }>;
 export type MonthlyActivityPaymentRecord = Prisma.PaymentGetPayload<{ select: typeof activityPaymentSelect }>;
-export type MonthlyPaymentRecord = Prisma.PaymentGetPayload<{ select: typeof activityPaymentSelect }>;
+export type MonthlyLastPaymentRecord = Prisma.PaymentGetPayload<{ select: typeof lastPaymentSelect }>;
+export type MonthlyPaymentRecord = Prisma.PaymentGetPayload<{ select: typeof receivedPaymentSelect }>;
 
 export interface MonthlyDebtSnapshotRecordSet {
   advances?: MonthlyAdvanceRecord[];
   debts: MonthlyDebtRecord[];
   plans: MonthlyInstallmentPlanRecord[];
-  paymentsThroughCutoff: MonthlyPaymentRecord[];
+  paymentsThroughCutoff: MonthlyLastPaymentRecord[];
   monthlyPayments: MonthlyPaymentRecord[];
 }
 
@@ -134,7 +147,13 @@ export interface LoadMonthlyFinancialActivityParams {
 }
 
 export class MonthlyDebtsRepository {
-  static async loadSnapshotRecords(
+  static loadSnapshotRecords(
+    params: LoadMonthlyDebtSnapshotParams, scope: BranchScope
+  ): Promise<MonthlyDebtSnapshotRecordSet> {
+    return sharedLoad('monthly-debt-snapshot', [params, scopeKey(scope)], () => this.readSnapshotRecords(params, scope));
+  }
+
+  private static async readSnapshotRecords(
     params: LoadMonthlyDebtSnapshotParams, scope: BranchScope
   ): Promise<MonthlyDebtSnapshotRecordSet> {
     const customerWhere = this.customerWhere(params.search);
@@ -145,7 +164,7 @@ export class MonthlyDebtsRepository {
           ...customerWhere,
           createdAt: { lt: params.nextDayAfterCutoff },
         },
-        include: { ...debtInclude, branch: {select:{name:true}} },
+        select: snapshotDebtSelect,
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
       prisma.installmentPlan.findMany({
@@ -153,7 +172,7 @@ export class MonthlyDebtsRepository {
           ...customerWhere,
           createdAt: { lt: params.nextDayAfterCutoff },
         },
-        include: { ...planInclude, branch: {select:{name:true}} },
+        select: snapshotPlanSelect,
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
       prisma.payment.findMany({
@@ -161,7 +180,7 @@ export class MonthlyDebtsRepository {
           ...customerWhere,
           paymentDate: { lte: params.cutoffDate },
         },
-        select: activityPaymentSelect,
+        select: lastPaymentSelect,
         orderBy: [{ paymentDate: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
       }),
       prisma.payment.findMany({
@@ -169,7 +188,7 @@ export class MonthlyDebtsRepository {
           ...(params.search ? customerWhere : { OR: [{ customerId: null }, customerWhere] }),
           paymentDate: { gte: params.startDate, lte: params.cutoffDate },
         },
-        select: activityPaymentSelect,
+        select: receivedPaymentSelect,
         orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       }),
       prisma.customerAdvance.findMany({ where: { ...scopeWhere(scope), ...customerWhere, businessDate: { lte: params.cutoffDate } }, include: advanceInclude }),
@@ -178,7 +197,13 @@ export class MonthlyDebtsRepository {
     return { debts, plans, paymentsThroughCutoff, monthlyPayments, advances };
   }
 
-  static async loadActivityRecords(
+  static loadActivityRecords(
+    params: LoadMonthlyFinancialActivityParams, scope: BranchScope
+  ): Promise<MonthlyFinancialActivityRecordSet> {
+    return sharedLoad('monthly-financial-activity', [params, scopeKey(scope)], () => this.readActivityRecords(params, scope));
+  }
+
+  private static async readActivityRecords(
     params: LoadMonthlyFinancialActivityParams, scope: BranchScope
   ): Promise<MonthlyFinancialActivityRecordSet> {
     const customerIdWhere = params.customerId ? { customerId: params.customerId } : {};

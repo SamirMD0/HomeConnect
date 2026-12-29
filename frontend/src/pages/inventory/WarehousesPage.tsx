@@ -92,7 +92,7 @@ export function WarehousesPage() {
     />
     {!scope.canWrite && <p role="status" className="text-sm text-slate-600">Choose one branch at the top to {admin ? 'add a warehouse or ' : ''}move stock.</p>}
     {query.isError && !query.data && <div className="space-y-2"><StockError error={query.error} /><Button variant="secondary" onClick={() => void query.refetch()}>Retry</Button></div>}
-    {query.isError && query.data && <RefreshFailed onRetry={() => void query.refetch()} />}
+    {query.isError && query.data && <RefreshFailed englishOnly onRetry={() => void query.refetch()} />}
     <TablePanel
       toolbar={<div className="space-y-3">
         <TableToolbar search={{ value: search, onChange: (value) => url.set({ q: value, page: '' }), label: 'Search warehouses', placeholder: 'Name, contact or phone' }} onRefresh={() => { void query.refetch(); }} />
@@ -142,7 +142,7 @@ function WarehouseDocument({ warehouse, refreshFailed }: { warehouse: WarehouseR
       </>} />
     <RecordBranchLine branchId={warehouse.branchId} />
     <StockScopeNote />
-    {refreshFailed && <RefreshFailed onRetry={refreshFailed} />}
+    {refreshFailed && <RefreshFailed englishOnly onRetry={refreshFailed} />}
     <FactGroup title="Warehouse" facts={[
       { label: 'Contact', value: <bdi>{warehouse.contact ?? '—'}</bdi> },
       { label: 'Phone', value: <bdi dir="ltr">{warehouse.phone ?? '—'}</bdi> },

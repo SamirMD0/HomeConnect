@@ -8,6 +8,7 @@ export const monthlyReviewApi = {
       params: {
         period: query.period,
         ...(query.period === 'custom' ? { from: query.from, to: query.to } : {}),
+        ...(query.breakdown ? { breakdown: query.breakdown } : {}),
       },
     }));
     const { meta, data } = response.data;

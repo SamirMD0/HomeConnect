@@ -28,8 +28,9 @@ import { useReportRows } from '../features/reports/hooks/useReportRows';
 import { useAnalysis } from '../features/reports/hooks/useAnalysis';
 import { monthlyReportsQueryKeyPrefix, useMonthlyDebtReport, useMonthlyFinancialActivity } from '../features/reports/hooks/useMonthlyReports';
 import { findReport, type ReportDefinition } from '../features/reports/reports.registry';
+import { useBackTo } from '../features/treasury/extras-page';
 import { useReportAddress } from '../features/reports/report-address';
-import { both, reportTitleArabic } from '../features/reports/report-labels';
+import { both, cashMethodArabic, reportTitleArabic } from '../features/reports/report-labels';
 import type { ReportSlice } from '../features/reports/types/report-rows.types';
 import type {
   MonthlyDebtReportData,
@@ -62,6 +63,7 @@ export const ReportDetailPage: React.FC = () => {
   const { reportId } = useParams();
   const { user } = useAuth();
   const definition = findReport(reportId);
+  const back = useBackTo('/reports');
 
   if (user?.role !== 'ADMIN')
     return <ReportsAdminOnlyNotice bilingual={!definition || !englishOnlyReport(definition)} />;
@@ -70,7 +72,7 @@ export const ReportDetailPage: React.FC = () => {
       <div className="mx-auto max-w-3xl rounded-lg border border-slate-200 bg-white p-8 text-center">
         <h1 className="text-xl font-semibold text-slate-900">{both('Report not found', 'التقرير غير موجود')}</h1>
         <p className="mt-2 text-sm text-slate-600">{both('This address does not match any report.', 'هذا العنوان لا يطابق أي تقرير.')}</p>
-        <Link to="/reports" className="mt-4 inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700">
+        <Link to={back.to} className="mt-4 inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700">
           <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           {both('All reports', 'كل التقارير')}
         </Link>
@@ -84,7 +86,7 @@ export const ReportDetailPage: React.FC = () => {
     >
       <div className="mx-auto max-w-[1600px] space-y-5 report-print-root">
         <style media="print">{'@page { size: A4 landscape; margin: 10mm; }'}</style>
-        <Link to="/reports" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 print:hidden">
+        <Link to={back.to} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 print:hidden">
           <ArrowLeft className="h-4 w-4" />
           {both('All reports', 'كل التقارير', englishOnlyReport(definition))}
         </Link>
@@ -138,6 +140,10 @@ const ReportFrame: React.FC<{
 const range = (meta?: { from: string; to: string }) =>
   meta ? `${formatBusinessDate(meta.from)} → ${formatBusinessDate(meta.to)}` : undefined;
 
+/** Drops a branch named in the address, so the one chosen at the top of the app applies again. */
+const appBranch = (address: { branchId?: string; setBranch: (branch: string) => void }) =>
+  address.branchId ? () => address.setBranch('') : undefined;
+
 function WrongDates({ englishOnly }: { englishOnly: boolean }) {
   return (
     <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
@@ -154,6 +160,7 @@ function ReviewReport({ definition }: { definition: ReportDefinition }) {
         value={address.query}
         onChange={address.setPeriod}
         branch={<ReportBranchSelect value={address.branchId} onChange={address.setBranch} />}
+        onAppBranch={appBranch(address)}
       />
     </ReportFrame>
   );
@@ -183,7 +190,7 @@ function AnalysisReport({ definition }: { definition: ReportDefinition }) {
         generatedAt={meta?.generatedAt}
         branch={<ReportBranchSelect value={address.branchId} onChange={address.setBranch} />}
       />
-      {address.backwards ? <WrongDates englishOnly={false} /> : <AnalysisPortal period={address.query} />}
+      {address.backwards ? <WrongDates englishOnly={false} /> : <AnalysisPortal period={address.query} onAppBranch={appBranch(address)} />}
     </ReportFrame>
   );
 }
@@ -205,7 +212,7 @@ function CashByMethod({ summary }: { summary: Record<string, unknown> }) {
             <dl className="mt-2 divide-y divide-slate-100 text-sm">
               {items.map((item) => (
                 <div key={item.label} className="flex justify-between gap-3 py-1.5">
-                  <dt className="text-slate-600">{item.label}</dt>
+                  <dt className="text-slate-600">{item.label} / <span lang="ar" dir="rtl">{cashMethodArabic(item.label)}</span></dt>
                   <dd className="font-semibold tabular-nums text-slate-900">
                     <bdi>{formatMoney(item.amount)}</bdi>
                   </dd>
@@ -301,10 +308,10 @@ function RowsReport({ definition, slice }: { definition: ReportDefinition; slice
       ) : report.isLoading && !report.data ? (
         <ReportLoadingState bilingual={!englishOnly} />
       ) : !data || !meta ? (
-        <ReportErrorState bilingual={!englishOnly} error={report.error} onRetry={() => void report.refetch()} />
+        <ReportErrorState bilingual={!englishOnly} onAppBranch={appBranch(address)} error={report.error} onRetry={() => void report.refetch()} />
       ) : (
         <>
-          {report.isError && <RefreshFailed onRetry={() => void report.refetch()} />}
+          {report.isError && <RefreshFailed englishOnly={englishOnly} onRetry={() => void report.refetch()} />}
           <ReportTotals bilingual={!englishOnly} items={summariesFor(slice, data.summary)} />
           {pagination && pagination.totalPages > 1 && (
             <p className="text-xs text-slate-500">{both('Totals cover every row, not only this page.', 'المجاميع تشمل كل الأسطر، لا هذه الصفحة فقط.', englishOnly)}</p>
@@ -463,7 +470,7 @@ function LegacyMonthReport({ definition, kind }: { definition: ReportDefinition;
       {query.isLoading && !query.data ? (
         <ReportLoadingState bilingual />
       ) : !query.data ? (
-        <ReportErrorState bilingual error={query.error} onRetry={() => void query.refetch()} />
+        <ReportErrorState bilingual onAppBranch={branchId ? () => set({ branch: '' }) : undefined} error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <>
           {query.isError && <RefreshFailed onRetry={() => void query.refetch()} />}
@@ -499,7 +506,7 @@ function LegacyMonthReport({ definition, kind }: { definition: ReportDefinition;
                 <bdi>{pagination.total}</bdi> {both(pagination.total === 1 ? 'row' : 'rows', 'سطر')}
               </p>
               <Pagination
-                currentPage={page}
+                currentPage={pagination.page}
                 totalPages={pagination.totalPages}
                 onPageChange={(next) => set({ page: next > 1 ? String(next) : '' })}
               />

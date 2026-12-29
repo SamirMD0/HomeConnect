@@ -38,7 +38,7 @@ export const MonthlyDebtReportFilters: React.FC<MonthlyDebtReportFiltersProps> =
 
   return (
     <section aria-label="Monthly debt report filters" className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm print:hidden">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[150px_1fr_180px_140px_auto]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[190px_minmax(160px,1fr)_230px_200px_auto]">
         <label className="block text-sm font-medium text-slate-700">
           {both('Month', 'الشهر')}
           <input

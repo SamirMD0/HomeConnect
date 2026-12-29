@@ -5,6 +5,8 @@ import type { PeriodProfit } from './inventory-cost.types';
 export type ReportsPeriodPreset = 'thisMonth' | 'lastMonth' | 'custom' | 'thisWeek' | 'today';
 
 export interface MonthlyReviewQuery {
+  /** Totals only: the period being compared with needs no per-branch copies. */
+  breakdown?: 'none';
   period: ReportsPeriodPreset;
   from?: string;
   to?: string;

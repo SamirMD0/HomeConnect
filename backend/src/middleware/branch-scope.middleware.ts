@@ -12,7 +12,7 @@ export async function branchScopeMiddleware(req: Request, _res: Response, next: 
       header !== 'all' &&
       !databaseUuidSchema().safeParse(header).success
     ) {
-      throw new ValidationError('Invalid X-Branch-Scope; expected a branch UUID or "all"');
+      throw new ValidationError('This branch is not valid. Choose a branch from the list. / هذا الفرع غير صالح. اختر فرعاً من القائمة.');
     }
     // Fetch on every request: branch deactivation and grant revocation apply immediately.
     const branches = await BranchesService.accessibleBranches(req.user);

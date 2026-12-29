@@ -13,6 +13,8 @@ monthlyReviewRoutes.get(
   MonthlyReviewController.exportCsv
 );
 
+monthlyReviewRoutes.get('/headlines', requireRole(['ADMIN']), MonthlyReviewController.headlines);
+
 monthlyReviewRoutes.get(
   '/monthly-review',
   requireRole(['ADMIN']),

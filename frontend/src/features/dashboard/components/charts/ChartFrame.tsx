@@ -32,7 +32,7 @@ export function ChartFrame<T extends object>({
   summary,
 }: {
   title: BilingualText;
-  subtitle?: string;
+  subtitle?: string | BilingualText;
   children: ReactNode;
   rows: T[];
   columns: Array<ChartTableColumn<T>>;
@@ -48,7 +48,8 @@ export function ChartFrame<T extends object>({
           <h3 className="truncate text-[15px] font-bold tracking-tight text-slate-900">
             <BilingualLabel label={title} compact />
           </h3>
-          {subtitle && <p className="mt-0.5 truncate text-xs text-slate-500">{subtitle}</p>}
+          {subtitle && <p className="mt-0.5 truncate text-xs text-slate-500">{typeof subtitle === 'string' ? subtitle : subtitle.en}</p>}
+          {subtitle && typeof subtitle !== 'string' && <p lang="ar" className="truncate text-xs text-slate-500"><bdi dir="rtl">{subtitle.ar}</bdi></p>}
           {summary && summary.length > 0 && (
             <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
               {summary.map((item) => (

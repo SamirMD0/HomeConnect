@@ -217,3 +217,50 @@ describe('report catalog states', () => {
     expect(headings()).toContain('Receivables Aging');
   });
 });
+
+describe('the way in and out of a report', () => {
+  it('asks only for the small headline figures, never the full review', async () => {
+    serve((url) => (url === '/reports/headlines'
+      ? Promise.resolve({ data: { success: true, data: { sales: { orderCount: 7, totalAmount: '1250.00', unpaidAmount: '300.00' }, customers: { newCustomers: 4, paidCount: 1, didNotPayCount: 2, movement: { closing: '890.00', collected: '210.00' } }, suppliers: { movement: { closing: '640.00' } } } } })
+      : Promise.reject(new Error('unexpected'))));
+    await open('/reports');
+    await sees('1,250.00');
+    expect(reportCalls().map(([url]) => url)).toEqual(['/reports/headlines']);
+  });
+
+  it('returns to the same search from "All reports", also after changing the period', async () => {
+    serve((url) => (url === '/reports/headlines' ? Promise.reject(new Error('down')) : Promise.resolve(answer([1]))));
+    await open('/reports?q=payments');
+    await act(async () => link(/Customer Payments/)!.click());
+    await sees('Customer 1');
+    await click('Last month / الشهر الماضي', view.host);
+    await waitFor(() => expect(where).toContain('period=lastMonth'));
+    await act(async () => link(/All reports/)!.click());
+    await waitFor(() => expect(where).toBe('/reports?q=payments'));
+  });
+
+  it('explains a wrong branch in plain words and goes back to the branch of the app', async () => {
+    serve((_url, config) => (config?.headers?.['X-Branch-Scope'] === 'nope'
+      ? fails(400, 'This branch is not valid. Choose a branch from the list. / هذا الفرع غير صالح. اختر فرعاً من القائمة.')()
+      : Promise.resolve(answer([1]))));
+    await open('/reports/customer-payments?branch=nope');
+    await sees('This branch is not valid.');
+    await click('Use the branch chosen at the top / استعمل الفرع المختار أعلاه', view.host);
+    await sees('Customer 1');
+    expect(where).toBe('/reports/customer-payments');
+  });
+
+  it('gives long names their own line and shows statuses in words', async () => {
+    const order = { id: 'o1', orderNumber: 'SO-1', orderDate: '2026-08-05', customer: { id: 'c1', name: 'A very long customer name' }, paymentStatus: 'PARTIALLY_PAID', fulfillmentStatus: 'OUT_FOR_DELIVERY', totalAmount: '10.00', paidAmount: '4.00', remainingAmount: '6.00' };
+    serve(() => Promise.resolve({ data: { success: true, meta, data: { summary: {}, rows: [order] } } }));
+    await open('/reports/sales');
+    await sees('A very long customer name');
+    const [names, figures] = Array.from(view.host.querySelectorAll('tbody tr'));
+    expect(names!.textContent).toContain('SO-1');
+    expect(names!.textContent).toContain('A very long customer name');
+    expect(names!.querySelector('td')!.colSpan).toBe(figures!.children.length);
+    expect(figures!.textContent).toContain('Partially paid / مدفوع جزئياً');
+    expect(figures!.textContent).toContain('Out for delivery / في الطريق');
+    expect(shown()).not.toContain('PARTIALLY');
+  });
+});

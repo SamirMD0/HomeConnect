@@ -10,13 +10,13 @@ export function DebtAgeDistributionChart({ data }: { data: CustomerAnalyticsData
   return (
     <ChartFrame
       title={{ en: 'Debt Age Distribution', ar: 'توزيع أعمار الديون' }}
-      subtitle="How long open customer debt has been owed"
-      summary={[{ label: 'Open debt', value: formatCompactMoney(total) }]}
+      subtitle={{ en: 'How long open customer debt has been owed', ar: 'منذ متى والديون المفتوحة مستحقة' }}
+      summary={[{ label: 'Open debt / الديون المفتوحة', value: formatCompactMoney(total) }]}
       rows={data}
       columns={[
-        { key: 'label', label: 'Age' },
-        { key: 'count', label: 'Items' },
-        { key: 'amount', label: 'Amount', format: (v) => formatMoney(String(v)) },
+        { key: 'label', label: 'Age / العمر' },
+        { key: 'count', label: 'Items / العدد' },
+        { key: 'amount', label: 'Amount / المبلغ', format: (v) => formatMoney(String(v)) },
       ]}
       height="auto"
     >

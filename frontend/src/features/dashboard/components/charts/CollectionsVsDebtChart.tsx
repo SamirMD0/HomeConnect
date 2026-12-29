@@ -22,16 +22,16 @@ export function CollectionsVsDebtChart({ data }: { data: CustomerAnalyticsData['
   return (
     <ChartFrame
       title={{ en: 'Collections vs New Debt', ar: 'التحصيل مقابل الديون الجديدة' }}
-      subtitle="Money collected against new debt in each period"
+      subtitle={{ en: 'Money collected against new debt in each period', ar: 'المحصّل مقابل الديون الجديدة في كل فترة' }}
       summary={[
-        { label: 'Collected', value: formatCompactMoney(totalCollected), color: 'var(--viz-blue)' },
-        { label: 'New debt', value: formatCompactMoney(totalNewDebt), color: 'var(--viz-orange)' },
+        { label: 'Collected / المحصّل', value: formatCompactMoney(totalCollected), color: 'var(--viz-blue)' },
+        { label: 'New debt / ديون جديدة', value: formatCompactMoney(totalNewDebt), color: 'var(--viz-orange)' },
       ]}
       rows={data}
       columns={[
-        { key: 'bucket', label: 'Period' },
-        { key: 'collected', label: 'Collected', format: (value) => formatMoney(String(value)) },
-        { key: 'newDebt', label: 'New debt', format: (value) => formatMoney(String(value)) },
+        { key: 'bucket', label: 'Period / الفترة' },
+        { key: 'collected', label: 'Collected / المحصّل', format: (value) => formatMoney(String(value)) },
+        { key: 'newDebt', label: 'New debt / ديون جديدة', format: (value) => formatMoney(String(value)) },
       ]}
     >
       <ChartContainer config={config} className="aspect-auto h-full w-full">

@@ -20,21 +20,35 @@ export const ReportLoadingState: React.FC<{bilingual?: boolean}> = ({bilingual})
 
 /** Why a read or export failed, and whether trying again can help. */
 export function reportProblem(error: unknown, englishOnly = false) {
-  const response = (error as { response?: { status?: number; data?: { error?: { message?: string } } } } | null)?.response;
+  const response = (error as { response?: { status?: number; data?: { error?: { code?: string; message?: string } } } } | null)?.response;
   const status = response?.status;
+  if (response?.data?.error?.code === 'BRANCH_ACCESS_DENIED') return { retry: false, text: both('You do not have access to this branch.', 'لا تملك صلاحية على هذا الفرع.', englishOnly) };
   if (status === 403) return { retry: false, text: both('You are not allowed to see this report.', 'لا تملك صلاحية عرض هذا التقرير.', englishOnly) };
   if (status === undefined || status >= 500) return { retry: true, text: both('Check the connection and try again.', 'تحقق من الاتصال ثم أعد المحاولة.', englishOnly) };
   return { retry: true, text: response?.data?.error?.message || both('The server refused this request.', 'رفض الخادم هذا الطلب.', englishOnly) };
 }
 
-export const ReportErrorState: React.FC<{ onRetry: () => void; bilingual?: boolean; error?: unknown }> = ({ onRetry, bilingual, error }) => {
+export const ReportErrorState: React.FC<{
+  onRetry: () => void;
+  bilingual?: boolean;
+  error?: unknown;
+  /** Drops the report's own branch choice; given only when it has one. */
+  onAppBranch?: () => void;
+}> = ({ onRetry, bilingual, error, onAppBranch }) => {
   const problem = reportProblem(error, !bilingual);
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  const refusedBranch = onAppBranch && (status === 400 || status === 403);
   return (
     <div className="rounded-lg border border-red-200 bg-red-50 p-5 text-red-800" role="alert">
       <h2 className="font-semibold">Report failed to load</h2>
       <p className="mt-1 text-sm" dir="auto">{problem.text}</p>
       {bilingual && <p className="mt-1 text-sm" lang="ar" dir="rtl">تعذر تحميل التقرير.</p>}
-      {problem.retry && (
+      {refusedBranch && (
+        <button type="button" onClick={onAppBranch} className="mt-3 min-h-11 rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-500">
+          {both('Use the branch chosen at the top', 'استعمل الفرع المختار أعلاه', !bilingual)}
+        </button>
+      )}
+      {problem.retry && !refusedBranch && (
         <button
           type="button"
           onClick={onRetry}

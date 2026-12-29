@@ -49,7 +49,7 @@ export function ReportExportActions({ onExportCsv, onPrint, printFailed = false,
           type="button"
           onClick={() => void exportCsv()}
           disabled={exporting}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          className="inline-flex shrink-0 whitespace-nowrap items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
         >
           <Download className="h-4 w-4" />
           Export CSV
@@ -59,7 +59,7 @@ export function ReportExportActions({ onExportCsv, onPrint, printFailed = false,
         type="button"
         onClick={() => void (onPrint ? onPrint() : window.print())}
         title="Opens the print dialog — choose “Save as PDF” as the destination"
-        className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
+        className="inline-flex shrink-0 whitespace-nowrap items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
       >
         <Printer className="h-4 w-4" />
         Export PDF
