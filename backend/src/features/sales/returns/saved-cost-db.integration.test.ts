@@ -188,7 +188,7 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     expect(await balance(fx.productId)).toEqual([0, '0.000000', null]);
   });
 
-  it('refuses recovery without a reason and for a demoted admin using a stale token', async () => {
+  it('refuses recovery for a demoted admin using a stale token, and needs no typed reason', async () => {
     const fx = await sale(1, '100');
     const returned = await post(fx, 1, 'DAMAGED');
     const item = await db.salesReturnItem.findFirstOrThrow({where: {salesReturnId: returned.id}});
@@ -196,12 +196,15 @@ describe.runIf(process.env.RUN_AVERAGE_COST_DB_TESTS === '1')('saved sale and re
     const path = `/api/v1/sales-returns/${returned.id}/items/${item.id}/return-to-stock`;
     const token = jwt.sign(admin, process.env.JWT_SECRET!);
     const recover = (body: object) => request(app).post(path).set('Authorization', 'Bearer ' + token).set('X-Branch-Scope', branchId).send(body);
-    expect((await recover({})).status).toBe(400);
     await db.user.update({where: {id: admin.userId}, data: {role: 'EMPLOYEE'}});
     try { expect((await recover({reason})).status).toBe(403); }
     finally { await db.user.update({where: {id: admin.userId}, data: {role: 'ADMIN'}}); }
     expect(await balance(fx.productId)).toEqual([0, '0.000000', null]);
     expect((await db.salesReturnItem.findUniqueOrThrow({where: {id: item.id}})).recoveredAt).toBeNull();
+    expect((await recover({})).status).toBe(201);
+    const recovered = await db.salesReturnItem.findUniqueOrThrow({where: {id: item.id}});
+    expect(recovered.recoveredAt).not.toBeNull();
+    expect(recovered.recoveryReason).toBeTruthy();
   }, 90000);
 
   it('allows only one concurrent recovery and refuses recovery of a reversed return', async () => {

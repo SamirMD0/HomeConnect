@@ -72,7 +72,7 @@ it('keeps the rows and offers Retry when a refresh fails', async () => {
   await act(async () => { await view.client.refetchQueries(); });
   await settle(20);
   expect(view.host.textContent).toContain('SO-104');
-  expect(findButton('Retry')).toBeDefined();
+  expect(findButton('Retry / أعد المحاولة')).toBeDefined();
 });
 
 it('says why the list is empty', async () => {

@@ -106,6 +106,7 @@ const scopedStockRoutes = new Set([
   'GET /api/v1/inventory/warehouses', 'POST /api/v1/inventory/warehouses', 'PATCH /api/v1/inventory/warehouses/:warehouseId',
   'GET /api/v1/inventory/warehouses/moves', 'POST /api/v1/inventory/warehouses/moves',
   'GET /api/v1/inventory/warehouses/products/:productId', 'GET /api/v1/inventory/warehouses/:warehouseId/products',
+  'GET /api/v1/inventory/warehouses/places', 'POST /api/v1/inventory/warehouses/moves/batch',
 ]);
 const scopedInventory = [...scopedStockRoutes].filter(key => key.includes('/api/v1/inventory/'));
 

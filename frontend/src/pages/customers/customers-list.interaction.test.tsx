@@ -61,6 +61,8 @@ const chooseFilter = async (label: string) => {
 };
 const chooseSort = async (label: string) => {
   await click('Sort By');
+  // The menu opens a moment after the click.
+  await waitFor(() => expect(document.querySelector('[data-radix-popper-content-wrapper]')).not.toBeNull());
   await click(label, document.querySelector('[data-radix-popper-content-wrapper]')!);
   await press('Escape');
 };

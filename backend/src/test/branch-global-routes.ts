@@ -214,7 +214,11 @@ export const globalRouteGroups = [
   "GET /api/v1/accounting/reports/balance-sheet",
   "GET /api/v1/accounting/reports/statements/:party/:partyId",
   "GET /api/v1/accounting/reconciliation",
-  "GET /api/v1/accounting/entries/:entryId/trace"
+  "GET /api/v1/accounting/entries/:entryId/trace",
+  "GET /api/v1/accounting/entries/:entryId",
+  "GET /api/v1/accounting/events/:eventId",
+  "GET /api/v1/accounting/events/:eventId/rebuild",
+  "GET /api/v1/accounting/periods/:year/:month"
 ] },
 ] as const;
 
