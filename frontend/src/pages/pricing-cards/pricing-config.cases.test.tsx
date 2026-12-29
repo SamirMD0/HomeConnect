@@ -64,8 +64,8 @@ const profile = {
 
 let root: Root;
 let box: HTMLDivElement;
-let address = '';
-function Where() { const location = useLocation(); address = location.pathname + location.search; return null; }
+function Where() { const location = useLocation(); return <i data-address={location.pathname + location.search} />; }
+const address = () => document.querySelector('[data-address]')?.getAttribute('data-address') ?? '';
 
 async function mount(element: ReactElement, url = '/', path = '*') {
   await act(async () => {
@@ -252,7 +252,7 @@ describe('template assignments', () => {
     state.templates = { data: [{ id: 't', name: 'Shelf' }], isLoading: false };
     await mount(<PricingCardTemplateAssignmentsPage />);
     await type(field('Search'), 'tv');
-    expect(address).toContain('q=tv');
+    expect(address()).toContain('q=tv');
     const select = document.querySelector('select[aria-label="Default template for TV"]') as HTMLSelectElement;
     await act(async () => { select.value = 't'; select.dispatchEvent(new Event('change', { bubbles: true })); });
     await click(button('Back'));
