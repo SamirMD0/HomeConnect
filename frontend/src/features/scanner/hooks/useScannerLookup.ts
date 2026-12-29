@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { scannerApi } from '../api/scanner.api';
 import { RecentScan, ScanLookupResult } from '../types/scanner.types';
@@ -23,11 +23,14 @@ interface UseScannerLookupOptions {
 export function useScannerLookup({ onFound, onSearch, onScanRecorded }: UseScannerLookupOptions = {}) {
   const [result, setResult] = useState<ScanLookupResult | null>(null);
 
+  // Scans can be answered out of order: only the latest one may fill the screen.
+  const latest = useRef('');
   const mutation = useMutation({
     mutationFn: (code: string) => scannerApi.scan(code),
     onSuccess: (lookup, code) => {
-      setResult(lookup);
       onScanRecorded?.(toRecentScan(lookup, code, 'PC_SCANNER'));
+      if (code !== latest.current) return;
+      setResult(lookup);
       if (lookup.status === 'FOUND') onFound?.(lookup);
     },
   });
@@ -36,18 +39,28 @@ export function useScannerLookup({ onFound, onSearch, onScanRecorded }: UseScann
     const intent = resolveScanIntent(raw);
     if (intent.kind === 'IGNORE') return intent;
     if (intent.kind === 'SEARCH') {
+      latest.current = '';
       setResult(null);
       onSearch?.(intent.term);
       return intent;
     }
+    latest.current = intent.code;
     mutation.mutate(intent.code);
     return intent;
   }, [mutation, onSearch]);
 
-  const clear = useCallback(() => setResult(null), []);
+  const { isError, reset } = mutation;
+  const clear = useCallback(() => {
+    setResult(null);
+    // A failed lookup is left behind as soon as the next code is typed.
+    if (isError) reset();
+  }, [isError, reset]);
+  /** Looks up the code whose answer never arrived. */
+  const retry = useCallback(() => { if (latest.current) mutation.mutate(latest.current); }, [mutation]);
 
   return {
     submit,
+    retry,
     clear,
     result,
     isLooking: mutation.isPending,

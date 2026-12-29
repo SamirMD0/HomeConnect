@@ -79,9 +79,12 @@ export function SaveError({ error, check, failed = 'Could not save / تعذّر 
 }
 
 /** A read that failed with nothing to show: what happened, a way to try again and a way back. */
-export function ReadProblem({ error, retry, back, goneText = 'Not found in this branch / غير موجود في هذا الفرع' }: {
+export function ReadProblem({ error, retry, back, goneText = 'Not found in this branch / غير موجود في هذا الفرع', englishOnly = false }: {
   error: unknown; retry: () => void; back?: { to: string; label: string }; goneText?: string;
+  /** Product and inventory screens are read in English. */
+  englishOnly?: boolean;
 }) {
+  const say = (both: string) => englishOnly ? both.split(' / ')[0] : both;
   const status = statusOf(error);
   const gone = status === 404;
   return (
@@ -90,16 +93,16 @@ export function ReadProblem({ error, retry, back, goneText = 'Not found in this 
         {gone
           ? goneText
           : status === 403
-            ? 'No access / غير مسموح'
-            : 'Could not load / تعذّر التحميل'}
+            ? say('No access / غير مسموح')
+            : say('Could not load / تعذّر التحميل')}
       </p>
       <p className="text-sm text-slate-600" dir="auto">
-        {answerLost(error) ? 'Check the connection and try again. / تحقق من الاتصال وحاول مجدداً.' : reasonOf(error)}
+        {answerLost(error) ? say('Check the connection and try again. / تحقق من الاتصال وحاول مجدداً.') : reasonOf(error)}
       </p>
       <div className="flex flex-wrap items-center justify-center gap-3">
         {!gone && status !== 403 && (
           <Button variant="secondary" onClick={retry}>
-            Retry / إعادة المحاولة
+            {say('Retry / إعادة المحاولة')}
           </Button>
         )}
         {back && (

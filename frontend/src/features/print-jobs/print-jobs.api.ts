@@ -10,7 +10,10 @@ export interface PrintJob {
 }
 
 export const printJobsApi = {
-  list: async (status: PrintJobStatus | 'ALL' = 'WAITING'): Promise<PrintJob[]> => (await api.get('/print-jobs', { params: { status, pageSize: 100 } })).data.data,
+  list: async (status: PrintJobStatus | 'ALL', page: number, pageSize: number): Promise<{ items: PrintJob[]; total: number }> => {
+    const { data } = await api.get('/print-jobs', { params: { status, page, pageSize } });
+    return { items: data.data, total: data.meta.pagination.totalItems };
+  },
   get: async (id: string): Promise<PrintJob> => (await api.get(`/print-jobs/${id}`)).data.data,
   summary: async (): Promise<{ waiting: number }> => (await api.get('/print-jobs/summary')).data.data,
   markPrinted: async (id: string): Promise<PrintJob> => (await api.post(`/print-jobs/${id}/printed`, {})).data.data,

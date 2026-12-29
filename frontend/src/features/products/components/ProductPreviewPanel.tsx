@@ -68,7 +68,13 @@ export const ProductPreviewPanel: React.FC<ProductPreviewPanelProps> = ({
         </p>
       )}
 
-      {productId && product.isError && (
+      {productId && product.isError && (product.error as { response?: { status?: number } } | null)?.response?.status === 404 && (
+        <p role="alert" className="m-4 rounded-lg border border-slate-300 bg-slate-100 p-4 text-sm text-slate-800">
+          This product no longer exists. Scan another one. / لم يعد هذا المنتج موجوداً.
+        </p>
+      )}
+
+      {productId && product.isError && (product.error as { response?: { status?: number } } | null)?.response?.status !== 404 && (
         <div role="alert" className="m-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <p>Unable to load product details / تعذر تحميل تفاصيل المنتج</p>
           <button type="button" onClick={() => product.refetch()} className="mt-3 rounded-lg border border-red-300 bg-white px-3 py-1.5 font-semibold">

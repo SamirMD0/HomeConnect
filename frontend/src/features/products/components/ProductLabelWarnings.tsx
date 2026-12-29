@@ -1,7 +1,7 @@
 import React from 'react';
 import { ProductLabelWarning } from '../types/product.types';
 
-export const ProductLabelWarnings: React.FC<{ warnings: ProductLabelWarning[] }> = ({ warnings }) => {
+export const ProductLabelWarnings: React.FC<{ warnings: ProductLabelWarning[]; englishOnly?: boolean }> = ({ warnings, englishOnly = false }) => {
   if (!warnings.length) return null;
 
   const archived = warnings.filter((warning) => warning.code === 'ARCHIVED_EXCLUDED');
@@ -38,7 +38,7 @@ export const ProductLabelWarnings: React.FC<{ warnings: ProductLabelWarning[] }>
   return (
     <div role="status" className="no-print rounded-lg border border-amber-200 bg-amber-50 p-3">
       <ul className="space-y-1 text-sm text-amber-900">
-        {messages.map((message) => <li key={message} dir="auto">{message}</li>)}
+        {messages.map((message) => <li key={message} dir="auto">{englishOnly ? message.split(' / ')[0]!.replace(/\.?$/, '.') : message}</li>)}
       </ul>
     </div>
   );

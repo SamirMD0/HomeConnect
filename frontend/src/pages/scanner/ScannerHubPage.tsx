@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ScanLine } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Modal } from '../../components/ui/Modal';
+import { Card } from '../../components/ui/Card';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { ProductPreviewPanel } from '../../features/products/components/ProductPreviewPanel';
 import { ScannerQuickOrderDialog } from '../../features/sales-orders/components/ScannerQuickOrderDialog';
 import { MobileScannerPanel } from '../../features/scanner/components/MobileScannerPanel';
@@ -19,10 +21,19 @@ import { PairingCode } from '../../features/scanner/types/scanner.types';
 import type { ScanLookupResult } from '../../features/scanner/types/scanner.types';
 import { toRecentScanFromEvent } from '../../features/scanner/utils/scan-events';
 import { canManageScanner } from '../../features/scanner/utils/scanner-admin';
+import { resolveScanIntent } from '../../features/scanner/utils/scan-intent';
+import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { businessLabels } from '../../shared/labels/business-labels';
 import { useAuth } from '../../hooks/useAuth';
 
 const labels = businessLabels.scanner;
+
+/** The server's own words for a refusal; a lost answer never claims nothing changed. */
+export const scannerProblem = (error: unknown, fallback: string) => {
+  const response = (error as { response?: { status?: number; data?: { error?: { message?: string } } } } | null)?.response;
+  if (!response?.status || response.status >= 500) return `${fallback}: no answer from the server. Check the status before trying again. / لم يصل رد من الخادم.`;
+  return `${fallback}: ${response.data?.error?.message ?? 'refused by the server'}`;
+};
 
 export const previewForDeskScan = (result: ScanLookupResult): ScanLookupResult | null =>
   result.status === 'FOUND' && result.product ? result : null;
@@ -87,8 +98,19 @@ export const ScannerHubPage: React.FC = () => {
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   // What the preview panel is showing: the latest desk scan, or an earlier scan
-  // the user reopened from the history.
-  const [preview, setPreview] = useState<{ productId: string; alsoMatchedSku?: boolean } | null>(null);
+  // the user reopened from the history. Kept in the address, so Back returns to it.
+  const [params, setParams] = useSearchParams();
+  const previewId = params.get('product');
+  const preview = useMemo(() => previewId ? { productId: previewId, alsoMatchedSku: params.get('also') === '1' } : null, [previewId, params]);
+  const setPreview = (next: { productId: string; alsoMatchedSku?: boolean } | null) => setParams((current) => {
+    const out = new URLSearchParams(current);
+    out.delete('product');
+    out.delete('also');
+    if (next) out.set('product', next.productId);
+    if (next?.alsoMatchedSku) out.set('also', '1');
+    return out;
+  }, { replace: true });
+  const single = useSingleSubmit();
   const [quickOrderProductId, setQuickOrderProductId] = useState<string | null>(null);
 
   // Drives the pairing countdown. A second is the coarsest tick that still
@@ -100,7 +122,7 @@ export const ScannerHubPage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [pairingCode]);
 
-  const recentScans = useRecentScans();
+  const recentScans = useRecentScans('homeconnect.scanner-hub-scans');
   const scanner = useScannerLookup({
     onScanRecorded: recentScans.add,
     onFound: (result) => {
@@ -123,103 +145,113 @@ export const ScannerHubPage: React.FC = () => {
   const status = lanStatus.data;
   const sessionList = useMemo(() => sessions.data ?? [], [sessions.data]);
 
-  const generateCode = () => {
-    createCode.mutate(undefined, {
-      onSuccess: (code) => { setPairingCode(code); setNow(Date.now()); },
-      onError: () => toast.error('Could not generate a pairing code / تعذر إنشاء رمز الربط'),
-    });
-  };
+  // `single` keeps a double click to one request; a disabled button is too late.
+  const generateCode = single(async () => {
+    try {
+      const code = await createCode.mutateAsync();
+      setPairingCode(code);
+      setNow(Date.now());
+    } catch (error) { toast.error(scannerProblem(error, 'Could not generate a pairing code / تعذر إنشاء رمز الربط')); }
+  });
 
-  const doDisable = () => {
-    disableLan.mutate(undefined, {
-      onSuccess: () => {
-        setPairingCode(null);
-        setConfirmDisable(false);
-        toast.success('Mobile scanner turned off / تم إيقاف ماسح الهاتف');
-      },
-      onError: () => toast.error('Could not turn off the mobile scanner / تعذر الإيقاف'),
-    });
-  };
+  const enable = single(async () => {
+    try { await enableLan.mutateAsync(); }
+    catch (error) { toast.error(scannerProblem(error, 'Could not turn on the mobile scanner / تعذر التشغيل')); }
+  });
 
-  const doRevoke = (id: string) => {
+  const doDisable = single(async () => {
+    try {
+      await disableLan.mutateAsync();
+      setPairingCode(null);
+      setConfirmDisable(false);
+      toast.success('Mobile scanner turned off / تم إيقاف ماسح الهاتف');
+    } catch (error) { toast.error(scannerProblem(error, 'Could not turn off the mobile scanner / تعذر الإيقاف')); }
+  });
+
+  const doRevoke = single(async (id: string) => {
     setRevokingId(id);
-    revoke.mutate(id, {
-      onSuccess: () => toast.success('Device disconnected / تم فصل الجهاز'),
-      onError: () => toast.error('Could not revoke the device / تعذر إلغاء الجهاز'),
-      onSettled: () => setRevokingId(null),
-    });
-  };
+    try {
+      await revoke.mutateAsync(id);
+      toast.success('Device disconnected / تم فصل الجهاز');
+    } catch (error) { toast.error(scannerProblem(error, 'Could not revoke the device / تعذر إلغاء الجهاز')); }
+    finally { setRevokingId(null); }
+  });
 
-  return <div className="space-y-5">
-    <header>
-      <div className="flex items-center gap-3">
-        <ScanLine className="h-7 w-7 text-brand-600" />
-        <h1 className="text-2xl font-bold text-slate-900">{labels.hub}</h1>
-      </div>
-      <p className="mt-1 text-sm text-slate-500">{labels.hubSubtitle}</p>
-    </header>
+  return <div className="space-y-4">
+    <PageHeader title={labels.hub} description={labels.hubSubtitle} icon={<ScanLine />} />
 
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
-      <label className="block">
-        <span className="text-xs font-semibold text-slate-600">{labels.scanProduct}</span>
-        <input
-          value={search}
-          autoFocus
-          onChange={(event) => { setSearch(event.target.value); scanner.clear(); }}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); scanner.submit(search); setSearch(''); } }}
-          placeholder="Scan barcode or SKU / امسح الباركود أو رمز المنتج"
-          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+      <div className="min-w-0 space-y-4">
+        <Card dense>
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-600">{labels.scanProduct}</span>
+            <input
+              value={search}
+              autoFocus
+              onChange={(event) => { setSearch(event.target.value); scanner.clear(); }}
+              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); scanner.submit(search); setSearch(''); } }}
+              placeholder="Scan barcode or SKU / امسح الباركود أو رمز المنتج"
+              className="control"
+            />
+          </label>
+          {resolveScanIntent(search).kind === 'SEARCH' && <p className="mt-1 text-xs text-slate-500">Not a barcode or product code: Enter searches products. / ليس رمزاً: اضغط Enter للبحث في المنتجات.</p>}
+          <div className="mt-3">
+            <ScanFeedback
+              result={scanner.result}
+              isLooking={scanner.isLooking}
+              isError={scanner.isError}
+              onRetry={scanner.retry}
+              onOpenProduct={(id) => setPreview({ productId: id })}
+              onManualSearch={() => navigate(`/products?search=${encodeURIComponent(scanner.result?.normalizedCode ?? '')}`)}
+            />
+          </div>
+        </Card>
+
+        <ScannerHubProductArea
+          preview={preview}
+          quickOrderProductId={quickOrderProductId}
+          onClear={() => setPreview(null)}
+          onOpenProduct={(id) => navigate(`/products?focus=${id}`)}
+          onQuickOrder={setQuickOrderProductId}
+          onReceiveStock={(id, canPrefill) => navigate('/inventory/receiving/new', { state: scannerReceivingRouteState(id, canPrefill) })}
+          onCloseQuickOrder={() => setQuickOrderProductId(null)}
         />
-      </label>
-      <div className="mt-3">
-        <ScanFeedback
-          result={scanner.result}
-          isLooking={scanner.isLooking}
-          isError={scanner.isError}
-          onOpenProduct={(id) => setPreview({ productId: id })}
-          onManualSearch={() => navigate(`/products?search=${encodeURIComponent(scanner.result?.normalizedCode ?? '')}`)}
+
+        <RecentScansList
+          scans={recentScans.scans}
+          onPreview={(id) => setPreview({ productId: id })}
+          onOpenProduct={(id) => navigate(`/products?focus=${id}`)}
+          onClear={recentScans.clear}
         />
       </div>
-    </section>
 
-    <ScannerHubProductArea
-      preview={preview}
-      quickOrderProductId={quickOrderProductId}
-      onClear={() => setPreview(null)}
-      onOpenProduct={(id) => navigate(`/products?focus=${id}`)}
-      onQuickOrder={setQuickOrderProductId}
-      onReceiveStock={(id, canPrefill) => navigate('/inventory/receiving/new', { state: scannerReceivingRouteState(id, canPrefill) })}
-      onCloseQuickOrder={() => setQuickOrderProductId(null)}
-    />
-
-    <div className="grid gap-5 lg:grid-cols-2">
-      <MobileScannerPanel
-        status={status}
-        isLoading={lanStatus.isLoading}
-        canManage={canManage}
-        pairingCode={pairingCode}
-        isEnabling={enableLan.isPending}
-        isGeneratingCode={createCode.isPending}
-        onEnable={() => enableLan.mutate(undefined, { onError: () => toast.error('Could not turn on the mobile scanner / تعذر التشغيل') })}
-        onRequestDisable={() => setConfirmDisable(true)}
-        onGenerateCode={generateCode}
-        now={now}
-      />
-      <ScannerSessionsList
-        sessions={sessionList}
-        canManage={canManage}
-        onRevoke={doRevoke}
-        revokingId={revokingId}
-        now={now}
-      />
+      <div className="min-w-0 space-y-4">
+        <MobileScannerPanel
+          status={status}
+          isLoading={lanStatus.isLoading}
+          isError={lanStatus.isError}
+          onRetry={() => { void lanStatus.refetch(); }}
+          canManage={canManage}
+          pairingCode={pairingCode}
+          isEnabling={enableLan.isPending}
+          isGeneratingCode={createCode.isPending}
+          onEnable={() => { void enable(); }}
+          onRequestDisable={() => setConfirmDisable(true)}
+          onGenerateCode={() => { void generateCode(); }}
+          now={now}
+        />
+        <ScannerSessionsList
+          sessions={sessionList}
+          isLoading={sessions.isLoading}
+          isError={sessions.isError}
+          onRetry={() => { void sessions.refetch(); }}
+          canManage={canManage}
+          onRevoke={(id) => { void doRevoke(id); }}
+          revokingId={revokingId}
+          now={now}
+        />
+      </div>
     </div>
-
-    <RecentScansList
-      scans={recentScans.scans}
-      onPreview={(id) => setPreview({ productId: id })}
-      onOpenProduct={(id) => navigate(`/products?focus=${id}`)}
-      onClear={recentScans.clear}
-    />
 
     <Modal isOpen={confirmDisable} onClose={() => setConfirmDisable(false)} title={labels.disableLanTitle} size="sm">
       <div className="space-y-4">
@@ -228,7 +260,7 @@ export const ScannerHubPage: React.FC = () => {
           <button type="button" onClick={() => setConfirmDisable(false)} className="rounded-lg border px-4 py-2 text-sm">
             {businessLabels.common.cancel}
           </button>
-          <button type="button" onClick={doDisable} disabled={disableLan.isPending} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+          <button type="button" onClick={() => { void doDisable(); }} disabled={disableLan.isPending} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
             {labels.disableLan}
           </button>
         </div>

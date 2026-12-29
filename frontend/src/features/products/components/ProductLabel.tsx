@@ -42,7 +42,7 @@ export const ProductLabel: React.FC<{ product: ProductLabelData; dimensions?: Pr
       ? <svg ref={svgRef} className="product-label-barcode" aria-label={`Barcode ${product.barcodeValue}`} />
       : <>
           <p className="product-label-barcode-text">{product.barcodeValue}</p>
-          {layout && !layout.fits && <p className="no-print text-xs text-red-700">Barcode too long for this label — use Large / الباركود أطول من الملصق</p>}
+          {layout && !layout.fits && <p className="no-print text-xs text-red-700">Barcode too long for this label — use Large</p>}
         </>}
   </article>;
 };

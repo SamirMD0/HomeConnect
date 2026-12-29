@@ -147,3 +147,14 @@ describe('ProductPreviewPanel', () => {
     expect(render()).toContain('Needs a verified opening count');
   });
 });
+
+describe('ProductPreviewPanel, product gone', () => {
+  it('says a deleted product no longer exists instead of offering Retry', () => {
+    productState.isError = true;
+    Object.assign(productState, { error: { response: { status: 404 } } });
+    const html = panel();
+    Object.assign(productState, { error: undefined });
+    expect(html).toContain('This product no longer exists');
+    expect(html).not.toContain('Retry');
+  });
+});

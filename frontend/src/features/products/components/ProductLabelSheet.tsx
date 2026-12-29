@@ -28,7 +28,7 @@ export const ProductLabelSheet: React.FC<ProductLabelSheetProps> = ({ labels, se
   if (settings.mode === 'STICKER') {
     return (
       <div className="product-label-grid" style={{ '--label-width': `${settings.labelWidthMm}mm` } as React.CSSProperties}>
-        {labels.map((label) => <ProductLabel key={label.id} product={label} dimensions={dimensions} />)}
+        {labels.map((label, index) => <ProductLabel key={`${label.id}-${index}`} product={label} dimensions={dimensions} />)}
       </div>
     );
   }
@@ -55,8 +55,8 @@ export const ProductLabelSheet: React.FC<ProductLabelSheetProps> = ({ labels, se
               '--label-gap': `${settings.labelGapMm}mm`,
             } as React.CSSProperties}
           >
-            {page.map((label) => (
-              <ProductLabel key={label.id} product={label} dimensions={dimensions} showCutGuides={settings.showCutGuides} />
+            {page.map((label, position) => (
+              <ProductLabel key={`${label.id}-${position}`} product={label} dimensions={dimensions} showCutGuides={settings.showCutGuides} />
             ))}
           </section>
         ))}

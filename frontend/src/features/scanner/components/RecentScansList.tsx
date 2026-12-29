@@ -48,7 +48,7 @@ export const RecentScansList: React.FC<RecentScansListProps> = ({ scans, onPrevi
             </span>
             <span className="font-mono text-xs text-slate-700">{scan.code}</span>
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${statusStyles[scan.status]}`}>{statusText[scan.status]}</span>
-            {scan.productName && <span className="min-w-0 truncate text-slate-700" dir="auto">{scan.productName}</span>}
+            {scan.productName && <span className="user-text order-first basis-full font-medium text-slate-800" dir="auto">{scan.productName}</span>}
             <time dateTime={scan.scannedAt} className="ml-auto text-xs text-slate-400">
               {new Date(scan.scannedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
             </time>

@@ -2,6 +2,7 @@ import React from 'react';
 import { LabelSheetLayout, LabelPaperSize, PAPER_CSS_SIZE } from '../utils/label-sheet-layout';
 import { LABEL_PRESETS, LabelPresetName, matchLabelPreset, ProductLabelSheetSettings, saveProductLabelSheetSettings } from '../utils/product-label-settings';
 import { LabelPresetSelect } from './LabelPresetSelect';
+import { LABEL_SIZE, LabelNumberField as NumberField } from './LabelNumberField';
 
 interface LabelSheetLayoutControlsProps {
   settings: ProductLabelSheetSettings;
@@ -83,8 +84,8 @@ export const LabelSheetLayoutControls: React.FC<LabelSheetLayoutControlsProps> =
             </Field>
           )}
 
-          <NumberField label="Label width mm" value={settings.labelWidthMm} min={20} max={210} onChange={(value) => changeNumber('labelWidthMm', value)} />
-          <NumberField label="Label height mm" value={settings.labelHeightMm} min={20} max={210} onChange={(value) => changeNumber('labelHeightMm', value)} />
+          <NumberField label="Label width mm" value={settings.labelWidthMm} min={LABEL_SIZE.min} max={LABEL_SIZE.max} rememberedMax={LABEL_SIZE.remembered} onChange={(value) => changeNumber('labelWidthMm', value)} />
+          <NumberField label="Label height mm" value={settings.labelHeightMm} min={LABEL_SIZE.min} max={LABEL_SIZE.max} rememberedMax={LABEL_SIZE.remembered} onChange={(value) => changeNumber('labelHeightMm', value)} />
 
           {settings.mode === 'SHEET' && (
             <>
@@ -108,16 +109,16 @@ export const LabelSheetLayoutControls: React.FC<LabelSheetLayoutControlsProps> =
           {settings.mode === 'SHEET' && (
             <label className="flex items-center gap-2 text-sm font-medium">
               <input type="checkbox" checked={settings.showCutGuides} onChange={(event) => update({ showCutGuides: event.target.checked })} />
-              Cut guides / خطوط القص
+              Cut guides
             </label>
           )}
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" checked={showPrice} onChange={(event) => onShowPriceChange(event.target.checked)} />
-            Show selling price / إظهار السعر
+            Show selling price
           </label>
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" checked={showPriceCode} onChange={(event) => onShowPriceCodeChange(event.target.checked)} />
-            Price code in SKU / رمز السعر ضمن الرمز
+            Price code in SKU
           </label>
 
           {settings.mode === 'SHEET' && layout.canPrint && (
@@ -149,16 +150,3 @@ const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, 
   <label className="text-xs font-medium text-slate-600">{label}{children}</label>
 );
 
-const NumberField: React.FC<{ label: string; value: number; min: number; max: number; onChange: (value: string) => void }> = ({ label, value, min, max, onChange }) => (
-  <Field label={label}>
-    <input
-      type="number"
-      min={min}
-      max={max}
-      step="1"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="mt-1 block h-9 w-24 rounded-md border border-slate-300 px-2 text-sm"
-    />
-  </Field>
-);

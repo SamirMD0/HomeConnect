@@ -333,7 +333,7 @@ _After review, 2026-12-29:_
 
 ## A18 · POS · Scanner, labels and phone printing
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -347,6 +347,16 @@ _After review, 2026-12-29:_
 **Targeted tests** `print-jobs.db.integration.test.ts`, `branch-scope-db.integration.test.ts` for affected paths.
 
 **Pass when** Scan, preview and reprint target the same SKU. Existing rollout and device guards still apply.
+
+_Built 2026-12-29, on this branch only, not released._
+
+- **Built:** `/scanner` has the scanner input and product match beside the phone state, and the matched product stays in the address. Batch and single labels have the settings beside the preview, with Back to the same list. `/print-requests` is a paged table with status filters kept in the address, and each job has its own page `/print-requests/:jobId` with its items, Print, Dismiss and print again. No field or server answer changed, so installed phones are not affected. Label sizes, printer settings, saved presets and the secret preset flag are unchanged.
+- **Fixed:** an old scan answer can no longer replace a newer one; an unread phone or session list is no longer shown as off or empty; a refused scanner action says the server's reason. Printing several copies gave two labels the same internal key. A wrong size or copy count is said beside the field and stops printing. A double click prints or retries once, and a job already handled by someone else says who. A missing product says so instead of retrying for seconds, and an archived one is said.
+- **ERP comparison:** [Odoo](https://apps.odoo.com/apps/modules/17.0/garazd_product_label) label wizards set a count per product, allow removing items and preview before printing; print queues with status and retry are mostly [add-on modules](https://apps.odoo.com/apps/modules/20.0/label_queue). Taken: preview beside settings, and a queue with status and print again. Left out: a count per product in a batch and label designers (B08C). The one search found nothing on ERPNext.
+- **Checked:** frontend typecheck; tests of the changed code (print requests 13 of 13 after the last change; label pages, scanner and product component tests in the run before it); the four screens with a few made-up products and jobs at 1440 and 1024 px (the request list at 1440 before its last column merge); print layout of the single and batch label pages emulated on screen.
+- **Not checked:** `print-jobs.db.integration.test.ts` and `branch-scope-db.integration.test.ts` (not run, on the owner's order), a real printer or paper, PDF export from the real app, a phone, Arabic right-to-left layout, a staff sign-in on screen, a lost connection and the failed or archived states on screen (tests only).
+- **Found, not fixed:** on the default custom 50×30 mm sheet label a two-line product name with a price pushes the barcode out of the label, so it is missing on screen and would be on paper (3 of 5 made-up products). Label dimensions were left as they are. The 72×50 and 58×40 sizes were not checked for this.
+- **Release order:** PC only, server unchanged. No phone update is needed.
 
 ## A19 · POS · Price cards and configuration
 
