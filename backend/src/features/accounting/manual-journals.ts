@@ -28,14 +28,16 @@ async function openMonth(tx: Tx, date: string) {
   return day;
 }
 
-const lineKey = (line: { accountId: string; side: string; branchId: string; currency: string; nativeAmount: unknown; amountUsd?: unknown }) =>
-  [line.accountId, line.side, line.branchId, line.currency, new D(String(line.nativeAmount)).toFixed(2),
-    new D(String(line.currency === 'USD' ? line.nativeAmount : line.amountUsd ?? 0)).toFixed(2)].join('|');
+interface ComparedLine { accountId: string; side: string; branchId: string; currency: string; nativeAmount: unknown; amountUsd?: unknown; description?: string }
+/** A line without its own note is stored with the journal's note. */
+const lineKey = (note: string) => (line: ComparedLine) =>
+  JSON.stringify([line.accountId, line.side, line.branchId, line.currency, new D(String(line.nativeAmount)).toFixed(2),
+    new D(String(line.currency === 'USD' ? line.nativeAmount : line.amountUsd ?? 0)).toFixed(2), line.description?.trim() || note]);
 
 /** A repeated request is the same journal only when nothing in it changed. */
-function sameRequest(existing: { entryDate: Date; memo: string; lines: Parameters<typeof lineKey>[0][] }, input: ManualJournalInput, note: string) {
+function sameRequest(existing: { entryDate: Date; memo: string; lines: ComparedLine[] }, input: ManualJournalInput, note: string) {
   return prismaDateToBusinessDate(existing.entryDate) === input.entryDate && existing.memo === note
-    && JSON.stringify(existing.lines.map(lineKey).sort()) === JSON.stringify(input.lines.map(lineKey).sort());
+    && JSON.stringify(existing.lines.map(lineKey(note)).sort()) === JSON.stringify(input.lines.map(lineKey(note)).sort());
 }
 
 /**
@@ -48,7 +50,8 @@ export async function createManualJournal(tx: Tx, input: ManualJournalInput) {
   const existing = await tx.journalEntry.findFirst({ where: { sourceType: 'MANUAL', sourceId: input.requestId, kind: 'MANUAL' }, include: { lines: true } });
   if (existing) {
     // An edited retry must not be answered with the old journal as if it were saved.
-    if (!sameRequest(existing, input, reason)) throw accountingError(`${existing.number} was already posted from an earlier try; check the journal before posting again`, `تم ترحيل ${existing.number} في محاولة سابقة؛ تحقّق من اليومية`);
+    if (!sameRequest(existing, input, reason)) throw accountingError(`${existing.number} was already posted from an earlier try; check the journal before posting again`, `تم ترحيل ${existing.number} في محاولة سابقة؛ تحقّق من اليومية`,
+      { posted: { id: existing.id, number: existing.number } });
     return existing;
   }
   if (input.lines.length < 2) throw accountingError('A manual journal needs at least two lines', 'يحتاج القيد اليدوي إلى سطرين على الأقل');

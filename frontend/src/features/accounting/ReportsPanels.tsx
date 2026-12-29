@@ -1,5 +1,5 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Pagination, Table, TablePanel } from '../../components/ui';
 import type { Column } from '../../components/ui';
@@ -42,14 +42,10 @@ export function JournalPanel() {
     }
     return entries;
   });
-  const state = useBackState();
   return (
     <Section title="Journal / دفتر اليومية" subtitle="Every posted entry in date order. Posted entries never change; corrections appear as reversals. / كل القيود المرحّلة بترتيب التاريخ. لا تتغير القيود المرحّلة؛ التصحيحات تظهر كقيود عكسية."
       action={<PrintButton onClick={all.print} failed={all.failed} />}>
       <PrintHeading title="Journal / دفتر اليومية" range={rangeText(range, branches.name.get(range.branchId))} />
-      {state.posted && (
-        <Verdict ok><span>Posted / تم الترحيل</span><Link to={`/accounting/journal/${state.posted.id}`} state={here} className="underline"><bdi dir="ltr">{state.posted.number}</bdi></Link></Verdict>
-      )}
       <FilterBar><RangeFields range={range} /></FilterBar>
       {!range.backwards && (
         <Loaded query={journal}>{data => data.total === 0 ? <Empty>No entries for these dates and branch. Change the filters. / لا قيود لهذه الفلاتر.</Empty> : (
@@ -93,10 +89,6 @@ export function JournalPanel() {
       )}
     </Section>
   );
-}
-/** What a finished form handed back to the list. */
-function useBackState() {
-  return (useLocation().state ?? {}) as { posted?: { id: string; number: string } };
 }
 
 interface LedgerRow { entryId: string; number: string; entryDate: string; memo: string; description: string; side: string; amountUsd: string; currency: string; nativeAmount: string; balanceUsd: string; balanceNative: string | null }
@@ -182,7 +174,7 @@ export function TrialBalancePanel() {
             <LedgerTable>
               <thead>
                 <tr><th rowSpan={2}>Account / الحساب</th><th colSpan={2} className="!text-center">Opening / افتتاحي</th><th colSpan={2} className="!text-center">Period / الفترة</th><th colSpan={2} className="!text-center">Closing / ختامي</th></tr>
-                <tr className="[&>th]:!top-8">{['a', 'b', 'c'].map(key => <Fragment key={key}><th className="num">Debit<span dir="rtl" className="block font-normal">مدين</span></th><th className="num">Credit<span dir="rtl" className="block font-normal">دائن</span></th></Fragment>)}</tr>
+                <tr className="[&>th]:!top-8">{['a', 'b', 'c'].map(key => <Fragment key={key}><th className="num">Debit<span className="block font-normal">مدين</span></th><th className="num">Credit<span className="block font-normal">دائن</span></th></Fragment>)}</tr>
               </thead>
               <tbody>{data.rows.map(row => (
                 <Fragment key={row.accountId}>

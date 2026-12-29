@@ -9,8 +9,8 @@ import { databaseUuidSchema } from '../../validators/database-uuid';
 import { parseBusinessDate } from '../financial/domain/business-date';
 import { runFinancialTransaction } from '../financial/infrastructure/transaction';
 import { catchUp, completeness, eventDetail, openingPreview, postOpening, updateAccountingSettings } from './opening.service';
-import { rebuildReviewEvent, sweepUncoveredChanges } from './capture-transaction';
-import { acceptNoLedgerEffect } from './review-resolution';
+import { sweepUncoveredChanges } from './capture-transaction';
+import { acceptNoLedgerEffect, previewRebuild, rebuildAsShown } from './review-resolution';
 import { closePeriod, listPeriods, periodDetail, reopenPeriod } from './period-close.service';
 import { createManualJournal, reverseManualJournal } from './manual-journals';
 import { balanceSheet, journalEntryDetail, journalReport, ledgerReport, partyStatement, profitAndLoss, reconciliation, traceEntry, trialBalance } from './reports.service';
@@ -62,7 +62,9 @@ accountingRoutes.post('/opening', accountingEndpoint('ACCOUNTING_OPENING_POST', 
   return withSweep(tx, () => postOpening(tx, { ...input, userId }));
 }, { status: 201, timeoutMs: 300_000 }));
 accountingRoutes.post('/events/:eventId/rebuild', accountingEndpoint('ACCOUNTING_EVENT_REBUILD', (req, tx, userId) =>
-  rebuildReviewEvent(tx, { eventId: accountingUuid.parse(req.params.eventId), userId })));
+  rebuildAsShown(tx, { eventId: accountingUuid.parse(req.params.eventId), userId, ...z.object({ expected: z.string().regex(/^[0-9a-f]{64}$/).optional() }).strict().parse(req.body ?? {}) })));
+accountingRoutes.get('/events/:eventId/rebuild', accountingEndpoint('ACCOUNTING_EVENT_REBUILD_PREVIEW', (req, tx, userId) =>
+  previewRebuild(tx, { eventId: accountingUuid.parse(req.params.eventId), userId })));
 accountingRoutes.post('/events/:eventId/accept', accountingEndpoint('ACCOUNTING_EVENT_ACCEPT', (req, tx, userId) => {
   const input = z.object({ reason: optionalNote(z.string().trim().max(500)), confirmed: z.boolean().optional() }).strict().parse(req.body);
   return acceptNoLedgerEffect(tx, { eventId: accountingUuid.parse(req.params.eventId), userId, ...input });

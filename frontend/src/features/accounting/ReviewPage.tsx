@@ -10,7 +10,21 @@ import { useAccountingMutation, useAccountingQuery } from './api';
 import { ResolutionText, SETUP, statusText, statusTone, type EventRow } from './OpeningPanel';
 import { AccountName, Amount, LedgerTable, Loaded, Notice, Pill, sourceName, useBack, ActionError } from './ui';
 
-interface Detail extends EventRow { effect: Array<{ code: string; nameEn: string; nameAr: string; side: string; amountUsd: string }> }
+interface Moved { code: string; nameEn: string; nameAr: string; side: string; amountUsd: string }
+interface Detail extends EventRow { effect: Moved[] }
+type Rebuilt = { possible: false; message: string } | { possible: true; status: string; entryDate: string | null; effect: Moved[]; hash: string };
+
+function Effect({ lines }: { lines: Moved[] }) {
+  if (lines.length === 0) return <p className="text-sm text-slate-600">It changes no ledger amount. / لا يغيّر أي مبلغ في الدفاتر.</p>;
+  return (
+    <LedgerTable>
+      <thead><tr><th>Account / الحساب</th><th className="num">Debit / مدين</th><th className="num">Credit / دائن</th></tr></thead>
+      <tbody>{lines.map(line => (
+        <tr key={line.code}><td><AccountName {...line} /></td><td className="num">{line.side === 'DEBIT' && <Amount value={line.amountUsd} showZero />}</td><td className="num">{line.side === 'CREDIT' && <Amount value={line.amountUsd} showZero />}</td></tr>
+      ))}</tbody>
+    </LedgerTable>
+  );
+}
 
 export function ReviewPage({ eventId }: { eventId: string }) {
   const back = useBack(SETUP);
@@ -34,11 +48,14 @@ function ReviewForm({ event }: { event: Detail }) {
   const [saved, setSaved] = useState(false);
   const leave = useLeaveWarning(!saved && Boolean(note || confirmed));
   const open = event.status === 'NEEDS_REVIEW';
+  const result = useAccountingQuery<Rebuilt>(`events/${event.eventId}/rebuild`, undefined, open);
+  const ready = result.data?.possible ? result.data : null;
   const busy = rebuild.isPending || accept.isPending;
-  const finish = () => { setSaved(true); navigate(back.to, { replace: true, state: back.state }); };
+  const finish = (reviewed: 'REBUILT' | 'ACCEPTED') => { setSaved(true); navigate(back.to, { replace: true, state: { ...back.state, reviewed } }); };
   const doRebuild = once(async () => {
+    if (!ready) return;
     accept.reset();
-    try { await rebuild.mutateAsync({ path: `events/${event.eventId}/rebuild` }); finish(); } catch { /* shown below */ }
+    try { await rebuild.mutateAsync({ path: `events/${event.eventId}/rebuild`, body: { expected: ready.hash } }); finish('REBUILT'); } catch { /* shown below */ }
   });
   const doAccept = once(async (submit: FormEvent) => {
     submit.preventDefault();
@@ -47,7 +64,7 @@ function ReviewForm({ event }: { event: Detail }) {
     rebuild.reset();
     try {
       await accept.mutateAsync({ path: `events/${event.eventId}/accept`, body: { reason: note, ...(event.positionChanged ? { confirmed } : {}) } });
-      finish();
+      finish('ACCEPTED');
     } catch { /* shown below; the event is read again */ }
   });
   return (
@@ -69,21 +86,24 @@ function ReviewForm({ event }: { event: Detail }) {
         </Card>
         <Card dense className="space-y-2">
           <h2 className="text-base font-semibold">What the saved event would move / ما يحرّكه الحدث المحفوظ</h2>
-          {event.effect.length === 0 ? <p className="text-sm text-slate-600">It changes no ledger amount. / لا يغيّر أي مبلغ في الدفاتر.</p> : (
-            <LedgerTable>
-              <thead><tr><th>Account / الحساب</th><th className="num">Debit / مدين</th><th className="num">Credit / دائن</th></tr></thead>
-              <tbody>{event.effect.map(line => (
-                <tr key={line.code}><td><AccountName {...line} /></td><td className="num">{line.side === 'DEBIT' && <Amount value={line.amountUsd} showZero />}</td><td className="num">{line.side === 'CREDIT' && <Amount value={line.amountUsd} showZero />}</td></tr>
-              ))}</tbody>
-            </LedgerTable>
-          )}
+          <Effect lines={event.effect} />
         </Card>
         {!open ? <Notice tone="info">This event no longer needs an answer. / هذا الحدث لم يعد يحتاج إلى إجابة.</Notice> : (
           <>
             <Card dense className="space-y-2">
               <h2 className="text-base font-semibold">Rebuild and post / إعادة البناء والترحيل</h2>
               <p className="text-sm text-slate-600">Recommended when the record is right now. / الأفضل عندما يكون السجل صحيحًا الآن.</p>
-              <Button disabled={busy} isLoading={rebuild.isPending} onClick={() => void doRebuild()}>Rebuild and post / إعادة البناء والترحيل</Button>
+              <h3 className="text-sm font-semibold">What rebuilding posts now / ما ترحّله إعادة البناء الآن</h3>
+              <Loaded query={result}>{data => !data.possible
+                ? <Notice tone="warn"><p className="font-semibold">It cannot be rebuilt now: / لا يمكن إعادة بنائه الآن:</p><p dir="auto">{data.message}</p></Notice>
+                : (
+                  <>
+                    <p className="text-sm text-slate-600">{data.entryDate ? <><span>Dated / بتاريخ</span> <bdi dir="ltr">{data.entryDate}</bdi></>
+                      : data.status === 'OFF' ? 'Nothing is posted until the opening entry is. / لا يُرحّل شيء قبل القيد الافتتاحي.' : null}</p>
+                    <Effect lines={data.effect} />
+                  </>
+                )}</Loaded>
+              <Button disabled={busy || !ready || result.isFetching} isLoading={rebuild.isPending} onClick={() => void doRebuild()}>Rebuild and post / إعادة البناء والترحيل</Button>
               <ActionError error={rebuild.error} failed="Could not rebuild / تعذّرت إعادة البناء" />
             </Card>
             <Card dense className="space-y-3">

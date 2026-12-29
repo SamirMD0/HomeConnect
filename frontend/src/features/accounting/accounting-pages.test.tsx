@@ -46,6 +46,7 @@ beforeEach(() => {
     'periods/2026/11': detail,
     completeness,
     'events/ev1': event,
+    'events/ev1/rebuild': { possible: true, status: 'POSTED', entryDate: '2026-12-04', hash: 'r1', effect: [{ code: '530', nameEn: 'Stock', nameAr: 'مخزون', side: 'CREDIT', amountUsd: '31.00' }] },
     'opening/preview': preview,
   };
   api.get.mockImplementation(async (url: string) => {
@@ -227,6 +228,53 @@ describe('manual journal', () => {
     expect(sent(1).data.requestId).toBe(sent(0).data.requestId);
   });
 
+  it('links the journal an earlier try posted, and posts what is typed as a second one with a new key', async () => {
+    const taken = Object.assign(new Error('taken'), { response: { status: 409, data: { error: { message: 'JV-000021 was already posted from an earlier try', details: { posted: { id: 'j21', number: 'JV-000021' } } } } } });
+    api.request.mockRejectedValueOnce(new Error('Network Error')).mockRejectedValueOnce(taken);
+    await open('/accounting/manual');
+    await fillJournal();
+    await submit();
+    await type(field('Amount', 0), '45'); await type(field('Amount', 1), '45');
+    await submit();
+    expect(view.host.querySelector('a[href="/accounting/journal/j21"]')!.textContent).toContain('JV-000021');
+    await press('Post as a second journal / ترحيل كقيد ثانٍ');
+    expect(api.request).toHaveBeenCalledTimes(3);
+    expect(sent(2).data.requestId).not.toBe(sent(1).data.requestId);
+    expect(sent(2).data.lines).toMatchObject([{ nativeAmount: '45' }, { nativeAmount: '45' }]);
+    expect(text()).toContain('JV-000009');
+  });
+
+  it('says beside the date that its month is closed, or before the books, and sends nothing', async () => {
+    data.periods = { startDate: '2026-11-01', openingPosted: true, periods: [{ ...month, status: 'CLOSED' }] };
+    await open('/accounting/manual');
+    await fillJournal();
+    await type(field('Date'), '2026-11-15');
+    expect(alerts()).toContain('This month is closed');
+    await type(field('Date'), '2026-10-15');
+    expect(alerts()).toContain('before the books start');
+    await submit();
+    expect(api.request).not.toHaveBeenCalled();
+    await type(field('Date'), '2026-12-05');
+    expect(alerts()).toBe('');
+  });
+
+  it('says when the months could not be read, and still lets the server decide', async () => {
+    data.periods = new Error('Network Error');
+    await open('/accounting/manual');
+    expect(text()).toContain('Could not check whether this month is open');
+    await fillJournal();
+    await submit();
+    expect(api.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes 05 as 5', async () => {
+    await open('/accounting/manual');
+    await fillJournal();
+    await type(field('Amount', 0), '05'); await type(field('Amount', 1), '5.00');
+    await submit();
+    expect(sent().data.lines).toMatchObject([{ nativeAmount: '5' }, { nativeAmount: '5.00' }]);
+  });
+
   it('posts once on a double click', async () => {
     api.request.mockReturnValue(new Promise(() => undefined));
     await open('/accounting/manual');
@@ -256,6 +304,27 @@ describe('reversal', () => {
     await submit();
     expect(sent()).toMatchObject({ url: '/accounting/manual-journals/j1/reverse', data: { reason: '', entryDate: '2026-12-28' } });
     expect(where).toBe('/accounting/journal?from=2026-12-01');
+  });
+
+  it('says it was posted when it returns to the ledger', async () => {
+    data['reports/ledger'] = { account: account('a1', '601', 'Rent'), openingUsd: '0.00', closingUsd: '0.00', total: 0, page: 1, pageSize: 50, rows: [] };
+    await view.render(
+      <MemoryRouter initialEntries={[{ pathname: '/accounting/journal/j1/reverse', state: { list: '/accounting/ledger', from: '?accountId=a1' } }]}>
+        <Where /><Routes><Route path="/accounting/*" element={<AccountingPage />} /></Routes>
+      </MemoryRouter>);
+    await settle(20);
+    await submit();
+    expect(where).toBe('/accounting/ledger?accountId=a1');
+    expect(text()).toContain('JV-000009');
+  });
+
+  it('says beside the date that its month is closed', async () => {
+    data.periods = { startDate: '2026-11-01', openingPosted: true, periods: [{ ...month, month: 12, from: '2026-12-01', to: '2026-12-31', status: 'CLOSED' }] };
+    await open('/accounting/journal/j1/reverse');
+    await vi.waitFor(() => expect(alerts()).toContain('This month is closed'));
+    await submit();
+    expect(alerts()).toContain('This month is closed');
+    expect(api.request).not.toHaveBeenCalled();
   });
 
   it('refuses a date before the original beside the field', async () => {
@@ -379,10 +448,13 @@ describe('setup and opening', () => {
     unposted();
     data['opening/preview'] = { ...preview, blockers: [{ code: 'X', message: 'Fix this', messageAr: 'أصلح' }] };
     await open('/accounting/setup/opening');
-    expect((findButton('Post opening entry / ترحيل القيد الافتتاحي') as HTMLButtonElement).disabled).toBe(true);
+    await vi.waitFor(() => expect((findButton('Post opening entry / ترحيل القيد الافتتاحي') as HTMLButtonElement).disabled).toBe(true));
   });
 });
 
+const rebuildButton = () => findButton('Rebuild and post / إعادة البناء والترحيل') as HTMLButtonElement;
+/** The button waits for the figures it will post. */
+const rebuildReady = () => vi.waitFor(() => expect(rebuildButton().disabled).toBe(false));
 describe('review', () => {
   it('asks for the tick beside the box it offers, and takes no note', async () => {
     await open('/accounting/setup/review/ev1');
@@ -395,16 +467,36 @@ describe('review', () => {
     await submit();
     expect(sent()).toMatchObject({ url: '/accounting/events/ev1/accept', data: { reason: '', confirmed: true } });
     expect(where).toBe('/accounting/setup');
+    expect(text()).toContain('Event accepted with no ledger effect');
   });
 
   it('names the action that failed and rebuilds once per double click', async () => {
     api.request.mockRejectedValue(answer(409, 'The record changed / تغيّر السجل'));
     await open('/accounting/setup/review/ev1');
+    await rebuildReady();
     await act(async () => { const button = findButton('Rebuild and post / إعادة البناء والترحيل')!; button.click(); button.click(); });
     await settle(20);
     expect(api.request).toHaveBeenCalledTimes(1);
     expect(alerts()).toContain('Could not rebuild');
     expect(alerts()).toContain('The record changed');
+  });
+
+  it('shows what a rebuild posts before it is pressed, sends those figures, and says it was done', async () => {
+    await open('/accounting/setup/review/ev1');
+    await rebuildReady();
+    expect(text()).toContain('31.00');
+    await press('Rebuild and post / إعادة البناء والترحيل');
+    expect(sent()).toMatchObject({ url: '/accounting/events/ev1/rebuild', data: { expected: 'r1' } });
+    expect(where).toBe('/accounting/setup');
+    expect(text()).toContain('Event rebuilt');
+  });
+
+  it('says why an event cannot be rebuilt and keeps its button off', async () => {
+    data['events/ev1/rebuild'] = { possible: false, message: 'The source still needs review' };
+    await open('/accounting/setup/review/ev1');
+    await vi.waitFor(() => expect(text()).toContain('The source still needs review'));
+    expect(rebuildButton().disabled).toBe(true);
+    expect((findButton('Accept / قبول') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('offers no answer once someone else gave one', async () => {

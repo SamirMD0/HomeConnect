@@ -71,6 +71,9 @@ describe.runIf(accountingDbEnabled)('month close and manual journals', () => {
       expect((await createManualJournal(tx, { ...base, reason: undefined, requestId: blankId, lines: blankLines })).id).toBe(blank.id);
       // The same key with other figures is not the same save.
       await expect(createManualJournal(tx, { ...base, reason: '', requestId: blankId, lines: [line(expense, 'DEBIT', '2'), line(owner, 'CREDIT', '2')] })).rejects.toThrow(/already posted from an earlier try/);
+      // Nor is one with another line note; the refusal names the journal that was posted.
+      await expect(createManualJournal(tx, { ...base, reason: '', requestId: blankId, lines: [{ ...blankLines[0], description: 'December rent' }, blankLines[1]] }))
+        .rejects.toMatchObject({ details: { posted: { id: blank.id, number: blank.number } } });
       const undone = await reverseManualJournal(tx, { userId: f.actorId, entryId: blank.id, entryDate: base.entryDate });
       expect(undone.memo).toContain('Journal reversed');
       expect((await journalEntryDetail(tx, blank.id)).reversedBy).toBe(undone.number);

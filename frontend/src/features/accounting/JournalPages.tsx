@@ -10,18 +10,21 @@ import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { todayAsBusinessDate } from '../customer-financial/utils/business-date';
 import { amountError, DateInput, FieldError, FormActions, FormLayout, LeaveAsk, NoteInput, Summary } from '../treasury/extras-page';
 import { Field, fieldClass, State } from '../treasury/TreasuryUI';
-import { useAccountingMutation, useAccountingQuery } from './api';
+import { postedEarlier, useAccountingMutation, useAccountingQuery, useDateProblem } from './api';
 import {
   AccountName, accountLabel, Amount, friendlyText, KindPill, LedgerTable, Loaded, Notice, Pill, Section, sourceName,
-  useBack, useBranchNames, ActionError, type Account, type JournalEntryRow, type JournalLineRow,
+  PartFailed, useBack, useBranchNames, ActionError, type Account, type JournalEntryRow, type JournalLineRow,
 } from './ui';
 
 const JOURNAL = '/accounting/journal';
+const MONTH_UNKNOWN = 'Could not check whether this month is open; it is checked when you post. / تعذّر التحقق من أن الشهر مفتوح؛ سيُتحقق عند الترحيل.';
 
 interface Draft { key: number; accountId: string; side: 'DEBIT' | 'CREDIT'; branchId: string; currency: 'USD' | 'LBP'; nativeAmount: string; amountUsd: string; description: string }
 const blank = (key: number, side: 'DEBIT' | 'CREDIT', branchId = ''): Draft => ({ key, accountId: '', side, branchId, currency: 'USD', nativeAmount: '', amountUsd: '', description: '' });
 /** Cents, so that sums are exact. An unfinished amount counts as nothing. */
 const cents = (value: string) => (/^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : 0);
+/** "05" means 5; the server takes amounts without leading zeros. */
+const plain = (value: string) => value.replace(/^0+(?=\d)/, '');
 const money = (value: number) => (value / 100).toFixed(2);
 const usdOf = (line: Draft) => cents(line.currency === 'USD' ? line.nativeAmount : line.amountUsd);
 
@@ -33,11 +36,12 @@ export function ManualJournalPanel() {
   const usable = useMemo(() => (accounts.data ?? []).filter(account => account.isPostable && account.isActive && !account.isControl), [accounts.data]);
   const byId = new Map(usable.map(account => [account.id, account]));
   const today = todayAsBusinessDate();
+  const dates = useDateProblem();
   const [entryDate, setEntryDate] = useState(today);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<Draft[]>([blank(1, 'DEBIT'), blank(2, 'CREDIT')]);
   // One key for this form, so a retry after a lost answer cannot post it twice.
-  const [requestId] = useState(() => crypto.randomUUID());
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [tried, setTried] = useState(false);
   const [saved, setSaved] = useState(false);
   const create = useAccountingMutation<{ id: string; number: string }>();
@@ -54,18 +58,18 @@ export function ManualJournalPanel() {
     amount: amountError(line.nativeAmount, line.currency),
     usd: line.currency === 'LBP' ? amountError(line.amountUsd, 'USD') : '',
   });
-  const dateError = !entryDate ? 'Choose a date / اختر التاريخ' : entryDate > today ? 'A journal cannot be dated in the future / لا يمكن تأريخ القيد في المستقبل' : '';
+  const dateError = !entryDate ? 'Choose a date / اختر التاريخ' : entryDate > today ? 'A journal cannot be dated in the future / لا يمكن تأريخ القيد في المستقبل' : dates.problem(entryDate);
   const balanceError = debit === credit && debit > 0 ? '' : 'Debits and credits must be equal and above zero. / يجب أن يتساوى المدين والدائن وأن يكونا أكبر من صفر.';
   const valid = !dateError && !balanceError && lines.every(line => !Object.values(lineErrors(line)).some(Boolean));
 
-  const submit = once(async (event: FormEvent) => {
-    event.preventDefault();
+  const earlier = postedEarlier(create.error);
+  const post = once(async (key: string) => {
     setTried(true);
     if (!valid) return;
     try {
-      const entry = await create.mutateAsync({ path: 'manual-journals', body: { requestId, entryDate, reason: note, lines: lines.map(line => ({
-        accountId: line.accountId, side: line.side, branchId: line.branchId, currency: line.currency, nativeAmount: line.nativeAmount,
-        amountUsd: line.currency === 'LBP' ? line.amountUsd : undefined, description: line.description || undefined })) } });
+      const entry = await create.mutateAsync({ path: 'manual-journals', body: { requestId: key, entryDate, reason: note, lines: lines.map(line => ({
+        accountId: line.accountId, side: line.side, branchId: line.branchId, currency: line.currency, nativeAmount: plain(line.nativeAmount),
+        amountUsd: line.currency === 'LBP' ? plain(line.amountUsd) : undefined, description: line.description || undefined })) } });
       setSaved(true);
       // Back to the list it was opened from; otherwise to the journal of that day.
       navigate(back.state.from ? back.to : `${JOURNAL}?from=${entryDate}&to=${entryDate}`, { replace: true, state: { posted: { id: entry.id, number: entry.number } } });
@@ -73,6 +77,9 @@ export function ManualJournalPanel() {
       // Shown beside the form; everything typed stays.
     }
   });
+  const submit = (event: FormEvent) => { event.preventDefault(); void post(requestId); };
+  /** The earlier try stays posted; what is typed now is its own journal, with its own key. */
+  const postAnother = () => { const key = crypto.randomUUID(); setRequestId(key); void post(key); };
 
   const accountOptions = usable.map(account => <option key={account.id} value={account.id}>{accountLabel(account)}</option>);
   const perAccount = lines.filter(line => byId.has(line.accountId) && usdOf(line) > 0);
@@ -105,7 +112,8 @@ export function ManualJournalPanel() {
             <Card dense className="space-y-3">
               <div className="max-w-60 space-y-1">
                 <DateInput label="Date / التاريخ" value={entryDate} max={today} onChange={setEntryDate} />
-                <FieldError message={entryDate > today || tried ? dateError : ''} />
+                <FieldError message={entryDate || tried ? dateError : ''} />
+                {dates.failed && <PartFailed what={MONTH_UNKNOWN} retry={dates.retry} />}
               </div>
               <NoteInput value={note} onChange={setNote} />
             </Card>
@@ -150,6 +158,15 @@ export function ManualJournalPanel() {
             <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => setLines(rows => [...rows, blank(Math.max(...rows.map(row => row.key)) + 1, 'DEBIT', rows[0]?.branchId)])}>Add line / إضافة سطر</Button>
             {tried && <FieldError message={balanceError} />}
             <ActionError error={create.error} failed="Could not post / تعذّر الترحيل" check={{ to: JOURNAL, label: 'Check the journal / تحقق من اليومية' }} />
+            {earlier && (
+              <Notice tone="warn">
+                <p>Open the earlier journal to check it, or post what is typed now as a second journal. / افتح القيد السابق للتحقق، أو رحّل المكتوب الآن كقيد ثانٍ.</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Link to={`${JOURNAL}/${earlier.id}`} className={buttonClasses('secondary', 'md')}><span>Open / فتح</span> <bdi dir="ltr">{earlier.number}</bdi></Link>
+                  <Button variant="secondary" isLoading={create.isPending} onClick={postAnother}>Post as a second journal / ترحيل كقيد ثانٍ</Button>
+                </div>
+              </Notice>
+            )}
             <FormActions to={back.to} state={back.state} saving={create.isPending} disabled={false} label="Post journal / ترحيل القيد" />
           </FormLayout>
           <LeaveAsk leave={leave} />
@@ -224,6 +241,7 @@ function ReverseForm({ entry }: { entry: JournalEntryRow }) {
   const back = useBack(JOURNAL);
   const navigate = useNavigate();
   const today = todayAsBusinessDate();
+  const dates = useDateProblem();
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState(false);
@@ -232,7 +250,7 @@ function ReverseForm({ entry }: { entry: JournalEntryRow }) {
   const leave = useLeaveWarning(!saved && canReverse(entry) && Boolean(note || date !== today));
   const dateError = !date ? 'Choose a date / اختر التاريخ'
     : date < entry.entryDate ? 'The reversal cannot be dated before the original. / لا يمكن أن يسبق العكس القيد الأصلي.'
-      : date > today ? 'A reversal cannot be dated in the future. / لا يمكن تأريخ العكس في المستقبل.' : '';
+      : date > today ? 'A reversal cannot be dated in the future. / لا يمكن تأريخ العكس في المستقبل.' : dates.problem(date);
   if (!canReverse(entry) && !saved)
     return (
       <Notice tone="info">
@@ -265,6 +283,7 @@ function ReverseForm({ entry }: { entry: JournalEntryRow }) {
           <div className="max-w-60 space-y-1">
             <DateInput label="Reversal date / تاريخ العكس" value={date} min={entry.entryDate} max={today} onChange={setDate} />
             <FieldError message={dateError} />
+            {dates.failed && <PartFailed what={MONTH_UNKNOWN} retry={dates.retry} />}
           </div>
           <NoteInput value={note} onChange={setNote} />
         </Card>

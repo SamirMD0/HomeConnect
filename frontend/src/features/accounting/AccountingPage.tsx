@@ -10,7 +10,7 @@ import { MonthActionPage, PeriodsPanel } from './PeriodsPanel';
 import { BalanceSheetPanel, JournalPanel, LedgerPanel, ProfitLossPanel, ReconciliationPanel, StatementsPanel, TrialBalancePanel } from './ReportsPanels';
 import { ReviewPage } from './ReviewPage';
 import { useAccountingQuery } from './api';
-import { Loaded, Notice } from './ui';
+import { Loaded, Notice, useBackHere, Verdict } from './ui';
 
 const views = [
   { id: 'reconciliation', en: 'Reconciliation', ar: 'المطابقة', render: () => <ReconciliationPanel /> },
@@ -75,11 +75,23 @@ function Books() {
               );
             })}
           </nav>
+          <JustDone />
           <div key={current.id}>{current.render()}</div>
         </>
       )}
     </div>
   );
+}
+
+/** What a finished page hands back, shown on whichever list it returns to. */
+function JustDone() {
+  const here = useBackHere();
+  const state = useLocation().state as { posted?: { id: string; number: string }; reviewed?: 'REBUILT' | 'ACCEPTED' } | null;
+  if (state?.posted)
+    return <Verdict ok><span>Posted / تم الترحيل</span><Link to={`/accounting/journal/${state.posted.id}`} state={here} className="underline"><bdi dir="ltr">{state.posted.number}</bdi></Link></Verdict>;
+  if (state?.reviewed)
+    return <Verdict ok>{state.reviewed === 'REBUILT' ? 'Event rebuilt / أُعيد بناء الحدث' : 'Event accepted with no ledger effect / قُبل الحدث بلا أثر محاسبي'}</Verdict>;
+  return null;
 }
 
 /** Until the opening entry is posted there are no books to read: start on setup. */
