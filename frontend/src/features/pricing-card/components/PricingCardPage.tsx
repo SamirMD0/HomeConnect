@@ -35,7 +35,7 @@ export function PricingCardPage({
     paper, labelWidthMm: widthMm, labelHeightMm: heightMm, pageMarginMm, labelGapMm: cardGapMm, columns: 'AUTO',
   }, cards.length), [cardGapMm, cards.length, heightMm, layout, pageMarginMm, paper, widthMm]);
   const isSheet = template.paperMode === 'SHEET';
-  const scale = usePreviewScale(viewportRef, isSheet ? sheetLayout.paper.widthMm : widthMm, true);
+  const scale = usePreviewScale(viewportRef, (isSheet ? sheetLayout.paper.widthMm : widthMm) + 1, true);
   const pages = isSheet ? chunkIntoPages(cards, sheetLayout.perPage) : cards.map((card) => [card]);
   const pageRule = isSheet
     ? `@page { size: ${PAPER_CSS_SIZE[paper]}; margin: 0; }`

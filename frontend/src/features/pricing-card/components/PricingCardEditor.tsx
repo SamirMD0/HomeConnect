@@ -1,26 +1,33 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Save } from 'lucide-react';
-import { Modal } from '../../../components/ui/Modal';
+import { Button } from '../../../components/ui/Button';
+import { PageHeader } from '../../../components/ui/PageHeader';
+import { useLeaveWarning } from '../../../components/ui/useLeaveWarning';
+import { SaveError } from '../../treasury/extras-page';
+import { ChangedMeanwhile, LeaveDialog, NumberInput, ReadState, useFieldProblems } from './config-parts';
 import { useProduct, useUpdateProduct } from '../../products/hooks/useProducts';
 import type { ProductSpecification } from '../../products/types/product.types';
 import { hasCompleteDimensions, isDimensionLabel } from '../../products/utils/dimension-specification';
 import { CanonicalSpecEditor } from './CanonicalSpecEditor';
 import { FeatureHighlightPicker } from './FeatureHighlightPicker';
-import { PricingCard } from './PricingCard';
+import { brandLogoUrlOf } from './PricingCard';
+import { PricingCardPage } from './PricingCardPage';
 import { pricingCardKeys, usePricingCard } from '../hooks/usePricingCard';
 import { pricingCardTemplateKeys } from '../hooks/usePricingCardTemplates';
 import { useShopProfile } from '../hooks/useShopProfile';
 import type { PricingCardFeature, PricingCardTemplate } from '../types/pricing-card.types';
-import type { PricingCardTemplateConfig } from '../schema/template-config.z';
+import { PricingCardTemplateConfigZ } from '../schema/template-config.z';
+import { useSingleSubmit } from '../../../components/ui/useSingleSubmit';
 import { readOverrides, writeOverrides, applyOverridesTo, type PricingCardOverrides } from '../overrides/pricing-card-overrides';
 import { parseDimensionsFromSpecs, resolveSpecsForTemplate } from '../utils/spec-catalog';
 
-interface PricingCardEditModalProps {
-  isOpen: boolean;
+interface PricingCardEditorProps {
   onClose: () => void;
   productId: string;
+  /** Where this person's tweaks for this product are kept. */
+  overrideKey: string;
   template: PricingCardTemplate | undefined;
   validUntil: string;
   features: PricingCardFeature[];
@@ -31,63 +38,62 @@ interface PricingCardEditModalProps {
 }
 
 /**
- * Combined product-data + per-product card-tweak editor. Opens as a modal from
- * the pricing-card page next to Print. The plan asked for "edit the template
- * *and* data, without leaving the print flow, without an admin password":
- * product data goes through the same relaxed update endpoint the Product form
- * uses (so the audit trail is identical), while the template tweaks (layout,
- * palette, prominence, font scales, show/hide toggles, card dimensions,
- * header/barcode/appearance) are per-product overrides persisted to
- * sessionStorage — never edited on the shared template row, so a shop with
- * 300 washers is not one operator's local tweak away from a global visual
- * regression. Feature icons live in the parent's state because the
- * pricing-card query key includes them; the modal drives them through the
- * callbacks so the query refetches as the operator toggles.
+ * The full page where a product's card data and this computer's card tweaks are
+ * edited, opened from its pricing card page at `?edit=1`.
  *
- * Right-hand column is a live preview of the resolved card with the
- * product-data edits, the tweak overrides, AND the client-resolved specs
- * applied, so the operator sees exactly what the next print will produce
- * before they Save.
+ * Product data is saved through the same update endpoint the Product form uses.
+ * Template tweaks are per-product overrides kept in sessionStorage, never written
+ * to the shared template row. The preview draws the card with the same data,
+ * logo and price code the print uses.
  */
-export function PricingCardEditModal({
-  isOpen, onClose, productId, template, validUntil,
+export function PricingCardEditor({
+  onClose, productId, overrideKey, template, validUntil,
   features, selectedFeatureCodes, onToggleFeature, onResetFeatures,
   onOverridesSaved,
-}: PricingCardEditModalProps) {
+}: PricingCardEditorProps) {
   const product = useProduct(productId);
   const update = useUpdateProduct();
   const profile = useShopProfile();
   const queryClient = useQueryClient();
-  const card = usePricingCard(productId, { templateId: template?.id ?? '', validUntil, includePriceCode: false, featureCodes: selectedFeatureCodes });
+  const card = usePricingCard(productId, { templateId: template?.id ?? '', validUntil, includePriceCode: true, featureCodes: selectedFeatureCodes });
 
   const [name, setName] = useState('');
   const [model, setModel] = useState('');
   const [specifications, setSpecifications] = useState<ProductSpecification[]>([]);
   const [specificationNotes, setSpecificationNotes] = useState('');
-  const [overrides, setOverrides] = useState<PricingCardOverrides>({});
+  const [overrides, setOverrides] = useState<PricingCardOverrides>(() => readOverrides(overrideKey));
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState<typeof product.data>(undefined);
+  const fields = useFieldProblems();
 
   useEffect(() => {
-    if (!isOpen) return;
-    setOverrides(readOverrides(productId));
-  }, [isOpen, productId]);
-
-  useEffect(() => {
-    if (!product.data) return;
+    // Seeded once; a later refresh must not replace what is being typed.
+    if (!product.data || loaded) return;
+    setLoaded(product.data);
     setName(product.data.name);
     setModel(product.data.model);
     setSpecifications(product.data.specifications ?? []);
     setSpecificationNotes(product.data.specificationNotes ?? '');
-  }, [product.data]);
+  }, [product.data, loaded]);
 
-  const previewTemplate = useMemo(() => (template ? applyOverridesTo(template, overrides) : null), [template, overrides]);
+  const tweaked = template ? applyOverridesTo(template, overrides) : null;
+  const tweakProblem = tweaked && !PricingCardTemplateConfigZ.safeParse(tweaked.config).success ? 'One of the card settings is out of range.' : '';
+  const previewTemplate = tweaked && !tweakProblem ? tweaked : template ?? null;
 
-  const productDataDirty = Boolean(product.data && (
-    name.trim() !== product.data.name ||
-    model.trim() !== product.data.model ||
-    specificationNotes !== (product.data.specificationNotes ?? '') ||
-    JSON.stringify(cleanRows(specifications)) !== JSON.stringify(cleanRows(product.data.specifications ?? []))
+  const productDataDirty = Boolean(loaded && (
+    name.trim() !== loaded.name ||
+    model.trim() !== loaded.model ||
+    specificationNotes !== (loaded.specificationNotes ?? '') ||
+    JSON.stringify(cleanRows(specifications)) !== JSON.stringify(cleanRows(loaded.specifications ?? []))
   ));
-  const overridesDirty = JSON.stringify(overrides) !== JSON.stringify(readOverrides(productId));
+  const overridesDirty = JSON.stringify(overrides) !== JSON.stringify(readOverrides(overrideKey));
+  const [done, setDone] = useState(false);
+  const leave = useLeaveWarning(!done && (productDataDirty || overridesDirty));
+  const nameProblem = loaded && !name.trim() ? 'Enter the product name' : '';
+  const modelProblem = loaded && !model.trim() ? 'Enter the model' : '';
+  const dimensionProblem = specifications.some((row) => isDimensionLabel(row.label) && !hasCompleteDimensions(row.value))
+    ? 'Enter width, height, and depth for Dimensions' : '';
 
   const setOverride = <K extends keyof PricingCardOverrides>(key: K, value: PricingCardOverrides[K]) => {
     setOverrides((current) => {
@@ -105,87 +111,86 @@ export function PricingCardEditModal({
     });
   };
 
-  const save = () => {
-    if (specifications.some((row) => isDimensionLabel(row.label) && !hasCompleteDimensions(row.value))) {
-      toast.error('Enter width, height, and depth for Dimensions');
-      return;
-    }
-    if (!name.trim() || !model.trim()) {
-      toast.error('Name and model cannot be empty');
-      return;
-    }
-
-    writeOverrides(productId, overrides);
+  const canSave = (productDataDirty || overridesDirty) && !saving && !fields.any && !tweakProblem && !nameProblem && !modelProblem && !dimensionProblem;
+  const finish = (message: string | null) => {
+    writeOverrides(overrideKey, overrides);
     onOverridesSaved?.(overrides);
-
-    if (!productDataDirty || !product.data) {
-      if (overridesDirty) toast.success('Card tweaks saved for this product');
-      onClose();
-      return;
-    }
-    update.mutate({ id: productId, input: {
-      name: name.trim(),
-      model: model.trim(),
-      specifications: cleanRows(specifications),
-      specificationNotes: specificationNotes.trim() === '' ? null : specificationNotes.trim(),
-    } }, {
-      onSuccess: () => {
-        toast.success('Product data saved');
-        queryClient.invalidateQueries({ queryKey: pricingCardKeys.all });
-        queryClient.invalidateQueries({ queryKey: pricingCardTemplateKeys.specCatalog });
-        onClose();
-      },
-      onError: () => toast.error('Unable to save product data'),
-    });
+    setDone(true);
+    if (message) toast.success(message);
+    onClose();
   };
 
-  const config = previewTemplate ? parseTemplateConfigOrNull(previewTemplate.config) : null;
-  const canSave = (productDataDirty || overridesDirty) && !update.isPending;
+  const save = async () => {
+    if (!canSave) return;
+    if (!productDataDirty || !loaded) { finish(overridesDirty ? 'Card tweaks saved for this product' : null); return; }
+    setSaving(true);
+    try {
+      const fresh = (await product.refetch()).data;
+      if (fresh && productData(fresh) !== productData(loaded)) {
+        setLoaded(fresh);
+        setName(fresh.name); setModel(fresh.model);
+        setSpecifications(fresh.specifications ?? []);
+        setSpecificationNotes(fresh.specificationNotes ?? '');
+        setConflict('This product');
+        return;
+      }
+      await update.mutateAsync({ id: productId, input: {
+        name: name.trim(),
+        model: model.trim(),
+        specifications: cleanRows(specifications),
+        specificationNotes: specificationNotes.trim() === '' ? null : specificationNotes.trim(),
+      } });
+      queryClient.invalidateQueries({ queryKey: pricingCardKeys.all });
+      queryClient.invalidateQueries({ queryKey: pricingCardTemplateKeys.specCatalog });
+      finish('Product data saved');
+    } catch {
+      // Shown above the form from the request's own error.
+    } finally {
+      setSaving(false);
+    }
+  };
+  const submit = useSingleSubmit()(save);
+
+  const config = previewTemplate ? previewTemplate.config : null;
+  const shown = template ? applyOverridesTo(template, overrides) : null;
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Edit pricing card"
-      description="Product data, feature icons, and per-product card tweaks. Template tweaks stay on this product."
-      maxWidth="max-w-7xl"
-      footer={
-        <>
-          <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={save}
-            disabled={!canSave}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
-          >
-            <Save className="h-4 w-4" />
-            {update.isPending ? 'Saving…' : 'Save'}
-          </button>
-        </>
-      }
-    >
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    <div className="space-y-4">
+      <PageHeader
+        title="Edit pricing card"
+        description={loaded ? <span className="user-text" dir="auto">{loaded.name}</span> : undefined}
+        actions={<>
+          <Button variant="secondary" onClick={() => leave.ask(onClose)}>Cancel</Button>
+          <Button icon={<Save />} isLoading={saving} disabled={!canSave} onClick={() => { void submit(); }}>Save</Button>
+        </>}
+      />
+      <LeaveDialog leave={leave} />
+      <ChangedMeanwhile what={conflict} />
+      <SaveError error={update.error} failed="Could not save the product" lostTitle="It may have been saved" lostText="No answer from the server. Check the product before saving again; saving the same values twice changes nothing." />
+      <ReadState reads={[product]} loading="Loading product data…" gone="This product no longer exists" />
+      {tweakProblem && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{tweakProblem}</p>}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <div className="space-y-6">
-          {product.isLoading && <p className="text-sm text-slate-500">Loading product data…</p>}
-          {product.isError && <p role="alert" className="text-sm text-red-700">Unable to load product for editing.</p>}
           {product.data && (
             <Group title="Product data" testId="pricing-card-edit-product-data">
               <div className="grid gap-3 md:grid-cols-2">
-                <Field label="Name / الاسم">
+                <Field label="Name">
                   <input type="text" value={name} onChange={(event) => setName(event.target.value)} className={inputClass} maxLength={200} />
+                  {nameProblem && <span role="alert" className="block text-xs font-semibold text-red-700">{nameProblem}</span>}
                 </Field>
-                <Field label="Model / الموديل">
+                <Field label="Model">
                   <input type="text" value={model} onChange={(event) => setModel(event.target.value)} className={inputClass} maxLength={120} />
+                  {modelProblem && <span role="alert" className="block text-xs font-semibold text-red-700">{modelProblem}</span>}
                 </Field>
               </div>
               <CanonicalSpecEditor
+                englishOnly
                 value={specifications}
                 notes={specificationNotes}
                 onChange={setSpecifications}
                 onNotesChange={setSpecificationNotes}
               />
+              {dimensionProblem && <p role="alert" className="text-sm font-semibold text-red-700">{dimensionProblem}</p>}
             </Group>
           )}
 
@@ -216,34 +221,34 @@ export function PricingCardEditModal({
                     <option value="color">Color</option>
                     <option value="thermal">Thermal — pure B&amp;W</option>
                   </Select>
-                  <NumberField label="Card width (mm)" step="1" min={20} max={210} value={Number(previewTemplate?.cardWidthMm ?? 0)} onChange={(value) => setOverride('cardWidthMm', value)} />
-                  <NumberField label="Card height (mm)" step="1" min={20} max={210} value={Number(previewTemplate?.cardHeightMm ?? 0)} onChange={(value) => setOverride('cardHeightMm', value)} />
+                  <NumberField report={fields.report} label="Card width (mm)" step="1" min={20} max={210} value={Number(shown?.cardWidthMm ?? 0)} onChange={(value) => setOverride('cardWidthMm', value)} />
+                  <NumberField report={fields.report} label="Card height (mm)" step="1" min={20} max={210} value={Number(shown?.cardHeightMm ?? 0)} onChange={(value) => setOverride('cardHeightMm', value)} />
                 </div>
               </Group>
 
               <Group title="Header">
                 <div className="grid gap-3 md:grid-cols-2">
                   <Toggle label="Show company logo" checked={config.header.companyLogo.show} onChange={(value) => setConfigOverride('header.companyLogo.show', value)} />
-                  <NumberField label="Company logo size (mm)" step="0.5" min={2} max={40} value={config.header.companyLogo.sizeMm} onChange={(value) => setConfigOverride('header.companyLogo.sizeMm', value)} />
+                  <NumberField report={fields.report} label="Company logo size (mm)" step="0.5" min={2} max={40} value={config.header.companyLogo.sizeMm} onChange={(value) => setConfigOverride('header.companyLogo.sizeMm', value)} />
                   <Select label="Brand display" value={config.header.brand.display} onChange={(value) => setConfigOverride('header.brand.display', value)}>
                     <option value="text">Text only</option>
                     <option value="logo">Logo only</option>
                     <option value="logo+text">Logo + text</option>
                   </Select>
-                  <NumberField label="Brand mark size (mm)" step="0.5" min={2} max={40} value={config.header.brand.sizeMm} onChange={(value) => setConfigOverride('header.brand.sizeMm', value)} />
+                  <NumberField report={fields.report} label="Brand mark size (mm)" step="0.5" min={2} max={40} value={config.header.brand.sizeMm} onChange={(value) => setConfigOverride('header.brand.sizeMm', value)} />
                 </div>
               </Group>
 
               <Group title="Body — title, model, dimensions, specs">
                 <div className="grid gap-3 md:grid-cols-2">
-                  <NumberField label="Title font scale" step="0.05" min={0.5} max={3} value={config.body.title.fontScale} onChange={(value) => setConfigOverride('body.title.fontScale', value)} />
+                  <NumberField report={fields.report} label="Title font scale" step="0.05" min={0.5} max={3} value={config.body.title.fontScale} onChange={(value) => setConfigOverride('body.title.fontScale', value)} />
                   <Select label="Title max lines" value={String(config.body.title.maxLines)} onChange={(value) => setConfigOverride('body.title.maxLines', Number(value))}>
                     <option value="1">1</option>
                     <option value="2">2</option>
                     <option value="3">3</option>
                   </Select>
-                  <NumberField label="Details font scale (model, dimensions, specs)" step="0.05" min={0.5} max={3} value={config.body.detailsFontScale ?? 1} onChange={(value) => setConfigOverride('body.detailsFontScale', value)} />
-                  <NumberField label="Model font scale (multiplies details)" step="0.05" min={0.5} max={3} value={config.body.model.fontScale ?? 1} onChange={(value) => setConfigOverride('body.model.fontScale', value)} />
+                  <NumberField report={fields.report} label="Details font scale (model, dimensions, specs)" step="0.05" min={0.5} max={3} value={config.body.detailsFontScale ?? 1} onChange={(value) => setConfigOverride('body.detailsFontScale', value)} />
+                  <NumberField report={fields.report} label="Model font scale (multiplies details)" step="0.05" min={0.5} max={3} value={config.body.model.fontScale ?? 1} onChange={(value) => setConfigOverride('body.model.fontScale', value)} />
                   <Toggle label="Bold black details" checked={config.body.detailsBoldBlack ?? false} onChange={(value) => setConfigOverride('body.detailsBoldBlack', value)} />
                 </div>
                 <div className="grid gap-2 rounded-lg border border-slate-200 p-3 md:grid-cols-2">
@@ -272,7 +277,7 @@ export function PricingCardEditModal({
                     <option value="800">800</option>
                     <option value="900">900</option>
                   </Select>
-                  <NumberField label="Price font scale" step="0.05" min={0.5} max={5} value={config.price.fontScale} onChange={(value) => setConfigOverride('price.fontScale', value)} />
+                  <NumberField report={fields.report} label="Price font scale" step="0.05" min={0.5} max={5} value={config.price.fontScale} onChange={(value) => setConfigOverride('price.fontScale', value)} />
                   <Toggle label="Show valid-until date" checked={config.price.validUntil.show} onChange={(value) => setConfigOverride('price.validUntil.show', value)} />
                 </div>
               </Group>
@@ -281,22 +286,22 @@ export function PricingCardEditModal({
                 <div className="grid gap-3 md:grid-cols-2">
                   <Toggle label="Show barcode" checked={config.barcode.show} onChange={(value) => setConfigOverride('barcode.show', value)} />
                   <Toggle label="Show barcode digits" checked={config.barcode.showDigits} onChange={(value) => setConfigOverride('barcode.showDigits', value)} />
-                  <NumberField label="Barcode target width (mm)" step="1" min={10} max={210} value={config.barcode.targetWidthMm} onChange={(value) => setConfigOverride('barcode.targetWidthMm', value)} />
+                  <NumberField report={fields.report} label="Barcode target width (mm)" step="1" min={10} max={210} value={config.barcode.targetWidthMm} onChange={(value) => setConfigOverride('barcode.targetWidthMm', value)} />
                   <Toggle label="Show SKU" checked={config.sku.show} onChange={(value) => setConfigOverride('sku.show', value)} />
-                  <NumberField label="SKU font scale" step="0.05" min={0.5} max={3} value={config.sku.fontScale ?? 1} onChange={(value) => setConfigOverride('sku.fontScale', value)} />
+                  <NumberField report={fields.report} label="SKU font scale" step="0.05" min={0.5} max={3} value={config.sku.fontScale ?? 1} onChange={(value) => setConfigOverride('sku.fontScale', value)} />
                 </div>
               </Group>
 
               <Group title="Appearance — margins, border, gaps">
                 <div className="grid gap-3 md:grid-cols-2">
-                  <NumberField label="Margin (mm)" step="0.5" min={0} max={30} value={config.appearance.marginMm} onChange={(value) => setConfigOverride('appearance.marginMm', value)} />
-                  <NumberField label="Inner gap (mm)" step="0.1" min={0} max={30} value={config.appearance.innerGapMm} onChange={(value) => setConfigOverride('appearance.innerGapMm', value)} />
+                  <NumberField report={fields.report} label="Margin (mm)" step="0.5" min={0} max={30} value={config.appearance.marginMm} onChange={(value) => setConfigOverride('appearance.marginMm', value)} />
+                  <NumberField report={fields.report} label="Inner gap (mm)" step="0.1" min={0} max={30} value={config.appearance.innerGapMm} onChange={(value) => setConfigOverride('appearance.innerGapMm', value)} />
                   <Select label="Border" value={String(config.appearance.borderPx)} onChange={(value) => setConfigOverride('appearance.borderPx', Number(value))}>
                     <option value="0">None</option>
                     <option value="1">1 px</option>
                     <option value="2">2 px</option>
                   </Select>
-                  <NumberField label="Global font scale" step="0.05" min={0.5} max={3} value={config.appearance.fontScale} onChange={(value) => setConfigOverride('appearance.fontScale', value)} />
+                  <NumberField report={fields.report} label="Global font scale" step="0.05" min={0.5} max={3} value={config.appearance.fontScale} onChange={(value) => setConfigOverride('appearance.fontScale', value)} />
                   <Toggle label="Section dividers" checked={config.appearance.sectionDividers} onChange={(value) => setConfigOverride('appearance.sectionDividers', value)} />
                   <Toggle label="Show features" checked={config.features.show} onChange={(value) => setConfigOverride('features.show', value)} />
                 </div>
@@ -318,7 +323,7 @@ export function PricingCardEditModal({
           )}
         </div>
 
-        <aside className="space-y-3 lg:sticky lg:top-0 lg:self-start" data-testid="pricing-card-edit-preview">
+        <aside className="space-y-3 xl:sticky xl:top-0 xl:self-start" data-testid="pricing-card-edit-preview">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-600">Preview</h3>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             {previewTemplate && profile.data && card.data?.payload
@@ -328,17 +333,18 @@ export function PricingCardEditModal({
                     ? resolveSpecsForTemplate(specRows, previewTemplate.specKeyOrder)
                     : card.data.payload.resolvedSpecs;
                   const localDims = parseDimensionsFromSpecs(specRows);
+                  const previewProduct = {
+                    ...card.data.payload,
+                    name: name.trim() || card.data.payload.name,
+                    model: model.trim() || card.data.payload.model,
+                    resolvedSpecs: localSpecs,
+                    dimensionsMm: Object.keys(localDims).length ? localDims : card.data.payload.dimensionsMm,
+                  };
                   return (
-                    <PricingCard
-                      template={previewTemplate}
-                      product={{
-                        ...card.data.payload,
-                        name: name.trim() || card.data.payload.name,
-                        model: model.trim() || card.data.payload.model,
-                        resolvedSpecs: localSpecs,
-                        dimensionsMm: Object.keys(localDims).length ? localDims : card.data.payload.dimensionsMm,
-                      }}
+                    <PricingCardPage
+                      template={{ ...previewTemplate, paperMode: 'SINGLE_STICKER', paperSize: null }}
                       shopProfile={profile.data}
+                      cards={[{ product: previewProduct, assets: { companyLogoUrl: profile.data.logoDataUrl ?? null, brandLogoUrl: brandLogoUrlOf(previewProduct) } }]}
                     />
                   );
                 })()
@@ -346,7 +352,7 @@ export function PricingCardEditModal({
           </div>
         </aside>
       </div>
-    </Modal>
+    </div>
   );
 }
 
@@ -378,10 +384,10 @@ function Select({ label, value, onChange, children }: { label: string; value: st
   );
 }
 
-function NumberField({ label, value, onChange, step = '1', min, max }: { label: string; value: number; onChange: (value: number) => void; step?: string; min?: number; max?: number }) {
+function NumberField({ label, value, onChange, step = '1', min = 0, max = 210, report }: { label: string; value: number; onChange: (value: number) => void; step?: string; min?: number; max?: number; report: (name: string, bad: boolean) => void }) {
   return (
     <Field label={label}>
-      <input type="number" step={step} min={min} max={max} value={value} onChange={(event) => onChange(Number(event.target.value))} className={inputClass} />
+      <NumberInput name={label} step={step} min={min} max={max} value={value} onProblem={report} onValue={(next) => { if (next !== null) onChange(next); }} />
     </Field>
   );
 }
@@ -401,18 +407,8 @@ function cleanRows(rows: ProductSpecification[]) {
     .filter((row) => row.label !== '' || row.value !== '');
 }
 
-/**
- * `parseTemplateConfig` on the client validates and applies defaults; if a
- * user's tweak temporarily breaks it (say they typed a bad font scale), fall
- * back to null so the preview shows a placeholder instead of crashing the modal.
- */
-function parseTemplateConfigOrNull(config: unknown): PricingCardTemplateConfig | null {
-  try {
-    return config as PricingCardTemplateConfig;
-  } catch {
-    return null;
-  }
-}
+const productData = (product: { name: string; model: string; specifications?: ProductSpecification[] | null; specificationNotes?: string | null }) =>
+  JSON.stringify([product.name, product.model, cleanRows(product.specifications ?? []), product.specificationNotes ?? '']);
 
 function writeAt(target: Record<string, unknown>, path: string, value: unknown) {
   const segments = path.split('.');

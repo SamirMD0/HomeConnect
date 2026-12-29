@@ -17,8 +17,9 @@ import { usePricingCardSpecCatalog } from '../hooks/usePricingCardTemplates';
  * still provide per-key format hints (dimensions use dedicated W/H/D inputs).
  */
 export function CanonicalSpecEditor({
-  value, notes, onChange, onNotesChange,
+  value, notes, onChange, onNotesChange, englishOnly = false,
 }: {
+  englishOnly?: boolean;
   value: ProductSpecification[];
   notes: string;
   onChange: (value: ProductSpecification[]) => void;
@@ -43,7 +44,7 @@ export function CanonicalSpecEditor({
     <section className="space-y-3 rounded-lg border border-slate-200 p-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="font-semibold">Specifications / المواصفات</h3>
+          <h3 className="font-semibold">{englishOnly ? 'Specifications' : 'Specifications / المواصفات'}</h3>
           <p className="text-xs text-slate-500">Choose a saved label or type a new one. Custom labels are remembered after Save. Up to 40 rows.</p>
         </div>
         <button type="button" onClick={() => onChange([...rows, { label: '', value: '' }])} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700">
@@ -72,7 +73,7 @@ export function CanonicalSpecEditor({
                     aria-label={`Specification ${index + 1} value`}
                     value={row.value}
                     onChange={(event) => replace(index, { value: event.target.value })}
-                    placeholder={placeholderFor(row.label)}
+                    placeholder={englishOnly ? placeholderFor(row.label).split(' / ')[0] : placeholderFor(row.label)}
                     dir="auto"
                     className="rounded-lg border border-slate-300 px-3 py-2"
                   />}
@@ -96,7 +97,7 @@ export function CanonicalSpecEditor({
         ))}
       </datalist>
       <label className="block text-sm font-medium">
-        Specification notes / ملاحظات المواصفات
+        {englishOnly ? 'Specification notes' : 'Specification notes / ملاحظات المواصفات'}
         <textarea
           value={notes}
           onChange={(event) => onNotesChange(event.target.value)}

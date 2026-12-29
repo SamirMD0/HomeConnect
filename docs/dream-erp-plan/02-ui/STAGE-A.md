@@ -367,7 +367,7 @@ _After review, 2026-12-29:_
 
 ## A19 · POS · Price cards and configuration
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -384,6 +384,16 @@ _After review, 2026-12-29:_
 **Targeted tests** `print-jobs.db.integration.test.ts`, `products-create-role-db.integration.test.ts` for affected paths.
 
 **Pass when** Single, bulk and template previews preserve assignments, logos and print dimensions.
+
+_Built 2026-12-29, on this branch only, not released._
+
+- **Built:** all nine screens use the shared headers, Back, loading, read-failed and pager pieces. The card list has its search, brand, template, "missing template" and page in the address, 24 to a page. Template gallery shows real card previews. Editing one card's text is now a full page (`?edit=1`), not a window. Shop profile, template editor and assignments warn before leaving unsaved changes and say when somebody else changed the same record. Card drawing, template sizes, saved assignments and the server are unchanged.
+- **Fixed:** previews now match print (bulk PDF uses A4 paper; the card edit preview shows the shop logo and staff price code; the template preview shows the shop's logo and obeys the feature limit). A bad card tweak or zero width no longer crashes the card, and one person's tweaks no longer show to the next person. Editing a brand logo's name without a new file was always refused. Brands that already had a logo could be listed as having none. The card list asked for 60 products in a way the server ignored, so it stopped at the first page. Saving the shop logo wiped other typed details, and an empty "valid days" box saved 0. The template editor showed an empty form while loading. Wrong entries, wrong or oversized images and taken names are said beside the field, and a double click saves, uploads or prints once.
+- **ERP comparison:** Odoo offers fixed label layouts from a Print Labels button, and [add-on designers](https://apps.odoo.com/apps/modules/20.0/eg_label_designer) add a template form with paper size and a visual preview. Taken: the preview beside the settings and a gallery of templates with previews. Left out: drag-and-drop and X/Y positioning (B08C). The one search found nothing on ERPNext.
+- **Checked:** frontend typecheck; the 18 test files of the changed code, 149 tests (one file rerun alone after its test worker did not start); the nine screens and the card edit page with made-up products at 1440 and 1024 px.
+- **Not checked:** `print-jobs.db.integration.test.ts` and `products-create-role-db.integration.test.ts` (not run, on the owner's order), end-to-end tests, a real printer or paper, PDF export and print from the desktop app, a phone, a staff sign-in on screen, saving or uploading by hand on screen, a lost connection and the refused states on screen (tests only).
+- **Found, not fixed:** on "Legacy Large 72x50" a two-line product name has its second line hidden behind the price, on screen and so on paper. The card layout was left as it is. On the card list the "template" and "missing template" filters look at the current page only (said on screen). Assignments read at most 100 pricing presets.
+- **Release order:** PC only, server unchanged. No phone update is needed.
 
 ## A20 · Support · Repairs and Warranty
 

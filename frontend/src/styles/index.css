@@ -413,7 +413,8 @@
 
 .product-label-guides { border: 1px dashed #cbd5e1; }
 
-.pricing-card-page-viewport { width: 100%; overflow: auto; }
+/* The scaled preview keeps its unscaled layout width: hide that, do not scroll to it. */
+.pricing-card-page-viewport { width: 100%; overflow-x: hidden; overflow-y: auto; }
 .pricing-card-page-preview { width: max-content; transform: scale(var(--preview-scale, 1)); transform-origin: top left; }
 .pricing-card-page {
   box-sizing: border-box;

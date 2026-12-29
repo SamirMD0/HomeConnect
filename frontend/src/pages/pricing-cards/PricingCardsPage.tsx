@@ -1,6 +1,10 @@
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import { Building2, LayoutTemplate, Palette, Sparkles } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { Pagination } from '../../components/ui/Pagination';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { paperLabel, ReadState } from '../../features/pricing-card/components/config-parts';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { PricingCardThumbnail } from '../../features/pricing-card/components/PricingCardThumbnail';
 import { usePricingCardIndex } from '../../features/pricing-card/hooks/usePricingCardIndex';
 import { usePricingCardTemplates } from '../../features/pricing-card/hooks/usePricingCardTemplates';
@@ -49,12 +53,7 @@ export function PricingCardsPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Pricing cards / بطاقات الأسعار</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Browse products, edit layout templates, and manage the shop identity every printed card is bound to.
-        </p>
-      </div>
+      <PageHeader title="Pricing cards" description="Browse products, edit layout templates, and manage the shop identity every printed card is bound to." />
 
       <nav role="tablist" aria-label="Pricing cards sections" className="flex gap-1 border-b border-slate-200">
         {rollout.pricingCardEnabled && <TabButton active={tab === 'cards'} label="Cards" onClick={() => setTab('cards')} />}
@@ -76,29 +75,53 @@ function TabButton({ active, label, onClick }: { active: boolean; label: string;
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`-mb-px inline-flex items-center gap-2 rounded-t-md border-b-2 px-4 py-2 text-sm font-semibold ${active ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
+      className={`-mb-px inline-flex items-center gap-2 rounded-t-md border-b-2 px-4 py-2 text-sm font-semibold ${active ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
     >{label}</button>
   );
 }
 
+const PAGE_SIZE = 24;
+
 function CardsTab() {
-  const [search, setSearch] = useState('');
-  const [brand, setBrand] = useState('');
-  const [templateFilter, setTemplateFilter] = useState('');
-  const [missingOnly, setMissingOnly] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const brand = params.get('brand') ?? '';
+  const templateFilter = params.get('template') ?? '';
+  const missingOnly = params.get('missing') === '1';
+  const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
+  const [search, setSearch] = useState(params.get('q') ?? '');
+  const settled = useDebouncedValue(search.trim(), 300);
+  /** Any change but the page itself goes back to the first page. */
+  const change = (name: string, value: string) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (name !== 'page') next.delete('page');
+    if (value) next.set(name, value); else next.delete(name);
+    return next;
+  }, { replace: true });
+  useEffect(() => {
+    if (settled !== (params.get('q') ?? '')) change('q', settled);
+    // Only a new search term writes the address; Back must not be undone by the old one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled]);
 
   const filters = useMemo(() => ({
-    ...(search.trim() ? { search: search.trim() } : {}),
+    ...(params.get('q') ? { search: params.get('q')! } : {}),
     ...(brand ? { brand } : {}),
     isActive: true,
-    limit: 60,
-  }), [search, brand]);
+    pageSize: PAGE_SIZE,
+    page,
+  }), [params, brand, page]);
   const productsQuery = useProducts(filters);
   const brandsQuery = useProductBrands();
   const templatesQuery = usePricingCardTemplates(true);
   const shopProfile = useShopProfile();
   const products = productsQuery.data?.items ?? [];
+  const totalPages = productsQuery.data?.pagination?.totalPages;
+  const total = productsQuery.data?.pagination?.totalItems;
   const indexQuery = usePricingCardIndex(products.map((product) => product.id));
+  useEffect(() => {
+    if (totalPages !== undefined && page > Math.max(1, totalPages)) change('page', String(Math.max(1, totalPages)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, totalPages]);
   const templatesById = useMemo(() => new Map((templatesQuery.data ?? []).map((template) => [template.id, template])), [templatesQuery.data]);
   const indexByProduct = useMemo(() => new Map((indexQuery.data ?? []).map((row) => [row.productId, row])), [indexQuery.data]);
 
@@ -109,16 +132,19 @@ function CardsTab() {
     return true;
   }), [indexByProduct, missingOnly, products, templateFilter]);
 
+  const filtered = Boolean(params.get('q') || brand || templateFilter || missingOnly);
+  const loading = productsQuery.isLoading || indexQuery.isLoading;
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3">
-        <label className="min-w-0 flex-1 space-y-1">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Search</span>
+        <label className="min-w-[16rem] flex-1 space-y-1">
+          <span className="block text-xs font-semibold text-slate-500">Search</span>
           <input type="search" value={search} onChange={(event: ChangeEvent<HTMLInputElement>) => setSearch(event.target.value)} placeholder="Name, model, brand, SKU…" className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
         </label>
         <label className="space-y-1">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Brand</span>
-          <select value={brand} onChange={(event) => setBrand(event.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          <span className="block text-xs font-semibold text-slate-500">Brand</span>
+          <select value={brand} onChange={(event) => change('brand', event.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
             <option value="">All brands</option>
             {(brandsQuery.data ?? []).map((entry) => (
               <option key={entry.canonical} value={entry.canonical}>{entry.spellings?.[0] ?? entry.canonical}</option>
@@ -126,28 +152,29 @@ function CardsTab() {
           </select>
         </label>
         <label className="space-y-1">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Template</span>
-          <select value={templateFilter} onChange={(event) => setTemplateFilter(event.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          <span className="block text-xs font-semibold text-slate-500">Template</span>
+          <select value={templateFilter} onChange={(event) => change('template', event.target.value)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
             <option value="">All templates</option>
             {(templatesQuery.data ?? []).map((template) => (
               <option key={template.id} value={template.id}>{template.name}</option>
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2 pb-1 text-sm text-slate-700">
-          <input type="checkbox" checked={missingOnly} onChange={(event) => setMissingOnly(event.target.checked)} />
+        <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
+          <input type="checkbox" checked={missingOnly} onChange={(event) => change('missing', event.target.checked ? '1' : '')} />
           Missing template only
         </label>
       </div>
 
-      <p className="text-xs text-slate-500">Showing {visible.length} of {products.length} products</p>
+      <ReadState reads={[productsQuery, indexQuery, templatesQuery, shopProfile]} loading="Loading products…" />
 
-      {productsQuery.isLoading && <p className="rounded-lg border bg-white p-6 text-sm text-slate-500">Loading products…</p>}
-      {productsQuery.isError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">Unable to load products.</p>}
+      {productsQuery.data && !loading && <p className="text-xs text-slate-500">Showing {visible.length} of {products.length} products{total !== undefined && total > products.length ? ` on this page (${total} in all)` : ''}{templateFilter || missingOnly ? '. The template filters look at this page only.' : ''}</p>}
 
-      {!productsQuery.isLoading && visible.length === 0 && (
+      {productsQuery.data && !loading && visible.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          No products match these filters. Adjust the search or brand and template filters, or clear the missing-template toggle.
+          {filtered
+            ? 'No products match these filters. Change the search or clear a filter.'
+            : <>There are no active products yet. <Link to="/products" className="font-semibold underline">Go to Products</Link></>}
         </div>
       )}
 
@@ -170,6 +197,7 @@ function CardsTab() {
           })}
         </div>
       )}
+      <Pagination currentPage={page} totalPages={totalPages ?? 1} onPageChange={(next) => change('page', String(next))} />
     </section>
   );
 }
@@ -180,14 +208,16 @@ function TemplatesTab() {
     <section className="space-y-3">
       <div className="flex items-center justify-between">
         <p className="text-sm text-slate-600">Layout templates every printed card is bound to.</p>
-        <Link to="/pricing-cards/templates" className="inline-flex items-center rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">Manage templates</Link>
+        <Link to="/pricing-cards/templates" className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white">Manage templates</Link>
       </div>
+      <ReadState reads={[templatesQuery]} loading="Loading templates…" />
+      {templatesQuery.data && !templatesQuery.data.length && <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">No templates yet. Open Manage templates to add one.</p>}
       <ul className="grid gap-2">
         {(templatesQuery.data ?? []).map((template) => (
           <li key={template.id} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3 text-sm">
             <div>
-              <p className="font-semibold text-slate-900">{template.name}</p>
-              <p className="text-xs text-slate-500">{template.paperMode}{template.paperSize ? ` · ${template.paperSize}` : ''} · {template.cardWidthMm} × {template.cardHeightMm} mm{template.isActive ? '' : ' · archived'}</p>
+              <p className="break-words font-semibold text-slate-900" dir="auto">{template.name}</p>
+              <p className="text-xs text-slate-500">{paperLabel(template)} · {template.cardWidthMm} × {template.cardHeightMm} mm{template.isActive ? '' : ' · archived'}</p>
             </div>
             <Link to={`/pricing-cards/templates/${template.id}`} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50">Edit</Link>
           </li>
@@ -210,7 +240,7 @@ function AssetsTab() {
                 <p className="text-sm text-slate-500">{section.description}</p>
               </div>
             </div>
-            <Link to={section.to} className="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Open</Link>
+            <Link to={section.to} className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Open</Link>
           </div>
         </div>
       ))}
@@ -223,7 +253,7 @@ function AssetsTab() {
               <p className="text-sm text-slate-500">Same list as the Templates tab; also linked here for one-stop asset admin.</p>
             </div>
           </div>
-          <Link to="/pricing-cards/templates" className="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Open</Link>
+          <Link to="/pricing-cards/templates" className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Open</Link>
         </div>
       </div>
     </section>

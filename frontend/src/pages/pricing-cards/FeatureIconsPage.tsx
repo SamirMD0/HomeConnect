@@ -1,8 +1,13 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Plus, Sparkles } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
 import DOMPurify from 'isomorphic-dompurify';
 import toast from 'react-hot-toast';
-import { useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { Button } from '../../components/ui/Button';
+import { ConfirmPopup } from '../../components/ui/ConfirmPopup';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
+import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import {
   useArchiveFeatureIcon,
   useCreateFeatureIcon,
@@ -10,6 +15,10 @@ import {
   useUpdateFeatureIcon,
 } from '../../features/pricing-card/hooks/useFeatureIcons';
 import { Features } from '../../features/pricing-card/components/blocks/Features';
+import {
+  AdminOnly, BackButton, ChangedMeanwhile, clashingFields, FieldProblem, inputClass, LeaveDialog,
+  mergeUntouched, NumberInput, ReadState, SaveProblem, useFieldProblems,
+} from '../../features/pricing-card/components/config-parts';
 import type { FeatureIconInput, PricingCardFeatureIcon } from '../../features/pricing-card/types/pricing-card.types';
 import { useAuth } from '../../hooks/useAuth';
 
@@ -26,133 +35,213 @@ interface DraftIcon {
   isActive: boolean;
 }
 
+const draftOf = (icon: PricingCardFeatureIcon): DraftIcon => ({
+  code: icon.code, label: icon.label, category: icon.category ?? '', svg: icon.svg, sortOrder: icon.sortOrder, isActive: icon.isActive,
+});
+const sameDraft = (a: DraftIcon, b: DraftIcon) => (Object.keys(a) as Array<keyof DraftIcon>).every((key) => a[key] === b[key]);
+
+/** What is wrong with each field, by the server's own limits. */
+export function iconProblems(draft: DraftIcon, takenCodes: string[]) {
+  const code = draft.code.trim();
+  const svg = draft.svg.trim();
+  return {
+    code: !code ? 'Enter a code'
+      : !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code) || code.length > 80 ? 'Use small letters and digits, joined by hyphens'
+        : takenCodes.includes(code) ? 'Another icon already uses this code' : '',
+    label: draft.label.trim() ? '' : 'Enter a label',
+    svg: !svg ? 'Paste the SVG code'
+      : !/<svg[\s>]/i.test(svg) ? 'This is not SVG code: it needs an <svg> tag'
+        : /<\s*script\b/i.test(svg) ? 'Scripts are not allowed in an icon'
+          : new TextEncoder().encode(svg).length > 8 * 1024 ? 'The SVG must be 8 KB or smaller' : '',
+  };
+}
+
 export function FeatureIconsPage() {
-  const navigate = useNavigate();
   const { user } = useAuth();
-  const [activeOnly, setActiveOnly] = useState(false);
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const icons = useFeatureIcons(activeOnly, categoryFilter || undefined);
+  const [params, setParams] = useSearchParams();
+  const activeOnly = params.get('active') === '1';
+  const category = params.get('cat') ?? '';
+  const search = params.get('q') ?? '';
+  const selectedId = params.get('icon') ?? 'new';
+  // The whole catalog is small and read once; the filters work on it here.
+  const icons = useFeatureIcons(false);
   const create = useCreateFeatureIcon();
   const update = useUpdateFeatureIcon();
   const archive = useArchiveFeatureIcon();
-  const [selectedId, setSelectedId] = useState<string | 'new'>('new');
-  const [draft, setDraft] = useState<DraftIcon>(emptyDraft);
+  const once = useSingleSubmit();
+  const numbers = useFieldProblems();
 
+  const selected = icons.data?.find((icon) => icon.id === selectedId);
+  const source = selected ? draftOf(selected) : emptyDraft;
+  const key = selected?.id ?? 'new';
+  const [editing, setEditing] = useState(() => ({ key, base: source, draft: source, round: 0 }));
+  if (editing.key !== key) setEditing({ key, base: source, draft: source, round: editing.round + 1 });
+  else if (!sameDraft(editing.base, source)) setEditing({ ...editing, base: source, draft: mergeUntouched(editing.draft, editing.base, source) });
+  const { draft, base } = editing;
+  const [changed, setChanged] = useState<string | null>(null);
+  const [problem, setProblem] = useState<unknown>(null);
+  const [archiving, setArchiving] = useState(false);
+  const dirty = !sameDraft(draft, base);
+  const leave = useLeaveWarning(dirty);
+
+  const all = icons.data ?? [];
   const categories = useMemo(() => uniqueCategories(icons.data ?? []), [icons.data]);
+  const term = search.trim().toLowerCase();
+  const shown = all.filter((icon) => (!activeOnly || icon.isActive) && (!category || icon.category === category)
+    && (!term || `${icon.label} ${icon.code}`.toLowerCase().includes(term)));
 
-  if (user?.role !== 'ADMIN') {
-    return (
-      <div className="mx-auto max-w-3xl space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-6 text-amber-900">
-        <h1 className="text-xl font-semibold">Feature icons are admin-only</h1>
-        <button type="button" onClick={() => navigate('/pricing-cards')} className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900">Back to pricing cards</button>
-      </div>
-    );
-  }
+  if (user?.role !== 'ADMIN') return <AdminOnly what="Feature icons" />;
 
-  const selectIcon = (icon: PricingCardFeatureIcon | 'new') => {
-    if (icon === 'new') { setSelectedId('new'); setDraft(emptyDraft); return; }
-    setSelectedId(icon.id);
-    setDraft({ code: icon.code, label: icon.label, category: icon.category ?? '', svg: icon.svg, sortOrder: icon.sortOrder, isActive: icon.isActive });
-  };
+  const address = (name: string, value: string) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    if (value) next.set(name, value); else next.delete(name);
+    return next;
+  }, { replace: true });
+  const open = (id: string) => leave.ask(() => {
+    setChanged(null); setProblem(null);
+    setEditing((current) => ({ ...current, draft: current.base, round: current.round + 1 }));
+    address('icon', id === 'new' ? '' : id);
+  });
+  const set = <K extends keyof DraftIcon>(name: K, value: DraftIcon[K]) =>
+    setEditing((current) => ({ ...current, draft: { ...current.draft, [name]: value } }));
 
-  const save = () => {
-    const input: FeatureIconInput = {
-      code: draft.code.trim(), label: draft.label.trim(),
-      category: draft.category.trim() === '' ? null : draft.category.trim(),
-      svg: draft.svg.trim(), sortOrder: draft.sortOrder, isActive: draft.isActive,
-    };
-    const done = { onSuccess: () => { toast.success('Feature icon saved'); if (selectedId === 'new') { setDraft(emptyDraft); } }, onError: (error: unknown) => toast.error(errorMessage(error) ?? 'Unable to save feature icon') };
-    if (selectedId === 'new') create.mutate(input, done);
-    else update.mutate({ id: selectedId, input }, done);
-  };
+  const problems = iconProblems(draft, all.filter((icon) => icon.id !== selected?.id).map((icon) => icon.code));
+  const invalid = numbers.any || Object.values(problems).some(Boolean);
+  /** A field nobody has touched is not shown as wrong. */
+  const said = (name: 'code' | 'label' | 'svg') => draft[name] !== base[name] ? problems[name] : '';
 
-  const archiveIcon = () => {
-    if (selectedId === 'new') return;
-    if (!window.confirm(`Archive the icon "${draft.label || draft.code}"? It will stop appearing in the Features block of every card.`)) return;
-    archive.mutate({ id: selectedId }, {
-      onSuccess: () => { toast.success('Feature icon archived'); selectIcon('new'); },
-      onError: (error) => toast.error(errorMessage(error) ?? 'Unable to archive feature icon'),
-    });
-  };
+  const save = once(async () => {
+    if (invalid) return;
+    setChanged(null); setProblem(null);
+    try {
+      let next = draft;
+      if (selected) {
+        const answer = await icons.refetch();
+        if (answer.isError || !answer.data) throw answer.error;
+        const now = answer.data.find((icon) => icon.id === selected.id);
+        if (!now) { setProblem('This icon no longer exists.'); return; }
+        const fresh = draftOf(now);
+        const clashes = clashingFields(draft, base, fresh);
+        if (clashes.length) {
+          setEditing((current) => ({ key: selected.id, base: fresh, round: current.round + 1, draft: { ...mergeUntouched(draft, base, fresh), ...Object.fromEntries(clashes.map((name) => [name, fresh[name]])) } }));
+          setChanged('This icon');
+          return;
+        }
+        next = mergeUntouched(draft, base, fresh);
+      }
+      const input: FeatureIconInput = {
+        code: next.code.trim(), label: next.label.trim(),
+        category: next.category.trim() === '' ? null : next.category.trim(),
+        svg: next.svg.trim(), sortOrder: next.sortOrder, isActive: next.isActive,
+      };
+      if (selected) await update.mutateAsync({ id: selected.id, input });
+      else await create.mutateAsync(input);
+      toast.success('Feature icon saved');
+      setEditing((current) => selected
+        ? { ...current, base: current.draft }
+        : { ...current, base: emptyDraft, draft: emptyDraft, round: current.round + 1 });
+    } catch (error) {
+      setProblem(error);
+    }
+  });
+
+  const archiveIcon = once(async () => {
+    setArchiving(false);
+    if (!selected) return;
+    setProblem(null);
+    try {
+      await archive.mutateAsync({ id: selected.id });
+      toast.success('Feature icon archived');
+      setEditing((current) => ({ ...current, draft: current.base }));
+      address('icon', '');
+    } catch (error) {
+      setProblem(error);
+    }
+  });
 
   const pending = create.isPending || update.isPending || archive.isPending;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <button type="button" onClick={() => navigate('/pricing-cards')} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm">
-        <ArrowLeft className="h-4 w-4" /> Back to pricing cards
-      </button>
-      <header>
-        <h1 className="text-2xl font-bold text-slate-900">Feature icons</h1>
-        <p className="mt-1 text-sm text-slate-500">Admin-managed catalog of icons shown in the Features block of every pricing card.</p>
-      </header>
+    <div className="mx-auto max-w-6xl space-y-4">
+      <PageHeader title="Feature icons" description="The icons a price card can show beside its features."
+        actions={<><BackButton to="/pricing-cards" leave={leave} /><Button icon={<Plus />} onClick={() => open('new')}>Add icon</Button></>} />
+      <LeaveDialog leave={leave} />
+      {archiving && <ConfirmPopup title="Archive this icon?" message={`"${base.label}" will stop appearing on every price card that uses it.`} onCancel={() => setArchiving(false)} onConfirm={() => void archiveIcon()} />}
 
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
-        <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={activeOnly} onChange={(event) => setActiveOnly(event.target.checked)} /> Active only</label>
-        <label className="flex items-center gap-2 text-sm text-slate-700">Category
-          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm">
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3">
+        <label className="min-w-0 flex-1 text-sm text-slate-700">
+          <span className="block text-xs font-semibold text-slate-500">Search</span>
+          <input type="search" value={search} onChange={(event) => address('q', event.target.value)} placeholder="Label or code" className={inputClass} />
+        </label>
+        <label className="text-sm text-slate-700">
+          <span className="block text-xs font-semibold text-slate-500">Category</span>
+          <select value={category} onChange={(event) => address('cat', event.target.value)} className={inputClass}>
             <option value="">All</option>
-            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+            {categories.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
           </select>
         </label>
-        <button type="button" onClick={() => selectIcon('new')} className="ml-auto inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white"><Plus className="h-4 w-4" /> Add icon</button>
+        <label className="flex items-center gap-2 pb-2 text-sm text-slate-700"><input type="checkbox" checked={activeOnly} onChange={(event) => address('active', event.target.checked ? '1' : '')} /> Active only</label>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <section aria-label="Icon catalog" className="rounded-xl border border-slate-200 bg-white p-3">
-          {icons.isLoading && <p className="p-4 text-sm text-slate-500">Loading icons…</p>}
-          {icons.isError && <p role="alert" className="p-4 text-sm text-red-700">Unable to load icons.</p>}
-          {icons.data && icons.data.length === 0 && <p className="p-4 text-sm text-slate-500">No icons match your filter.</p>}
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {(icons.data ?? []).map((icon) => (
-              <li key={icon.id}>
-                <button type="button" onClick={() => selectIcon(icon)}
-                  className={`flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-sm transition ${selectedId === icon.id ? 'border-blue-500 ring-2 ring-blue-200' : 'border-slate-200 hover:border-slate-300'} ${icon.isActive ? 'bg-white' : 'bg-slate-50 opacity-70'}`}>
-                  <span className="feature-icon-preview inline-block h-10 w-10 text-slate-700" aria-hidden dangerouslySetInnerHTML={{ __html: icon.svg }} />
-                  <span className="w-full truncate font-medium text-slate-900">{icon.label}</span>
-                  <span className="font-mono text-[11px] text-slate-500">{icon.code}</span>
-                  {icon.category && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">{icon.category}</span>}
-                  {!icon.isActive && <span className="text-[11px] text-amber-700">Archived</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
+      <ReadState reads={[icons]} loading="Loading icons…" />
+      {selectedId !== 'new' && icons.data && !selected && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">That icon no longer exists.</p>}
 
-        <section aria-label="Icon editor" className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-slate-500" /><h2 className="text-lg font-semibold text-slate-900">{selectedId === 'new' ? 'New feature icon' : 'Edit feature icon'}</h2></div>
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Code</span>
-              <input type="text" value={draft.code} onChange={(event) => setDraft((current) => ({ ...current, code: event.target.value.toLowerCase() }))} placeholder="e.g. dolby-vision" className={inputClass + ' font-mono'} maxLength={80} disabled={selectedId !== 'new'} />
-              <span className="text-xs text-slate-500">Kebab-case, letters + digits. Immutable after save.</span>
-            </label>
-            <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Label</span>
-              <input type="text" value={draft.label} onChange={(event) => setDraft((current) => ({ ...current, label: event.target.value }))} maxLength={100} className={inputClass} />
-            </label>
-            <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Category</span>
-              <input type="text" value={draft.category} onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value }))} maxLength={80} className={inputClass} placeholder="tv, appliance, power…" />
-            </label>
-            <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Sort order</span>
-              <input type="number" min={0} max={10000} value={draft.sortOrder} onChange={(event) => setDraft((current) => ({ ...current, sortOrder: Number(event.target.value) || 0 }))} className={inputClass} />
-            </label>
-            <label className="space-y-1 text-sm text-slate-700 md:col-span-2"><span className="block font-medium">SVG source</span>
-              <textarea value={draft.svg} onChange={(event) => setDraft((current) => ({ ...current, svg: event.target.value }))} rows={7} className={`${inputClass} font-mono text-xs`} placeholder="<svg viewBox='0 0 24 24' fill='currentColor'>…</svg>" />
-              <span className="text-xs text-slate-500">Sanitized server-side. Scripts and event handlers are rejected.</span>
-            </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700 md:col-span-2"><input type="checkbox" checked={draft.isActive} onChange={(event) => setDraft((current) => ({ ...current, isActive: event.target.checked }))} /> Active</label>
-          </div>
+      {icons.data && (
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <section aria-label="Icon catalog" className="rounded-xl border border-slate-200 bg-white p-3">
+            {shown.length === 0 && <p className="p-4 text-sm text-slate-500">{all.length ? 'No icons match. Clear the search or a filter.' : 'No icons yet. Add the first one in the form.'}</p>}
+            <ul className="grid max-h-[70vh] grid-cols-2 gap-3 overflow-y-auto p-1 xl:grid-cols-3">
+              {shown.map((icon) => (
+                <li key={icon.id} className="min-w-0">
+                  <button type="button" onClick={() => open(icon.id)} aria-pressed={selected?.id === icon.id}
+                    className={`flex h-full w-full flex-col items-center gap-2 rounded-lg border p-3 text-center text-sm transition ${selected?.id === icon.id ? 'border-brand-500 ring-2 ring-brand-200' : 'border-slate-200 hover:border-slate-300'} ${icon.isActive ? 'bg-white' : 'bg-slate-50 opacity-70'}`}>
+                    <span className="feature-icon-preview inline-block h-10 w-10 text-slate-700" aria-hidden dangerouslySetInnerHTML={{ __html: icon.svg }} />
+                    <span className="w-full break-words font-medium text-slate-900" dir="auto">{icon.label}</span>
+                    <span className="w-full break-words font-mono text-[11px] text-slate-500">{icon.code}</span>
+                    {icon.category && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">{icon.category}</span>}
+                    {!icon.isActive && <span className="text-[11px] text-amber-700">Archived</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-          <FeatureIconCardPreview code={draft.code} label={draft.label} svg={draft.svg} />
+          <section aria-label="Icon editor" className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex items-center gap-2"><Sparkles className="h-5 w-5 text-slate-500" /><h2 className="text-lg font-semibold text-slate-900">{selected ? 'Edit feature icon' : 'New feature icon'}</h2></div>
+            <ChangedMeanwhile what={changed} />
+            <SaveProblem error={problem} />
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Code</span>
+                <input type="text" value={draft.code} onChange={(event) => set('code', event.target.value.toLowerCase())} placeholder="dolby-vision" className={inputClass + ' font-mono'} maxLength={80} disabled={Boolean(selected)} aria-invalid={Boolean(said('code'))} />
+                <span className="block text-xs text-slate-500">Cannot be changed after saving.</span>
+                <FieldProblem message={said('code')} />
+              </label>
+              <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Label</span>
+                <input type="text" dir="auto" value={draft.label} onChange={(event) => set('label', event.target.value)} maxLength={100} className={inputClass} aria-invalid={Boolean(said('label'))} />
+                <FieldProblem message={said('label')} />
+              </label>
+              <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Category</span>
+                <input type="text" value={draft.category} onChange={(event) => set('category', event.target.value)} maxLength={80} className={inputClass} placeholder="tv, appliance, power…" />
+              </label>
+              <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Sort order</span>
+                <NumberInput key={editing.round} name="Sort order" min={0} max={10000} integer value={draft.sortOrder} onValue={(value) => set('sortOrder', value ?? 0)} onProblem={numbers.report} />
+              </label>
+              <label className="space-y-1 text-sm text-slate-700 md:col-span-2"><span className="block font-medium">SVG source</span>
+                <textarea value={draft.svg} onChange={(event) => set('svg', event.target.value)} rows={7} className={`${inputClass} font-mono text-xs`} placeholder="<svg viewBox='0 0 24 24' fill='currentColor'>…</svg>" aria-invalid={Boolean(said('svg'))} />
+                <FieldProblem message={said('svg')} />
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 md:col-span-2"><input type="checkbox" checked={draft.isActive} onChange={(event) => set('isActive', event.target.checked)} /> Active</label>
+            </div>
 
-          <div className="flex flex-wrap items-end gap-3 border-t border-slate-100 pt-3">
-            <div className="flex-1" />
-            <button type="button" onClick={save} disabled={pending || !draft.code || !draft.label || !draft.svg} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300">{pending ? 'Saving…' : selectedId === 'new' ? 'Create icon' : 'Save changes'}</button>
-            {selectedId !== 'new' && draft.isActive && (
-              <button type="button" onClick={archiveIcon} disabled={pending} className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900">Archive</button>
-            )}
-          </div>
-        </section>
-      </div>
+            <FeatureIconCardPreview code={draft.code} label={draft.label} svg={draft.svg} />
+
+            <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-3">
+              {selected && base.isActive && <Button variant="secondary" onClick={() => setArchiving(true)} disabled={pending}>Archive</Button>}
+              <Button onClick={save} disabled={pending || invalid || !dirty}>{pending ? 'Saving…' : selected ? 'Save changes' : 'Create icon'}</Button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -189,8 +278,6 @@ export function sanitizePreviewSvg(svg: string): string {
     FORBID_ATTR: ['style'],
   }).trim();
 }
-
-const inputClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-slate-100';
 
 export function uniqueCategories(icons: Array<Pick<PricingCardFeatureIcon, 'category'>>): string[] {
   const set = new Set<string>();

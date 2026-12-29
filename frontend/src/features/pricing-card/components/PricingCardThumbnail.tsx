@@ -27,7 +27,7 @@ export function PricingCardThumbnail({ product, template, shopProfile, productNa
         aria-hidden
       >
         {template ? (
-          <div className="pricing-card-thumbnail-scale">
+          <div className="pricing-card-thumbnail-scale" style={{ transform: `scale(${thumbnailScale(template)})` }}>
             <PricingCard template={template} shopProfile={shopProfile} product={product} variant="thumbnail" assets={{ companyLogoUrl: shopProfile.logoDataUrl }} />
           </div>
         ) : (
@@ -35,19 +35,25 @@ export function PricingCardThumbnail({ product, template, shopProfile, productNa
         )}
       </div>
       <div className="min-w-0">
-        <p className="truncate text-sm font-semibold text-slate-900" title={productName}>{productName}</p>
+        <p className="break-words text-sm font-semibold text-slate-900" dir="auto">{productName}</p>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
           {missingTemplate
             ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800"><AlertTriangle className="h-3 w-3" />Missing template</span>
             : template
-              ? <span className="truncate">{template.name}</span>
+              ? <span className="break-words">{template.name}</span>
               : <span className="italic text-slate-400">No template</span>}
         </div>
       </div>
       <Link
         to={href}
-        className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+        className="mt-auto inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-brand-300 hover:bg-brand-50"
       ><Printer className="h-3.5 w-3.5" /> Print</Link>
     </article>
   );
+}
+
+/** Shrinks the whole card into the tile (about 200 × 128 px), so no edge is cut off. */
+export function thumbnailScale(template: { cardWidthMm: string; cardHeightMm: string }) {
+  const pixels = (mm: string) => Number(mm) * 96 / 25.4;
+  return Math.min(1, 200 / pixels(template.cardWidthMm), 128 / pixels(template.cardHeightMm));
 }

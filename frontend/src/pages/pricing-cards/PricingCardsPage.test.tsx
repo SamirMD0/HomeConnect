@@ -12,10 +12,11 @@ const state = vi.hoisted(() => ({
   templates: [] as PricingCardTemplate[],
   index: [] as PricingCardIndexEntry[],
   profile: null as ShopProfile | null,
+  filters: [] as unknown[],
 }));
 
 vi.mock('../../features/products/hooks/useProducts', () => ({
-  useProducts: () => ({ data: { items: state.products, pagination: {} }, isLoading: false, isError: false }),
+  useProducts: (filters: unknown) => { state.filters.push(filters); return { data: { items: state.products, pagination: {} }, isLoading: false, isError: false }; },
   useProductBrands: () => ({ data: state.brands, isLoading: false, isError: false }),
 }));
 vi.mock('../../features/pricing-card/hooks/useShopProfile', () => ({
@@ -166,5 +167,17 @@ describe('PricingCardsPage', () => {
       expect(mapped.barcodeValue).toBe('HC-Z');
       expect(mapped.barcodeSource).toBe('SKU');
     });
+  });
+});
+
+describe('pricing cards paging', () => {
+  it('asks the server for one page of 24', () => {
+    state.filters = [];
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/pricing-cards?page=2']}><PricingCardsPage /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(state.filters.at(-1)).toMatchObject({ page: 2, pageSize: 24 });
   });
 });

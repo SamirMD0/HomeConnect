@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, Copy, Save, Trash2 } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Archive, Copy, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useNavigate, useParams } from 'react-router-dom';
-import { PricingCard } from '../../features/pricing-card/components/PricingCard';
+import { Button } from '../../components/ui/Button';
+import { ConfirmPopup } from '../../components/ui/ConfirmPopup';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
+import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
+import { PricingCardPage } from '../../features/pricing-card/components/PricingCardPage';
 import { SpecKeySelector } from '../../features/pricing-card/components/SpecKeySelector';
+import {
+  AdminOnly, BackButton, ChangedMeanwhile, FieldProblem, inputClass, LeaveDialog, NumberInput,
+  ReadState, SaveProblem, useFieldProblems,
+} from '../../features/pricing-card/components/config-parts';
 import {
   useArchivePricingCardTemplate,
   useCreatePricingCardTemplate,
@@ -13,13 +22,13 @@ import {
 } from '../../features/pricing-card/hooks/usePricingCardTemplates';
 import { useShopProfile } from '../../features/pricing-card/hooks/useShopProfile';
 import { pricingCardSamples } from '../../features/pricing-card/samples';
+import { previewCard } from '../../features/pricing-card/samples/preview';
 import { PricingCardTemplateConfigZ, type PricingCardTemplateConfig } from '../../features/pricing-card/schema/template-config.z';
 import type {
   PricingCardTemplate,
   PricingCardTemplateInput,
 } from '../../features/pricing-card/types/pricing-card.types';
 import { useAuth } from '../../hooks/useAuth';
-import { errorMessage } from './FeatureIconsPage';
 
 const defaultConfig: PricingCardTemplateConfig = {
   configVersion: 1,
@@ -45,53 +54,65 @@ const defaultConfig: PricingCardTemplateConfig = {
 
 const COLLAPSED_STATE_KEY = 'pricing-card-template-editor:collapsed-sections';
 
+const LIST = '/pricing-cards/templates';
+
 export function PricingCardTemplateEditorPage() {
   const { templateId = 'new' } = useParams();
-  const navigate = useNavigate();
   const { user } = useAuth();
   const isNew = templateId === 'new';
   const templateQuery = usePricingCardTemplate(isNew ? '' : templateId);
+
+  if (user?.role !== 'ADMIN') return <AdminOnly what="Template editor" />;
+  if (!isNew && !templateQuery.data) return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <PageHeader title="Edit template" actions={<BackButton to={LIST} />} />
+      <ReadState reads={[templateQuery]} loading="Loading template…" gone="This template no longer exists." back={{ to: LIST, label: 'Back to templates' }} />
+    </div>
+  );
+  // A different address is a different form: nothing typed carries over.
+  return <TemplateEditor key={templateId} templateId={templateId} stored={isNew ? null : templateQuery.data!} refetch={templateQuery.refetch} />;
+}
+
+function TemplateEditor({ templateId, stored, refetch }: {
+  templateId: string;
+  stored: PricingCardTemplate | null;
+  refetch: () => Promise<{ data?: PricingCardTemplate; isError: boolean; error: unknown }>;
+}) {
+  const navigate = useNavigate();
+  const isNew = stored === null;
   const specCatalogQuery = usePricingCardSpecCatalog();
   const create = useCreatePricingCardTemplate();
   const update = useUpdatePricingCardTemplate();
   const archive = useArchivePricingCardTemplate();
   const profile = useShopProfile();
+  const once = useSingleSubmit();
+  const numbers = useFieldProblems();
 
-  const [form, setForm] = useState<TemplateFormState>(() => templateQuery.data && !isNew ? fromTemplate(templateQuery.data) : emptyForm());
+  const source = stored ? fromTemplate(stored) : emptyForm();
+  const sourceKey = JSON.stringify(source);
+  const [editing, setEditing] = useState(() => ({ key: sourceKey, base: source, form: source }));
+  if (editing.key !== sourceKey) setEditing({ key: sourceKey, base: source, form: mergeTyped(editing.form, editing.base, source) });
+  const form = editing.form;
+  const setForm: React.Dispatch<React.SetStateAction<TemplateFormState>> = (next) =>
+    setEditing((current) => ({ ...current, form: typeof next === 'function' ? next(current.form) : next }));
   const [sampleIndex, setSampleIndex] = useState(0);
-  const [configError, setConfigError] = useState<string | null>(null);
-  const [seededTemplateId, setSeededTemplateId] = useState<string | null>(templateQuery.data?.id ?? null);
+  const [changed, setChanged] = useState<string | null>(null);
+  const [problem, setProblem] = useState<unknown>(null);
+  const [takenName, setTakenName] = useState<string | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const dirty = JSON.stringify(form) !== JSON.stringify(editing.base);
+  const leave = useLeaveWarning(dirty);
 
-  useEffect(() => {
-    if (isNew || !templateQuery.data || templateQuery.data.id === seededTemplateId) return;
-    setForm(fromTemplate(templateQuery.data));
-    setSeededTemplateId(templateQuery.data.id);
-  }, [isNew, seededTemplateId, templateQuery.data]);
-
-  const parsedConfig = useMemo(() => {
-    const parsed = PricingCardTemplateConfigZ.safeParse(form.config);
-    return parsed.success ? parsed.data : null;
-  }, [form.config]);
-  useEffect(() => {
-    if (!parsedConfig) {
-      const parsed = PricingCardTemplateConfigZ.safeParse(form.config);
-      setConfigError(!parsed.success ? parsed.error.issues[0]?.message ?? 'Invalid template config' : null);
-    } else setConfigError(null);
-  }, [form.config, parsedConfig]);
-
-  if (user?.role !== 'ADMIN') {
-    return (
-      <div className="mx-auto max-w-3xl space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-6 text-amber-900">
-        <h1 className="text-xl font-semibold">Template editor is admin-only</h1>
-        <button type="button" onClick={() => navigate('/pricing-cards/templates')} className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-amber-900">Back to templates</button>
-      </div>
-    );
-  }
+  const parsed = PricingCardTemplateConfigZ.safeParse(form.config);
+  const parsedConfig = parsed.success ? parsed.data : null;
+  const nameProblem = !form.name.trim() ? 'Enter a template name'
+    : takenName === form.name.trim() ? 'Another template already has this name' : '';
+  const invalid = numbers.any || !parsedConfig || !form.name.trim();
 
   const previewTemplate: PricingCardTemplate | null = parsedConfig ? {
-    id: templateQuery.data?.id ?? 'preview', name: form.name || 'Preview',
+    id: stored?.id ?? 'preview', name: form.name || 'Preview',
     description: form.description ?? null,
-    paperMode: form.paperMode, paperSize: form.paperMode === 'SHEET' ? (form.paperSize ?? 'A4') : null,
+    paperMode: 'SINGLE_STICKER', paperSize: null,
     cardWidthMm: String(form.cardWidthMm), cardHeightMm: String(form.cardHeightMm),
     configVersion: 1, config: parsedConfig, featureMax: form.featureMax,
     specKeyOrder: form.specKeyOrder,
@@ -99,54 +120,77 @@ export function PricingCardTemplateEditorPage() {
     archivedAt: null, archivedReason: null,
   } : null;
 
-  const sample = pricingCardSamples[Math.min(sampleIndex, pricingCardSamples.length - 1)];
+  const sample = pricingCardSamples[Math.min(sampleIndex, pricingCardSamples.length - 1)]!;
+  const preview = previewTemplate && profile.data ? previewCard(sample, previewTemplate, profile.data) : null;
 
-  const saveDraft = (mode: 'update' | 'create') => {
-    if (!parsedConfig) { toast.error(configError ?? 'Template config is invalid'); return; }
+  const saveDraft = once(async (mode: 'update' | 'create') => {
+    if (invalid) return;
+    setChanged(null); setProblem(null); setTakenName(null);
     const input: PricingCardTemplateInput = {
       name: form.name.trim(),
       description: form.description?.trim() ? form.description.trim() : null,
       paperMode: form.paperMode,
       paperSize: form.paperMode === 'SHEET' ? (form.paperSize ?? 'A4') : null,
       cardWidthMm: form.cardWidthMm, cardHeightMm: form.cardHeightMm,
-      config: parsedConfig, featureMax: form.featureMax,
+      config: parsedConfig!, featureMax: form.featureMax,
       specKeyOrder: form.specKeyOrder,
       defaultValidityDays: form.defaultValidityDays ?? null,
     };
-    const done = {
-      onSuccess: (saved: PricingCardTemplate) => {
-        toast.success(mode === 'create' ? 'Template created' : 'Template saved');
-        if (mode === 'create' || isNew) navigate(`/pricing-cards/templates/${saved.id}`);
-      },
-      onError: (error: unknown) => toast.error(errorMessage(error) ?? 'Unable to save template'),
-    };
-    if (mode === 'update' && !isNew) update.mutate({ id: templateId, input }, done);
-    else create.mutate(input, done);
-  };
+    try {
+      if (mode === 'update' && !isNew) {
+        const answer = await refetch();
+        if (answer.isError || !answer.data) throw answer.error;
+        const fresh = fromTemplate(answer.data);
+        if (JSON.stringify(fresh) !== JSON.stringify(editing.base)) {
+          setEditing({ key: JSON.stringify(fresh), base: fresh, form: mergeTyped(form, editing.base, fresh) });
+          setChanged('This template');
+          return;
+        }
+      }
+      const saved = mode === 'update' && !isNew
+        ? await update.mutateAsync({ id: templateId, input })
+        : await create.mutateAsync(input);
+      toast.success(mode === 'create' ? 'Template created' : 'Template saved');
+      setEditing((current) => ({ ...current, base: current.form }));
+      if (mode === 'create') navigate(`${LIST}/${saved.id}`);
+    } catch (error) {
+      const code = (error as { response?: { data?: { error?: { code?: string } } } } | null)?.response?.data?.error?.code;
+      if (code === 'PRICING_CARD_TEMPLATE_CONFLICT') setTakenName(input.name);
+      else setProblem(error);
+    }
+  });
 
-  const doArchive = () => {
+  const doArchive = once(async () => {
+    setArchiving(false);
     if (isNew) return;
-    if (!window.confirm(`Archive the template "${form.name}"? Cards bound to it keep their printed snapshots, but it can no longer be selected.`)) return;
-    archive.mutate({ id: templateId }, {
-      onSuccess: () => { toast.success('Template archived'); navigate('/pricing-cards/templates'); },
-      onError: (error) => toast.error(errorMessage(error) ?? 'Unable to archive template'),
-    });
-  };
+    setProblem(null);
+    try {
+      await archive.mutateAsync({ id: templateId });
+      toast.success('Template archived');
+      navigate(LIST);
+    } catch (error) {
+      setProblem(error);
+    }
+  });
 
   const pending = create.isPending || update.isPending || archive.isPending;
+  const number = (label: string, value: number | null, onValue: (value: number) => void, range: { min: number; max: number; integer?: boolean }, step?: string) => (
+    <NumberInput name={label} value={value} step={step} {...range} onValue={(next) => onValue(next!)} onProblem={numbers.report} />
+  );
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-4">
-      <button type="button" onClick={() => navigate('/pricing-cards/templates')} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"><ArrowLeft className="h-4 w-4" /> Templates</button>
-      <header>
-        <h1 className="text-2xl font-bold text-slate-900">{isNew ? 'New pricing card template' : `Edit template: ${form.name || '…'}`}</h1>
-        <p className="mt-1 text-sm text-slate-500">Every change is audited under PRICING_CARD_TEMPLATE.</p>
-      </header>
+      <PageHeader title={isNew ? 'New pricing card template' : `Edit template: ${stored.name}`} description="The preview shows the card at its real size and layout, with a sample product."
+        actions={<BackButton to={LIST} leave={leave} />} />
+      <LeaveDialog leave={leave} />
+      {archiving && <ConfirmPopup title="Archive this template?" message={archiveWarning(templateId, stored?.name ?? '', profile.data)} onCancel={() => setArchiving(false)} onConfirm={() => void doArchive()} />}
+      {stored && !stored.isActive && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">This template is archived. Saving brings it back.</p>}
+      <ReadState reads={[profile, specCatalogQuery]} loading="Loading…" />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] xl:items-start">
-        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); saveDraft(isNew ? 'create' : 'update'); }}>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] xl:items-start">
+        <form className="min-w-0 space-y-3" noValidate onSubmit={(event) => { event.preventDefault(); void saveDraft(isNew ? 'create' : 'update'); }}>
           <Group id="layout" title="Layout" hint="Paper mode, sheet size, physical mm.">
-            <Field label="Name"><input type="text" required maxLength={120} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} className={inputClass} /></Field>
+            <Field label="Name"><input type="text" dir="auto" maxLength={120} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} className={inputClass} aria-invalid={(dirty || takenName !== null) && Boolean(nameProblem)} /><FieldProblem message={dirty || takenName !== null ? nameProblem : ''} /></Field>
             <Field label="Description"><input type="text" maxLength={500} value={form.description ?? ''} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} className={inputClass} /></Field>
             <Field label="Mode">
               <select value={form.paperMode} onChange={(event) => setForm((current) => ({ ...current, paperMode: event.target.value as PricingCardTemplateInput['paperMode'] }))} className={inputClass}>
@@ -162,13 +206,13 @@ export function PricingCardTemplateEditorPage() {
                 </select>
               </Field>
             )}
-            <Field label="Card width (mm)"><input type="number" min={20} max={210} value={form.cardWidthMm} onChange={(event) => setForm((current) => ({ ...current, cardWidthMm: Number(event.target.value) || 0 }))} className={inputClass} /></Field>
-            <Field label="Card height (mm)"><input type="number" min={20} max={210} value={form.cardHeightMm} onChange={(event) => setForm((current) => ({ ...current, cardHeightMm: Number(event.target.value) || 0 }))} className={inputClass} /></Field>
+            <Field label="Card width (mm)">{number('Card width (mm)', form.cardWidthMm, (cardWidthMm) => setForm((current) => ({ ...current, cardWidthMm })), { min: 20, max: 210 })}</Field>
+            <Field label="Card height (mm)">{number('Card height (mm)', form.cardHeightMm, (cardHeightMm) => setForm((current) => ({ ...current, cardHeightMm })), { min: 20, max: 210 })}</Field>
           </Group>
 
           <Group id="header" title="Header" hint="Company logo and brand mark.">
             <Toggle label="Company logo" checked={form.config.header.companyLogo.show} onChange={(show) => setConfigPart(setForm, 'header', (h) => ({ ...h, companyLogo: { ...h.companyLogo, show } }))} />
-            <Field label="Logo size (mm)"><input type="number" min={1} max={100} value={form.config.header.companyLogo.sizeMm} onChange={(event) => setConfigPart(setForm, 'header', (h) => ({ ...h, companyLogo: { ...h.companyLogo, sizeMm: Number(event.target.value) || 1 } }))} className={inputClass} /></Field>
+            <Field label="Logo size (mm)">{number('Logo size (mm)', form.config.header.companyLogo.sizeMm, (sizeMm) => setConfigPart(setForm, 'header', (h) => ({ ...h, companyLogo: { ...h.companyLogo, sizeMm } })), { min: 1, max: 100 })}</Field>
             <Field label="Logo position">
               <select value={form.config.header.companyLogo.position} onChange={(event) => setConfigPart(setForm, 'header', (h) => ({ ...h, companyLogo: { ...h.companyLogo, position: event.target.value as 'left' | 'right' } }))} className={inputClass}>
                 <option value="left">Left</option><option value="right">Right</option>
@@ -194,11 +238,11 @@ export function PricingCardTemplateEditorPage() {
               </select>
             </Field>
             <Field label="Title font size">
-              <input type="number" step="0.1" min={0.5} max={5} value={form.config.body.title.fontScale} onChange={(event) => setConfigPart(setForm, 'body', (b) => ({ ...b, title: { ...b.title, fontScale: Number(event.target.value) || 1 } }))} className={inputClass} />
+              {number('Title font size', form.config.body.title.fontScale, (fontScale) => setConfigPart(setForm, 'body', (b) => ({ ...b, title: { ...b.title, fontScale } })), { min: 0.1, max: 10 }, '0.1')}
               <span className="block text-xs text-slate-500">1 is standard; use 0.8 for smaller or 1.2 for larger.</span>
             </Field>
             <Field label="Details & specs font size">
-              <input type="number" step="0.1" min={0.5} max={5} value={form.config.body.detailsFontScale ?? 1} onChange={(event) => setConfigPart(setForm, 'body', (b) => ({ ...b, detailsFontScale: Number(event.target.value) || 1 }))} className={inputClass} />
+              {number('Details & specs font size', form.config.body.detailsFontScale ?? 1, (detailsFontScale) => setConfigPart(setForm, 'body', (b) => ({ ...b, detailsFontScale })), { min: 0.1, max: 10 }, '0.1')}
               <span className="block text-xs text-slate-500">Controls model, dimensions, and specification rows together.</span>
             </Field>
             <Field label="Details text style">
@@ -212,11 +256,10 @@ export function PricingCardTemplateEditorPage() {
             <Field label="Model prefix"><input type="text" maxLength={40} value={form.config.body.model.prefix ?? ''} onChange={(event) => setConfigPart(setForm, 'body', (b) => ({ ...b, model: { ...b.model, prefix: event.target.value } }))} className={inputClass} /></Field>
             <Toggle label="Dimensions" checked={form.config.body.dimensions.show} onChange={(show) => setConfigPart(setForm, 'body', (b) => ({ ...b, dimensions: { show } }))} />
             <Toggle label="Specs" checked={form.config.body.specs.show} onChange={(show) => setConfigPart(setForm, 'body', (b) => ({ ...b, specs: { ...b.specs, show } }))} />
-            <Field label="Spec max rows"><input type="number" min={0} max={40} value={form.config.body.specs.maxRows} onChange={(event) => setConfigPart(setForm, 'body', (b) => ({ ...b, specs: { ...b.specs, maxRows: Number(event.target.value) || 0 } }))} className={inputClass} /></Field>
+            <Field label="Spec max rows">{number('Spec max rows', form.config.body.specs.maxRows, (maxRows) => setConfigPart(setForm, 'body', (b) => ({ ...b, specs: { ...b.specs, maxRows } })), { min: 0, max: 40, integer: true })}</Field>
             <div className="md:col-span-2 space-y-2">
               <label className="block text-sm font-medium text-slate-700">Spec keys shown</label>
               {specCatalogQuery.isLoading && <p className="text-sm text-slate-500">Loading specification catalog…</p>}
-              {specCatalogQuery.isError && <p role="alert" className="text-sm text-red-700">Unable to load the specification catalog.</p>}
               <SpecKeySelector
                 catalog={specCatalogQuery.data ?? []}
                 value={form.specKeyOrder}
@@ -236,7 +279,7 @@ export function PricingCardTemplateEditorPage() {
             </Field>
             <Toggle label="Show labels" checked={form.config.features.showLabels} onChange={(showLabels) => setConfigPart(setForm, 'features', (f) => ({ ...f, showLabels }))} />
             <Toggle label="Show values" checked={form.config.features.showValues} onChange={(showValues) => setConfigPart(setForm, 'features', (f) => ({ ...f, showValues }))} />
-            <Field label="Feature max"><input type="number" min={0} max={8} value={form.featureMax} onChange={(event) => setForm((current) => ({ ...current, featureMax: Number(event.target.value) || 0 }))} className={inputClass} /></Field>
+            <Field label="Feature max">{number('Feature max', form.featureMax, (featureMax) => setForm((current) => ({ ...current, featureMax })), { min: 0, max: 8, integer: true })}</Field>
           </Group>
 
           <Group id="price" title="Price" hint="Prominence, weight, and emphasis.">
@@ -246,7 +289,7 @@ export function PricingCardTemplateEditorPage() {
                 <option value="normal">Normal — 6 mm</option><option value="large">Large — 10 mm</option><option value="hero">Hero — 14 mm, own row</option>
               </select>
             </Field>
-            <Field label="Price font scale"><input type="number" step="0.1" min={0.5} max={5} value={form.config.price.fontScale} onChange={(event) => setConfigPart(setForm, 'price', (p) => ({ ...p, fontScale: Number(event.target.value) || 1 }))} className={inputClass} /></Field>
+            <Field label="Price font scale">{number('Price font scale', form.config.price.fontScale, (fontScale) => setConfigPart(setForm, 'price', (p) => ({ ...p, fontScale })), { min: 0.1, max: 10 }, '0.1')}</Field>
             <Field label="Weight">
               <select value={form.config.price.weight} onChange={(event) => setConfigPart(setForm, 'price', (p) => ({ ...p, weight: Number(event.target.value) as 500 | 700 | 800 | 900 }))} className={inputClass}>
                 <option value={500}>500</option><option value={700}>700</option><option value={800}>800</option><option value={900}>900</option>
@@ -262,7 +305,7 @@ export function PricingCardTemplateEditorPage() {
           <Group id="barcode-sku" title="Barcode & SKU" hint="Barcode size and SKU display.">
             <Toggle label="Show barcode" checked={form.config.barcode.show} onChange={(show) => setConfigPart(setForm, 'barcode', (b) => ({ ...b, show }))} />
             <Toggle label="Show digits" checked={form.config.barcode.showDigits} onChange={(showDigits) => setConfigPart(setForm, 'barcode', (b) => ({ ...b, showDigits }))} />
-            <Field label="Target width (mm)"><input type="number" min={10} max={210} value={form.config.barcode.targetWidthMm} onChange={(event) => setConfigPart(setForm, 'barcode', (b) => ({ ...b, targetWidthMm: Number(event.target.value) || 10 }))} className={inputClass} /></Field>
+            <Field label="Target width (mm)">{number('Target width (mm)', form.config.barcode.targetWidthMm, (targetWidthMm) => setConfigPart(setForm, 'barcode', (b) => ({ ...b, targetWidthMm })), { min: 10, max: 210 })}</Field>
             <Toggle label="Show SKU" checked={form.config.sku.show} onChange={(show) => setConfigPart(setForm, 'sku', (s) => ({ ...s, show }))} />
             <Toggle label="Include secret code" checked={form.config.sku.showSecretCode} onChange={(showSecretCode) => setConfigPart(setForm, 'sku', (s) => ({ ...s, showSecretCode }))} />
             <Field label="SKU prefix"><input type="text" maxLength={40} value={form.config.sku.prefix} onChange={(event) => setConfigPart(setForm, 'sku', (s) => ({ ...s, prefix: event.target.value }))} className={inputClass} /></Field>
@@ -275,7 +318,7 @@ export function PricingCardTemplateEditorPage() {
                 <option value="dmy">30/09/2026</option><option value="d-mon-y">30 Sep 2026</option><option value="iso">2026-09-30</option>
               </select>
             </Field>
-            <Field label="Default validity days (overrides shop default)"><input type="number" min={0} max={3650} value={form.defaultValidityDays ?? ''} onChange={(event) => setForm((current) => ({ ...current, defaultValidityDays: event.target.value === '' ? null : Number(event.target.value) || 0 }))} className={inputClass} /></Field>
+            <Field label="Default validity days (overrides shop default)"><NumberInput name="Default validity days" optional min={0} max={3650} integer value={form.defaultValidityDays} onValue={(defaultValidityDays) => setForm((current) => ({ ...current, defaultValidityDays }))} onProblem={numbers.report} /></Field>
           </Group>
 
           <Group id="appearance" title="Appearance" hint="Layout, margins, border, dividers, and orientation.">
@@ -291,15 +334,15 @@ export function PricingCardTemplateEditorPage() {
                 <option value="thermal">Thermal — pure black on white (XP-80T)</option>
               </select>
             </Field>
-            <Field label="Margin (mm)"><input type="number" min={0} max={30} value={form.config.appearance.marginMm} onChange={(event) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, marginMm: Number(event.target.value) || 0 }))} className={inputClass} /></Field>
-            <Field label="Inner gap (mm)"><input type="number" min={0} max={30} value={form.config.appearance.innerGapMm} onChange={(event) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, innerGapMm: Number(event.target.value) || 0 }))} className={inputClass} /></Field>
+            <Field label="Margin (mm)">{number('Margin (mm)', form.config.appearance.marginMm, (marginMm) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, marginMm })), { min: 0, max: 30 })}</Field>
+            <Field label="Inner gap (mm)">{number('Inner gap (mm)', form.config.appearance.innerGapMm, (innerGapMm) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, innerGapMm })), { min: 0, max: 30 })}</Field>
             <Field label="Border (px)">
               <select value={form.config.appearance.borderPx} onChange={(event) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, borderPx: Number(event.target.value) as 0 | 1 | 2 }))} className={inputClass}>
                 <option value={0}>0</option><option value={1}>1</option><option value={2}>2</option>
               </select>
             </Field>
             <Toggle label="Section dividers" checked={form.config.appearance.sectionDividers} onChange={(sectionDividers) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, sectionDividers }))} />
-            <Field label="Global font scale"><input type="number" step="0.1" min={0.5} max={5} value={form.config.appearance.fontScale} onChange={(event) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, fontScale: Number(event.target.value) || 1 }))} className={inputClass} /></Field>
+            <Field label="Global font scale">{number('Global font scale', form.config.appearance.fontScale, (fontScale) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, fontScale })), { min: 0.1, max: 10 }, '0.1')}</Field>
             <Field label="Orientation">
               <select value={form.config.appearance.orientation} onChange={(event) => setConfigPart(setForm, 'appearance', (a) => ({ ...a, orientation: event.target.value as 'portrait' | 'landscape' }))} className={inputClass}>
                 <option value="portrait">Portrait</option><option value="landscape">Landscape</option>
@@ -309,23 +352,22 @@ export function PricingCardTemplateEditorPage() {
 
           <Group id="advanced" title="Advanced" hint="Product image column — most templates leave this off." startCollapsed>
             <Toggle label="Image column" checked={form.config.body.image.show} onChange={(show) => setConfigPart(setForm, 'body', (b) => ({ ...b, image: { ...b.image, show } }))} />
-            <Field label="Image width (%)"><input type="number" min={0} max={80} value={form.config.body.image.columnWidthPct} onChange={(event) => setConfigPart(setForm, 'body', (b) => ({ ...b, image: { ...b.image, columnWidthPct: Number(event.target.value) || 0 } }))} className={inputClass} /></Field>
+            <Field label="Image width (%)">{number('Image width (%)', form.config.body.image.columnWidthPct, (columnWidthPct) => setConfigPart(setForm, 'body', (b) => ({ ...b, image: { ...b.image, columnWidthPct } })), { min: 0, max: 80 })}</Field>
           </Group>
 
-          {configError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{configError}</p>}
-
           <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+            {(numbers.any || !parsedConfig) && <p role="alert" className="text-sm font-semibold text-red-700">Some values are not allowed. Check the marked fields.</p>}
+            <ChangedMeanwhile what={changed} />
+            <SaveProblem error={problem} />
             <div className="flex flex-wrap gap-3">
-              {!isNew && <button type="submit" disabled={pending || !parsedConfig} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300"><Save className="h-4 w-4" /> Save</button>}
-              <button type="button" onClick={() => saveDraft('create')} disabled={pending || !parsedConfig} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 disabled:cursor-not-allowed"><Copy className="h-4 w-4" /> Save as new</button>
-              {!isNew && (
-                <button type="button" onClick={doArchive} disabled={pending} className="ml-auto inline-flex items-center gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 disabled:cursor-not-allowed"><Trash2 className="h-4 w-4" /> Archive template</button>
-              )}
+              {!isNew && <Button type="submit" icon={<Save />} disabled={pending || invalid || (!dirty && stored.isActive)}>Save</Button>}
+              <Button variant={isNew ? 'primary' : 'secondary'} icon={<Copy />} onClick={() => void saveDraft('create')} disabled={pending || invalid}>{isNew ? 'Create template' : 'Save as new'}</Button>
+              {stored?.isActive && <Button variant="secondary" icon={<Archive />} onClick={() => setArchiving(true)} disabled={pending} className="ml-auto">Archive template</Button>}
             </div>
           </section>
         </form>
 
-        <aside data-testid="template-editor-preview" className="space-y-3 xl:sticky xl:top-24 xl:self-start">
+        <aside data-testid="template-editor-preview" className="min-w-0 space-y-3 xl:sticky xl:top-24 xl:self-start">
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Preview product</span>
               <select value={sampleIndex} onChange={(event) => setSampleIndex(Number(event.target.value))} className={inputClass}>
@@ -333,15 +375,34 @@ export function PricingCardTemplateEditorPage() {
               </select>
             </label>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            {previewTemplate && profile.data
-              ? <PricingCard template={previewTemplate} product={sample.product} shopProfile={profile.data} assets={{ ...sample.assets, companyLogoUrl: profile.data.logoDataUrl ?? sample.assets?.companyLogoUrl ?? null }} />
-              : <p className="text-sm text-slate-500">Fix the template config to see a live preview.</p>}
+          <div className="overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-4">
+            {previewTemplate && preview && profile.data
+              ? <PricingCardPage cards={[preview]} template={previewTemplate} shopProfile={profile.data} />
+              : <p className="text-sm text-slate-500">{previewTemplate ? 'Loading preview…' : 'Fix the marked fields to see the preview.'}</p>}
           </div>
         </aside>
       </div>
     </div>
   );
+}
+
+/** Says what still points at a template before it is archived. */
+export function archiveWarning(id: string, name: string, profile?: { defaultPricingCardTemplateId: string | null; categoryDefaultTemplates?: Record<string, string | null> } | null) {
+  const types = Object.values(profile?.categoryDefaultTemplates ?? {}).filter((value) => value === id).length;
+  return [
+    `"${name}" can no longer be chosen for printing.`,
+    profile?.defaultPricingCardTemplateId === id ? 'It is the shop default template.' : '',
+    types ? `It is assigned to ${types} product type${types === 1 ? '' : 's'}.` : '',
+    'Cards already printed keep their records.',
+  ].filter(Boolean).join('\n');
+}
+
+/** Keeps what was changed here, section by section, and takes the newer value everywhere else. */
+export function mergeTyped<T>(mine: T, base: T, next: T): T {
+  if (JSON.stringify(mine) === JSON.stringify(base)) return next;
+  const plain = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  if (!plain(mine) || !plain(base) || !plain(next)) return mine;
+  return Object.fromEntries(Object.keys({ ...next, ...mine }).map((key) => [key, mergeTyped(mine[key], base[key], next[key])])) as T;
 }
 
 interface TemplateFormState {
@@ -384,8 +445,6 @@ function setConfigPart<K extends keyof PricingCardTemplateConfig>(
 ) {
   setForm((current) => ({ ...current, config: { ...current.config, [key]: producer(current.config[key]) } }));
 }
-
-const inputClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500';
 
 interface GroupProps {
   id: string;

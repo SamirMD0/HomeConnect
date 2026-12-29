@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { pricingCardApi } from '../api/pricing-card.api';
 import type { PricingCardTemplateInput } from '../types/pricing-card.types';
+import { retryUnlessRefused } from './retry';
 
 export const pricingCardTemplateKeys = {
   all: ['pricing-card-templates'] as const,
@@ -18,7 +19,7 @@ export function usePricingCardSpecCatalog() {
 }
 
 export function usePricingCardTemplate(id: string) {
-  return useQuery({ queryKey: pricingCardTemplateKeys.detail(id), queryFn: () => pricingCardApi.template(id), enabled: Boolean(id) });
+  return useQuery({ queryKey: pricingCardTemplateKeys.detail(id), queryFn: () => pricingCardApi.template(id), enabled: Boolean(id), retry: retryUnlessRefused });
 }
 
 export function useCreatePricingCardTemplate() {
