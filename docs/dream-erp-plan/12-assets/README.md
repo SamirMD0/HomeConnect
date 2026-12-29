@@ -1,13 +1,13 @@
 # 12 · Asset lifecycle
 
-[Master plan](../README.md) · Previous [Projects, tasks and capacity](../11-projects/README.md) · Next [Document repository and governance](../13-documents/README.md)
+[Master plan](../README.md) · Previous [CRM, pipeline and campaigns](../10-crm/README.md) · Next [Document repository and governance](../13-documents/README.md)
 **Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
 
-**Depends on** 06, 07 and 09  
+**Depends on** 06 and 07  
 **Existing touchpoints** [backend/src/features/accounting](../../../backend/src/features/accounting) · [backend/src/features/suppliers](../../../backend/src/features/suppliers) · [frontend/src/pages/service/ServiceJobsPage.tsx](../../../frontend/src/pages/service/ServiceJobsPage.tsx)  
 **Regression anchor** [backend/src/app-branch-scope-meta.test.ts](../../../backend/src/app-branch-scope-meta.test.ts)
 
-Create a fixed-asset register distinct from merchandise and customer repair jobs. Link acquisitions to purchases and custodians to HR employees. Keep Home Connect maintenance and warranty paths intact. Use CashBox, TreasuryVoucher, TreasuryEntry and TreasuryService for every money movement. Require an active box for the branch and currency on each leg. Correct by linked reversal only, never by editing or deleting a movement. Reuse AccountingService, JournalEntry and JournalLine for the same source, with no second posting.
+Create a fixed-asset register distinct from merchandise and customer repair jobs. Link acquisitions to purchases and custodians to user accounts. Keep Home Connect maintenance and warranty paths intact. Use CashBox, TreasuryVoucher, TreasuryEntry and TreasuryService for every money movement. Require an active box for the branch and currency on each leg. Correct by linked reversal only, never by editing or deleting a movement. Reuse AccountingService, JournalEntry and JournalLine for the same source, with no second posting.
 
 Depreciation alone has no cash leg. Any disposal proceeds need a box.
 
@@ -26,7 +26,7 @@ Complete each session in order using the [checkpoint rules](../README.md#deliver
 
 **Checklist**
 
-- [ ] 090–091. Register shows asset, current user, purchase date, warranty term, warranty end and status. Assignments show ID, asset, employee, department, assigned and returned dates and state. Use paired add/edit dialogs. Keep custody history and prevent two simultaneous holders.
+- [ ] 090–091. Register shows asset, current user, purchase date, warranty term, warranty end and status. Assignments show ID, asset, user, assigned and returned dates and state. Use paired add/edit dialogs. Keep custody history and prevent two simultaneous holders.
 
 **Pass when** Returning one assignment frees the asset for another employee while preserving prior ownership.
 

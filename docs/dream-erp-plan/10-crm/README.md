@@ -1,6 +1,6 @@
 # 10 · CRM, pipeline and campaigns
 
-[Master plan](../README.md) · Previous [HR, payroll and recruitment](../09-hr/README.md) · Next [Projects, tasks and capacity](../11-projects/README.md)
+[Master plan](../README.md) · Previous [Point of sale and printing](../08-pos/README.md) · Next [Asset lifecycle](../12-assets/README.md)
 **Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
 
 **Depends on** 05  

@@ -3,7 +3,7 @@
 [Master plan](../README.md) · Previous [Plans, add-ons and membership transactions](../15-membership/README.md)
 **Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
 
-**Depends on** 01–15  
+**Depends on** 01–15, without the skipped 09 and 11  
 **Existing touchpoints** [e2e/sidebar-visual.spec.ts](../../../e2e/sidebar-visual.spec.ts) · [e2e/dashboard-visual.spec.ts](../../../e2e/dashboard-visual.spec.ts) · [e2e/critical.spec.ts](../../../e2e/critical.spec.ts) · [e2e/electron.spec.ts](../../../e2e/electron.spec.ts) · [backend/prisma/schema.prisma](../../../backend/prisma/schema.prisma)  
 **Regression anchor** [e2e/critical.spec.ts](../../../e2e/critical.spec.ts)
 
@@ -47,12 +47,12 @@ Additional captures · [00 dashboard](../../../dream%20erp%20references/00-dashb
 
 **Checklist**
 
-- [ ] Trace PO → receipt → transfer → POS sale → partial return → refund → treasury close → journal and reports. Check quantities, linked IDs and currency after retry, restart and concurrent edits. Repeat with quote → order → partial delivery. Exercise all modules from HR through customer membership and compare both VAT modes, box reversals and stock deduction timing.
+- [ ] Trace PO → receipt → transfer → POS sale → partial return → refund → treasury close → journal and reports. Check quantities, linked IDs and currency after retry, restart and concurrent edits. Repeat with quote → order → partial delivery. Exercise all modules from CRM through customer membership and compare both VAT modes, box reversals and stock deduction timing.
 - [ ] Rehearse an older phone reconnecting to the PC via LAN and relay. Replay one sale and verify a single voucher, deduction, debt outcome and notification.
 - [ ] Preserve existing import, pricing cards, scanner and phone sync, deposits, installments, collections, service, backup, restore, diagnostics and update journeys. Verify old bookmarks and existing roles. Run the checks in the master plan and attach results to the phase review.
 - [ ] Rehearse additive migrations and restore on a disposable copy. Compare counts, original balances, outstanding receivables, stock per branch and journal totals before and after. Enable one module at a time for a pilot branch. On a discrepancy disable its new entry points and writes, retain posted data and reconcile before resuming. Never replay successful postings as a rollback.
 
-- [ ] Verify automatic issue, catch-up drafts, payroll approval versus payment, HR custodians, monthly depreciation, immutable documents, business-hours SLA and the customer membership debt and receipt chain.
+- [ ] Verify automatic issue, catch-up drafts, asset custodians, monthly depreciation, immutable documents, business-hours SLA and the customer membership debt and receipt chain.
 
 **Pass when** Each linked screen is marked matched, adapted to shop rules, a component design example or locked under Applications with evidence. No unexplained differences in balances, unauthorized disclosures, broken prior routes, duplicate postings or accessible Applications children remain. Record the release decision and recovery owner.
 

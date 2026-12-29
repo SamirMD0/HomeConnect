@@ -15,14 +15,14 @@ Reorganize the existing bilingual navigation without changing saved URLs. Use th
 **Targeted tests.** Run Sidebar.test.tsx and TopBarActions.test.tsx for keyboard disclosure, role filtering, search, restored hashes and the mail lock. Add a PageJump exclusion case. No database change.
 
 ## Sidebar order
-- Main → Dashboard → HRM, Inventory, CRM, POS, Finance, Sales, Procurement, Project, Support. Retain Overview at / and the existing customer, supplier and after-sales dashboards as additional destinations. Add each new dashboard with its owning module.
+- Main → Dashboard → Inventory, CRM, POS, Finance, Sales, Procurement, Support. Retain Overview at / and the existing customer, supplier and after-sales dashboards as additional destinations. Add each new dashboard with its owning module.
 - Main → Applications 🔒 → Chat, Calls → Voice Call and Video Call, Calendar, Email, File Manager, Notes, To Do, Workflow & Approvals. Below it put Layouts → Mini, Hover, Hidden, Full Width, RTL.
 - Inventory → Products, Categories, Brands, Units, Inventory, Suppliers, Warehouse, Stock → Manage, Adjustment, Transfer. Keep Place Stock, Onboarding and Price Rules reachable here, with Receiving linked under Purchase and its inventory shortcut preserved.
 - Sales → Customers, Sales Orders, Recurring Invoices, Invoice Templates, Credit Notes, Sales Quotes, Cash Sales, Refunds, Delivery Notes, Sales Analytics. Keep returns, approvals, receivables, deposits and customer ledger.
 - Purchase → Purchases, Purchase Orders, Purchase Return, Vendors, Procurement Analytics. Retain Receiving, supplier bills and payments.
 - Finance → Expenses, Expense Category, Payments, Cashflow, Budgeting, Taxes, Reports → Expense Summary, Income Summary, Profit & Loss, Income vs Expense, Tax Summary. Preserve cash boxes, cheques, exchanges, accounting and existing reports.
-- HRM → Employees, Departments, Designations / Roles, Attendance, Leave → Leaves and Leave Types, Holidays, Payroll, Recruitment, Performance & Appraisal, Training & Development, HR Analytics.
-- CRM → Contacts, Leads, Deals, Pipeline, Campaigns, Customer Feedback, Customer Analytics. Projects → Projects, Tasks, Timesheet, Milestones, Resource Allocation, Project Analytics.
+- HRM and Projects are skipped (owner, 2026-12-29). Add no menu entry for them.
+- CRM → Contacts, Leads, Deals, Pipeline, Campaigns, Customer Feedback, Customer Analytics.
 - POS → POS, POS Orders, Barcode Print, QR Code Print, Print Settings. Keep scanner, labels, price cards and phone print requests.
 - Assets → Asset Register, Assignments, Depreciation, Maintenance, Disposal, Asset Analytics. Documents → Document Repository, Policies & Manuals, Compliance Docs, Document Workflows.
 - Support → Contact Messages, Tickets, Knowledge Base, SLA Management. Keep Repairs & Warranty separate. Membership → Membership Plans, Membership Addons, Transactions. System → User Management, Roles & Permissions, Delete Requests, Settings.

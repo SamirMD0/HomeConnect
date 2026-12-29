@@ -1,5 +1,7 @@
 # 11 · Projects, tasks and capacity
 
+> **Skipped.** The owner took this phase out of the plan on 2026-12-29. Build nothing below. Kept for reference only.
+
 [Master plan](../README.md) · Previous [CRM, pipeline and campaigns](../10-crm/README.md) · Next [Asset lifecycle](../12-assets/README.md)
 **Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
 

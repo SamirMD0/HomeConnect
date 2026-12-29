@@ -3,7 +3,7 @@
 [Master plan](../README.md) · Previous [Document repository and governance](../13-documents/README.md) · Next [Plans, add-ons and membership transactions](../15-membership/README.md)
 **Stage B** · Extend the [Stage A screens](../02-ui/STAGE-A.md) in place. Keep finished presentation work and implement the remaining behavior once.
 
-**Depends on** 03, 05, 09 and 13  
+**Depends on** 03, 05 and 13  
 **Existing touchpoints** [frontend/src/pages/service](../../../frontend/src/pages/service) · [backend/src/features/service](../../../backend/src/features/service) · [backend/src/features/customers](../../../backend/src/features/customers)  
 **Regression anchor** [e2e/critical.spec.ts](../../../e2e/critical.spec.ts)
 
