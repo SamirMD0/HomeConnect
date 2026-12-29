@@ -8,8 +8,8 @@ import {
   printPricingCardAndSnapshot,
   ProductPricingCardPage,
   resolvePricingCardValidUntil,
-  toggleFeatureSelection,
 } from './ProductPricingCardPage';
+import { toggleFeatureSelection } from '../../features/pricing-card/components/PricingCardEditor';
 
 const state = vi.hoisted(() => ({
   role: 'ADMIN',
@@ -99,7 +99,8 @@ describe('ProductPricingCardPage', () => {
     expect(html).toContain('QLED');
     expect(html).toContain('Wi-Fi');
     expect(html).toContain('TCL QLED TV');
-    expect(html).not.toContain('disabled=""');
+    // Only Export and Print wait, until the browser has measured that the whole name fits on the card.
+    expect(html.match(/disabled=""/g)).toHaveLength(2);
   });
 
   it('disables printing until the pricing-card binding is ready', () => {

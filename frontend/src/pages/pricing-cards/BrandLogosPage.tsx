@@ -61,7 +61,9 @@ export function BrandLogosPage() {
   const once = useSingleSubmit();
 
   const selected = logos.data?.find((logo) => logo.id === selectedId);
-  const source = selected ? draftOf(selected) : emptyDraft;
+  // A new logo opened from a brand's chip starts with that brand's name; that alone is nothing typed.
+  const [seed, setSeed] = useState('');
+  const source = selected ? draftOf(selected) : { ...emptyDraft, displayName: seed };
   const key = selected?.id ?? 'new';
   const [editing, setEditing] = useState(() => ({ key, base: source, draft: source, round: 0 }));
   if (editing.key !== key) setEditing({ key, base: source, draft: source, round: editing.round + 1 });
@@ -83,9 +85,14 @@ export function BrandLogosPage() {
     if (value) next.set(name, value); else next.delete(name);
     return next;
   }, { replace: true });
-  const open = (id: string, seed = '') => leave.ask(() => {
+  const open = (id: string, brand = '') => leave.ask(() => {
     setChanged(null); setProblem(null); setFileProblem('');
-    setEditing((current) => ({ ...current, draft: id === 'new' ? { ...emptyDraft, displayName: seed } : current.base, base: id === 'new' ? emptyDraft : current.base, round: current.round + 1 }));
+    const next = { ...emptyDraft, displayName: brand };
+    setSeed(id === 'new' ? brand : '');
+    // What was typed is dropped; moving to another logo fills the form from it above.
+    setEditing((current) => current.key === 'new' && id === 'new'
+      ? { key: 'new', base: next, draft: next, round: current.round + 1 }
+      : { ...current, draft: current.base, round: current.round + 1 });
     address('logo', id === 'new' ? '' : id);
   });
   const set = (patch: Partial<DraftLogo>) => setEditing((current) => ({ ...current, draft: { ...current.draft, ...patch } }));
@@ -140,6 +147,7 @@ export function BrandLogosPage() {
         });
       }
       toast.success('Brand logo saved');
+      setSeed('');
       setEditing((current) => selected
         ? { ...current, base: { ...current.draft, dataBase64: '', mimeType: '' }, draft: { ...current.draft, dataBase64: '', mimeType: '' }, round: current.round + 1 }
         : { ...current, base: emptyDraft, draft: emptyDraft, round: current.round + 1 });

@@ -211,6 +211,9 @@ export const productListQuerySchema = z.object({
   stockStatus: z.enum(PRODUCT_STOCK_FILTERS).optional(),
   /** Admin only: products with no cost (see isProductCostMissing). Ignored for other roles. */
   costMissing: z.preprocess((value) => value === 'true' ? true : undefined, z.literal(true).optional()),
+  /** The template a product's price card resolves to, and products that resolve to none. */
+  cardTemplateId: databaseUuidSchema('Invalid template ID').transform((id) => id.toLowerCase()).optional(),
+  missingCardTemplate: z.preprocess((value) => value === 'true' ? true : undefined, z.literal(true).optional()),
   sortBy: z.enum(['name', 'model', 'brand', 'price', 'stock', 'createdAt', 'updatedAt']).default('name'),
   sortOrder: z.enum(['asc', 'desc']).default('asc'),
   page: z.coerce.number().int().positive().default(1),

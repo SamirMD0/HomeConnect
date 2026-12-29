@@ -7,6 +7,8 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { BrowserPrintHint } from '../../features/products/components/BrowserPrintHint';
 import { LabelSecretPrintControls } from '../../features/products/components/LabelSecretPrintControls';
 import { ProductLabelWarnings } from '../../features/products/components/ProductLabelWarnings';
+import { useLabelFit } from '../../features/products/hooks/useLabelFit';
+import { CardTooSmall } from '../../features/pricing-card/components/CardTooSmall';
 import { useProduct } from '../../features/products/hooks/useProducts';
 import { canPrintLabelsDirectly } from '../../features/products/utils/print-labels';
 import { parseManualDiscountStages } from '../../features/products/utils/discount-stages';
@@ -55,8 +57,9 @@ function CardPage({ id, overrideKey }: { id: string; overrideKey: string }) {
   const validUntil = resolvePricingCardValidUntil(params.get('until'), selectedTemplate?.defaultValidityDays, profile.data?.defaultCardValidityDays);
   const featureParam = params.get('features');
   const selectedFeatures = useMemo(() => featureParam === null ? null : featureParam.split(',').filter(Boolean), [featureParam]);
-  const [featureChoices, setFeatureChoices] = useState<NonNullable<PricingCardData['features']>>([]);
   const card = usePricingCard(id, { templateId: selectedTemplate ? selectedTemplateId : '', validUntil, includePriceCode: true, featureCodes: selectedFeatures ?? undefined });
+  // Every icon this product offers, also when the address names only some of them; the same read when it names none.
+  const allIcons = usePricingCard(id, { templateId: selectedTemplate ? selectedTemplateId : '', validUntil, includePriceCode: true, featureCodes: undefined });
   const secret = usePricingCardSecretPreview();
   const recordPrint = useRecordPricingCardPrint();
   const secretConfig = useLabelSecretConfiguration();
@@ -69,11 +72,6 @@ function CardPage({ id, overrideKey }: { id: string; overrideKey: string }) {
   const [printing, setPrinting] = useState(false);
   const printingNow = useRef(false);
 
-  useEffect(() => { setFeatureChoices([]); }, [selectedTemplateId]);
-  useEffect(() => {
-    if (!card.data?.payload.features || featureChoices.length) return;
-    setFeatureChoices(card.data.payload.features);
-  }, [card.data?.payload.features, featureChoices.length]);
   useEffect(() => {
     if (!secretConfig.data) return;
     setPricingPresetId(secretConfig.data.settings?.defaultPricingPresetId ?? '');
@@ -89,23 +87,40 @@ function CardPage({ id, overrideKey }: { id: string; overrideKey: string }) {
   }, { replace: true, state });
 
   const result = secret.data ?? card.data;
-  const payload = result?.payload;
-  const features = featureChoices.length ? featureChoices : card.data?.payload.features ?? [];
-  const selectedCodes = selectedFeatures ?? features.map(({ iconCode }) => iconCode);
+  // The staff code keeps its answer, but the product's own words are the latest saved ones.
+  const payload = useMemo(() => {
+    if (!secret.data || !card.data) return result?.payload;
+    const { name, model, resolvedSpecs, dimensionsMm } = card.data.payload;
+    return { ...secret.data.payload, name, model, resolvedSpecs, dimensionsMm };
+  }, [card.data, result, secret.data]);
+  const features = allIcons.data?.payload.features ?? [];
   const cards = useMemo(() => payload ? Array.from({ length: copies }, () => ({ product: payload, assets: { companyLogoUrl: profile.data?.logoDataUrl ?? null, brandLogoUrl: brandLogoUrlOf(payload) } })) : [], [copies, payload, profile.data?.logoDataUrl]);
-  const ready = Boolean(selectedTemplate && profile.data && payload && validUntil && !card.isLoading && validCopies(copiesText));
+  const fitted = useMemo(() => payload ? [payload] : [], [payload]);
+  const fit = useLabelFit(fitted);
+  // A card being read again (after a save, say) still shows the old words: it must not print yet.
+  const ready = Boolean(fit.ready && !card.isFetching && selectedTemplate && profile.data && payload && validUntil && !card.isLoading && validCopies(copiesText));
 
-  if (params.get('edit') === '1') {
-    const close = () => change({ edit: null });
+  const editing = params.get('edit') === '1';
+  // Icons chosen on the edit page, put in this page's own address once it is back in front.
+  const [savedIcons, setSavedIcons] = useState<{ codes: string[] | null } | null>(null);
+  useEffect(() => {
+    if (editing || !savedIcons) return;
+    change({ features: savedIcons.codes?.join(',') ?? null });
+    setSavedIcons(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, savedIcons]);
+
+  if (editing) {
+    // Opened from this page: go back to it, so the next Back leaves the card. Opened by its address: just close.
+    const close = () => { if ((state as { fromCard?: boolean } | null)?.fromCard) navigate(-1); else change({ edit: null }); };
     return <PricingCardEditor
       productId={id}
       overrideKey={overrideKey}
       template={selectedTemplate}
       validUntil={validUntil}
       features={features}
-      selectedFeatureCodes={selectedCodes}
-      onToggleFeature={(code) => change({ features: toggleFeatureSelection(selectedCodes, code).join(',') })}
-      onResetFeatures={() => change({ features: null })}
+      selectedFeatures={selectedFeatures}
+      onFeaturesSaved={(codes) => setSavedIcons({ codes })}
       onOverridesSaved={setOverrides}
       onClose={close}
     />;
@@ -147,7 +162,7 @@ function CardPage({ id, overrideKey }: { id: string; overrideKey: string }) {
         actions={<>
           <BackButton to="/products" />
           <Button variant="secondary" icon={<Pencil />} disabled={!selectedTemplate} data-testid="pricing-card-edit-button"
-            onClick={() => navigate({ search: withParam(params, 'edit', '1') }, { state })}>Edit</Button>
+            onClick={() => navigate({ search: withParam(params, 'edit', '1') }, { state: { ...(state as object | null), fromCard: true } })}>Edit</Button>
         </>}
       />
     </div>
@@ -162,11 +177,12 @@ function CardPage({ id, overrideKey }: { id: string; overrideKey: string }) {
     {product.data?.isActive === false && <Notice>This product is archived.</Notice>}
     {user?.role === 'ADMIN' && secretConfig.isError && <Notice>The staff price code choices could not be loaded. <button type="button" className="font-semibold underline" onClick={() => { void secretConfig.refetch(); }}>Retry</button></Notice>}
     {user?.role === 'ADMIN' && secretConfig.data?.settings?.showCodeOnLabel && <LabelSecretPrintControls englishOnly config={secretConfig.data} pricingPresetId={pricingPresetId} encodingPresetId={encodingPresetId} manualStages={manualStages} manualStagesEnabled={manualStagesEnabled} onPricingPresetChange={setPricingPresetId} onEncodingPresetChange={setEncodingPresetId} onManualStagesChange={setManualStages} onManualStagesEnabledChange={setManualStagesEnabled} onApply={applySecret} pending={secret.isPending} preview={payload ? secretControlsPreview(payload) : undefined} />}
+    <CardTooSmall cards={fit.tooSmall} />
     <ThermalPrintWarning englishOnly template={selectedTemplate} />
     <BrowserPrintHint englishOnly />
     <ProductLabelWarnings englishOnly warnings={(result?.warnings ?? []) as never[]} />
     <div className="no-print"><ReadState reads={[card]} loading="Loading pricing card…" gone="This product no longer exists" back={{ to: '/products', label: 'Back to Products' }} /></div>
-    {effectiveTemplate && profile.data && <PricingCardPage cards={cards} template={effectiveTemplate} shopProfile={profile.data} />}
+    {effectiveTemplate && profile.data && <PricingCardPage cards={cards} template={effectiveTemplate} shopProfile={profile.data} onFit={fit.report} />}
   </div>;
 }
 
@@ -178,10 +194,6 @@ function withParam(params: URLSearchParams, name: string, value: string) {
   const next = new URLSearchParams(params);
   next.set(name, value);
   return `?${next}`;
-}
-
-export function toggleFeatureSelection(selected: string[], code: string) {
-  return selected.includes(code) ? selected.filter((item) => item !== code) : [...selected, code];
 }
 
 export function resolvePricingCardValidUntil(override: string | null, templateDays?: number | null, shopDays?: number, today = new Date()) {

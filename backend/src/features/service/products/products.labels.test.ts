@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { repository, pricing, catalogs } = vi.hoisted(() => ({
-  repository: { findManyForLabels: vi.fn(), findManyForTemplateResolution: vi.fn(), findById: vi.fn(), findActiveDefaultPricingPreset: vi.fn(), findActiveDefaultTaxProfile: vi.fn(), findLabelSecretConfiguration: vi.fn() },
+  repository: { findManyForLabels: vi.fn(), findManyForTemplateResolution: vi.fn(), list: vi.fn(), findById: vi.fn(), findActiveDefaultPricingPreset: vi.fn(), findActiveDefaultTaxProfile: vi.fn(), findLabelSecretConfiguration: vi.fn() },
   pricing: { resolveProductPricing: vi.fn() },
   catalogs: {
     template: { findById: vi.fn() }, shop: { findSingleton: vi.fn() },
@@ -185,6 +185,21 @@ describe('bulk product labels', () => {
 
     expect(result.payload).not.toHaveProperty('templateId');
     expect(result.warnings).toContainEqual({ productId: FAN, code: 'MISSING_TEMPLATE', name: 'Ceiling Fan' });
+  });
+
+  it('finds the products whose card has no template across the whole list, by the rules the card uses', async () => {
+    repository.findManyForTemplateResolution.mockResolvedValue([
+      { id: OVEN, pricingCardTemplateId: null, pricingPreset: null },
+      { id: FAN, pricingCardTemplateId: null, pricingPreset: { productType: 'TV' } },
+    ]);
+    catalogs.shop.findSingleton.mockResolvedValue({ categoryDefaultTemplates: { tv: TEMPLATE }, defaultPricingCardTemplateId: null });
+    repository.list.mockResolvedValue({ items: [], total: 0 });
+    const page = { isActive: true, page: 1, pageSize: 24, sortBy: 'name', sortOrder: 'asc' } as const;
+
+    await ProductsService.list({ ...page, missingCardTemplate: true });
+    expect(repository.list).toHaveBeenLastCalledWith(expect.objectContaining({ onlyIds: [OVEN] }));
+    await ProductsService.list({ ...page, cardTemplateId: TEMPLATE });
+    expect(repository.list).toHaveBeenLastCalledWith(expect.objectContaining({ onlyIds: [FAN] }));
   });
 
   it('returns the compact pricing-card template index in requested order', async () => {

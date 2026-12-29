@@ -348,6 +348,21 @@ export class ProductsService {
     return this.get(existing.id, user);
   }
 
+  /** Products whose price card resolves to the asked template, or to none, by the same rules the card itself uses. */
+  private static async idsByCardTemplate(query: Pick<ProductListQueryInput, 'cardTemplateId' | 'missingCardTemplate' | 'isActive'>) {
+    const { cardTemplateId, missingCardTemplate, isActive } = query;
+    if (!cardTemplateId && !missingCardTemplate) return undefined;
+    const [products, profile] = await Promise.all([
+      ProductsRepository.findManyForTemplateResolution({ isActive }),
+      ShopProfileRepository.findSingleton(),
+    ]);
+    if (!profile) throw new NotFoundError('Shop profile not found');
+    return products.filter((product) => {
+      const { resolvedTemplateId, missingTemplate } = cardTemplateOf(product, profile);
+      return (!missingCardTemplate || missingTemplate) && (!cardTemplateId || resolvedTemplateId === cardTemplateId);
+    }).map(({ id }) => id);
+  }
+
   static async list(query: ProductListQueryInput, viewer?: { role: string }, stockSelection: { stockQuery?: StockSelectionSql } = {}) {
     const result = await ProductsRepository.list({
       search: query.search,
@@ -359,6 +374,7 @@ export class ProductsService {
       stockStatus: query.stockStatus,
       // Whether a product has a cost is cost information: admins only.
       costMissing: viewer?.role === Role.ADMIN ? query.costMissing : undefined,
+      onlyIds: await this.idsByCardTemplate(query),
       ...stockSelection,
       sortBy: query.sortBy,
       sortOrder: query.sortOrder,
@@ -714,13 +730,7 @@ export class ProductsService {
     return query.ids.flatMap((productId) => {
       const product = byId.get(productId);
       if (!product) return [];
-      const resolution = resolvePricingCardTemplate({
-        productTemplateId: product.pricingCardTemplateId,
-        productCategory: product.category?.name,
-        legacyProductType: product.pricingPreset?.productType,
-        categoryDefaultTemplates: profile.categoryDefaultTemplates,
-        shopDefaultTemplateId: profile.defaultPricingCardTemplateId,
-      });
+      const resolution = cardTemplateOf(product, profile);
       return [{ productId, resolvedTemplateId: resolution.resolvedTemplateId, missingTemplate: resolution.missingTemplate }];
     });
   }
@@ -1004,6 +1014,17 @@ interface LabelFieldFlags {
   featureCodes?: string[];
   templateMode?: boolean;
 }
+
+const cardTemplateOf = (
+  product: Awaited<ReturnType<typeof ProductsRepository.findManyForTemplateResolution>>[number],
+  profile: NonNullable<Awaited<ReturnType<typeof ShopProfileRepository.findSingleton>>>,
+) => resolvePricingCardTemplate({
+  productTemplateId: product.pricingCardTemplateId,
+  productCategory: product.category?.name,
+  legacyProductType: product.pricingPreset?.productType,
+  categoryDefaultTemplates: profile.categoryDefaultTemplates,
+  shopDefaultTemplateId: profile.defaultPricingCardTemplateId,
+});
 
 const labelNeedsPricing = (query: LabelFieldFlags) => query.includePriceCode || query.includePrice;
 

@@ -4,6 +4,8 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { copiesFromParams, usePrintJobRun } from '../../features/print-jobs/usePrintJobRun';
 import { BrowserPrintHint } from '../../features/products/components/BrowserPrintHint';
 import { ProductLabelWarnings } from '../../features/products/components/ProductLabelWarnings';
+import { useLabelFit } from '../../features/products/hooks/useLabelFit';
+import { CardTooSmall } from '../../features/pricing-card/components/CardTooSmall';
 import { usePrintOnce } from '../../features/products/hooks/usePrintOnce';
 import { MAX_LABEL_SELECTION, parseLabelIds } from '../../features/products/utils/label-selection';
 import { calculateLabelSheetLayout } from '../../features/products/utils/label-sheet-layout';
@@ -42,7 +44,8 @@ export function ProductPricingCardsPage() {
   const widthMm = Number(selectedTemplate?.cardWidthMm ?? 0);
   const heightMm = Number(selectedTemplate?.cardHeightMm ?? 0);
   const layout = calculateLabelSheetLayout({ paper: 'A4', labelWidthMm: widthMm, labelHeightMm: heightMm, pageMarginMm: 8, labelGapMm: 3, columns: 'AUTO' }, cards.length);
-  const ready = Boolean(sheetTemplate && profile.data && labels.length && !cardsQuery.isLoading && layout.canPrint && validCopies(copiesText));
+  const fit = useLabelFit(labels);
+  const ready = Boolean(fit.ready && sheetTemplate && profile.data && labels.length && !cardsQuery.isLoading && layout.canPrint && validCopies(copiesText));
   // Changes saved on one product's own card page apply there only, not to a batch.
   const tweaked = ids.filter((id) => Object.keys(readOverrides(`${user?.id}:${id}`)).length > 0).length;
 
@@ -90,9 +93,10 @@ export function ProductPricingCardsPage() {
     {selectedTemplate && ids.length > 0 && <div className="no-print"><ReadState reads={[cardsQuery]} loading="Loading pricing cards…" gone="These products no longer exist" /></div>}
     {cardsQuery.data && !labels.length && <Notice>No printable products were found. <Link to="/products" className="font-semibold underline">Go to Products</Link></Notice>}
     {labels.length > 0 && sheetTemplate && !layout.canPrint && <Notice>This card is too large for an A4 sheet. Choose a smaller template.</Notice>}
+    <CardTooSmall cards={fit.tooSmall} />
     <BrowserPrintHint englishOnly />
     <ProductLabelWarnings englishOnly warnings={(cardsQuery.data?.warnings ?? []) as never[]} />
-    {sheetTemplate && profile.data && <PricingCardPage cards={cards} template={sheetTemplate} shopProfile={profile.data} layout={layout} pageMarginMm={8} cardGapMm={3} showCutGuides />}
+    {sheetTemplate && profile.data && <PricingCardPage cards={cards} template={sheetTemplate} shopProfile={profile.data} layout={layout} pageMarginMm={8} cardGapMm={3} showCutGuides onFit={fit.report} />}
   </div>;
 }
 

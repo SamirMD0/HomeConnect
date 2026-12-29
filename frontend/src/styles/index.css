@@ -415,7 +415,8 @@
 
 /* The scaled preview keeps its unscaled layout width: hide that, do not scroll to it. */
 .pricing-card-page-viewport { width: 100%; overflow-x: hidden; overflow-y: auto; }
-.pricing-card-page-preview { width: max-content; transform: scale(var(--preview-scale, 1)); transform-origin: top left; }
+/* A transform keeps the full-size height, so the part the scaled pages no longer use is taken back. */
+.pricing-card-page-preview { width: max-content; margin-bottom: calc((var(--preview-scale, 1) - 1) * var(--preview-height, 0mm)); transform: scale(var(--preview-scale, 1)); transform-origin: top left; }
 .pricing-card-page {
   box-sizing: border-box;
   display: grid;
@@ -445,7 +446,7 @@
   .label-page:last-child { break-after: auto; page-break-after: auto; }
   .product-label { break-inside: avoid; page-break-inside: avoid; }
   .pricing-card-page-viewport { overflow: visible; }
-  .pricing-card-page-preview { transform: none; }
+  .pricing-card-page-preview { margin-bottom: 0; transform: none; }
   .pricing-card-page-preview .pricing-card-page { margin: 0; border: 0; box-shadow: none; }
   .pricing-card-page { break-after: page; page-break-after: always; }
   .pricing-card-page:last-child { break-after: auto; page-break-after: auto; }

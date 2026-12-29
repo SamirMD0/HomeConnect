@@ -6,7 +6,8 @@ import { Button } from '../../../components/ui/Button';
 import { PageHeader } from '../../../components/ui/PageHeader';
 import { useLeaveWarning } from '../../../components/ui/useLeaveWarning';
 import { SaveError } from '../../treasury/extras-page';
-import { ChangedMeanwhile, LeaveDialog, NumberInput, ReadState, useFieldProblems } from './config-parts';
+import { ChangedMeanwhile, clashingFields, LeaveDialog, mergeUntouched, NumberInput, ReadState, useFieldProblems } from './config-parts';
+import { useAuth } from '../../../hooks/useAuth';
 import { useProduct, useUpdateProduct } from '../../products/hooks/useProducts';
 import type { ProductSpecification } from '../../products/types/product.types';
 import { hasCompleteDimensions, isDimensionLabel } from '../../products/utils/dimension-specification';
@@ -31,9 +32,10 @@ interface PricingCardEditorProps {
   template: PricingCardTemplate | undefined;
   validUntil: string;
   features: PricingCardFeature[];
-  selectedFeatureCodes: string[];
-  onToggleFeature: (code: string) => void;
-  onResetFeatures: () => void;
+  /** The icons chosen for this print run; null is the template's own choice. */
+  selectedFeatures: string[] | null;
+  /** Called on Save only, so Cancel leaves the card as it was. */
+  onFeaturesSaved: (codes: string[] | null) => void;
   onOverridesSaved?: (overrides: PricingCardOverrides) => void;
 }
 
@@ -48,14 +50,18 @@ interface PricingCardEditorProps {
  */
 export function PricingCardEditor({
   onClose, productId, overrideKey, template, validUntil,
-  features, selectedFeatureCodes, onToggleFeature, onResetFeatures,
+  features, selectedFeatures, onFeaturesSaved,
   onOverridesSaved,
 }: PricingCardEditorProps) {
+  const isAdmin = useAuth().user?.role === 'ADMIN';
   const product = useProduct(productId);
   const update = useUpdateProduct();
   const profile = useShopProfile();
   const queryClient = useQueryClient();
-  const card = usePricingCard(productId, { templateId: template?.id ?? '', validUntil, includePriceCode: true, featureCodes: selectedFeatureCodes });
+  const [icons, setIcons] = useState(selectedFeatures);
+  const iconCodes = icons ?? features.map(({ iconCode }) => iconCode);
+  const iconsDirty = JSON.stringify(icons) !== JSON.stringify(selectedFeatures);
+  const card = usePricingCard(productId, { templateId: template?.id ?? '', validUntil, includePriceCode: true, featureCodes: icons ?? undefined });
 
   const [name, setName] = useState('');
   const [model, setModel] = useState('');
@@ -81,15 +87,12 @@ export function PricingCardEditor({
   const tweakProblem = tweaked && !PricingCardTemplateConfigZ.safeParse(tweaked.config).success ? 'One of the card settings is out of range.' : '';
   const previewTemplate = tweaked && !tweakProblem ? tweaked : template ?? null;
 
-  const productDataDirty = Boolean(loaded && (
-    name.trim() !== loaded.name ||
-    model.trim() !== loaded.model ||
-    specificationNotes !== (loaded.specificationNotes ?? '') ||
-    JSON.stringify(cleanRows(specifications)) !== JSON.stringify(cleanRows(loaded.specifications ?? []))
-  ));
+  const typed: Words = { name: name.trim(), model: model.trim(), specifications: JSON.stringify(cleanRows(specifications)), notes: specificationNotes.trim() };
+  const base = loaded ? wordsOf(loaded) : null;
+  const productDataDirty = Boolean(base && changedWords(typed, base).length);
   const overridesDirty = JSON.stringify(overrides) !== JSON.stringify(readOverrides(overrideKey));
   const [done, setDone] = useState(false);
-  const leave = useLeaveWarning(!done && (productDataDirty || overridesDirty));
+  const leave = useLeaveWarning(!done && (productDataDirty || overridesDirty || iconsDirty));
   const nameProblem = loaded && !name.trim() ? 'Enter the product name' : '';
   const modelProblem = loaded && !model.trim() ? 'Enter the model' : '';
   const dimensionProblem = specifications.some((row) => isDimensionLabel(row.label) && !hasCompleteDimensions(row.value))
@@ -111,10 +114,11 @@ export function PricingCardEditor({
     });
   };
 
-  const canSave = (productDataDirty || overridesDirty) && !saving && !fields.any && !tweakProblem && !nameProblem && !modelProblem && !dimensionProblem;
+  const canSave = (productDataDirty || overridesDirty || iconsDirty) && !saving && !fields.any && !tweakProblem && !nameProblem && !modelProblem && !dimensionProblem;
   const finish = (message: string | null) => {
     writeOverrides(overrideKey, overrides);
     onOverridesSaved?.(overrides);
+    if (iconsDirty) onFeaturesSaved(icons);
     setDone(true);
     if (message) toast.success(message);
     onClose();
@@ -122,23 +126,30 @@ export function PricingCardEditor({
 
   const save = async () => {
     if (!canSave) return;
-    if (!productDataDirty || !loaded) { finish(overridesDirty ? 'Card tweaks saved for this product' : null); return; }
+    if (!productDataDirty || !base) { finish('Card changes saved for this product'); return; }
     setSaving(true);
+    setConflict(null);
     try {
-      const fresh = (await product.refetch()).data;
-      if (fresh && productData(fresh) !== productData(loaded)) {
-        setLoaded(fresh);
-        setName(fresh.name); setModel(fresh.model);
-        setSpecifications(fresh.specifications ?? []);
-        setSpecificationNotes(fresh.specificationNotes ?? '');
+      const saved = (await product.refetch()).data;
+      const fresh = saved ? wordsOf(saved) : base;
+      // Only a field both people changed needs a look; everything else typed here stays.
+      const clashes = clashingFields(typed, base, fresh);
+      if (saved && clashes.length) {
+        const kept = { ...mergeUntouched(typed, base, fresh), ...Object.fromEntries(clashes.map((field) => [field, fresh[field]])) };
+        setLoaded(saved);
+        setName(kept.name); setModel(kept.model);
+        setSpecifications(JSON.parse(kept.specifications));
+        setSpecificationNotes(kept.notes);
         setConflict('This product');
         return;
       }
+      // Only what was changed is sent: staff may correct specifications, but not send a name back.
+      const changed = changedWords(typed, base);
       await update.mutateAsync({ id: productId, input: {
-        name: name.trim(),
-        model: model.trim(),
-        specifications: cleanRows(specifications),
-        specificationNotes: specificationNotes.trim() === '' ? null : specificationNotes.trim(),
+        ...(changed.includes('name') ? { name: typed.name } : {}),
+        ...(changed.includes('model') ? { model: typed.model } : {}),
+        ...(changed.includes('specifications') ? { specifications: cleanRows(specifications) } : {}),
+        ...(changed.includes('notes') ? { specificationNotes: typed.notes || null } : {}),
       } });
       queryClient.invalidateQueries({ queryKey: pricingCardKeys.all });
       queryClient.invalidateQueries({ queryKey: pricingCardTemplateKeys.specCatalog });
@@ -169,20 +180,21 @@ export function PricingCardEditor({
       <SaveError error={update.error} failed="Could not save the product" lostTitle="It may have been saved" lostText="No answer from the server. Check the product before saving again; saving the same values twice changes nothing." />
       <ReadState reads={[product]} loading="Loading product data…" gone="This product no longer exists" />
       {tweakProblem && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{tweakProblem}</p>}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        <div className="space-y-6">
+      <div className="flex flex-col gap-6 xl:grid xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
           {product.data && (
             <Group title="Product data" testId="pricing-card-edit-product-data">
               <div className="grid gap-3 md:grid-cols-2">
                 <Field label="Name">
-                  <input type="text" value={name} onChange={(event) => setName(event.target.value)} className={inputClass} maxLength={200} />
+                  <input type="text" value={name} onChange={(event) => setName(event.target.value)} disabled={!isAdmin} className={inputClass} maxLength={200} />
                   {nameProblem && <span role="alert" className="block text-xs font-semibold text-red-700">{nameProblem}</span>}
                 </Field>
                 <Field label="Model">
-                  <input type="text" value={model} onChange={(event) => setModel(event.target.value)} className={inputClass} maxLength={120} />
+                  <input type="text" value={model} onChange={(event) => setModel(event.target.value)} disabled={!isAdmin} className={inputClass} maxLength={120} />
                   {modelProblem && <span role="alert" className="block text-xs font-semibold text-red-700">{modelProblem}</span>}
                 </Field>
               </div>
+              {!isAdmin && <p className="text-xs text-slate-500">Only an admin can change the name and model.</p>}
               <CanonicalSpecEditor
                 englishOnly
                 value={specifications}
@@ -198,10 +210,10 @@ export function PricingCardEditor({
             <Group title="Feature icons">
               <FeatureHighlightPicker
                 features={features}
-                selectedCodes={selectedFeatureCodes}
+                selectedCodes={iconCodes}
                 max={template.featureMax}
-                onToggle={onToggleFeature}
-                onReset={onResetFeatures}
+                onToggle={(code) => setIcons(toggleFeatureSelection(iconCodes, code))}
+                onReset={() => setIcons(null)}
               />
               <p className="text-xs text-slate-500">
                 Pick up to {template.featureMax} icons for this print run. The badges you tick here show on the card in the order the template lays them out.
@@ -323,7 +335,7 @@ export function PricingCardEditor({
           )}
         </div>
 
-        <aside className="space-y-3 xl:sticky xl:top-0 xl:self-start" data-testid="pricing-card-edit-preview">
+        <aside className="order-first w-full max-w-sm min-w-0 space-y-3 self-center xl:sticky xl:top-0 xl:order-none xl:max-w-none xl:self-start" data-testid="pricing-card-edit-preview">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-600">Preview</h3>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
             {previewTemplate && profile.data && card.data?.payload
@@ -407,8 +419,16 @@ function cleanRows(rows: ProductSpecification[]) {
     .filter((row) => row.label !== '' || row.value !== '');
 }
 
-const productData = (product: { name: string; model: string; specifications?: ProductSpecification[] | null; specificationNotes?: string | null }) =>
-  JSON.stringify([product.name, product.model, cleanRows(product.specifications ?? []), product.specificationNotes ?? '']);
+export function toggleFeatureSelection(selected: string[], code: string) {
+  return selected.includes(code) ? selected.filter((item) => item !== code) : [...selected, code];
+}
+
+/** The product's own words on the card, each comparable as text. */
+interface Words { name: string; model: string; specifications: string; notes: string }
+const wordsOf = (product: { name: string; model: string; specifications?: ProductSpecification[] | null; specificationNotes?: string | null }): Words => ({
+  name: product.name, model: product.model, specifications: JSON.stringify(cleanRows(product.specifications ?? [])), notes: (product.specificationNotes ?? '').trim(),
+});
+const changedWords = (typed: Words, base: Words) => (Object.keys(base) as Array<keyof Words>).filter((field) => typed[field] !== base[field]);
 
 function writeAt(target: Record<string, unknown>, path: string, value: unknown) {
   const segments = path.split('.');

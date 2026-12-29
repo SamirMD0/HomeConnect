@@ -395,6 +395,15 @@ _Built 2026-12-29, on this branch only, not released._
 - **Found, not fixed:** on "Legacy Large 72x50" a two-line product name has its second line hidden behind the price, on screen and so on paper. The card layout was left as it is. On the card list the "template" and "missing template" filters look at the current page only (said on screen). Assignments read at most 100 pricing presets.
 - **Release order:** PC only, server unchanged. No phone update is needed.
 
+_After review, 2026-12-29:_
+
+- **Fixed:** a price card always prints its whole name, model and barcode. If they do not fit, the name may take more lines and the text shrinks in steps (`card-fit.ts`, `--pricing-card-fit` in `PricingCard.css`); the bars keep their size and a card that already fitted is unchanged. If they still cannot fit, the page says so and Print is off. Four of the five templates cut names before A19 too.
+- **Fixed on the card edit page:** a rename shows on a card with a staff price code; a clash only replaces the field both people changed; staff may correct specifications while name and model are locked; one Back leaves the card; icon choices apply on Save, and all of the product's icons stay on offer; below 1280 px the preview stands above the form.
+- **Fixed on the lists:** the template and "missing template" filters search all products on the server (`cardTemplateId`, `missingCardTemplate` on `GET /products`); a brand's chip opens the logo form with its name.
+- **Checked:** both typechecks; the 14 test files of the changed code; 25 template and product combinations measured in a browser; the edit, filter and logo steps with made-up products, as admin and as staff; the edit pages at 1024 px.
+- **Not checked:** real paper, the desktop app's print and PDF, and the database tests named above.
+- **Release order:** PC only, server and screens together. No phone update is needed.
+
 ## A20 · Support · Repairs and Warranty
 
 - [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.

@@ -106,10 +106,12 @@ function CardsTab() {
   const filters = useMemo(() => ({
     ...(params.get('q') ? { search: params.get('q')! } : {}),
     ...(brand ? { brand } : {}),
+    ...(templateFilter ? { cardTemplateId: templateFilter } : {}),
+    ...(missingOnly ? { missingCardTemplate: true } : {}),
     isActive: true,
     pageSize: PAGE_SIZE,
     page,
-  }), [params, brand, page]);
+  }), [params, brand, templateFilter, missingOnly, page]);
   const productsQuery = useProducts(filters);
   const brandsQuery = useProductBrands();
   const templatesQuery = usePricingCardTemplates(true);
@@ -124,13 +126,6 @@ function CardsTab() {
   }, [page, totalPages]);
   const templatesById = useMemo(() => new Map((templatesQuery.data ?? []).map((template) => [template.id, template])), [templatesQuery.data]);
   const indexByProduct = useMemo(() => new Map((indexQuery.data ?? []).map((row) => [row.productId, row])), [indexQuery.data]);
-
-  const visible = useMemo(() => products.filter((product) => {
-    const entry = indexByProduct.get(product.id);
-    if (missingOnly && !entry?.missingTemplate) return false;
-    if (templateFilter && entry?.resolvedTemplateId !== templateFilter) return false;
-    return true;
-  }), [indexByProduct, missingOnly, products, templateFilter]);
 
   const filtered = Boolean(params.get('q') || brand || templateFilter || missingOnly);
   const loading = productsQuery.isLoading || indexQuery.isLoading;
@@ -168,9 +163,9 @@ function CardsTab() {
 
       <ReadState reads={[productsQuery, indexQuery, templatesQuery, shopProfile]} loading="Loading products…" />
 
-      {productsQuery.data && !loading && <p className="text-xs text-slate-500">Showing {visible.length} of {products.length} products{total !== undefined && total > products.length ? ` on this page (${total} in all)` : ''}{templateFilter || missingOnly ? '. The template filters look at this page only.' : ''}</p>}
+      {productsQuery.data && !loading && <p className="text-xs text-slate-500">Showing {products.length} of {total ?? products.length} products</p>}
 
-      {productsQuery.data && !loading && visible.length === 0 && (
+      {productsQuery.data && !loading && products.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
           {filtered
             ? 'No products match these filters. Change the search or clear a filter.'
@@ -180,7 +175,7 @@ function CardsTab() {
 
       {shopProfile.data && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-          {visible.map((product) => {
+          {products.map((product) => {
             const entry = indexByProduct.get(product.id);
             const template = entry?.resolvedTemplateId ? templatesById.get(entry.resolvedTemplateId) ?? null : null;
             return (

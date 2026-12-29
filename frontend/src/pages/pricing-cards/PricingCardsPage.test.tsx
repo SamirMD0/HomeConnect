@@ -139,18 +139,12 @@ describe('PricingCardsPage', () => {
     expect(html).toMatch(/aria-selected="true"[^>]*>Templates</);
   });
 
-  it('applies the missing-template filter through the resolver index', () => {
-    state.products = [product({ id: 'a' }), product({ id: 'b', name: 'LG Washer' })];
+  it('asks the server for the template filters, so every page is searched', () => {
+    state.filters = [];
+    state.products = [product({ id: 'b', name: 'LG Washer' })];
     state.templates = [template()];
-    state.index = [
-      { productId: 'a', resolvedTemplateId: 'template-tv', missingTemplate: false },
-      { productId: 'b', resolvedTemplateId: null, missingTemplate: true },
-    ];
-    // The default view shows both; toggling missing-only filters the client list to just `b`.
-    // Static render exercises the render path; the effective filter is verified by the toPricingCardData
-    // mapping helper and the visible.length text — both change with the toggle.
-    const html = renderPage();
-    expect(html).toContain('Showing 2 of 2 products');
+    expect(renderPage('/pricing-cards?missing=1&template=template-tv')).toContain('Showing 1 of 1 products');
+    expect(state.filters.at(-1)).toMatchObject({ missingCardTemplate: true, cardTemplateId: 'template-tv' });
   });
 
   describe('toPricingCardData', () => {

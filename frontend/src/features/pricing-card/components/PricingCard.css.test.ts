@@ -64,7 +64,7 @@ describe('PricingCard feature layouts', () => {
     const skuRule = /\.pricing-card-code-region \.pricing-card-sku\s*\{([^}]+)\}/.exec(css)?.[1] ?? '';
     expect(barcodeRule).not.toMatch(/max-width|width:\s*100%|transform|zoom|object-fit/);
     expect(codeRegionRule).toMatch(/justify-items:\s*start/);
-    expect(codeRegionRule).toMatch(/gap:\s*1\.2mm/);
+    expect(codeRegionRule).toMatch(/gap:\s*calc\(1\.2mm \* var\(--pricing-card-fit, 1\)\)/);
     expect(skuRule).toMatch(/justify-self:\s*end/);
     expect(skuRule).toMatch(/text-align:\s*right/);
   });

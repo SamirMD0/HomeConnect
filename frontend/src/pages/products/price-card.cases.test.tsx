@@ -19,9 +19,10 @@ const state = vi.hoisted(() => ({
   fresh: {} as any,
   products: {} as any,
   update: vi.fn(),
+  role: 'ADMIN',
 }));
 
-vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u', role: 'ADMIN' } }) }));
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u', role: state.role } }) }));
 vi.mock('../../features/pricing-card/hooks/useShopProfile', () => ({
   useShopProfile: () => ({ data: { name: 'Shop', logoDataUrl: null, currencyCode: 'USD', currencyDisplay: 'SYMBOL', defaultCardValidityDays: 30, defaultPricingCardTemplateId: null }, isLoading: false }),
 }));
@@ -72,6 +73,7 @@ beforeEach(() => {
   state.fresh = product;
   state.products = { data: { items: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } }, isLoading: false };
   state.update.mockReset();
+  state.role = 'ADMIN';
   sessionStorage.clear();
 });
 afterEach(async () => { await act(async () => root.unmount()); document.body.innerHTML = ''; });
@@ -102,7 +104,7 @@ describe('batch price cards', () => {
 
 describe('card editor', () => {
   const editor = () => <PricingCardEditor onClose={() => {}} productId="p" overrideKey="u:p" template={undefined} validUntil="2026-12-31"
-    features={[]} selectedFeatureCodes={[]} onToggleFeature={() => {}} onResetFeatures={() => {}} />;
+    features={[]} selectedFeatures={null} onFeaturesSaved={() => {}} />;
 
   it('says an empty name beside the field and holds Save', async () => {
     await mount(editor());
@@ -118,6 +120,23 @@ describe('card editor', () => {
     await act(async () => { button('Save').click(); });
     expect(state.update).not.toHaveBeenCalled();
     expect(text()).toContain('changed by someone else');
+  });
+
+  it('keeps what was typed when somebody else changed another field, and sends only that', async () => {
+    state.update.mockResolvedValue({});
+    await mount(editor());
+    await type(field('Name'), 'Mine');
+    state.fresh = { ...product, model: 'F2' };
+    await act(async () => { button('Save').click(); });
+    expect(state.update).toHaveBeenCalledWith({ id: 'p', input: { name: 'Mine' } });
+  });
+
+  it('locks the name and model for staff, who may only correct the details', async () => {
+    state.role = 'EMPLOYEE';
+    await mount(editor());
+    expect(field('Name').disabled).toBe(true);
+    expect(field('Model').disabled).toBe(true);
+    expect(text()).toContain('Only an admin can change the name and model');
   });
 
   it('saves once on a double click', async () => {

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { parseTemplateConfig } from '../schema/template-config.z';
 import type { PricingCardData, PricingCardTemplate, ShopProfile } from '../types/pricing-card.types';
 import { Barcode } from './blocks/Barcode';
@@ -13,6 +13,7 @@ import { Price } from './blocks/Price';
 import { Sku } from './blocks/Sku';
 import { Specs } from './blocks/Specs';
 import { Title } from './blocks/Title';
+import { fitCard } from '../utils/card-fit';
 import { ValidUntil } from './blocks/ValidUntil';
 
 export interface PricingCardAssets {
@@ -34,6 +35,8 @@ interface PricingCardProps {
    * shape-accurate, not a stub.
    */
   variant?: 'default' | 'thumbnail';
+  /** Told whether the name, model and barcode are whole on this card. */
+  onFit?: (productId: string, fits: boolean) => void;
 }
 
 type CardStyle = CSSProperties & Record<`--pricing-card-${string}`, string | number>;
@@ -46,7 +49,8 @@ export function brandLogoUrlOf(product: PricingCardData): string | null {
   return typeof product.brand === 'object' ? product.brand?.logoDataUrl ?? null : null;
 }
 
-export function PricingCard({ template, product, shopProfile, assets = {}, className = '', variant = 'default' }: PricingCardProps) {
+export function PricingCard({ template, product, shopProfile, assets = {}, className = '', variant = 'default', onFit }: PricingCardProps) {
+  const cardRef = useRef<HTMLElement>(null);
   const config = parseTemplateConfig(template.config);
   const style: CardStyle = {
     '--pricing-card-width': `${template.cardWidthMm}mm`,
@@ -72,6 +76,16 @@ export function PricingCard({ template, product, shopProfile, assets = {}, class
   const brandLogoUrl = assets.brandLogoUrl ?? brandLogoUrlOf(product);
   const hasProductImage = config.body.image.show && Boolean(productImageUrl);
   const hasHeader = (config.header.companyLogo.show && Boolean(assets.companyLogoUrl)) || Boolean(product.brand);
+  const { brand, features, ...text } = product;
+  const fitKey = JSON.stringify([
+    template.cardWidthMm, template.cardHeightMm, config, variant, text, shopProfile.tagline, Boolean(assets.companyLogoUrl), Boolean(brandLogoUrl), hasProductImage,
+    typeof brand === 'string' ? brand : brand?.displayName, features?.map(({ label, value, iconSvg }) => [label, value, Boolean(iconSvg)]),
+  ]);
+  useLayoutEffect(() => {
+    if (!cardRef.current) return;
+    const fits = fitCard(cardRef.current, fitKey);
+    onFit?.(product.id, fits);
+  });
   const layout = config.appearance.layout ?? 'stack';
   const palette = config.appearance.palette ?? 'color';
   const detailsClass = config.body.detailsBoldBlack ? ' pricing-card-details-bold' : '';
@@ -93,7 +107,7 @@ export function PricingCard({ template, product, shopProfile, assets = {}, class
     const firstSpec = specRows[0];
     const restSpecs = specRows.slice(1);
     return (
-      <article className={`pricing-card pricing-card-centered${palette === 'thermal' ? ' pricing-card-thermal' : ''}${detailsClass} ${className}`.trim()} style={style}>
+      <article ref={cardRef} className={`pricing-card pricing-card-centered${palette === 'thermal' ? ' pricing-card-thermal' : ''}${detailsClass} ${className}`.trim()} style={style}>
         {hasHeader && (
           <header className="pricing-card-centered-header">
             {config.header.companyLogo.show && Boolean(assets.companyLogoUrl) && <CompanyLogo name={shopProfile.name} logoUrl={assets.companyLogoUrl} />}
@@ -141,7 +155,7 @@ export function PricingCard({ template, product, shopProfile, assets = {}, class
   }
 
   return (
-    <article className={`pricing-card ${config.appearance.sectionDividers ? 'pricing-card-dividers' : ''}${palette === 'thermal' ? ' pricing-card-thermal' : ''}${detailsClass} ${className}`.trim()} style={style}>
+    <article ref={cardRef} className={`pricing-card ${config.appearance.sectionDividers ? 'pricing-card-dividers' : ''}${palette === 'thermal' ? ' pricing-card-thermal' : ''}${detailsClass} ${className}`.trim()} style={style}>
       {hasHeader && <header className="pricing-card-header">
         {config.header.companyLogo.show && <CompanyLogo name={shopProfile.name} logoUrl={assets.companyLogoUrl} />}
         <BrandMark brand={product.brand} display={config.header.brand.display} logoUrl={brandLogoUrl} />

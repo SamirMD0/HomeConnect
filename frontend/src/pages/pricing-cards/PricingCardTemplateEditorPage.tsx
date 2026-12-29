@@ -187,7 +187,7 @@ function TemplateEditor({ templateId, stored, refetch }: {
       {stored && !stored.isActive && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">This template is archived. Saving brings it back.</p>}
       <ReadState reads={[profile, specCatalogQuery]} loading="Loading…" />
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] xl:items-start">
+      <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(320px,2fr)] xl:items-start">
         <form className="min-w-0 space-y-3" noValidate onSubmit={(event) => { event.preventDefault(); void saveDraft(isNew ? 'create' : 'update'); }}>
           <Group id="layout" title="Layout" hint="Paper mode, sheet size, physical mm.">
             <Field label="Name"><input type="text" dir="auto" maxLength={120} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} className={inputClass} aria-invalid={(dirty || takenName !== null) && Boolean(nameProblem)} /><FieldProblem message={dirty || takenName !== null ? nameProblem : ''} /></Field>
@@ -367,7 +367,7 @@ function TemplateEditor({ templateId, stored, refetch }: {
           </section>
         </form>
 
-        <aside data-testid="template-editor-preview" className="min-w-0 space-y-3 xl:sticky xl:top-24 xl:self-start">
+        <aside data-testid="template-editor-preview" className="order-first w-full max-w-sm min-w-0 space-y-3 self-center xl:sticky xl:top-24 xl:order-none xl:max-w-none xl:self-start">
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <label className="space-y-1 text-sm text-slate-700"><span className="block font-medium">Preview product</span>
               <select value={sampleIndex} onChange={(event) => setSampleIndex(Number(event.target.value))} className={inputClass}>

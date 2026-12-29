@@ -4,13 +4,13 @@
   width: var(--pricing-card-width);
   height: var(--pricing-card-height);
   padding: var(--pricing-card-margin);
-  gap: var(--pricing-card-gap);
+  gap: calc(var(--pricing-card-gap) * var(--pricing-card-fit, 1));
   overflow: hidden;
   color: #111827;
   background: #fff;
   border: var(--pricing-card-border) solid #111827;
   font-family: Tahoma, Arial, "Segoe UI", sans-serif;
-  font-size: calc(3mm * var(--pricing-card-font-scale));
+  font-size: calc(3mm * var(--pricing-card-font-scale) * max(0.85, var(--pricing-card-fit, 1)));
   line-height: 1.15;
   container-type: size;
   grid-template-rows: min-content minmax(0, 1fr) min-content min-content min-content;
@@ -18,9 +18,9 @@
 
 .pricing-card p, .pricing-card h2, .pricing-card dl, .pricing-card dd { margin: 0; }
 .pricing-card-header { display: flex; align-items: center; justify-content: space-between; min-height: 0; }
-.pricing-card-company-logo { order: var(--pricing-card-company-order); max-width: 48%; height: var(--pricing-card-company-logo-size); object-fit: contain; }
+.pricing-card-company-logo { order: var(--pricing-card-company-order); max-width: 48%; height: calc(var(--pricing-card-company-logo-size) * var(--pricing-card-fit, 1)); object-fit: contain; }
 .pricing-card-brand-mark { order: var(--pricing-card-brand-order); display: flex; align-items: center; gap: 1mm; font-weight: 800; }
-.pricing-card-brand-logo { width: var(--pricing-card-brand-logo-size); height: var(--pricing-card-brand-logo-size); object-fit: contain; }
+.pricing-card-brand-logo { width: calc(var(--pricing-card-brand-logo-size) * var(--pricing-card-fit, 1)); height: calc(var(--pricing-card-brand-logo-size) * var(--pricing-card-fit, 1)); object-fit: contain; }
 
 /*
  * The card is a fixed print size, so the body row is minmax(0, 1fr) and can be
@@ -40,11 +40,13 @@
  * dimensions, and spec rows, so an operator can make that block fit without
  * unintentionally resizing the rest of the card.
  */
-.pricing-card-title { overflow: hidden; font-size: calc(5mm * var(--pricing-card-title-scale)); font-weight: 700; line-height: 1.05; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--pricing-card-title-lines); }
+.pricing-card-title { overflow: hidden; font-size: calc(5mm * var(--pricing-card-title-scale) * var(--pricing-card-fit, 1)); font-weight: 700; line-height: 1.05; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--pricing-card-title-lines); }
+/* Set by card-fit.ts on a card whose text did not fit: the name may take more lines while everything shrinks. */
+.pricing-card[data-fitted] .pricing-card-title { -webkit-line-clamp: 5; }
 .pricing-card-model, .pricing-card-sku { font-family: "Courier New", monospace; overflow-wrap: anywhere; }
-.pricing-card-model { font-size: calc(2.4mm * var(--pricing-card-details-scale) * var(--pricing-card-model-scale, 1)); font-weight: 400; color: #4b5563; }
-.pricing-card-dimensions { font-size: calc(2.4mm * var(--pricing-card-details-scale)); font-weight: 400; color: #4b5563; }
-.pricing-card-specs { display: grid; gap: 0.5mm; font-size: calc(2.6mm * var(--pricing-card-details-scale)); }
+.pricing-card-model { font-size: calc(2.4mm * var(--pricing-card-details-scale) * var(--pricing-card-model-scale, 1) * max(0.85, var(--pricing-card-fit, 1))); font-weight: 400; color: #4b5563; }
+.pricing-card-dimensions { font-size: calc(2.4mm * var(--pricing-card-details-scale) * max(0.85, var(--pricing-card-fit, 1))); font-weight: 400; color: #4b5563; }
+.pricing-card-specs { display: grid; gap: 0.5mm; font-size: calc(2.6mm * var(--pricing-card-details-scale) * max(0.85, var(--pricing-card-fit, 1))); }
 .pricing-card-spec-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1mm; }
 .pricing-card-spec-row dt { color: #374151; font-weight: 500; }
 .pricing-card-spec-row dd { font-weight: 700; text-align: right; }
@@ -69,7 +71,7 @@
 .pricing-card-feature { display: flex; min-width: 0; align-items: center; gap: 1mm; }
 .pricing-card-features-grid-chip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pricing-card-features-grid-chip .pricing-card-feature { flex-direction: column; justify-content: center; padding: 0.8mm; border-radius: 1.5mm; background: #f1f5f9; text-align: center; }
-.pricing-card-feature-icon { display: inline-flex; width: 5mm; height: 5mm; flex: 0 0 5mm; }
+.pricing-card-feature-icon { display: inline-flex; width: calc(5mm * var(--pricing-card-fit, 1)); height: calc(5mm * var(--pricing-card-fit, 1)); flex: 0 0 calc(5mm * var(--pricing-card-fit, 1)); }
 .pricing-card-feature-icon svg { width: 100%; height: 100%; }
 .pricing-card-feature-icon svg[fill="none"], .pricing-card-feature-icon svg [fill="none"] { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .pricing-card-feature-copy { display: grid; min-width: 0; }
@@ -94,7 +96,7 @@
   display: grid;
   grid-template-rows: min-content min-content minmax(0, 1fr) min-content min-content min-content;
   text-align: center;
-  gap: calc(var(--pricing-card-gap) * 0.8);
+  gap: calc(var(--pricing-card-gap) * 0.8 * var(--pricing-card-fit, 1));
 }
 .pricing-card-centered-header {
   display: flex;
@@ -108,11 +110,11 @@
 .pricing-card-centered .pricing-card-brand-mark { justify-content: center; gap: 1.5mm; font-weight: 900; }
 .pricing-card-centered .pricing-card-brand-logo {
   width: auto;
-  height: calc(var(--pricing-card-brand-logo-size) * 1.6);
+  height: calc(var(--pricing-card-brand-logo-size) * 1.6 * var(--pricing-card-fit, 1));
   max-height: 22mm;
   object-fit: contain;
 }
-.pricing-card-centered .pricing-card-brand-mark > span { font-size: calc(6mm * var(--pricing-card-font-scale)); }
+.pricing-card-centered .pricing-card-brand-mark > span { font-size: calc(6mm * var(--pricing-card-font-scale) * var(--pricing-card-fit, 1)); }
 .pricing-card-centered-divider {
   height: 0.6mm;
   border-radius: 0.3mm;
@@ -122,12 +124,16 @@
 }
 .pricing-card-centered-body {
   display: grid;
+  /* Rows keep their height, so a body that is too short shows as such to card-fit.ts instead of halving the name. */
+  grid-auto-rows: min-content;
+  min-height: 0;
   align-content: start;
   justify-items: center;
   gap: calc(var(--pricing-card-gap) * 0.5);
 }
 .pricing-card-centered .pricing-card-title {
-  font-size: calc(5mm * var(--pricing-card-title-scale) * var(--pricing-card-font-scale));
+  font-size: calc(5mm * var(--pricing-card-title-scale) * var(--pricing-card-font-scale) * var(--pricing-card-fit, 1));
+  min-height: min-content;
   font-weight: 800;
   line-height: 1.15;
   max-width: 96%;
@@ -145,7 +151,7 @@
   gap: 2mm;
   padding-bottom: 1mm;
   border-bottom: 0.25mm dotted #9ca3af;
-  font-size: calc(3mm * var(--pricing-card-font-scale) * var(--pricing-card-details-scale));
+  font-size: calc(3mm * var(--pricing-card-font-scale) * var(--pricing-card-details-scale) * max(0.85, var(--pricing-card-fit, 1)));
   color: #111827;
 }
 .pricing-card-centered-model { justify-self: start; color: #111827; font-size: calc(1em * var(--pricing-card-model-scale, 1)); }
@@ -153,7 +159,7 @@
 .pricing-card-centered-spec-list {
   display: grid;
   gap: 0.4mm;
-  font-size: calc(2.8mm * var(--pricing-card-font-scale) * var(--pricing-card-details-scale));
+  font-size: calc(2.8mm * var(--pricing-card-font-scale) * var(--pricing-card-details-scale) * max(0.85, var(--pricing-card-fit, 1)));
 }
 .pricing-card-centered-spec-row {
   display: grid;
@@ -163,7 +169,7 @@
 .pricing-card-centered-spec-row dt { color: #4b5563; text-align: left; }
 .pricing-card-centered-spec-row dd { color: #111827; font-weight: 700; text-align: right; margin: 0; }
 .pricing-card-centered .pricing-card-dimensions {
-  font-size: calc(2.6mm * var(--pricing-card-font-scale) * var(--pricing-card-details-scale));
+  font-size: calc(2.6mm * var(--pricing-card-font-scale) * var(--pricing-card-details-scale) * max(0.85, var(--pricing-card-fit, 1)));
   color: #4b5563;
 }
 .pricing-card-centered-price {
@@ -175,7 +181,7 @@
 }
 .pricing-card-centered .pricing-card-price {
   color: #dc2626;
-  font-size: calc(14mm * var(--pricing-card-price-scale));
+  font-size: calc(14mm * var(--pricing-card-price-scale) * var(--pricing-card-fit, 1));
   font-weight: 900;
   line-height: 1;
   /*
@@ -222,7 +228,7 @@
 .pricing-card-centered .pricing-card-feature + .pricing-card-feature {
   border-left: 0.25mm solid #e5e7eb;
 }
-.pricing-card-centered .pricing-card-feature-icon { width: 7mm; height: 7mm; flex: 0 0 7mm; }
+.pricing-card-centered .pricing-card-feature-icon { width: calc(7mm * var(--pricing-card-fit, 1)); height: calc(7mm * var(--pricing-card-fit, 1)); flex: 0 0 calc(7mm * var(--pricing-card-fit, 1)); }
 .pricing-card-centered .pricing-card-feature-copy strong { font-weight: 600; }
 .pricing-card-centered-footer {
   display: grid;
@@ -313,9 +319,9 @@
 
 .pricing-card-price-code { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: var(--pricing-card-gap); align-items: end; }
 .pricing-card-price-region, .pricing-card-code-region { display: grid; align-content: end; gap: 0.5mm; min-width: 0; }
-.pricing-card-code-region { justify-items: start; gap: 1.2mm; }
+.pricing-card-code-region { justify-items: start; gap: calc(1.2mm * var(--pricing-card-fit, 1)); }
 .pricing-card-code-region .pricing-card-sku { justify-self: end; text-align: right; }
-.pricing-card-price { width: fit-content; font-size: calc(6mm * var(--pricing-card-price-scale)); font-weight: var(--pricing-card-price-weight); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.pricing-card-price { width: fit-content; font-size: calc(6mm * var(--pricing-card-price-scale) * var(--pricing-card-fit, 1)); font-weight: var(--pricing-card-price-weight); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
 .pricing-card-price-boxed { padding: 1mm 1.5mm; border: 1px solid currentColor; }
 .pricing-card-price-underlined { border-bottom: 1px solid currentColor; }
 
@@ -325,9 +331,9 @@
  * dial after choosing a tier. The two shelf templates ship at scale 1 so hero
  * lands on the 14 mm the spec asks for.
  */
-.pricing-card-price-normal { font-size: calc(6mm * var(--pricing-card-price-scale)); }
-.pricing-card-price-large { font-size: calc(10mm * var(--pricing-card-price-scale)); }
-.pricing-card-price-hero { font-size: calc(14mm * var(--pricing-card-price-scale)); }
+.pricing-card-price-normal { font-size: calc(6mm * var(--pricing-card-price-scale) * var(--pricing-card-fit, 1)); }
+.pricing-card-price-large { font-size: calc(10mm * var(--pricing-card-price-scale) * var(--pricing-card-fit, 1)); }
+.pricing-card-price-hero { font-size: calc(14mm * var(--pricing-card-price-scale) * var(--pricing-card-fit, 1)); }
 
 /*
  * At hero size the price cannot share a row with the barcode without crushing
