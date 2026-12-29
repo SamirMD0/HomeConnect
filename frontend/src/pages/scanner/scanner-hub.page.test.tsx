@@ -40,7 +40,10 @@ vi.mock('../../features/scanner/hooks/useScannerEvents', () => ({
   },
 }));
 
+import { scannerKeys } from '../../features/scanner/hooks/useScannerAdmin';
 import { previewForDeskScan, ScannerHubProductArea, scannerReceivingRouteState, ScannerHubPage } from './ScannerHubPage';
+
+const scannerOff = { mode: 'OFF', host: '', port: 3011, addresses: [], urls: [], activeSessionCount: 0, error: null, firewall: { command: '', note: '' } };
 
 /**
  * A static render, because this project has no jsdom: it proves the page
@@ -48,8 +51,12 @@ import { previewForDeskScan, ScannerHubProductArea, scannerReceivingRouteState, 
  * admin-only controls are decided at page level and not merely inside the
  * panels that were tested in isolation.
  */
-function render(node: ReactNode): string {
+function render(node: ReactNode, loaded = false): string {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (loaded) {
+    queryClient.setQueryData(scannerKeys.lanStatus(), scannerOff);
+    queryClient.setQueryData(scannerKeys.sessions(), []);
+  }
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>{node}</MemoryRouter>
@@ -77,15 +84,19 @@ describe('ScannerHubPage', () => {
   });
 
   it('shows the paired-devices panel with an empty state', () => {
-    expect(render(<ScannerHubPage />)).toContain('لا توجد هواتف مرتبطة');
+    expect(render(<ScannerHubPage />, true)).toContain('لا توجد هواتف مرتبطة');
   });
 
-  it('reads as off until a status arrives, rather than guessing', () => {
-    expect(render(<ScannerHubPage />)).toContain('ماسح الشبكة متوقف');
+  it('says it is checking until a status arrives, rather than guessing', () => {
+    const html = render(<ScannerHubPage />);
+    expect(html).toContain('جارٍ الفحص');
+    expect(html).not.toContain('ماسح الشبكة متوقف');
+    expect(html).not.toContain('لا توجد هواتف مرتبطة');
+    expect(render(<ScannerHubPage />, true)).toContain('ماسح الشبكة متوقف');
   });
 
   it('gives an admin the control to turn the scanner on', () => {
-    expect(render(<ScannerHubPage />)).toContain('تشغيل');
+    expect(render(<ScannerHubPage />, true)).toContain('تشغيل');
   });
 
   /**
@@ -94,7 +105,7 @@ describe('ScannerHubPage', () => {
    */
   it('gives an employee no controls and explains why', () => {
     authState.user = { id: 'user-2', fullName: 'Shop Employee', role: 'EMPLOYEE' };
-    const html = render(<ScannerHubPage />);
+    const html = render(<ScannerHubPage />, true);
     expect(html).toContain('يمكن للمدير فقط');
     expect(html).not.toContain('تشغيل');
   });
