@@ -17,7 +17,10 @@ const FILTERS: { value: PrintJobStatus | 'ALL'; label: string; empty: string }[]
   { value: 'DISMISSED', label: 'Dismissed / مرفوض', empty: 'No dismissed requests. / لا توجد طلبات مرفوضة.' },
   { value: 'ALL', label: 'All / الكل', empty: 'No print requests yet. / لا توجد طلبات طباعة.' },
 ];
-const names = (job: PrintJob) => `${job.items.slice(0, 3).map((item) => item.name).join(' · ')}${job.items.length > 3 ? ` · +${job.items.length - 3}` : ''}`;
+const firstName = (job: PrintJob) => job.items[0]?.name ?? '—';
+/** Who finished the request and when, under its status. */
+const finished = (job: PrintJob) => job.status === 'PRINTED' ? { at: job.printedAt, by: job.printedBy?.fullName }
+  : job.status === 'DISMISSED' ? { at: job.dismissedAt, by: job.dismissedBy?.fullName } : null;
 
 /**
  * "Phone print requests": what staff asked the shop PC to print from their phones. One click opens the normal
@@ -43,12 +46,15 @@ export function PhonePrintRequestsInbox() {
   const open = (job: PrintJob) => navigate(`/print-requests/${job.id}`, { state });
   const columns: Column<PrintJob>[] = [
     titleColumn<PrintJob>({
-      header: 'Request / الطلب', text: names,
-      name: (job) => <span className="user-text font-semibold text-slate-900" dir="auto">{names(job)}</span>,
-      note: (job) => <span className="user-text block text-slate-500"><bdi>{KIND[job.kind]}</bdi> · <bdi dir="ltr">{countText(job)}</bdi>{job.template ? ` · ${job.template.name}` : ''}{job.note ? <span dir="auto"> · “{job.note}”</span> : null}</span>,
+      header: 'Request / الطلب', text: firstName,
+      name: (job) => <span className="user-text font-semibold text-slate-900" dir="auto">{firstName(job)}</span>,
+      note: (job) => <span className="user-text block text-slate-500">{job.items.length > 1 && <span className="block"><bdi>+{job.items.length - 1} more / المزيد</bdi></span>}<bdi>{KIND[job.kind]}</bdi> · <bdi dir="ltr">{countText(job)}</bdi>{job.template ? ` · ${job.template.name}` : ''}{job.note ? <span dir="auto"> · “{job.note}”</span> : null}</span>,
     }),
     { header: 'Asked by / طلبها', accessor: (job) => <>{job.requestedBy.fullName}<span className="block text-slate-500">{job.branch.name} · {when(job.createdAt)}</span></> },
-    { header: 'Status / الحالة', accessor: (job) => <StatusBadge status={job.status} /> },
+    { header: 'Status / الحالة', accessor: (job) => {
+      const done = finished(job);
+      return <><StatusBadge status={job.status} />{done && <span className="block text-slate-500">{done.by && <bdi className="block">{done.by}</bdi>}{done.at && <bdi className="block">{when(done.at)}</bdi>}</span>}</>;
+    } },
     { header: '', accessor: (job) => job.status === 'WAITING' && (
       <Button variant="secondary" size="sm" icon={<Printer />} className="no-print whitespace-nowrap"
         onClick={(event) => { event.stopPropagation(); navigate(printJobUrl(job), { state }); }}>Print / طباعة</Button>

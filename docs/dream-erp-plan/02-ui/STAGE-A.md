@@ -358,6 +358,13 @@ _Built 2026-12-29, on this branch only, not released._
 - **Found, not fixed:** on the default custom 50×30 mm sheet label a two-line product name with a price pushes the barcode out of the label, so it is missing on screen and would be on paper (3 of 5 made-up products). Label dimensions were left as they are. The 72×50 and 58×40 sizes were not checked for this.
 - **Release order:** PC only, server unchanged. No phone update is needed.
 
+_After review, 2026-12-29:_
+
+- **Fixed:** the barcode is now always whole on a printed label. The bars keep their size and the text gives way in steps (`label-fit.ts`, `[data-density]` in `index.css`); a label that already fitted is unchanged. If the barcode still cannot fit, the page says so and Print is off. This was already wrong in 2.16.0. On compact labels the price prints without the word "Price".
+- **Fixed:** label warnings count the products and fold the names away; an empty label page leads to Products; the scan result no longer has an Open button that did nothing; a print request row shows its first product, "+N more", and who printed or dismissed it; recent scans are kept per person.
+- **Checked:** frontend typecheck; the four test files of the changed code; 30 label combinations of 50×30, 58×40 and 72×50 measured in a browser; 800 labels at once; the label and request pages at 1024 px with made-up answers.
+- **Not checked:** real paper and a real scan of a 50×30 label, the desktop app's print and PDF, and the two database tests named above.
+
 ## A19 · POS · Price cards and configuration
 
 - [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.

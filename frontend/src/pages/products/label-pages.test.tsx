@@ -104,6 +104,40 @@ describe('label sheet', () => {
     expect(text()).toContain('No products are selected.');
     expect(api.get).not.toHaveBeenCalledWith('/products/labels', expect.anything());
   });
+  it('goes to Products from an empty page, wherever it was opened from', async () => {
+    await view.render(<MemoryRouter initialEntries={['/scanner', '/products/labels']}><Routes>
+      <Route path="/products/labels" element={<ProductLabelsPage />} /><Route path="/products" element={<p>the product list</p>} /><Route path="*" element={<p>elsewhere</p>} />
+    </Routes></MemoryRouter>);
+    await act(async () => findButton('Go to Products')!.click());
+    expect(text()).toContain('the product list');
+  });
+  it('gives up text for the barcode, and will not print a label that still cannot hold it', async () => {
+    // The barcode ends at 60mm in the usual look, and at `least` once the text is as small as it gets.
+    let least = 25;
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const density = this.closest<HTMLElement>('.product-label')?.dataset.density;
+      return { top: 0, bottom: (density === 'minimal' ? least : 60) * (96 / 25.4), height: 0 } as DOMRect;
+    });
+    await show('/products/labels?ids=p1');
+    await waitFor(() => expect(printButton().disabled).toBe(false));
+    expect(document.querySelector<HTMLElement>('.product-label')!.dataset.density).toBe('minimal');
+    view.unmount();
+    view = mount();
+    least = 40;
+    await show('/products/labels?ids=p1');
+    await waitFor(() => expect(text()).toContain('The barcode does not fit on this label.'));
+    expect(printButton().disabled).toBe(true);
+    rect.mockRestore();
+  });
+  it('counts the products in a warning and folds their names away', async () => {
+    batch = () => Promise.resolve({ data: { data: { labels: [payload], warnings: [
+      { productId: 'a', code: 'FALLBACK_TO_SKU', name: 'Fan' }, { productId: 'b', code: 'FALLBACK_TO_SKU', name: 'Oven' }, { productId: 'c', code: 'SECRET_NO_COST', name: 'Fridge / big' }] } } });
+    await show('/products/labels?ids=p1');
+    await waitFor(() => expect(text()).toContain('No barcode saved for 2 products — the SKU will print instead.'));
+    expect(text()).toContain('No cost is recorded for Fridge / big — staff code left blank.');
+    expect(document.querySelector('details')!.open).toBe(false);
+    expect(document.querySelector('details')!.textContent).toContain('Oven');
+  });
   it('shows a failed read with Retry, not as nothing to print', async () => {
     batch = () => Promise.reject(refused(400, 'Too many products'));
     await show('/products/labels?ids=p1');

@@ -9,10 +9,12 @@ import { useLabelSecretConfiguration } from '../../features/pricing/hooks/usePri
 import { BrowserPrintHint } from '../../features/products/components/BrowserPrintHint';
 import { printableSize } from '../../features/products/components/LabelNumberField';
 import { LabelSecretPrintControls } from '../../features/products/components/LabelSecretPrintControls';
+import { LabelTooSmall } from '../../features/products/components/LabelTooSmall';
 import { ProductLabel } from '../../features/products/components/ProductLabel';
 import { ProductLabelPrintSettings } from '../../features/products/components/ProductLabelPrintSettings';
 import { ProductLabelWarnings } from '../../features/products/components/ProductLabelWarnings';
 import { useBackOr } from '../../features/products/hooks/useBackOr';
+import { useLabelFit } from '../../features/products/hooks/useLabelFit';
 import { usePrintOnce } from '../../features/products/hooks/usePrintOnce';
 import { useProduct, useProductLabel, useProductLabelSecretPreview } from '../../features/products/hooks/useProducts';
 import { parseManualDiscountStages } from '../../features/products/utils/discount-stages';
@@ -56,7 +58,8 @@ export const ProductLabelPage: React.FC = () => {
   const result = override.data ?? label.data;
   const copiesError = validCopies(copiesText) ? '' : `Enter a whole number from 1 to ${MAX_COPIES}`;
   const sizeOk = dimensions.autoFit || printableSize(dimensions.widthMm, dimensions.heightMm);
-  const canPrint = Boolean(result) && !copiesError && sizeOk;
+  const fit = useLabelFit(result ? [result.payload] : []);
+  const canPrint = Boolean(result) && !copiesError && sizeOk && fit.ready;
   const printer = usePrintOnce(dimensions.autoFit ? null : dimensions);
   const changeCopies = (raw: string) => {
     setCopiesText(raw);
@@ -105,11 +108,12 @@ export const ProductLabelPage: React.FC = () => {
           : <div className="no-print"><ReadProblem englishOnly error={label.error} retry={() => { void label.refetch(); }} goneText="This product no longer exists" back={{ to: '/products', label: 'Back to Products' }} /></div>)}
         {product.data?.isActive === false && <p role="status" className="no-print rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">This product is archived.</p>}
         <ProductLabelWarnings englishOnly warnings={result?.warnings ?? []} />
+        {sizeOk && <LabelTooSmall labels={fit.tooSmall} />}
         {/* The frame is for the screen only: on paper nothing may move the labels. */}
         <div className="overflow-x-auto [@media_screen]:rounded-xl [@media_screen]:border [@media_screen]:border-slate-200 [@media_screen]:bg-slate-50 [@media_screen]:p-4 print:overflow-visible">
           <h2 className="no-print mb-3 text-sm font-semibold text-slate-800">Preview</h2>
           {label.isLoading && <p role="status" className="no-print py-8 text-center text-slate-500">Loading label…</p>}
-          {result && <div className={`product-label-grid ${dimensions.autoFit ? 'product-label-grid-auto' : ''}`} style={{ '--label-width': `${dimensions.widthMm}mm` } as React.CSSProperties}>{Array.from({ length: copies }, (_, index) => <ProductLabel key={index} product={result.payload} dimensions={dimensions} />)}</div>}
+          {result && <div className={`product-label-grid ${dimensions.autoFit ? 'product-label-grid-auto' : ''}`} style={{ '--label-width': `${dimensions.widthMm}mm` } as React.CSSProperties}>{Array.from({ length: copies }, (_, index) => <ProductLabel key={index} product={result.payload} dimensions={dimensions} onFit={fit.report} />)}</div>}
         </div>
       </div>
     </div>

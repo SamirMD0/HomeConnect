@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,7 +25,7 @@ const refused = (status: number, message: string) => Object.assign(new Error(mes
 
 let view: ReturnType<typeof mount>;
 let address = '';
-const Where = () => { const location = useLocation(); address = location.pathname + location.search; return null; };
+const Where = () => { const location = useLocation(); useEffect(() => { address = location.pathname + location.search; }); return null; };
 const show = (url: string, extra?: React.ReactNode) => view.render(
   <MemoryRouter initialEntries={[url]}><Where /><Routes>
     <Route path="/print-requests" element={<PhonePrintRequestsInbox />} />
@@ -47,11 +47,21 @@ describe('Phone print requests list', () => {
     await act(async () => answer(page([job({ note: 'Window' })])));
     await waitFor(() => expect(text()).toContain('3 products × 2'));
     expect(text()).toContain('Rami');
-    expect(text()).toContain('Washer · Dryer · Fridge');
+    expect(text()).toContain('Washer');
+    expect(text()).toContain('+2 more');
+    expect(text()).not.toContain('Dryer');
     expect(text()).toContain('“Window”');
     expect(findButton('Print / طباعة')).toBeDefined();
     expect(api.get).toHaveBeenCalledTimes(1);
     expect(api.get).toHaveBeenCalledWith('/print-jobs', { params: { status: 'WAITING', page: 1, pageSize: 10 } });
+  });
+  it('says who printed or dismissed a request, in the list', async () => {
+    api.get.mockResolvedValue(page([job({ status: 'PRINTED', printedAt: '2027-03-02T10:00:00Z', printedBy: { fullName: 'Hala' } }),
+      job({ id: 'job-2', status: 'DISMISSED', dismissedAt: '2027-03-03T10:00:00Z', dismissedBy: { fullName: 'Nour' } })]));
+    await show('/print-requests?status=ALL');
+    await waitFor(() => expect(text()).toContain('Hala'));
+    expect(text()).toContain('2 Mar 2027');
+    expect(text()).toContain('Nour');
   });
   it('says when nothing is waiting, and keeps the chosen status in the address', async () => {
     api.get.mockResolvedValue(page([]));

@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
 import { ProductLabelData } from '../types/product.types';
 import { barcodeLayout, BarcodeLayout } from '../utils/barcode-geometry';
+import { fitLabel } from '../utils/label-fit';
 import { DEFAULT_PRODUCT_LABEL_DIMENSIONS, ProductLabelDimensions } from '../utils/product-label-settings';
 
 export { barcodeFormat } from '../utils/barcode-geometry';
@@ -10,12 +11,17 @@ export { barcodeFormat } from '../utils/barcode-geometry';
 const LABEL_PADDING_MM = 4;
 const AUTO_MAX_WIDTH_MM = 80;
 
-export const ProductLabel: React.FC<{ product: ProductLabelData; dimensions?: ProductLabelDimensions; showCutGuides?: boolean }> = ({ product, dimensions = DEFAULT_PRODUCT_LABEL_DIMENSIONS, showCutGuides = false }) => {
+export const ProductLabel: React.FC<{ product: ProductLabelData; dimensions?: ProductLabelDimensions; showCutGuides?: boolean;
+  /** Told whether the whole barcode is on the label. */
+  onFit?: (productId: string, fits: boolean) => void;
+}> = ({ product, dimensions = DEFAULT_PRODUCT_LABEL_DIMENSIONS, showCutGuides = false, onFit }) => {
+  const labelRef = useRef<HTMLElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [barcodeFailed, setBarcodeFailed] = useState(false);
   const widthMm = dimensions.autoFit ? automaticLabelSize(product).widthMm : dimensions.widthMm;
   const layout = useMemo(() => safeLayout(product.barcodeValue, widthMm - LABEL_PADDING_MM), [product.barcodeValue, widthMm]);
-  useEffect(() => {
+  // Before paint, so the label is never seen (or printed) without its bars or at the wrong density.
+  useLayoutEffect(() => {
     setBarcodeFailed(false);
     const svg = svgRef.current;
     if (!product.barcodeValue || !svg || !layout?.fits) return;
@@ -26,16 +32,28 @@ export const ProductLabel: React.FC<{ product: ProductLabelData; dimensions?: Pr
   }, [product.barcodeValue, layout]);
   const height = dimensions.autoFit ? 'auto' : `${dimensions.heightMm}mm`;
   const showBars = !barcodeFailed && layout !== null && layout.fits;
-  return <article className={`product-label ${dimensions.autoFit ? 'product-label-auto' : ''} ${showCutGuides ? 'product-label-guides' : ''}`} style={{ '--label-width': `${widthMm}mm`, '--label-height': height } as React.CSSProperties}>
+  useLayoutEffect(() => {
+    const label = labelRef.current;
+    if (!label) return;
+    if (dimensions.autoFit) {
+      delete label.dataset.density;
+      onFit?.(product.id, true);
+      return;
+    }
+    const key = JSON.stringify([dimensions.widthMm, dimensions.heightMm, showBars, product.brand, product.name, product.model,
+      product.staffLabelCode ?? product.sku, product.cashPrice, product.barcodeValue]);
+    onFit?.(product.id, fitLabel(label, dimensions.heightMm, key));
+  }, [product, dimensions.autoFit, dimensions.widthMm, dimensions.heightMm, showBars, onFit]);
+  return <article ref={labelRef} className={`product-label ${dimensions.autoFit ? 'product-label-auto' : ''} ${showCutGuides ? 'product-label-guides' : ''}`} style={{ '--label-width': `${widthMm}mm`, '--label-height': height } as React.CSSProperties}>
     {product.brand && <p className="product-label-brand">{product.brand}</p>}
-    <h2>{product.name}</h2><p>Model: <span>{product.model}</span></p>
+    <h2>{product.name}</h2><p className="product-label-model">Model: <span>{product.model}</span></p>
     {/* The staff code is the SKU plus an encoded price suffix. It prints under the
         plain "SKU:" caption so it reads as an ordinary product code to customers;
         only staff know the suffix carries the price. Never label it "Staff".
         It is display-only: the barcode below encodes the plain SKU or the
         manufacturer barcode, never this code. */}
     <p className="product-label-sku">SKU: {product.staffLabelCode ?? product.sku}</p>
-    {product.cashPrice && <p className="product-label-price">Price: {formatLabelPrice(product.cashPrice)}</p>}
+    {product.cashPrice && <p className="product-label-price"><span>Price: </span>{formatLabelPrice(product.cashPrice)}</p>}
     {/* The digits under the bars are always exactly the encoded value, so staff
         can key it in by hand when a scan fails. */}
     {showBars

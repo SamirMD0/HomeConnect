@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { api, toast } = vi.hoisted(() => ({ api: { get: vi.fn(), post: vi.fn() }, toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../../../services/api', () => ({ api }));
 vi.mock('react-hot-toast', () => ({ default: toast }));
-vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u', role: 'ADMIN' } }) }));
+const signedIn = vi.hoisted(() => ({ id: 'u', role: 'ADMIN' }));
+vi.mock('../../../hooks/useAuth', () => ({ useAuth: () => ({ user: signedIn }) }));
 vi.mock('../../sales-orders/components/ScannerQuickOrderDialog', () => ({ ScannerQuickOrderDialog: () => null }));
 vi.mock('../../products/components/ProductPreviewPanel', () => ({ ProductPreviewPanel: ({ productId }: { productId: string | null }) => <p>preview:{productId ?? 'none'}</p> }));
 vi.mock('./PairingQrCode', () => ({ PairingQrCode: () => null }));
@@ -31,6 +32,7 @@ const submit = async (code: string) => {
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
+  signedIn.id = 'u';
   lanRead = () => Promise.resolve({ data: { data: lan } });
   sessionRead = () => Promise.resolve({ data: { data: [] } });
   scan = (code) => Promise.resolve(found(code));
@@ -69,6 +71,21 @@ describe('Scanner Hub', () => {
     scan = () => Promise.resolve({ data: { data: { status: 'NOT_FOUND', normalizedCode: 'HC-999999', product: null } } });
     await submit('HC-999999');
     await waitFor(() => expect(text()).toContain('Product Not Found'));
+  });
+  it('keeps recent scans for the same person only, with no dead Open button', async () => {
+    await show();
+    await submit('HC-000001');
+    await waitFor(() => expect(text()).toContain('preview:HC-000001'));
+    expect(document.querySelector('[role=status] button')).toBeNull();
+    view.unmount();
+    view = mount();
+    await show();
+    expect(text()).toContain('Product HC-000001');
+    view.unmount();
+    view = mount();
+    signedIn.id = 'someone-else';
+    await show();
+    expect(text()).not.toContain('Product HC-000001');
   });
   it('offers Retry when the lookup gets no answer', async () => {
     scan = () => Promise.reject(new Error('Network Error'));

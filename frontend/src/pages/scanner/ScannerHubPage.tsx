@@ -27,6 +27,7 @@ import { businessLabels } from '../../shared/labels/business-labels';
 import { useAuth } from '../../hooks/useAuth';
 
 const labels = businessLabels.scanner;
+const clock = () => Date.now();
 
 /** The server's own words for a refusal; a lost answer never claims nothing changed. */
 export const scannerProblem = (error: unknown, fallback: string) => {
@@ -122,7 +123,8 @@ export const ScannerHubPage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [pairingCode]);
 
-  const recentScans = useRecentScans('homeconnect.scanner-hub-scans');
+  // Kept per person: the next one to sign in on this PC starts with an empty list.
+  const recentScans = useRecentScans(user ? `homeconnect.scanner-hub-scans.${user.id}` : undefined);
   const scanner = useScannerLookup({
     onScanRecorded: recentScans.add,
     onFound: (result) => {
@@ -150,7 +152,7 @@ export const ScannerHubPage: React.FC = () => {
     try {
       const code = await createCode.mutateAsync();
       setPairingCode(code);
-      setNow(Date.now());
+      setNow(clock());
     } catch (error) { toast.error(scannerProblem(error, 'Could not generate a pairing code / تعذر إنشاء رمز الربط')); }
   });
 
@@ -201,7 +203,6 @@ export const ScannerHubPage: React.FC = () => {
               isLooking={scanner.isLooking}
               isError={scanner.isError}
               onRetry={scanner.retry}
-              onOpenProduct={(id) => setPreview({ productId: id })}
               onManualSearch={() => navigate(`/products?search=${encodeURIComponent(scanner.result?.normalizedCode ?? '')}`)}
             />
           </div>
@@ -210,7 +211,7 @@ export const ScannerHubPage: React.FC = () => {
         <ScannerHubProductArea
           preview={preview}
           quickOrderProductId={quickOrderProductId}
-          onClear={() => setPreview(null)}
+          onClear={() => { setPreview(null); scanner.clear(); }}
           onOpenProduct={(id) => navigate(`/products?focus=${id}`)}
           onQuickOrder={setQuickOrderProductId}
           onReceiveStock={(id, canPrefill) => navigate('/inventory/receiving/new', { state: scannerReceivingRouteState(id, canPrefill) })}

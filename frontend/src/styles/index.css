@@ -282,10 +282,29 @@
 .product-label-brand { text-transform: uppercase; font-weight: 700; color: #475569; }
 /* Sized in mm by ProductLabel (see barcode-geometry.ts). Never fit it to the box:
    scaling makes modules fractional printer dots and the bars merge on thermal paper. */
-.product-label-barcode { display: block; margin: 1mm auto 0; }
+.product-label-barcode { display: block; margin: 1mm auto 0; overflow: visible; } /* the digits reach a hair below the drawing */
 .product-label-barcode-text { font-family: monospace; text-align: center; overflow-wrap: anywhere; }
 .product-label-sku { font-family: 'Courier New', monospace; font-weight: 700; }
 .product-label-price { margin-top: 1mm !important; border-top: 1px solid #000; padding-top: 0.6mm; text-align: right; font-size: 10pt !important; font-weight: 800; }
+/* A fixed-size label too short for its usual text gives the room to the barcode, which never shrinks
+   (label-fit.ts picks the first of these that fits). The 2mm side padding stays: it guards the quiet zones. */
+.product-label:is([data-density='tight'], [data-density='compact'], [data-density='minimal']) h2 { padding-bottom: 0.1em; } /* Arabic tails */
+.product-label[data-density='tight'] p { margin-top: 0.4mm !important; line-height: 1.15; }
+.product-label[data-density='tight'] .product-label-price { padding-top: 0.3mm; }
+.product-label:is([data-density='compact'], [data-density='minimal']) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: baseline; grid-auto-rows: max-content; column-gap: 1mm; padding-block: 1.2mm;
+}
+.product-label:is([data-density='compact'], [data-density='minimal']) :is(h2, svg, .product-label-barcode-text) { grid-column: 1 / -1; }
+.product-label:is([data-density='compact'], [data-density='minimal']) h2 { font-size: 9pt; }
+.product-label:is([data-density='compact'], [data-density='minimal']) p { margin-top: 0.3mm !important; line-height: 1.1; font-size: 7pt; }
+.product-label:is([data-density='compact'], [data-density='minimal']) .product-label-model { order: 1; grid-column: 1; overflow-wrap: anywhere; }
+.product-label:is([data-density='compact'], [data-density='minimal']) .product-label-brand { order: 2; grid-column: 2; max-width: 14mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.product-label:is([data-density='compact'], [data-density='minimal']) .product-label-sku { order: 3; grid-column: 1; overflow-wrap: anywhere; }
+.product-label:is([data-density='compact'], [data-density='minimal']) .product-label-price { order: 4; grid-column: 2; border-top: 0; padding-top: 0; font-size: 9pt !important; }
+.product-label:is([data-density='compact'], [data-density='minimal']) :is(.product-label-barcode, .product-label-barcode-text) { order: 5; margin-top: 0.4mm !important; }
+.product-label:is([data-density='compact'], [data-density='minimal']) p.no-print { order: 6; grid-column: 1 / -1; }
+.product-label:is([data-density='compact'], [data-density='minimal']) .product-label-price span { display: none; }
+.product-label[data-density='minimal'] h2 { -webkit-line-clamp: 1; }
 
 @layer components {
   .control { @apply mt-1 block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm; }

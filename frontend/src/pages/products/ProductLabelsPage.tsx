@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { RefreshFailed } from '../../components/ui/RefreshFailed';
@@ -12,9 +12,11 @@ import { ExportPdfButton } from '../../features/products/components/ExportPdfBut
 import { printableSize } from '../../features/products/components/LabelNumberField';
 import { LabelSecretPrintControls } from '../../features/products/components/LabelSecretPrintControls';
 import { LabelSheetLayoutControls } from '../../features/products/components/LabelSheetLayoutControls';
+import { LabelTooSmall } from '../../features/products/components/LabelTooSmall';
 import { ProductLabelSheet } from '../../features/products/components/ProductLabelSheet';
 import { ProductLabelWarnings } from '../../features/products/components/ProductLabelWarnings';
 import { useBackOr } from '../../features/products/hooks/useBackOr';
+import { useLabelFit } from '../../features/products/hooks/useLabelFit';
 import { usePrintOnce } from '../../features/products/hooks/usePrintOnce';
 import { useProductLabels, useProductLabelsSecretPreview } from '../../features/products/hooks/useProducts';
 import { parseManualDiscountStages } from '../../features/products/utils/discount-stages';
@@ -27,6 +29,7 @@ import { useAuth } from '../../hooks/useAuth';
 
 export const ProductLabelsPage: React.FC = () => {
   const back = useBackOr('/products');
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [params] = useSearchParams();
   const ids = useMemo(() => parseLabelIds(params.get('ids')), [params]);
@@ -56,7 +59,8 @@ export const ProductLabelsPage: React.FC = () => {
   const items = useMemo(() => (result?.labels ?? []).flatMap((label) => Array.from({ length: copies }, () => label)), [result?.labels, copies]);
   const layout = calculateLabelSheetLayout(settings, items.length);
   const sizeOk = printableSize(settings.labelWidthMm, settings.labelHeightMm);
-  const canOutput = items.length > 0 && !labels.isLoading && sizeOk && (settings.mode === 'STICKER' || layout.canPrint);
+  const fit = useLabelFit(result?.labels ?? []);
+  const canOutput = items.length > 0 && !labels.isLoading && sizeOk && fit.ready && (settings.mode === 'STICKER' || layout.canPrint);
   const printSize = settings.mode === 'STICKER' ? { widthMm: settings.labelWidthMm, heightMm: settings.labelHeightMm } : null;
   const printer = usePrintOnce(printSize);
   // Fewer labels than the request asked for: the person confirms rather than the request closing by itself.
@@ -122,16 +126,17 @@ export const ProductLabelsPage: React.FC = () => {
           {!labels.isLoading && !labels.isError && !items.length && (
             <div className="no-print rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-800">
               <p className="font-medium">{ids.length ? 'No printable labels were found.' : 'No products are selected. Choose products in the list first.'}</p>
-              <button type="button" onClick={back} className="mt-2 text-sm font-semibold underline">Back to the list</button>
+              <button type="button" onClick={() => navigate('/products')} className="mt-2 text-sm font-semibold underline">Go to Products</button>
             </div>
           )}
           <ProductLabelWarnings englishOnly warnings={result?.warnings ?? []} />
 
+          {sizeOk && <LabelTooSmall labels={fit.tooSmall} />}
           {/* The frame is for the screen only: on paper nothing may move the labels. */}
           <div className="[@media_screen]:rounded-xl [@media_screen]:border [@media_screen]:border-slate-200 [@media_screen]:bg-slate-50 [@media_screen]:p-4">
             <h2 className="no-print mb-3 text-sm font-semibold text-slate-800">Preview</h2>
             {labels.isLoading && <p role="status" className="no-print py-8 text-center text-slate-500">Loading labels…</p>}
-            <ProductLabelSheet labels={items} settings={settings} layout={layout} />
+            <ProductLabelSheet labels={items} settings={settings} layout={layout} onFit={fit.report} />
           </div>
         </div>
       </div>
