@@ -759,7 +759,7 @@ function percentage(label: string, key: string): ReportColumn {
       if (value == null) return '—';
       const numeric = Number(value);
       return (
-        <strong className={`tabular-nums ${numeric < 0 ? 'text-red-700' : 'text-brand-700'}`}>
+        <strong className="tabular-nums">
           {numeric > 0 ? '+' : ''}
           {String(value)}%
         </strong>
@@ -783,7 +783,7 @@ function signed(label: string, key: string): ReportColumn {
     render: (row) => {
       const value = Number(record(row)[key]);
       return (
-        <strong className={`tabular-nums ${value < 0 ? 'text-red-700' : 'text-brand-700'}`}>
+        <strong className="tabular-nums">
           {value > 0 ? '+' : ''}
           {value}
         </strong>

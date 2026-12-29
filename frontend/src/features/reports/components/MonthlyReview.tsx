@@ -2,7 +2,6 @@ import {
   Banknote,
   Boxes,
   CircleDollarSign,
-  Download,
   PackageSearch,
   ReceiptText,
   ShoppingCart,
@@ -10,8 +9,9 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { useState } from 'react';
-import toast from 'react-hot-toast';
+import { useState, type ReactNode } from 'react';
+import { ReportExportActions } from './ReportExportActions';
+import { RefreshFailed } from '../../../components/ui/RefreshFailed';
 import { Link } from 'react-router-dom';
 import { DebtAgeDistributionChart } from '../../dashboard/components/charts/DebtAgeDistributionChart';
 import { CollectionsVsDebtChart } from '../../dashboard/components/charts/CollectionsVsDebtChart';
@@ -39,32 +39,40 @@ import { CostReportMetadata } from './CostReportMetadata';
 
 type ReviewEnvelope = Omit<MonthlyReviewResponse, 'success'>;
 
-export function MonthlyReview() {
-  const [period, setPeriod] = useState<MonthlyReviewQuery>({ period: 'thisMonth' });
+export function MonthlyReview({ value, onChange, branch }: {
+  /** The page keeps the dates in its address; without it they are kept here. */
+  value?: MonthlyReviewQuery;
+  onChange?: (value: MonthlyReviewQuery) => void;
+  branch?: ReactNode;
+} = {}) {
+  const [own, setOwn] = useState<MonthlyReviewQuery>({ period: 'thisMonth' });
+  const period = value ?? own;
+  const setPeriod = onChange ?? setOwn;
   const review = useMonthlyReview(period);
   const previousPeriod: MonthlyReviewQuery = {
     period: 'custom',
     from: review.data?.meta.previousFrom,
     to: review.data?.meta.previousTo,
+    ...(period.branchId ? { branchId: period.branchId } : {}),
   };
   const comparison = useMonthlyReview(previousPeriod, Boolean(review.data));
   const incompleteCustom = period.period === 'custom' && (!period.from || !period.to);
 
+  const backwards = period.period === 'custom' && Boolean(period.from && period.to && period.from > period.to);
+
   const exportCsv = async () => {
-    try {
-      const blob = await monthlyReviewApi.exportCsv(period);
-      const url = window.URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `monthly-review-${review.data?.meta.from ?? 'report'}-to-${review.data?.meta.to ?? 'report'}.csv`;
-      anchor.click();
-      window.URL.revokeObjectURL(url);
-    } catch { toast.error('CSV export failed CSV'); }
+    const blob = await monthlyReviewApi.exportCsv(period);
+    const url = window.URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `monthly-review-${review.data?.meta.from ?? 'report'}-to-${review.data?.meta.to ?? 'report'}.csv`;
+    anchor.click();
+    window.URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-5">
-      <div className="flex justify-end print:hidden"><button type="button" onClick={() => void exportCsv()} disabled={incompleteCustom || !review.data} className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"><Download className="h-4 w-4" />CSV</button></div>
+      <ReportExportActions onExportCsv={!incompleteCustom && !backwards && review.data ? exportCsv : undefined} />
       <ReportPeriodSelector
         value={period}
         onChange={setPeriod}
@@ -74,27 +82,36 @@ export function MonthlyReview() {
         }}
         isRefreshing={review.isFetching || comparison.isFetching}
         generatedAt={review.data?.meta.generatedAt}
+        branch={branch}
       />
 
-      {incompleteCustom ? (
+      {backwards ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+          Correct the dates to load the review / صحّح التاريخين لعرض المراجعة
+        </div>
+      ) : incompleteCustom ? (
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-5 text-sm text-blue-900">
           Select both dates to load the custom review
         </div>
       ) : review.isLoading && !review.data ? (
         <ReportLoadingState bilingual />
-      ) : review.isError || !review.data ? (
-        <ReportErrorState bilingual onRetry={() => void review.refetch()} />
+      ) : !review.data ? (
+        <ReportErrorState bilingual error={review.error} onRetry={() => void review.refetch()} />
       ) : isMonthlyReviewEmpty(review.data.data) ? (
         <>
           <ReviewPeriodHeader review={review.data} />
           <ReportEmptyState bilingual />
         </>
       ) : (
-        <MonthlyReviewContent
-          review={review.data}
-          comparison={comparison.data}
-          comparisonUnavailable={comparison.isError}
-        />
+        <>
+          {review.isError && <RefreshFailed onRetry={() => void review.refetch()} />}
+          <MonthlyReviewContent
+            review={review.data}
+            comparison={comparison.data}
+            comparisonUnavailable={comparison.isError}
+            onRetryComparison={() => void comparison.refetch()}
+          />
+        </>
       )}
     </div>
   );
@@ -104,10 +121,12 @@ export function MonthlyReviewContent({
   review,
   comparison,
   comparisonUnavailable = false,
+  onRetryComparison,
 }: {
   review: ReviewEnvelope;
   comparison?: ReviewEnvelope;
   comparisonUnavailable?: boolean;
+  onRetryComparison?: () => void;
 }) {
   const { data } = review;
   return (
@@ -122,10 +141,10 @@ export function MonthlyReviewContent({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <StatCard title="Sales" value={formatMoney(data.sales.totalAmount)} icon={<ShoppingCart className="h-5 w-5" />} color="info" />
           <StatCard title="Paid" value={formatMoney(data.sales.paidAmount)} icon={<Banknote className="h-5 w-5" />} color="success" />
-          <StatCard title="Unpaid" value={formatMoney(data.sales.unpaidAmount)} icon={<CircleDollarSign className="h-5 w-5" />} color="danger" />
+          <StatCard title="Unpaid" value={formatMoney(data.sales.unpaidAmount)} icon={<CircleDollarSign className="h-5 w-5" />} color="warning" />
           <StatCard title="Returns" value={formatMoney(data.sales.returnsAmount ?? '0.00')} icon={<ReceiptText className="h-5 w-5" />} color="warning" />
           <StatCard title="Net sales" value={formatMoney(data.sales.netSalesAmount ?? data.sales.totalAmount)} icon={<ShoppingCart className="h-5 w-5" />} color="info" />
-          <StatCard title="Cash refunds" value={formatMoney(data.sales.cashRefunds ?? '0.00')} icon={<Banknote className="h-5 w-5" />} color="danger" />
+          <StatCard title="Cash refunds" value={formatMoney(data.sales.cashRefunds ?? '0.00')} icon={<Banknote className="h-5 w-5" />} color="info" />
           <StatCard title="Store credit issued" value={formatMoney(data.sales.storeCreditIssued ?? '0.00')} icon={<ReceiptText className="h-5 w-5" />} color="warning" />
           <StatCard title="Orders" value={data.sales.orderCount} icon={<ReceiptText className="h-5 w-5" />} color="primary" />
           <StatCard title="New customers" value={data.customers.newCustomers} icon={<UserPlus className="h-5 w-5" />} color="warning" />
@@ -152,7 +171,7 @@ export function MonthlyReviewContent({
             <h2 id="monthly-review-comparison" className="text-lg font-semibold text-slate-900">Period comparison</h2>
             <p className="text-xs text-slate-500">Backend-calculated values for the selected and immediately preceding periods.</p>
           </div>
-          {comparison ? <span className="text-xs text-slate-500">Previous: {comparison.meta.from} → {comparison.meta.to}</span> : comparisonUnavailable ? <span className="text-xs text-amber-700">Previous period unavailable</span> : <span className="text-xs text-slate-400">Loading previous period…</span>}
+          {comparison ? <span className="text-xs text-slate-500">Previous: {comparison.meta.from} → {comparison.meta.to}</span> : comparisonUnavailable ? <span role="alert" className="text-xs text-amber-800">Previous period unavailable {onRetryComparison && <button type="button" onClick={onRetryComparison} className="min-h-11 px-1 font-semibold underline print:hidden">Retry</button>}</span> : <span className="text-xs text-slate-400">Loading previous period…</span>}
         </div>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
           <MetricComparisonTable title="Sales" rows={[

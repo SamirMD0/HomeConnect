@@ -1,5 +1,7 @@
 import React from 'react';
 import { Search } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { both } from '../report-labels';
 
 export const ReportLoadingState: React.FC<{bilingual?: boolean}> = ({bilingual}) => (
   <div className="space-y-4" role="status" aria-label={bilingual ? 'Loading report / جارٍ تحميل التقرير' : 'Loading report'}>
@@ -16,20 +18,34 @@ export const ReportLoadingState: React.FC<{bilingual?: boolean}> = ({bilingual})
   </div>
 );
 
-export const ReportErrorState: React.FC<{ onRetry: () => void; bilingual?: boolean }> = ({ onRetry, bilingual }) => (
-  <div className="rounded-lg border border-red-200 bg-red-50 p-5 text-red-800" role="alert">
-    <h2 className="font-semibold">Report failed to load</h2>
-    <p className="mt-1 text-sm">Check access and connection, then try again.</p>
-    {bilingual && <p className="mt-1 text-sm" lang="ar" dir="rtl">تعذر تحميل التقرير. تحقق من الصلاحية والاتصال ثم أعد المحاولة.</p>}
-    <button
-      type="button"
-      onClick={onRetry}
-      className="mt-3 rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-500"
-    >
-      Retry{bilingual && ' / أعد المحاولة'}
-    </button>
-  </div>
-);
+/** Why a read or export failed, and whether trying again can help. */
+export function reportProblem(error: unknown, englishOnly = false) {
+  const response = (error as { response?: { status?: number; data?: { error?: { message?: string } } } } | null)?.response;
+  const status = response?.status;
+  if (status === 403) return { retry: false, text: both('You are not allowed to see this report.', 'لا تملك صلاحية عرض هذا التقرير.', englishOnly) };
+  if (status === undefined || status >= 500) return { retry: true, text: both('Check the connection and try again.', 'تحقق من الاتصال ثم أعد المحاولة.', englishOnly) };
+  return { retry: true, text: response?.data?.error?.message || both('The server refused this request.', 'رفض الخادم هذا الطلب.', englishOnly) };
+}
+
+export const ReportErrorState: React.FC<{ onRetry: () => void; bilingual?: boolean; error?: unknown }> = ({ onRetry, bilingual, error }) => {
+  const problem = reportProblem(error, !bilingual);
+  return (
+    <div className="rounded-lg border border-red-200 bg-red-50 p-5 text-red-800" role="alert">
+      <h2 className="font-semibold">Report failed to load</h2>
+      <p className="mt-1 text-sm" dir="auto">{problem.text}</p>
+      {bilingual && <p className="mt-1 text-sm" lang="ar" dir="rtl">تعذر تحميل التقرير.</p>}
+      {problem.retry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-3 rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-500"
+        >
+          Retry{bilingual && ' / أعد المحاولة'}
+        </button>
+      )}
+    </div>
+  );
+};
 
 /**
  * Shared so the portal and every report detail page refuse a non-admin with the
@@ -42,6 +58,9 @@ export const ReportsAdminOnlyNotice: React.FC<{bilingual?: boolean}> = ({bilingu
     <p className="mt-2 text-sm">
       Financial reports expose global customer debt and payment totals, so access is restricted to admins.
     </p>
+    <Link to="/" className="mt-3 inline-flex min-h-11 items-center font-semibold text-brand-700 underline">
+      Back to the dashboard{bilingual && ' / العودة إلى لوحة التحكم'}
+    </Link>
   </div>
 );
 

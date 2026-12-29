@@ -26,7 +26,10 @@ export function ManagementProfitReport({
         : row.line === selected
     )
     .filter((row) => !category || row.categoryId === category);
-  const profitLink = `/reports/profit?period=custom&from=${from}&to=${to}`;
+  // A branch chosen for this report stays chosen on the report it opens.
+  const branch = params.get('branch');
+  const inBranch = (route: string) => (branch ? `${route}&branch=${encodeURIComponent(branch)}` : route);
+  const profitLink = inBranch(`/reports/profit?period=custom&from=${from}&to=${to}`);
   function open(route: string) {
     const query = new URLSearchParams(route);
     const next = new URLSearchParams(params);
@@ -60,7 +63,7 @@ export function ManagementProfitReport({
           <thead>
             <tr>
               <th>Line / البند</th>
-              <th className="text-end">USD / دولار</th>
+              <th className="!text-end">USD / دولار</th>
               <th className="print:hidden">Details / التفاصيل</th>
             </tr>
           </thead>
@@ -158,7 +161,7 @@ export function ManagementProfitReport({
                 >
                   <div>
                     <Link
-                      to={row.route}
+                      to={row.route.startsWith('/reports/') ? inBranch(row.route) : row.route}
                       className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline"
                       dir="auto"
                     >

@@ -7,6 +7,7 @@ import type {
 } from '../types/analysis.types';
 import type { MonthlyReviewQuery } from '../types/monthly-review.types';
 import { ReportErrorState, ReportLoadingState } from './ReportStates';
+import { RefreshFailed } from '../../../components/ui/RefreshFailed';
 import { BranchBreakdownTable, type WithBranchBreakdown } from '../../branches/scope/BranchBreakdownTable';
 import { PeriodProfitSection } from './CostReportNotes';
 import { CostReportMetadata } from './CostReportMetadata';
@@ -28,10 +29,11 @@ export function AnalysisPortal({ period }: { period: MonthlyReviewQuery }) {
     </div>;
   }
   if (analysis.isLoading && !analysis.data) return <ReportLoadingState bilingual />;
-  if (analysis.isError || !analysis.data) return <ReportErrorState bilingual onRetry={() => void analysis.refetch()} />;
+  if (!analysis.data) return <ReportErrorState bilingual error={analysis.error} onRetry={() => void analysis.refetch()} />;
 
   const { data, meta } = analysis.data;
   return <div className="space-y-6">
+    {analysis.isError && <RefreshFailed onRetry={() => void analysis.refetch()} />}
     <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
       <strong>Comparing:</strong> {meta.from} → {meta.to}
       <span className="text-slate-500"> vs {meta.previousFrom} → {meta.previousTo}</span>

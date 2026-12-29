@@ -1,4 +1,5 @@
 import { api } from '../../../services/api';
+import { branchRead } from './branch-read';
 import {
   MonthlyDebtReportData,
   MonthlyDebtReportFilters,
@@ -13,9 +14,9 @@ export const monthlyReportsApi = {
   getMonthlyDebtReport: async (
     filters: MonthlyDebtReportFilters
   ): Promise<MonthlyDebtReportData> => {
-    const response = await api.get<MonthlyDebtReportResponse>('/reports/monthly-debts', {
+    const response = await api.get<MonthlyDebtReportResponse>('/reports/monthly-debts', branchRead(filters.branchId, {
       params: buildMonthlyDebtParams(filters),
-    });
+    }));
     return response.data.data;
   },
 
@@ -24,24 +25,24 @@ export const monthlyReportsApi = {
   ): Promise<MonthlyFinancialActivityData> => {
     const response = await api.get<MonthlyFinancialActivityResponse>(
       '/reports/monthly-financial-activity',
-      { params: buildActivityParams(filters) }
+      branchRead(filters.branchId, { params: buildActivityParams(filters) })
     );
     return response.data.data;
   },
 
   exportMonthlyDebtCsv: async (filters: MonthlyDebtReportFilters): Promise<Blob> => {
-    const response = await api.get<Blob>('/reports/monthly-debts/export.csv', {
+    const response = await api.get<Blob>('/reports/monthly-debts/export.csv', branchRead(filters.branchId, {
       params: buildMonthlyDebtParams({ ...filters, page: 1, limit: 10000 }),
-      responseType: 'blob',
-    });
+      responseType: 'blob' as const,
+    }));
     return response.data;
   },
 
   exportMonthlyActivityCsv: async (filters: MonthlyFinancialActivityFilters): Promise<Blob> => {
-    const response = await api.get<Blob>('/reports/monthly-financial-activity/export.csv', {
+    const response = await api.get<Blob>('/reports/monthly-financial-activity/export.csv', branchRead(filters.branchId, {
       params: buildActivityParams({ ...filters, page: 1, limit: 10000 }),
-      responseType: 'blob',
-    });
+      responseType: 'blob' as const,
+    }));
     return response.data;
   },
 };

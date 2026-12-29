@@ -8,6 +8,8 @@ export interface MonthlyReviewQuery {
   period: ReportsPeriodPreset;
   from?: string;
   to?: string;
+  /** A report's own branch choice; empty follows the app's. */
+  branchId?: string;
 }
 
 export interface MonthlyReviewMeta {

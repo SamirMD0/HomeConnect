@@ -297,7 +297,7 @@ _Built 2026-12-28, on this branch only, not released._
 
 ## A17 · Finance · Reports
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -309,6 +309,19 @@ _Built 2026-12-28, on this branch only, not released._
 **Targeted tests** `reports-db.integration.test.ts`, `branch-report-scope-db.integration.test.ts` for affected paths.
 
 **Pass when** Every report ID opens with its original scope, filters and export totals.
+
+_Built 2026-12-29, on this branch only, not released._
+
+- **Built:** `/reports` is one card per category with a search by name in English or Arabic, kept in the address. Every report page has the same header, date buttons, its own branch choice, key figures, table, print and export. Dates, branch, page, month and the debt report's search and sort are kept in the address, so Back returns to the same place; old `?period=custom&from=&to=` links still work. Long lists show 25 rows a page (the two month reports 50), totals still cover every row and say so, print loads every row, CSV is unchanged. Without `pageSize` the server answers as before, so installed phones are not affected.
+- **Server paging:** new customers, customer payments, supplier ledger, supplier receiving, sales and stock movements read only the page shown; 1 row and 50 rows take the same number of queries. The other row reports are still calculated in full and then cut to a page, so that no calculation changed.
+- **Fixed:** a wrong date range is said beside the dates and sends nothing. A failed read says why, with Retry where it can help, and a failed refresh keeps the old figures marked as old. An unknown report says so instead of jumping to the list. The debt report search no longer sends a request for every letter. Advance received and advance used had no name in the activity list. Two headings did not sit over their figures and the debt report filters were cut off at 1024 px. Money out is no longer shown in red.
+- **Speed with about 20,000 made-up records, one request, seconds, whole report before → one page after:** sales 1.2 → 0.2, stock movements 0.7 → 0.1, supplier receiving 0.7 → 0.05, customer payments 0.6 → 0.05, unpaid sales 2.1 → 1.1, receivables aging 4.1 → 2.7, customer debts 7.5 → 4.3, customer check 7.1 → 6.3, did not pay 11.2 → 7.3, paid 11.4 → 7.5. Not changed: monthly debt snapshot 5.3, monthly review 45, analysis fails after 26.
+- **Found, not fixed:** at that size the analysis report fails (the server runs out of database connections) and the monthly review takes 45 s. Did-not-pay, paid and the customer check are still slow. Customer debts reads at most 10,000 customers. In cash flow, two methods with equal amounts can swap places between reads.
+- **ERP comparison:** [Odoo](https://www.odoo.com/documentation/saas-19.2/applications/finance/accounting/reporting.html) gives each report its own filter bar with a date range and buttons at the top; [ERPNext](https://discuss.frappe.io/t/how-to-add-from-date-and-to-date-in-erpnext-query-report/57355?page=2) lets each report declare its date filters. Taken: one filter bar per report with a branch choice beside the dates. Left out: comparison-period columns.
+- **Checked:** reports, branch scope and report server tests on a clean throwaway database; PC report tests, including one for each error state; typechecks of backend and PC; eslint (warnings only); every report ID opened with made-up data at 1440 and 1024 px; server answers for every report, screen data and CSV, compared before and after (the only difference is the cash flow tie above); Back from a customer record; print of a paged report sends every row to the print window.
+- **Not checked:** paper printing, saving a CSV file from the real app, the real shop's data, a phone, the Arabic right-to-left layout, a staff sign-in on screen, and a lost connection in the real app (tests only). Stock valuation, low stock, collections follow-up and cost changes had no rows in the made-up data, so their tables were not seen on screen.
+- **Left out:** a tax report (Dream 059): no such report exists and VAT is part of cost here. Dream's charts, column sorting, comparison columns, and Arabic for the report descriptions. The phone screens (A29).
+- **Release order:** PC only; server and PC go out in the same installer. No phone update is needed.
 
 ## A18 · POS · Scanner, labels and phone printing
 

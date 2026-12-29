@@ -2,7 +2,7 @@ import { formatMoney } from '../../customer-financial/utils/financial-format';
 import type { ReportRow } from '../types/report-rows.types';
 import { columnsFor, rowKey, summariesFor, type ReportColumn, type ReportSummaryItem } from './report-columns';
 import type { ReportSlice } from '../types/report-rows.types';
-import { costReportArabic, isCostOrCurrentDebtView } from './cost-report-labels';
+import { reportArabic } from '../report-labels';
 
 /**
  * The report body: totals first, then the full table.
@@ -19,7 +19,7 @@ export function ReportTotals({ items, bilingual = false }: { items: ReportSummar
       {items.map((item) => (
         <div key={item.label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{item.label}</p>
-          {bilingual && costReportArabic[item.label] && <p lang="ar" dir="rtl" className="mt-1 text-xs text-slate-600">{costReportArabic[item.label]}</p>}
+          {bilingual && reportArabic[item.label] && <p lang="ar" dir="rtl" className="mt-1 text-start text-xs text-slate-600">{reportArabic[item.label]}</p>}
           <strong className="mt-2 block text-2xl text-slate-900">
             <bdi>{item.value === '—' ? '—' : item.money ? formatMoney(item.value) : item.value}</bdi>
           </strong>
@@ -29,7 +29,7 @@ export function ReportTotals({ items, bilingual = false }: { items: ReportSummar
   );
 }
 
-export function ReportDataTable({ slice, rows }: { slice: ReportSlice; rows: ReportRow[] }) {
+export function ReportDataTable({ slice, rows, total = rows.length, bilingual = false }: { slice: ReportSlice; rows: ReportRow[]; total?: number; bilingual?: boolean }) {
   const columns = columnsFor(slice);
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -40,7 +40,7 @@ export function ReportDataTable({ slice, rows }: { slice: ReportSlice; rows: Rep
               {columns.map((column) => (
                 <th key={column.label} scope="col" className={`whitespace-nowrap px-4 py-3.5 font-semibold ${alignment(column)}`}>
                   {column.label}
-                  {isCostOrCurrentDebtView(slice) && costReportArabic[column.label] && <span lang="ar" dir="rtl" className="mt-1 block font-normal">{costReportArabic[column.label]}</span>}
+                  {bilingual && reportArabic[column.label] && <span lang="ar" className="mt-1 block font-normal"><bdi dir="rtl">{reportArabic[column.label]}</bdi></span>}
                 </th>
               ))}
             </tr>
@@ -59,7 +59,7 @@ export function ReportDataTable({ slice, rows }: { slice: ReportSlice; rows: Rep
         </table>
       </div>
       <p className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-        {rows.length} row{rows.length === 1 ? '' : 's'}
+        {total} row{total === 1 ? '' : 's'}
       </p>
     </section>
   );

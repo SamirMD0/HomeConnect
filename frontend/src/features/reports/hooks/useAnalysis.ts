@@ -3,10 +3,10 @@ import { analysisApi } from '../api/analysis.api';
 import type { MonthlyReviewQuery } from '../types/monthly-review.types';
 
 export const analysisQueryKey = (query: MonthlyReviewQuery) =>
-  ['reports', 'analysis', query.period, query.from ?? null, query.to ?? null] as const;
+  ['reports', 'analysis', query.period, query.from ?? null, query.to ?? null, ...(query.branchId ? [query.branchId] : [])] as const;
 
 export function useAnalysis(query: MonthlyReviewQuery, enabled = true) {
-  const completeCustomRange = query.period !== 'custom' || Boolean(query.from && query.to);
+  const completeCustomRange = query.period !== 'custom' || Boolean(query.from && query.to && query.from <= query.to);
   return useQuery({
     queryKey: analysisQueryKey(query),
     queryFn: () => analysisApi.get(query),

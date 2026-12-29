@@ -15,18 +15,18 @@ export const MonthlyDebtReportTable: React.FC<MonthlyDebtReportTableProps> = ({
   <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
     <div className="overflow-x-auto">
       <table className="min-w-full divide-y divide-slate-200 text-sm">
-        <thead className="bg-slate-100 text-left text-xs font-semibold text-slate-700">
+        <thead className="bg-slate-100 text-start text-xs font-semibold text-slate-700">
           <tr>
-            <th className="px-4 py-3">Customer</th>
-            <th className="px-4 py-3">Phone</th>
-            <th className="px-4 py-3 text-right">Single Debts</th>
-            <th className="px-4 py-3 text-right">Installment Plans</th>
-            <th className="px-4 py-3 text-right">Total Outstanding</th>
-            <th className="px-4 py-3 text-right">Due by Cutoff</th>
-            <th className="px-4 py-3 text-right">Overdue</th>
-            <th className="px-4 py-3">Active Obligations</th>
-            <th className="px-4 py-3">Last Payment</th>
-            <th className="px-4 py-3 text-right print:hidden">Action</th>
+            <th className="px-4 py-3 text-start">Customer<span lang="ar" className="block font-normal"><bdi dir="rtl">العميل</bdi></span></th>
+            <th className="px-4 py-3 text-start">Phone<span lang="ar" className="block font-normal"><bdi dir="rtl">الهاتف</bdi></span></th>
+            <th className="px-4 py-3 text-end">Single Debts<span lang="ar" className="block font-normal"><bdi dir="rtl">الديون</bdi></span></th>
+            <th className="px-4 py-3 text-end">Installment Plans<span lang="ar" className="block font-normal"><bdi dir="rtl">خطط التقسيط</bdi></span></th>
+            <th className="px-4 py-3 text-end">Total Outstanding<span lang="ar" className="block font-normal"><bdi dir="rtl">إجمالي غير المسدد</bdi></span></th>
+            <th className="px-4 py-3 text-end">Due by Cutoff<span lang="ar" className="block font-normal"><bdi dir="rtl">المستحق حتى التاريخ</bdi></span></th>
+            <th className="px-4 py-3 text-end">Overdue<span lang="ar" className="block font-normal"><bdi dir="rtl">المتأخر</bdi></span></th>
+            <th className="px-4 py-3 text-start">Active Obligations<span lang="ar" className="block font-normal"><bdi dir="rtl">الالتزامات المفتوحة</bdi></span></th>
+            <th className="px-4 py-3 text-start">Last Payment<span lang="ar" className="block font-normal"><bdi dir="rtl">آخر دفعة</bdi></span></th>
+            <th className="px-4 py-3 text-end print:hidden">Action<span lang="ar" className="block font-normal"><bdi dir="rtl">إجراء</bdi></span></th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -61,7 +61,7 @@ const MonthlyDebtReportRowView: React.FC<{
   onOpenCustomer: (customerId: string) => void;
 }> = ({ row, onOpenCustomer }) => (
   <tr className="align-top">
-    <td className="user-text px-4 py-3 font-medium text-slate-900" dir="auto">{row.customer.name}</td>
+    <td className="user-text min-w-48 px-4 py-3 font-medium text-slate-900" dir="auto">{row.customer.name}</td>
     <td className="px-4 py-3 whitespace-nowrap text-slate-600">{row.customer.phone}</td>
     <td className="px-4 py-3 text-right text-slate-700">{formatMoney(row.singleDebtOutstanding)}</td>
     <td className="px-4 py-3 text-right text-slate-700">{formatMoney(row.installmentPlanOutstanding)}</td>
