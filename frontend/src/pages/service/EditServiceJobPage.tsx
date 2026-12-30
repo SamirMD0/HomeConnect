@@ -10,23 +10,27 @@ import { Textarea } from '../../components/ui/Textarea';
 import { useLeaveWarning } from '../../components/ui/useLeaveWarning';
 import { useSingleSubmit } from '../../components/ui/useSingleSubmit';
 import { branchIdOf, useRecordBranch } from '../../features/branches/scope/branch-ui';
-import { useServiceJob, useUpdateServiceJob } from '../../features/service/hooks/useServiceJobs';
+import { useRepairers, useServiceJob, useUpdateServiceJob } from '../../features/service/hooks/useServiceJobs';
 import { resolveProductDisplay, type ServiceJob, type UpdateServiceJobInput } from '../../features/service/types/service.types';
 import { ROUTING_LABELS, WARRANTY_LABELS } from '../../features/service/utils/service-labels';
-import { FIELD_LABELS, fieldValue, MONEY, refusalOrError, todayIso } from '../../features/service/utils/service-text';
+import { FIELD_LABELS, fieldValue, MONEY, refusalOrError, sameMoney, todayIso } from '../../features/service/utils/service-text';
 import { ChangedMeanwhile, clashingFields, LeaveDialog, mergeUntouched } from '../../features/pricing-card/components/config-parts';
 import { FormActions, FormLayout, ReadProblem, SaveError, Summary } from '../../features/treasury/extras-page';
 import { useAuth } from '../../hooks/useAuth';
 import { businessLabels, englishLabel } from '../../shared/labels/business-labels';
 
 const ADMIN_FIELDS = [
-  'issueDescription', 'requestedPartName', 'notes', 'estimatedPrice', 'finalPrice', 'routingDecision', 'companyName',
-  'warrantyStatus', 'sentToCompanyDate', 'receivedFromCompanyDate', 'returnedToCustomerDate',
+  'issueDescription', 'serialNumber', 'accessoriesReceived', 'requestedPartName', 'notes', 'estimatedPrice', 'finalPrice',
+  'routingDecision', 'repairById', 'companyName', 'warrantyStatus', 'warrantyProvider', 'warrantyExpiresAt',
+  'sentToCompanyDate', 'receivedFromCompanyDate', 'returnedToCustomerDate',
 ] as const;
 /** Staff may correct only these; the server refuses the rest from them. */
-const STAFF_FIELDS = ['requestedPartName', 'notes'] as const;
+const STAFF_FIELDS = ['serialNumber', 'accessoriesReceived', 'requestedPartName', 'notes'] as const;
 type Field = (typeof ADMIN_FIELDS)[number];
+const LIMITS: Partial<Record<Field, number>> = { serialNumber: 120, accessoriesReceived: 1000, requestedPartName: 200, companyName: 200, warrantyProvider: 200 };
 type Words = Record<Field, string>;
+/** Prices as the server writes them, so 25.5 typed here is not a change when it comes back as 25.50. */
+const likeServer = (words: Words): Words => ({ ...words, estimatedPrice: sameMoney(words.estimatedPrice), finalPrice: sameMoney(words.finalPrice) });
 const wordsOf = (job: ServiceJob) => Object.fromEntries(ADMIN_FIELDS.map((field) => [field, job[field] ?? ''])) as Words;
 
 export const EditServiceJobPage: React.FC = () => {
@@ -52,7 +56,9 @@ function EditForm({ job, reread, from, fromDetail }: {
   const update = useUpdateServiceJob(job.id);
   const once = useSingleSubmit();
   const [base, setBase] = useState(() => wordsOf(job));
-  const [form, setForm] = useState(base);
+  const [typed, setForm] = useState(base);
+  const form = likeServer(typed);
+  const repairers = useRepairers(isAdmin);
   const [clash, setClash] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -123,9 +129,12 @@ function EditForm({ job, reread, from, fromDetail }: {
   const product = resolveProductDisplay(job);
   const text = (field: Field, label: string, type = 'text') => (
     <FormField label={label} error={problems[field] || null}>
-      {(wiring) => <Input {...wiring} type={type} userText={type === 'text'} dir={type === 'text' ? 'auto' : undefined} value={form[field]} onChange={(event) => set(field, event.target.value)} />}
+      {(wiring) => <Input {...wiring} type={type} userText={type === 'text'} dir={type === 'text' ? 'auto' : undefined} value={typed[field]} maxLength={LIMITS[field]} onChange={(event) => set(field, event.target.value)} />}
     </FormField>
   );
+  // The name of whoever has the repair stays readable even if they are no longer an admin.
+  const admins = [...(repairers.data ?? []), ...(job.repairBy && !repairers.data?.some((admin) => admin.id === job.repairBy!.id) ? [job.repairBy] : [])];
+  const shown = (field: Field, value: string) => (field === 'repairById' ? admins.find((admin) => admin.id === value)?.fullName ?? '—' : fieldValue(field, value));
   const short = (value: string) => (value.length > 40 ? `${value.slice(0, 40)}…` : value);
 
   return (
@@ -136,7 +145,7 @@ function EditForm({ job, reread, from, fromDetail }: {
           <>
             <Summary title="Changes to save" rows={changed.map((field) => [
               FIELD_LABELS[field],
-              <span key={field}><bdi dir="auto">{short(fieldValue(field, base[field]))}</bdi> → <bdi dir="auto">{short(fieldValue(field, form[field]))}</bdi></span>,
+              <span key={field}><bdi dir="auto">{short(shown(field, base[field]))}</bdi> → <bdi dir="auto">{short(shown(field, form[field]))}</bdi></span>,
             ])} />
             {!changed.length && <p className="text-sm text-slate-500">Nothing changed yet.</p>}
             <ChangedMeanwhile what={clash} />
@@ -150,6 +159,8 @@ function EditForm({ job, reread, from, fromDetail }: {
               <FormField label="Reported problem" wide error={problems.issueDescription || null}>
                 {(wiring) => <Textarea {...wiring} dir="auto" disabled={!isAdmin} value={form.issueDescription} onChange={(event) => set('issueDescription', event.target.value)} />}
               </FormField>
+              {text('serialNumber', 'Serial number')}
+              {text('accessoriesReceived', 'Accessories received')}
               {text('requestedPartName', englishLabel(businessLabels.service.requestedPart))}
               <FormField label="Note (optional)" wide>
                 {(wiring) => <Textarea {...wiring} dir="auto" maxLength={2000} value={form.notes} onChange={(event) => set('notes', event.target.value)} />}
@@ -162,10 +173,16 @@ function EditForm({ job, reread, from, fromDetail }: {
               <div className="grid gap-4 sm:grid-cols-2">
                 {text('estimatedPrice', 'Estimate')}
                 {text('finalPrice', 'Final charge')}
-                <FormField label="Repaired by">
+                <FormField label="Repair route">
                   {(wiring) => <Select {...wiring} value={form.routingDecision} onChange={(event) => set('routingDecision', event.target.value)}>
                     <option value="">Not decided yet</option>
                     {Object.entries(ROUTING_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </Select>}
+                </FormField>
+                <FormField label="Taken by" hint={repairers.isError ? 'The admins could not be loaded. Reload the page to change this.' : undefined}>
+                  {(wiring) => <Select {...wiring} value={form.repairById} onChange={(event) => set('repairById', event.target.value)}>
+                    <option value="">Nobody yet</option>
+                    {admins.map((admin) => <option key={admin.id} value={admin.id}>{admin.fullName}</option>)}
                   </Select>}
                 </FormField>
                 {text('companyName', 'Service centre')}
@@ -174,6 +191,8 @@ function EditForm({ job, reread, from, fromDetail }: {
                     {Object.entries(WARRANTY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </Select>}
                 </FormField>
+                {text('warrantyProvider', 'Warranty provider')}
+                {text('warrantyExpiresAt', 'Warranty expiry', 'date')}
                 {text('sentToCompanyDate', 'Sent to service centre', 'date')}
                 {text('receivedFromCompanyDate', 'Back from service centre', 'date')}
                 {text('returnedToCustomerDate', 'Returned to customer', 'date')}

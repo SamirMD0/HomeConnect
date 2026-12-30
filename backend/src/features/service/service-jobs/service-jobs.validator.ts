@@ -10,7 +10,8 @@ import { optionalAdminReasonSchema } from '../../financial/corrections/correctio
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 
 const uuidSchema = databaseUuidSchema();
-const dateSchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-MM-DD format');
+const dateSchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-MM-DD format')
+  .refine((value) => { const day = new Date(`${value}T00:00:00.000Z`); return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value); }, 'This date does not exist');
 const moneySchema = z.string().trim().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Money must be a non-negative decimal string with up to 2 decimal places');
 const optionalText = (field: string, max: number) => userTextSchema({ field, max }).optional().nullable();
 
@@ -94,6 +95,7 @@ export const updateServiceJobSchema = z.object({
   requestedPartName: jobFields.requestedPartName,
   routingDecision: jobFields.routingDecision,
   companyName: jobFields.companyName,
+  repairById: uuidSchema.optional().nullable(),
   sentToCompanyDate: jobFields.sentToCompanyDate,
   receivedFromCompanyDate: jobFields.receivedFromCompanyDate,
   warrantyStatus: z.nativeEnum(WarrantyStatus).optional(),
@@ -117,7 +119,21 @@ export const changeServiceStatusSchema = z.object({
   sentToCompanyDate: dateSchema.optional().nullable(),
   receivedFromCompanyDate: dateSchema.optional().nullable(),
   returnedToCustomerDate: dateSchema.optional().nullable(),
-}).strict();
+  // Asked by the PC's status page; a phone sends the status alone.
+  repairById: uuidSchema.optional(),
+  supplierId: uuidSchema.optional(),
+  companyName: userTextSchema({ field: 'Service centre', max: 200 }).optional(),
+  warrantyStatus: z.enum([WarrantyStatus.UNDER_WARRANTY, WarrantyStatus.NO_WARRANTY]).optional(),
+  estimatedPrice: moneySchema.optional(),
+}).strict().superRefine((value, context) => {
+  const outside = value.status === ServiceJobStatus.SENT_TO_COMPANY || value.status === ServiceJobStatus.COMPANY_HOME_MAINTENANCE;
+  if (value.repairById && value.status !== ServiceJobStatus.IN_WORKSHOP_REPAIR)
+    context.addIssue({ code: 'custom', path: ['repairById'], message: 'Only a repair in our workshop names who repairs it' });
+  if (!outside && (value.supplierId || value.companyName || value.warrantyStatus || value.estimatedPrice))
+    context.addIssue({ code: 'custom', path: ['status'], message: 'Supplier, warranty and cost belong to a repair at the service centre' });
+  if (value.supplierId && value.companyName)
+    context.addIssue({ code: 'custom', path: ['supplierId'], message: 'Choose a supplier or write a name, not both' });
+});
 
 // Cancel and reopen are admin-only and need no password. The reason is optional:
 // a blank one is stored as NO_REASON_GIVEN (cancel also keeps it on the job).
@@ -175,6 +191,7 @@ export const serviceJobListQuerySchema = z.object({
 });
 
 export const serviceJobParamsSchema = z.object({ serviceJobId: uuidSchema });
+export const jobSuppliersQuerySchema = z.object({ search: z.string().trim().max(200).optional() });
 export const customerServiceJobsParamsSchema = z.object({ customerId: uuidSchema });
 export const serviceAuditQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),

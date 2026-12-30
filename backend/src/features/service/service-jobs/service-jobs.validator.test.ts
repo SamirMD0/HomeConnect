@@ -1,6 +1,6 @@
 import { ServiceRequestType, ServiceRoutingDecision } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
-import { createServiceJobSchema, serviceJobListQuerySchema } from './service-jobs.validator';
+import { changeServiceStatusSchema, createServiceJobSchema, serviceJobListQuerySchema } from './service-jobs.validator';
 
 const base = {
   customerId: '11111111-1111-4111-8111-111111111111',
@@ -20,6 +20,25 @@ describe('service job validation', () => {
     expect(() => createServiceJobSchema.parse({ ...base, productId: '22222222-2222-4222-8222-222222222222', manualProductName: 'Fan' })).toThrow();
     expect(() => createServiceJobSchema.parse({ ...base, manualProductName: 'Fan', requestType: ServiceRequestType.PART_REPLACEMENT })).toThrow('Requested part');
     expect(() => createServiceJobSchema.parse({ ...base, manualProductName: 'Fan', routingDecision: ServiceRoutingDecision.COMPANY })).toThrow('Company name');
+  });
+
+  it('refuses a day that does not exist', () => {
+    for (const day of ['2026-99-99', '2026-02-31']) {
+      expect(serviceJobListQuerySchema.safeParse({ dateFrom: day }).success).toBe(false);
+      expect(changeServiceStatusSchema.safeParse({ status: 'SENT_TO_COMPANY', sentToCompanyDate: day }).success).toBe(false);
+    }
+    expect(serviceJobListQuerySchema.safeParse({ dateFrom: '2028-02-29' }).success).toBe(true);
+  });
+
+  it('takes the repair answers only with the status they belong to', () => {
+    const id = '22222222-2222-4222-8222-222222222222';
+    const ok = (input: object) => changeServiceStatusSchema.safeParse(input).success;
+    expect(ok({ status: 'IN_WORKSHOP_REPAIR', repairById: id })).toBe(true);
+    expect(ok({ status: 'READY_FOR_PICKUP', repairById: id })).toBe(false);
+    expect(ok({ status: 'SENT_TO_COMPANY', warrantyStatus: 'NO_WARRANTY', estimatedPrice: '25.50' })).toBe(true);
+    expect(ok({ status: 'RECEIVED', estimatedPrice: '25.50' })).toBe(false);
+    expect(ok({ status: 'SENT_TO_COMPANY', supplierId: id, companyName: 'Other' })).toBe(false);
+    expect(ok({ status: 'SENT_TO_COMPANY', estimatedPrice: '-1' })).toBe(false);
   });
 
   it('parses the delivered visibility flag without making it the default', () => {

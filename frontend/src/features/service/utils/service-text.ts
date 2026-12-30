@@ -6,7 +6,8 @@ export const FIELD_LABELS: Record<string, string> = {
   jobNumber: 'Repair number', customerId: 'Customer', productId: 'Product', manualProductName: 'Product name',
   manualProductModel: 'Model', manualProductBrand: 'Brand', manualProductNotes: 'Product notes',
   serialNumber: 'Serial number', accessoriesReceived: 'Accessories received', requestType: 'Service type',
-  issueDescription: 'Reported problem', requestedPartName: 'Requested part', routingDecision: 'Repaired by',
+  issueDescription: 'Reported problem', requestedPartName: 'Requested part', routingDecision: 'Repair route',
+  repairBy: 'Taken by', repairById: 'Taken by', supplierId: 'Supplier',
   companyName: 'Service centre', warrantyStatus: 'Warranty', warrantyNotes: 'Warranty notes',
   warrantyProvider: 'Warranty provider', warrantyExpiresAt: 'Warranty expiry', estimatedPrice: 'Estimate',
   finalPrice: 'Final charge', priceNotes: 'Price notes', serviceCreatedDate: 'Date received',
@@ -52,7 +53,14 @@ export function plainReason(error: unknown): string | null {
 }
 
 /** A refusal keeps its plain words for the shared error box; anything else is passed through. */
-export const refusalOrError = (error: unknown) => plainReason(error) ?? error;
+export const refusalOrError = (error: unknown) => {
+  const code = (error as { response?: { data?: { error?: { code?: string } } } } | null)?.response?.data?.error?.code;
+  // The shared box has its own words for "already saved from an earlier try".
+  return code === 'IDEMPOTENCY_CONFLICT' ? error : plainReason(error) ?? error;
+};
+
+/** An amount the way the server stores it: 25.5 and 25.50 are the same price. */
+export const sameMoney = (value: string) => (MONEY.test(value.trim()) ? Number(value.trim()).toFixed(2) : value);
 
 export const todayIso = () => {
   const date = new Date();

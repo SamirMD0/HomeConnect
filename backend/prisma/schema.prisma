@@ -501,6 +501,7 @@ model User {
   serviceJobsCreated             ServiceJob[]                 @relation("ServiceJobCreatedBy")
   serviceJobsUpdated             ServiceJob[]                 @relation("ServiceJobUpdatedBy")
   serviceJobsCancelled           ServiceJob[]                 @relation("ServiceJobCancelledBy")
+  serviceJobsRepairing           ServiceJob[]                 @relation("ServiceJobRepairBy")
   serviceAudits                  ServiceAudit[]               @relation("ServiceAuditChangedBy")
   salesOrdersCreated             SalesOrder[]                 @relation("SalesOrderCreatedBy")
   salesOrdersUpdated             SalesOrder[]                 @relation("SalesOrderUpdatedBy")
@@ -1738,6 +1739,12 @@ model ServiceJob {
 
   routingDecision         ServiceRoutingDecision?
   companyName             String?
+  /// The admin who took the repair into our own workshop.
+  repairById              String?                 @db.Uuid
+  repairBy                User?                   @relation("ServiceJobRepairBy", fields: [repairById], references: [id], onDelete: Restrict)
+  /// The supplier a warranty repair was sent to; companyName keeps the name if the supplier is deleted.
+  supplierId              String?                 @db.Uuid
+  supplier                Supplier?               @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   sentToCompanyDate       DateTime?               @db.Date
   receivedFromCompanyDate DateTime?               @db.Date
 
@@ -1784,6 +1791,8 @@ model ServiceJob {
   @@index([serviceCreatedDate])
   @@index([status, serviceCreatedDate])
   @@index([requestType])
+  @@index([repairById])
+  @@index([supplierId])
   @@index([branchId])
   @@map("service_jobs")
 }
@@ -2368,6 +2377,7 @@ model Supplier {
   audits       SupplierAudit[]
   receivings   SupplierReceiving[]
   receipts     SupplierReceivingReceipt[]
+  serviceJobs  ServiceJob[]
 
   @@unique([id, branchId])
   @@index([name])

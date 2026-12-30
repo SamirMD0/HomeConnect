@@ -3,11 +3,13 @@ import { writeBranch, type BranchScope } from '../../branches/branch-scope';
 import { assertRecordInScope } from '../../branches/parent-branch';
 import {
   Prisma,
+  Role,
   ServiceAuditAction,
   ServiceAuditRecordType,
   ServiceJobStatus,
   ServiceRequestType,
   ServiceRoutingDecision,
+  WarrantyStatus,
 } from '@prisma/client';
 import { AppError, NotFoundError, ValidationError } from '../../../lib/errors';
 import {
@@ -24,6 +26,7 @@ import { ServiceAuditRepository } from '../audit/service-audit.repository';
 import {
   assertServiceDateOrder,
   assertStatusTransitionAllowed,
+  isOpenServiceStatus,
   isRoutineForwardTransition,
   isStaffHandBack,
   isTerminalServiceStatus,
@@ -117,12 +120,16 @@ export class ServiceJobsService {
       if (!existing) throw new NotFoundError('Service job not found');
       writeBranch(scope);
       await assertRecordInScope('serviceJob', id, scope, tx);
+      if (input.repairById) await assertRepairer(input.repairById, tx);
       const merged = mergedJobValues(existing, input);
       await assertRecordInScope('customer', merged.customerId, scope, tx);
       assertJobBusinessRules(merged);
       validateInputDates(merged);
       await assertReferences(merged.customerId, merged.productId, tx);
-      const updated = await ServiceJobsRepository.update(id, updateData(input, user.userId), tx);
+      const data = updateData(input, user.userId);
+      // A service centre typed over the chosen supplier is no longer that supplier.
+      if (input.companyName !== undefined && (input.companyName ?? null) !== existing.companyName) data.supplierId = null;
+      const updated = await ServiceJobsRepository.update(id, data, tx);
       const action = actionForFields(fields);
       const actor = await loadActor(user.userId, tx);
       await writeServiceAudit({
@@ -154,19 +161,28 @@ export class ServiceJobsService {
       // return date, never a price, and the audit row names who handed it back.
       if (!isRoutineForwardTransition(existing.status, input.status) && !isStaffHandBack(existing.status, input.status))
         requireSensitiveRole(user);
+      // An open job is not with the customer, and a device sent (again) is not back yet:
+      // dates of an earlier round would refuse this one. The history keeps them.
+      const sending = input.status === ServiceJobStatus.SENT_TO_COMPANY;
+      if (sending && input.receivedFromCompanyDate === undefined && existing.receivedFromCompanyDate) input = { ...input, receivedFromCompanyDate: null };
+      if (isOpenServiceStatus(input.status) && input.returnedToCustomerDate === undefined && existing.returnedToCustomerDate) input = { ...input, returnedToCustomerDate: null };
+      const kept = (field: 'sentToCompanyDate' | 'receivedFromCompanyDate' | 'returnedToCustomerDate') =>
+        input[field] === undefined ? dateOrNull(existing[field]) : input[field];
       const dates = {
         serviceCreatedDate: prismaDateToBusinessDate(existing.serviceCreatedDate),
-        sentToCompanyDate: input.sentToCompanyDate ?? dateOrNull(existing.sentToCompanyDate),
-        receivedFromCompanyDate: input.receivedFromCompanyDate ?? dateOrNull(existing.receivedFromCompanyDate),
-        returnedToCustomerDate: input.returnedToCustomerDate ?? dateOrNull(existing.returnedToCustomerDate),
+        sentToCompanyDate: kept('sentToCompanyDate'),
+        receivedFromCompanyDate: kept('receivedFromCompanyDate'),
+        returnedToCustomerDate: kept('returnedToCustomerDate'),
       };
       const requiredDate = requiredDateForTransition(existing.status, input.status);
       if (requiredDate && !dates[requiredDate]) {
         throw new ValidationError(`${requiredDate} is required for this status change`, { field: requiredDate });
       }
       validateInputDates(dates);
+      const details = await repairDetails(existing, input, user, tx);
       const data: Prisma.ServiceJobUncheckedUpdateInput = {
         status: input.status,
+        ...details,
         updatedById: user.userId,
         ...(input.sentToCompanyDate !== undefined ? { sentToCompanyDate: dateOrDb(input.sentToCompanyDate) } : {}),
         ...(input.receivedFromCompanyDate !== undefined ? { receivedFromCompanyDate: dateOrDb(input.receivedFromCompanyDate) } : {}),
@@ -181,7 +197,7 @@ export class ServiceJobsService {
         action: ServiceAuditAction.CHANGE_STATUS, changedById: user.userId,
         changedByName: actor.fullName, changedByUsername: actor.username,
         reason: serviceStatusChangeReason(existing.status, input.status),
-        beforeValues: { status: existing.status }, afterValues: { status: input.status },
+        ...statusSnapshots(existing, updated),
         requestId: context.requestId, ipAddress: context.ipAddress,
       }, tx);
       return serializeServiceJob(updated);
@@ -211,7 +227,7 @@ export class ServiceJobsService {
       if (!isTerminalServiceStatus(existing.status)) throw new ValidationError('Only final service jobs can be reopened');
       const updated = await ServiceJobsRepository.update(id, {
         status: input.status, completedAt: null, cancelledAt: null,
-        cancelledById: null, cancelledReason: null, updatedById: user.userId,
+        cancelledById: null, cancelledReason: null, returnedToCustomerDate: null, updatedById: user.userId,
       }, tx);
       await auditTerminal(existing, updated, ServiceAuditAction.REOPEN, input.reason, user.userId, context, tx);
       return serializeServiceJob(updated);
@@ -222,6 +238,12 @@ export class ServiceJobsService {
     const job = await this.get(id);
     const rows = await ServiceAuditRepository.list(ServiceAuditRecordType.SERVICE_JOB, id, (query.page - 1) * query.pageSize, query.pageSize);
     return rows.map(row => ({ ...row, branchId: job.branchId }));
+  }
+
+  static repairers() { return ServiceJobsRepository.repairers(); }
+
+  static async suppliers(id: string, search?: string) {
+    return ServiceJobsRepository.suppliers((await this.get(id)).branchId, search);
   }
 
   static async summary(scope: BranchScope) {
@@ -268,7 +290,7 @@ function createData(input: CreateServiceJobInput, createdById: string, jobNumber
 
 function updateData(input: UpdateServiceJobInput, updatedById: string): Prisma.ServiceJobUncheckedUpdateInput {
   const data: Prisma.ServiceJobUncheckedUpdateInput = { updatedById };
-  const plain = ['customerId','productId','manualProductName','manualProductModel','manualProductBrand','manualProductNotes','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','warrantyStatus','warrantyNotes','warrantyProvider','priceNotes','notes'] as const;
+  const plain = ['customerId','productId','manualProductName','manualProductModel','manualProductBrand','manualProductNotes','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','repairById','warrantyStatus','warrantyNotes','warrantyProvider','priceNotes','notes'] as const;
   for (const field of plain) if (input[field] !== undefined) (data as Record<string, unknown>)[field] = input[field];
   const dates = ['sentToCompanyDate','receivedFromCompanyDate','warrantyExpiresAt','serviceCreatedDate','homeVisitScheduledDate','returnedToCustomerDate'] as const;
   for (const field of dates) if (input[field] !== undefined) (data as Record<string, unknown>)[field] = dateOrDb(input[field]);
@@ -340,7 +362,7 @@ function requireSensitiveRole(user: ServiceMutationUser) {
 function actionForFields(fields: string[]): ServiceAuditAction {
   if (fields.some((field) => ['estimatedPrice','finalPrice','priceNotes'].includes(field))) return ServiceAuditAction.CHANGE_PRICE;
   if (fields.some((field) => field.startsWith('warranty'))) return ServiceAuditAction.CHANGE_WARRANTY;
-  if (fields.some((field) => ['routingDecision','companyName'].includes(field))) return ServiceAuditAction.CHANGE_ROUTING;
+  if (fields.some((field) => ['routingDecision','companyName','repairById'].includes(field))) return ServiceAuditAction.CHANGE_ROUTING;
   if (fields.some((field) => field.endsWith('Date'))) return ServiceAuditAction.CHANGE_DATES;
   return ServiceAuditAction.UPDATE_DETAILS;
 }
@@ -350,7 +372,7 @@ async function auditTerminal(existing: ServiceJobRecord, updated: ServiceJobReco
   await writeServiceAudit({
     recordType: ServiceAuditRecordType.SERVICE_JOB, recordId: existing.id, serviceJobId: existing.id,
     action, changedById: userId, changedByName: actor.fullName, changedByUsername: actor.username,
-    reason, beforeValues: { status: existing.status }, afterValues: { status: updated.status },
+    reason, ...statusSnapshots(existing, updated),
     requestId: context.requestId, ipAddress: context.ipAddress,
   }, tx);
 }
@@ -377,7 +399,64 @@ function serviceJobSnapshot(job: ServiceJobRecord): Prisma.InputJsonObject {
 
 function changedSnapshot(job: ServiceJobRecord, fields: string[]): Prisma.InputJsonObject {
   const serialized = serializeServiceJob(job) as Record<string, unknown>;
-  return Object.fromEntries(fields.map((field) => [field, serialized[field] ?? null])) as Prisma.InputJsonObject;
+  return Object.fromEntries(fields.map((field) => field === 'repairById'
+    ? ['repairBy', job.repairBy?.fullName ?? null] : [field, serialized[field] ?? null])) as Prisma.InputJsonObject;
+}
+
+/** The status, and everything else the move changed: a person or supplier by name. */
+function statusSnapshots(existing: ServiceJobRecord, updated: ServiceJobRecord) {
+  const fields = ['repairById', 'routingDecision', 'companyName', 'warrantyStatus', 'estimatedPrice', 'sentToCompanyDate', 'receivedFromCompanyDate', 'returnedToCustomerDate'];
+  const before = changedSnapshot(existing, fields), after = changedSnapshot(updated, fields);
+  const changed = Object.keys(after).filter((key) => after[key] !== before[key]);
+  const pick = (values: Prisma.InputJsonObject) => Object.fromEntries(changed.map((key) => [key, values[key]]));
+  return {
+    beforeValues: { status: existing.status, ...pick(before) } as Prisma.InputJsonObject,
+    afterValues: { status: updated.status, ...pick(after) } as Prisma.InputJsonObject,
+  };
+}
+
+/** Our workshop is run by the admins: only an active one can take a repair. */
+async function assertRepairer(id: string, tx: Prisma.TransactionClient) {
+  const admin = await tx.user.findFirst({ where: { id, role: Role.ADMIN, isActive: true, deletedAt: null }, select: { id: true } });
+  if (!admin) throw new ValidationError('Choose an active admin to take the repair', { field: 'repairById' });
+}
+
+/**
+ * What a move into a repair records with it: the admin who takes it here, or, at
+ * the service centre, the warranty answer with its supplier or its cost. Staff may
+ * answer what is still open; changing an answer already given stays with admins.
+ */
+async function repairDetails(existing: ServiceJobRecord, input: ChangeServiceStatusInput, user: ServiceMutationUser, tx: Prisma.TransactionClient) {
+  const data: Prisma.ServiceJobUncheckedUpdateInput = {};
+  if (input.repairById) {
+    await assertRepairer(input.repairById, tx);
+    data.repairById = input.repairById;
+    data.routingDecision = ServiceRoutingDecision.WORKSHOP;
+  }
+  if (input.warrantyStatus && input.warrantyStatus !== existing.warrantyStatus) {
+    if (existing.warrantyStatus !== WarrantyStatus.UNKNOWN) requireSensitiveRole(user);
+    data.warrantyStatus = input.warrantyStatus;
+  }
+  if (input.estimatedPrice !== undefined) {
+    const amount = parseMoney(input.estimatedPrice);
+    if (!existing.estimatedPrice || moneyToApiString(existing.estimatedPrice) !== moneyToApiString(amount)) {
+      if (existing.estimatedPrice) requireSensitiveRole(user);
+      data.estimatedPrice = amount;
+      data.baseEstimatedPrice = amount;
+    }
+  }
+  if (input.supplierId) {
+    const supplier = await tx.supplier.findFirst({ where: { id: input.supplierId, branchId: existing.branchId, isActive: true }, select: { id: true, name: true } });
+    if (!supplier) throw new ValidationError('Choose an active supplier of this branch', { field: 'supplierId' });
+    data.supplierId = supplier.id;
+    data.companyName = supplier.name;
+    data.routingDecision = ServiceRoutingDecision.COMPANY;
+  } else if (input.companyName) {
+    data.supplierId = null;
+    data.companyName = input.companyName;
+    data.routingDecision = ServiceRoutingDecision.COMPANY;
+  }
+  return data;
 }
 
 async function loadActor(userId: string, tx: Prisma.TransactionClient) {

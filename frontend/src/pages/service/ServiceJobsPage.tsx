@@ -27,7 +27,12 @@ const SORTS: Record<string, string> = {
   createdDesc: 'Newest first', createdAsc: 'Oldest first (longest waiting)', statusAsc: 'Status', customerAsc: 'Customer',
 };
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A day that exists: 2026-02-31 is not one. */
+const day = (value: string | null) => {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : '';
+};
 /** An address can be typed or be old: anything the server would refuse is left out. */
 const known = (value: string | null, among: object) => (value && Object.prototype.hasOwnProperty.call(among, value) ? value : '');
 
@@ -42,8 +47,8 @@ export const ServiceJobsPage: React.FC = () => {
   const warranty = known(params.get('warrantyStatus'), WARRANTY_LABELS) as WarrantyStatus | '';
   const sort = (known(params.get('sort'), SORTS) || 'createdDesc') as NonNullable<ServiceJobFilters['sort']>;
   const customerId = ID.test(params.get('customerId') ?? '') ? params.get('customerId')! : '';
-  const dateFrom = DAY.test(params.get('dateFrom') ?? '') ? params.get('dateFrom')! : '';
-  const dateTo = DAY.test(params.get('dateTo') ?? '') ? params.get('dateTo')! : '';
+  const dateFrom = day(params.get('dateFrom'));
+  const dateTo = day(params.get('dateTo'));
   const search = (params.get('search') ?? '').slice(0, 200);
   const includeDelivered = params.get('includeDelivered') === 'true';
 

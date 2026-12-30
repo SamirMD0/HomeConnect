@@ -126,8 +126,9 @@ export class CustomerBranchTransferService {
     const debts = await tx.$executeRaw`UPDATE "debts" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
     const installmentPlans = await tx.$executeRaw`
       UPDATE "installment_plans" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
+    // A supplier belongs to one branch, so the link stays behind; the job keeps the name.
     const serviceJobs = await tx.$executeRaw`
-      UPDATE "service_jobs" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
+      UPDATE "service_jobs" SET "branchId" = ${to}::uuid, "supplierId" = NULL WHERE "customerId" = ${id}::uuid`;
     // Collections follow-up history travels with the customer so the new branch sees it.
     await tx.$executeRaw`UPDATE "PaymentPromise" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;
     await tx.$executeRaw`UPDATE "CollectionFollowUp" SET "branchId" = ${to}::uuid WHERE "customerId" = ${id}::uuid`;

@@ -20,7 +20,7 @@ import { useProduct } from '../../features/products/hooks/useProducts';
 import { useCreateServiceJob } from '../../features/service/hooks/useServiceJobs';
 import type { CreateServiceJobInput, ServiceJob, ServiceRequestType, WarrantyStatus } from '../../features/service/types/service.types';
 import { REQUEST_TYPE_LABELS, WARRANTY_LABELS } from '../../features/service/utils/service-labels';
-import { MONEY, refusalOrError, todayIso } from '../../features/service/utils/service-text';
+import { FIELD_LABELS, MONEY, refusalOrError, sameMoney, todayIso } from '../../features/service/utils/service-text';
 import { answerLost, FormActions, FormLayout, ReadProblem, SaveError, Summary } from '../../features/treasury/extras-page';
 import { LeaveDialog } from '../../features/pricing-card/components/config-parts';
 import { businessLabels, englishLabel } from '../../shared/labels/business-labels';
@@ -29,15 +29,15 @@ const emptyProduct: ProductSelection = { productId: null, manualProductName: '',
 const emptyForm = () => ({
   requestType: 'WORKSHOP_DROP_OFF' as ServiceRequestType, issueDescription: '', requestedPartName: '',
   warrantyStatus: 'UNKNOWN' as WarrantyStatus, estimatedPrice: '', serviceCreatedDate: todayIso(), homeVisitScheduledDate: '', notes: '',
+  serialNumber: '', accessoriesReceived: '', warrantyProvider: '', warrantyExpiresAt: '',
 });
 
 /** An earlier try that was answered too late: the server hands back that job, which may differ from the form now. */
-const differs = (job: ServiceJob, input: CreateServiceJobInput) =>
-  job.issueDescription.trim() !== input.issueDescription.trim()
-  || job.requestType !== input.requestType
-  || job.warrantyStatus !== input.warrantyStatus
-  || (job.notes ?? '').trim() !== (input.notes ?? '').trim()
-  || Number(job.estimatedPrice ?? 0) !== Number(input.estimatedPrice ?? 0);
+const differences = (job: ServiceJob, input: CreateServiceJobInput) => {
+  const fields = Object.keys(input) as (keyof CreateServiceJobInput)[];
+  const plain = (field: string, value: unknown) => (field === 'estimatedPrice' ? sameMoney(String(value ?? '')) : String(value ?? '').trim());
+  return [...new Set(fields.filter((field) => plain(field, job[field]) !== plain(field, input[field])).map((field) => FIELD_LABELS[field] ?? field))].join(', ');
+};
 
 /** A new repair as a full page: `/service/new`, with `?customerId=` from a customer's page. */
 export const NewServiceJobPage: React.FC = () => {
@@ -72,6 +72,7 @@ export const NewServiceJobPage: React.FC = () => {
   const dirty = !done && Boolean(
     picked || product.productId || product.manualProductName || product.manualProductModel || product.manualProductBrand || product.manualProductNotes
     || form.issueDescription || form.requestedPartName || form.estimatedPrice || form.notes || form.homeVisitScheduledDate
+    || form.serialNumber || form.accessoriesReceived || form.warrantyProvider || form.warrantyExpiresAt
     || form.requestType !== 'WORKSHOP_DROP_OFF' || form.warrantyStatus !== 'UNKNOWN' || form.serviceCreatedDate !== todayIso(),
   );
   const leave = useLeaveWarning(dirty, () => { setPicked(null); setProduct(emptyProduct); setForm(emptyForm()); setTried(false); }, true);
@@ -95,15 +96,18 @@ export const NewServiceJobPage: React.FC = () => {
       customerId: customer!.id, ...product, requestType: form.requestType, issueDescription: form.issueDescription,
       requestedPartName: form.requestedPartName || null, warrantyStatus: form.warrantyStatus, estimatedPrice: form.estimatedPrice.trim() || null,
       serviceCreatedDate: form.serviceCreatedDate, homeVisitScheduledDate: form.requestType === 'ON_CALL' ? form.homeVisitScheduledDate || null : null,
-      notes: form.notes || null,
+      notes: form.notes || null, serialNumber: form.serialNumber || null, accessoriesReceived: form.accessoriesReceived || null,
+      warrantyProvider: form.warrantyStatus === 'UNDER_WARRANTY' ? form.warrantyProvider || null : null,
+      warrantyExpiresAt: form.warrantyStatus === 'UNDER_WARRANTY' ? form.warrantyExpiresAt || null : null,
     };
     setSaving(true); setError(null);
     try {
       const job = await create.mutateAsync({ ...input, idempotencyKey: key });
       setDone(true);
-      if (unanswered && differs(job, input)) toast.error(`${job.jobNumber} was already saved from an earlier try. Check its details.`);
+      const notSaved = unanswered ? differences(job, input) : '';
+      if (notSaved) toast.error(`${job.jobNumber} was already saved from your first try.`);
       else toast.success(`Service job ${job.jobNumber} created`);
-      navigate(`/service/${job.id}`, { replace: true, state: { from } });
+      navigate(`/service/${job.id}`, { replace: true, state: { from, ...(notSaved ? { notSaved } : {}) } });
     } catch (failure) {
       if (answerLost(failure)) setUnanswered(true);
       setError(refusalOrError(failure));
@@ -126,6 +130,8 @@ export const NewServiceJobPage: React.FC = () => {
               ['Product', productName || null],
               ['Service type', REQUEST_TYPE_LABELS[form.requestType]],
               ['Warranty', WARRANTY_LABELS[form.warrantyStatus]],
+              ...(form.serialNumber.trim() ? [['Serial number', form.serialNumber.trim()] as [string, React.ReactNode]] : []),
+              ...(form.accessoriesReceived.trim() ? [['Accessories', form.accessoriesReceived.trim()] as [string, React.ReactNode]] : []),
               ['Problem', issue ? (issue.length > 80 ? `${issue.slice(0, 80)}…` : issue) : null],
               ['Received', form.serviceCreatedDate ? formatBusinessDate(form.serviceCreatedDate) : null],
               ['Estimate', MONEY.test(form.estimatedPrice.trim()) ? formatMoney(form.estimatedPrice.trim()) : null],
@@ -155,6 +161,16 @@ export const NewServiceJobPage: React.FC = () => {
                   {Object.entries(WARRANTY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </Select>}
               </FormField>
+              {form.warrantyStatus === 'UNDER_WARRANTY' && (
+                <>
+                  <FormField label="Warranty provider (optional)">
+                    {(field) => <Input {...field} userText dir="auto" maxLength={200} value={form.warrantyProvider} onChange={(event) => update('warrantyProvider', event.target.value)} />}
+                  </FormField>
+                  <FormField label="Warranty expiry (optional)">
+                    {(field) => <Input {...field} type="date" value={form.warrantyExpiresAt} onChange={(event) => update('warrantyExpiresAt', event.target.value)} />}
+                  </FormField>
+                </>
+              )}
               <FormField label={englishLabel(businessLabels.service.issueDescription)} required wide error={said('issue')}>
                 {(field) => <Textarea {...field} dir="auto" value={form.issueDescription} onChange={(event) => update('issueDescription', event.target.value)} />}
               </FormField>
@@ -163,6 +179,12 @@ export const NewServiceJobPage: React.FC = () => {
                   {(field) => <Input {...field} userText dir="auto" maxLength={200} value={form.requestedPartName} onChange={(event) => update('requestedPartName', event.target.value)} />}
                 </FormField>
               )}
+              <FormField label="Serial number (optional)">
+                {(field) => <Input {...field} dir="auto" maxLength={120} value={form.serialNumber} onChange={(event) => update('serialNumber', event.target.value)} />}
+              </FormField>
+              <FormField label="Accessories received (optional)">
+                {(field) => <Input {...field} userText dir="auto" maxLength={1000} placeholder="Charger, box, remote" value={form.accessoriesReceived} onChange={(event) => update('accessoriesReceived', event.target.value)} />}
+              </FormField>
               <FormField label="Date received" error={said('date')}>
                 {(field) => <Input {...field} type="date" max={todayIso()} value={form.serviceCreatedDate} onChange={(event) => update('serviceCreatedDate', event.target.value)} />}
               </FormField>

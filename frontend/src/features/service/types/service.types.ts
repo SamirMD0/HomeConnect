@@ -30,6 +30,11 @@ export interface ServiceJob {
   requestedPartName: string | null;
   routingDecision: ServiceRoutingDecision | null;
   companyName: string | null;
+  /** The admin who took the repair here, and the supplier it was sent to. */
+  repairById?: string | null;
+  repairBy?: ServiceActor | null;
+  supplierId?: string | null;
+  supplier?: { id: string; name: string } | null;
   sentToCompanyDate: string | null;
   receivedFromCompanyDate: string | null;
   warrantyStatus: WarrantyStatus;
@@ -51,6 +56,13 @@ export interface ServiceJob {
   completedAt: string | null;
   cancelledAt: string | null;
   cancelledReason: string | null;
+}
+
+export interface JobSupplier { id: string; name: string; companyName: string | null; phone: string }
+export interface Repairer { id: string; fullName: string }
+export interface ChangeStatusInput {
+  status: ServiceJobStatus; sentToCompanyDate?: string; receivedFromCompanyDate?: string; returnedToCustomerDate?: string;
+  repairById?: string; supplierId?: string; companyName?: string; warrantyStatus?: WarrantyStatus; estimatedPrice?: string;
 }
 
 export interface ServiceAudit {
@@ -85,11 +97,13 @@ export interface CreateServiceJobInput {
   routingDecision?: ServiceRoutingDecision | null; companyName?: string | null;
   warrantyStatus?: WarrantyStatus; estimatedPrice?: string | null;
   serviceCreatedDate: string; homeVisitScheduledDate?: string | null; notes?: string | null;
+  serialNumber?: string | null; accessoriesReceived?: string | null;
+  warrantyProvider?: string | null; warrantyExpiresAt?: string | null;
 }
 
 export type UpdateServiceJobInput = Partial<Omit<CreateServiceJobInput, 'serviceCreatedDate'>> & {
   serviceCreatedDate?: string; finalPrice?: string | null; priceNotes?: string | null;
-  warrantyNotes?: string | null; warrantyProvider?: string | null; warrantyExpiresAt?: string | null;
+  warrantyNotes?: string | null; repairById?: string | null;
   sentToCompanyDate?: string | null; receivedFromCompanyDate?: string | null;
   returnedToCustomerDate?: string | null;
 };

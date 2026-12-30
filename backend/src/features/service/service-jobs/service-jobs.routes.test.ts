@@ -3,7 +3,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../../app';
 
-const { service } = vi.hoisted(() => ({ service: { create: vi.fn(), list: vi.fn(), get: vi.fn(), update: vi.fn(), changeStatus: vi.fn(), cancel: vi.fn(), reopen: vi.fn(), audit: vi.fn(), summary: vi.fn() } }));
+const { service } = vi.hoisted(() => ({ service: { create: vi.fn(), list: vi.fn(), get: vi.fn(), update: vi.fn(), changeStatus: vi.fn(), cancel: vi.fn(), reopen: vi.fn(), audit: vi.fn(), summary: vi.fn(), repairers: vi.fn(), suppliers: vi.fn() } }));
 vi.mock('./service-jobs.service', () => ({ ServiceJobsService: service }));
 vi.mock('../../../lib/prisma', async () => ({ prisma: {
 ...(await import('../../../test/branch-scope-fixture.js')).singleBranchRouteModels(), $queryRaw: vi.fn().mockResolvedValue([{ result: 1 }]) }, transactionModel: {}, activityLogModel: {} }));
@@ -27,6 +27,16 @@ describe('service job routes', () => {
     expect((await request(app).post(`/api/v1/service-jobs/${jobId}/cancel`).set('Authorization', `Bearer ${employee}`).send({ reason: 'Customer cancelled job', accountPassword: 'pass' })).status).toBe(403);
     expect((await request(app).post(`/api/v1/service-jobs/${jobId}/cancel`).set('Authorization', `Bearer ${admin}`).send({ reason: 'Customer cancelled job', accountPassword: 'pass' })).status).toBe(200);
     expect((await request(app).delete(`/api/v1/service-jobs/${jobId}`).set('Authorization', `Bearer ${admin}`)).status).toBe(404);
+  });
+
+  it('lets staff read who can take a repair and the suppliers it can go to, signed in only', async () => {
+    service.repairers.mockResolvedValue([{ id: jobId, fullName: 'Samir' }]);
+    service.suppliers.mockResolvedValue([]);
+    expect((await request(app).get('/api/v1/service-jobs/repairers')).status).toBe(401);
+    const admins = await request(app).get('/api/v1/service-jobs/repairers').set('Authorization', `Bearer ${employee}`);
+    expect(admins.body.data).toEqual([{ id: jobId, fullName: 'Samir' }]);
+    expect((await request(app).get(`/api/v1/service-jobs/${jobId}/suppliers?search=beko`).set('Authorization', `Bearer ${employee}`)).status).toBe(200);
+    expect(service.suppliers).toHaveBeenCalledWith(jobId, 'beko');
   });
 
   it('takes normal updates and status changes without a reason or password', async () => {

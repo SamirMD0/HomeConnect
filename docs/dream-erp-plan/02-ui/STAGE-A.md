@@ -429,6 +429,16 @@ _Built, 2026-12-30:_
 - **Left out:** no parts list or stock use (a job stores one "requested part" line only); "repair history" is the change history, admin only; photos are added from the phone only, so the PC has no wrong-file or too-large case. Server unchanged, so no list query changed.
 - **Release order:** PC only. No phone update is needed.
 
+_After review, 2026-12-30:_
+
+- **Update status is a full page** (`/service/:id/status`), asked for by the owner. "Repairing in our workshop" asks which admin takes the repair. "Sent to service centre" and "Service centre home visit" ask whether it is under warranty: yes asks for the supplier (from the branch's suppliers, or a typed name), no asks what it will cost the customer. The cost is the job's existing Estimate. The admin, supplier, warranty and cost show on the job page and in its history. Cancel and reopen stay small windows.
+- **Who may answer:** any staff member may answer what is still open. Changing a warranty or estimate already given stays with admins.
+- **Server:** migration `20261231100000_service_job_repair_owner` adds two empty columns (`repairById`, `supplierId`) to repairs. New reads: `/service-jobs/repairers` and `/service-jobs/:id/suppliers` (names and phones only). All new answers are optional on the server, so phones that send only the status keep working. Moving a customer to another branch drops the supplier link and keeps the name.
+- **Faults fixed:** a repair can be sent a second time, also after a hand-back and reopen (old dates stay in the history); a job closed meanwhile says to reopen it; New repair says which later changes an earlier saved try does not have; 25.5 and 25.50 are the same price in Edit; serial number, accessories, warranty provider and warranty expiry can be entered on New and Edit; a day that does not exist no longer fails the list.
+- **Checked:** both typechecks; ESLint on the changed files; the repair, sync, branch-transfer, address and migration unit tests; the migration, the new server rules and the screens at 1440 or 1024 px on a throwaway database, as admin and staff.
+- **Not checked:** the database suites `service-job-photos-db.integration.test.ts`, `branch-scope-db.integration.test.ts` and `customer-branch-transfer-db.integration.test.ts` (not run, on the owner's order), end-to-end tests, a real phone.
+- **Release order:** PC only. The phone does not ask who takes the repair or which supplier yet.
+
 ## A21 · System · Access and identity
 
 - [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.

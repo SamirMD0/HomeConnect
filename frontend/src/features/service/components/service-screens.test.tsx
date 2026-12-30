@@ -7,6 +7,7 @@ import { customersApi } from '../../customers/api/customers.api';
 import { EditServiceJobPage } from '../../../pages/service/EditServiceJobPage';
 import { NewServiceJobPage } from '../../../pages/service/NewServiceJobPage';
 import { ServiceJobDetailsPage } from '../../../pages/service/ServiceJobDetailsPage';
+import { ServiceJobStatusPage } from '../../../pages/service/ServiceJobStatusPage';
 import { ServiceJobsPage } from '../../../pages/service/ServiceJobsPage';
 import { serviceJobsApi } from '../api/service-jobs.api';
 import type { ServiceJob } from '../types/service.types';
@@ -45,6 +46,7 @@ const open = (path: string) => view.render(
       <Route path="/service" element={<ServiceJobsPage />} />
       <Route path="/service/new" element={<NewServiceJobPage />} />
       <Route path="/service/:id" element={<ServiceJobDetailsPage />} />
+      <Route path="/service/:id/status" element={<ServiceJobStatusPage />} />
       <Route path="/service/:id/edit" element={<EditServiceJobPage />} />
       <Route path="/customers/:id" element={<CustomerServiceJobsSection customerId={CUSTOMER} />} />
     </Routes>
@@ -64,6 +66,8 @@ beforeEach(() => {
   vi.spyOn(serviceJobsApi, 'summary').mockResolvedValue({ open: 0, atSupplier: 0, waitingForPart: 0, awaitingCustomer: 0, readyForPickup: 0, overdue: 0, deliveredThisMonth: 0 });
   vi.spyOn(serviceJobsApi, 'photos').mockResolvedValue([]);
   vi.spyOn(serviceJobsApi, 'audit').mockResolvedValue([]);
+  vi.spyOn(serviceJobsApi, 'repairers').mockResolvedValue([{ id: 'a1', fullName: 'Samir' }, { id: 'a2', fullName: 'Hadi' }]);
+  vi.spyOn(serviceJobsApi, 'suppliers').mockResolvedValue([{ id: 's1', name: 'Beko Lebanon', companyName: null, phone: '01222333' }]);
   vi.spyOn(customersApi, 'getCustomers').mockResolvedValue({ data: [], meta: { total: 0, page: 1, limit: 10, totalPages: 0 } } as never);
   vi.spyOn(customersApi, 'getCustomer').mockResolvedValue({ id: CUSTOMER, name: 'Rami', phone: '70111222' } as never);
 });
@@ -103,6 +107,14 @@ describe('repair register', () => {
     await waitFor(() => expect(address).toContain('search=fri'));
     await sees('SV-2026-0001');
     expect(list.mock.calls.map(([filters]) => filters?.search)).not.toContain('fr');
+  });
+
+  it('ignores a day that does not exist instead of asking the server for it', async () => {
+    const list = vi.spyOn(serviceJobsApi, 'list').mockResolvedValue(listOf([job()]));
+    await open('/service?dateFrom=2026-99-99&dateTo=2026-02-31');
+    await sees('SV-2026-0001');
+    expect(list.mock.calls[0][0]).not.toMatchObject({ dateFrom: expect.any(String) });
+    expect(list.mock.calls[0][0]).not.toMatchObject({ dateTo: expect.any(String) });
   });
 
   it('turns a page past the end into the last page', async () => {
@@ -166,6 +178,21 @@ describe('new repair page', () => {
     expect(create.mock.calls[1][0].idempotencyKey).toBe(create.mock.calls[0][0].idempotencyKey);
   });
 
+  it('says which later changes the first saved job does not have', async () => {
+    const create = vi.spyOn(serviceJobsApi, 'create').mockRejectedValueOnce(new Error('network'));
+    vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job());
+    await open(`/service/new?customerId=${CUSTOMER}`);
+    await fill();
+    await submit('Create Service Job');
+    await sees('It may have been saved');
+    await type(field('Product Name / اسم المنتج *') ?? document.querySelector('input[required]'), 'Oven');
+    await type(field('Serial number (optional)'), 'SN-9');
+    create.mockResolvedValue(job({ serviceCreatedDate: new Date().toLocaleDateString('en-CA') }));
+    await submit('Create Service Job');
+    await sees('already saved from your first try');
+    expect(text()).toContain('Your later changes were not saved: Product name, Serial number.');
+  });
+
   it("keeps what was typed when the server refuses, says why in words and asks before leaving", async () => {
     vi.spyOn(serviceJobsApi, 'create').mockRejectedValue(refused(400, 'serviceCreatedDate cannot be in the future'));
     await open(`/service/new?customerId=${CUSTOMER}`);
@@ -185,32 +212,6 @@ describe('repair page', () => {
     await open('/service/j1');
     await sees('This repair was not found');
     expect(findButton('Back to repairs')).toBeDefined();
-  });
-
-  it('does not change the status when somebody else moved the job meanwhile', async () => {
-    const get = vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job());
-    const status = vi.spyOn(serviceJobsApi, 'status');
-    await open('/service/j1');
-    await sees('SV-2026-0001');
-    await click('Update status');
-    get.mockResolvedValue(job({ status: 'WAITING_FOR_PART' }));
-    await click('Update status', document.querySelector('[role="dialog"]')!);
-    await sees('Someone else changed this job. It is now Waiting for part');
-    expect(status).not.toHaveBeenCalled();
-  });
-
-  it('shows a refused status in words and does not offer staff a step back', async () => {
-    auth.role = 'EMPLOYEE';
-    vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job({ status: 'WAITING_FOR_PART' }));
-    vi.spyOn(serviceJobsApi, 'status').mockRejectedValue(refused(400, 'Final service jobs must use the reopen action'));
-    await open('/service/j1');
-    await sees('SV-2026-0001');
-    await click('Update status');
-    const box = document.querySelector('[role="dialog"]')!;
-    expect(box.textContent).not.toContain('Awaiting inspection');
-    await click('Update status', box);
-    await sees('must use the reopen action');
-    expect(findButton('Cancel job')).toBeUndefined();
   });
 
   it('cancels with no note', async () => {
@@ -239,7 +240,144 @@ describe('repair page', () => {
   });
 });
 
+describe('status page', () => {
+  const pick = async (label: string) => {
+    const radio = Array.from(document.querySelectorAll('label')).find((element) => element.textContent === label)!.querySelector('input')!;
+    await act(async () => radio.click());
+  };
+  const choose = (element: Element | null, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(element, value);
+    element!.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const start = async (over: Partial<ServiceJob> = {}) => {
+    const get = vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job(over));
+    const status = vi.spyOn(serviceJobsApi, 'status').mockResolvedValue(job());
+    await open('/service/j1/status');
+    await sees('Update SV-2026-0001');
+    return { get, status };
+  };
+
+  it('asks which admin takes a workshop repair and sends it once', async () => {
+    const { status } = await start();
+    await pick('Repairing in our workshop');
+    await sees('Hadi');
+    await submit('Save status');
+    expect(text()).toContain('Choose the admin who takes the repair');
+    expect(status).not.toHaveBeenCalled();
+    await choose(field('Which admin takes the repair?'), 'a2');
+    await submit('Save status');
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    expect(status).toHaveBeenCalledWith('j1', { status: 'IN_WORKSHOP_REPAIR', repairById: 'a2' });
+    await waitFor(() => expect(address).toBe('/service/j1'));
+  });
+
+  it('asks which supplier covers a warranty repair', async () => {
+    const { status } = await start();
+    await pick('Sent to service centre');
+    await submit('Save status');
+    expect(text()).toContain('Say whether the repair is under warranty');
+    await pick('Yes, the supplier covers it');
+    expect(text()).toContain('Choose the supplier who repairs it');
+    expect(text()).toContain('Free (warranty)');
+    await sees('Beko Lebanon');
+    await act(async () => Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.startsWith('Beko Lebanon'))!.click());
+    await submit('Save status');
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    expect(status).toHaveBeenCalledWith('j1', { status: 'SENT_TO_COMPANY', sentToCompanyDate: expect.any(String), warrantyStatus: 'UNDER_WARRANTY', supplierId: 's1' });
+  });
+
+  it('asks what a repair without warranty costs, and refuses a wrong amount', async () => {
+    const { status } = await start();
+    await pick('Sent to service centre');
+    await pick('No, it is a paid repair');
+    await type(field('How much will it cost the customer? (USD)'), 'abc');
+    await submit('Save status');
+    expect(text()).toContain('Enter an amount such as 25');
+    await type(field('How much will it cost the customer? (USD)'), '25.5');
+    await submit('Save status');
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    expect(status).toHaveBeenCalledWith('j1', { status: 'SENT_TO_COMPANY', sentToCompanyDate: expect.any(String), warrantyStatus: 'NO_WARRANTY', estimatedPrice: '25.5' });
+  });
+
+  it('sends a job a second time although it came back and was handed over before', async () => {
+    const { status } = await start({ sentToCompanyDate: '2026-01-03', receivedFromCompanyDate: '2026-01-10', returnedToCustomerDate: '2026-01-11', warrantyStatus: 'NO_WARRANTY' });
+    await pick('Sent to service centre');
+    await submit('Save status');
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+  });
+
+  it('says a failed list of admins or suppliers is failed, with Retry', async () => {
+    vi.spyOn(serviceJobsApi, 'repairers').mockRejectedValue(refused(403, 'No'));
+    vi.spyOn(serviceJobsApi, 'suppliers').mockRejectedValue(refused(403, 'No'));
+    await start({ warrantyStatus: 'UNDER_WARRANTY' });
+    await pick('Repairing in our workshop');
+    await sees('The admins could not be loaded');
+    await pick('Sent to service centre');
+    await sees('The suppliers could not be loaded');
+    expect(text()).not.toContain('This branch has no suppliers yet');
+  });
+
+  it('does not save over a move somebody else made meanwhile', async () => {
+    const { get, status } = await start();
+    await pick('Ready for pickup');
+    get.mockResolvedValue(job({ status: 'WAITING_FOR_PART' }));
+    await submit('Save status');
+    await sees('Someone else changed this job. It is now Waiting for part');
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it('says to reopen a job that was closed meanwhile, and offers no status', async () => {
+    const { get, status } = await start();
+    await pick('Ready for pickup');
+    get.mockResolvedValue(job({ status: 'CANCELLED' }));
+    await submit('Save status');
+    await sees('This repair is closed (Cancelled)');
+    expect(text()).toContain('Use Reopen on the repair page');
+    expect(findButton('Save status')).toBeUndefined();
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it('after a lost answer reads the job first and never moves it twice', async () => {
+    const { get, status } = await start();
+    status.mockRejectedValue(new Error('network'));
+    await pick('Ready for pickup');
+    await submit('Save status');
+    await sees('The status may have changed');
+    get.mockResolvedValue(job({ status: 'READY_FOR_PICKUP' }));
+    await submit('Save status');
+    await waitFor(() => expect(address).toBe('/service/j1'));
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the choice when the server refuses, and offers staff no step back and no change of a given answer', async () => {
+    auth.role = 'EMPLOYEE';
+    const { status } = await start({ status: 'IN_WORKSHOP_REPAIR', warrantyStatus: 'NO_WARRANTY', estimatedPrice: '30.00' });
+    status.mockRejectedValue(refused(400, 'sentToCompanyDate cannot be in the future'));
+    expect(text()).not.toContain('Awaiting inspection');
+    await pick('Sent to service centre');
+    expect(text()).toContain('Only an admin can change this');
+    expect((field('How much will it cost the customer? (USD)') as HTMLInputElement).disabled).toBe(true);
+    await submit('Save status');
+    await sees('Date sent to service centre cannot be in the future');
+    expect(address).toBe('/service/j1/status');
+  });
+});
+
 describe('edit repair page', () => {
+  it('does not call your own price somebody else\'s after a lost answer', async () => {
+    const get = vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job());
+    const update = vi.spyOn(serviceJobsApi, 'update').mockRejectedValue(new Error('network'));
+    await open('/service/j1/edit');
+    await sees('Edit SV-2026-0001');
+    await type(field('Estimate'), '25.5');
+    await submit('Save changes');
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    get.mockResolvedValue(job({ estimatedPrice: '25.50' }));
+    await submit('Save changes');
+    await waitFor(() => expect(address).toBe('/service/j1'));
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps typing after a change by somebody else and replaces only the field both changed', async () => {
     const get = vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job());
     const update = vi.spyOn(serviceJobsApi, 'update').mockResolvedValue(job());
@@ -267,7 +405,8 @@ describe('edit repair page', () => {
     expect(field('Estimate')).toBeNull();
     expect((field('Reported problem') as HTMLTextAreaElement).disabled).toBe(true);
     await type(field('Note (optional)'), 'called');
+    await type(field('Serial number'), 'SN-1');
     await submit('Save changes');
-    await waitFor(() => expect(update).toHaveBeenCalledWith('j1', { notes: 'called' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('j1', { notes: 'called', serialNumber: 'SN-1' }));
   });
 });

@@ -9,7 +9,7 @@ import { formatBusinessDate, formatMoney } from '../../features/customer-financi
 import { ServiceJobAuditList } from '../../features/service/components/ServiceJobAuditList';
 import { ServiceJobStatusChip } from '../../features/service/components/ServiceJobStatusChip';
 import { ServiceJobPhotos } from '../../features/service/components/ServiceJobPhotos';
-import { StatusWindow, TerminalWindow } from '../../features/service/components/ServiceJobWindows';
+import { TerminalWindow } from '../../features/service/components/ServiceJobWindows';
 import { useServiceJob } from '../../features/service/hooks/useServiceJobs';
 import { FINAL_SERVICE_STATUSES } from '../../features/service/utils/service-status';
 import { ServiceJob, resolveProductDisplay } from '../../features/service/types/service.types';
@@ -30,11 +30,12 @@ export const ServiceJobDetailsPage: React.FC = () => {
   const { id = '' } = useParams();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '';
+  const notSaved = (location.state as { notSaved?: string } | null)?.notSaved;
   const list = { to: `/service${from}`, label: 'Back to repairs' };
   const { user } = useAuth();
   const jobQuery = useServiceJob(id);
   useRecordBranch(branchIdOf(jobQuery.data));
-  const [open, setOpen] = useState<'status' | 'cancel' | 'reopen' | null>(null);
+  const [open, setOpen] = useState<'cancel' | 'reopen' | null>(null);
   if (jobQuery.isLoading)
     return <p role="status" className="p-12 text-center text-slate-500">Loading service job...</p>;
   if (!jobQuery.data)
@@ -63,12 +64,18 @@ export const ServiceJobDetailsPage: React.FC = () => {
             <Link to={`/service/${job.id}/edit`} state={{ from, detail: true }} className={buttonClasses('secondary')}>
               <Edit3 className="size-4" aria-hidden="true" />{englishLabel(businessLabels.common.edit)}
             </Link>
-            {!isFinal && <Button onClick={() => setOpen('status')}>Update status</Button>}
+            {!isFinal && <Link to={`/service/${job.id}/status`} state={{ from, detail: true }} className={buttonClasses()}>Update status</Link>}
             {isAdmin && !isFinal && <Button variant="secondary" className="text-red-700" icon={<ArchiveX />} onClick={() => setOpen('cancel')}>Cancel job</Button>}
             {isAdmin && isFinal && <Button variant="secondary" icon={<RotateCcw />} onClick={() => setOpen('reopen')}>Reopen</Button>}
           </>
         )}
       />
+      {notSaved && (
+        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">This job was already saved from your first try. Your later changes were not saved: {notSaved}.</p>
+          <p>Correct them in Edit. If the product is wrong, cancel this job and create it again.</p>
+        </div>
+      )}
       {jobQuery.isError && <RefreshFailed englishOnly onRetry={() => void jobQuery.refetch()} />}
       <div className="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside className="min-w-0 space-y-4">
@@ -113,8 +120,11 @@ export const ServiceJobDetailsPage: React.FC = () => {
           </Section>
           <Section title="Repair route & warranty">
             <Facts two values={[
-              ['Repaired by', job.routingDecision ? ROUTING_LABELS[job.routingDecision] : 'Not decided yet'],
-              ['Service centre', job.companyName || '—'],
+              ['Repair route', job.routingDecision ? ROUTING_LABELS[job.routingDecision] : 'Not decided yet'],
+              ['Taken by', job.repairBy?.fullName ?? '—'],
+              ['Supplier / service centre', job.supplier
+                ? <Link key="supplier" to={`/suppliers/${job.supplier.id}`} className="font-semibold text-brand-700 hover:underline">{job.supplier.name}</Link>
+                : job.companyName || '—'],
               ['Warranty provider', job.warrantyProvider || '—'],
               ['Warranty expiry', dateLabel(job.warrantyExpiresAt)],
               ...(job.warrantyNotes ? [['Warranty notes', job.warrantyNotes] as [string, React.ReactNode]] : []),
@@ -135,8 +145,7 @@ export const ServiceJobDetailsPage: React.FC = () => {
           )}
         </div>
       </div>
-      {open === 'status' && <StatusWindow job={job} isAdmin={isAdmin} onClose={() => setOpen(null)} />}
-      {(open === 'cancel' || open === 'reopen') && <TerminalWindow job={job} mode={open} onClose={() => setOpen(null)} />}
+      {open && <TerminalWindow job={job} mode={open} onClose={() => setOpen(null)} />}
     </div>
   );
 };
@@ -148,7 +157,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </Card>
 );
 // Long text takes the whole row, so it never becomes a tall narrow column.
-const WIDE_FACTS = new Set(['Product', 'Reported problem', 'Product notes', 'Warranty notes', 'Price notes', 'Cancellation note']);
+const WIDE_FACTS = new Set(['Product', 'Reported problem', 'Product notes', 'Warranty notes', 'Price notes', 'Cancellation note', 'Supplier / service centre']);
 
 const Facts: React.FC<{ values: [string, React.ReactNode][]; two?: boolean }> = ({ values, two }) => (
   <dl className={two ? 'grid gap-3 sm:grid-cols-2' : 'space-y-3'}>

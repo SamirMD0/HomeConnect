@@ -32,6 +32,9 @@ export function useServiceAudit(id: string, enabled: boolean) {
   });
 }
 
+export function useRepairers(enabled: boolean) { return useQuery({ queryKey: [...serviceJobKeys.all, 'repairers'], queryFn: serviceJobsApi.repairers, enabled, ...readRetry }); }
+export function useJobSuppliers(id: string, search: string, enabled: boolean) { return useQuery({ queryKey: [...serviceJobKeys.detail(id), 'suppliers', search], queryFn: () => serviceJobsApi.suppliers(id, search), placeholderData: keepPreviousData, enabled, ...readRetry }); }
+
 function useRefreshServiceJobs() {
   const client = useQueryClient();
   return () => client.invalidateQueries({ queryKey: serviceJobKeys.all });

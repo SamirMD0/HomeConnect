@@ -1,7 +1,8 @@
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import { customerBranch } from '../../branches/parent-branch';
-import { Prisma, ServiceJobStatus } from '@prisma/client';
+import { Prisma, Role, ServiceJobStatus } from '@prisma/client';
 import { prisma } from '../../../lib/prisma';
+import { findSearchMatchIds } from '../../../lib/search-query';
 import { OPEN_SERVICE_STATUSES, TERMINAL_SERVICE_STATUSES } from '../domain/service-status';
 import { nextServiceJobNumber } from '../domain/job-number';
 import { ServiceJobListQueryInput } from './service-jobs.validator';
@@ -12,6 +13,8 @@ export const serviceJobInclude = {
   createdBy: { select: { id: true, fullName: true, username: true } },
   updatedBy: { select: { id: true, fullName: true, username: true } },
   cancelledBy: { select: { id: true, fullName: true, username: true } },
+  repairBy: { select: { id: true, fullName: true, username: true } },
+  supplier: { select: { id: true, name: true } },
 } satisfies Prisma.ServiceJobInclude;
 
 export type ServiceJobRecord = Prisma.ServiceJobGetPayload<{ include: typeof serviceJobInclude }>;
@@ -23,6 +26,20 @@ export class ServiceJobsRepository {
 
   static findByIdempotencyKey(idempotencyKey: string) {
     return prisma.serviceJob.findUnique({ where: { idempotencyKey }, include: serviceJobInclude });
+  }
+
+  /** The admins who may take a repair, by name. */
+  static repairers() {
+    return prisma.user.findMany({ where: { role: Role.ADMIN, isActive: true, deletedAt: null }, select: { id: true, fullName: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }] });
+  }
+
+  /** Suppliers of the job's own branch: names only, never what the shop owes them. */
+  static async suppliers(branchId: string, search?: string) {
+    const ids = await findSearchMatchIds('supplier', search, undefined, { mode: 'single', branchIds: [branchId] });
+    return prisma.supplier.findMany({
+      where: { branchId, isActive: true, ...(ids ? { id: { in: ids } } : {}) },
+      select: { id: true, name: true, companyName: true, phone: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 20,
+    });
   }
 
   static async nextJobNumber(year: number, tx: Prisma.TransactionClient) {

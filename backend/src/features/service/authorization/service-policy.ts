@@ -56,6 +56,7 @@ export const SERVICE_JOB_FIELD_POLICY = {
   requestedPartName: false,
   routingDecision: true,
   companyName: true,
+  repairById: true,
   sentToCompanyDate: true,
   receivedFromCompanyDate: true,
   warrantyStatus: true,

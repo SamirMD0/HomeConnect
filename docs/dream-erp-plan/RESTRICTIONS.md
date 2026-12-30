@@ -159,7 +159,7 @@ Found on 2026-12-28 by searching the code. This is a starting list: search again
 | Debt and installment plan details | `pages/LedgerPage.tsx` | Clean-up session |
 | Funds box money windows | `features/treasury/TreasuryDialogs.tsx` | Clean-up session |
 | Expenses, cheques, exchange | `features/treasury/` `ExpensesPage.tsx`, `ChequesPage.tsx`, `CurrencyExchangesPage.tsx` | **Done 2026-12-28** (A15) |
-| New repair | `features/service/components/CreateServiceJobDialog.tsx` | A20 |
+| New repair, update status | `pages/service/` `NewServiceJobPage.tsx`, `ServiceJobStatusPage.tsx` (the windows are deleted) | **Done 2026-12-30** (A20) |
 
 ### Reasons still required
 
