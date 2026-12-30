@@ -94,25 +94,25 @@ describe('repair register', () => {
     await open('/service');
     await sees('Could not load');
     await click('Retry');
-    await sees('SV-2026-0001');
+    await sees('Fridge');
   });
 
   it('keeps filters in the address, drops ones the server would refuse and asks once after typing', async () => {
     const list = vi.spyOn(serviceJobsApi, 'list').mockResolvedValue(listOf([job()]));
     await open('/service?status=NONSENSE&warrantyStatus=UNDER_WARRANTY&customerId=abc');
-    await sees('SV-2026-0001');
+    await sees('Fridge');
     expect(list.mock.calls[0][0]).toMatchObject({ status: undefined, customerId: undefined, warrantyStatus: ['UNDER_WARRANTY'] });
     await type(field('Search service jobs'), 'fr');
     await type(field('Search service jobs'), 'fri');
     await waitFor(() => expect(address).toContain('search=fri'));
-    await sees('SV-2026-0001');
+    await sees('Fridge');
     expect(list.mock.calls.map(([filters]) => filters?.search)).not.toContain('fr');
   });
 
   it('ignores a day that does not exist instead of asking the server for it', async () => {
     const list = vi.spyOn(serviceJobsApi, 'list').mockResolvedValue(listOf([job()]));
     await open('/service?dateFrom=2026-99-99&dateTo=2026-02-31');
-    await sees('SV-2026-0001');
+    await sees('Fridge');
     expect(list.mock.calls[0][0]).not.toMatchObject({ dateFrom: expect.any(String) });
     expect(list.mock.calls[0][0]).not.toMatchObject({ dateTo: expect.any(String) });
   });
@@ -233,7 +233,7 @@ describe('repair page', () => {
     vi.spyOn(serviceJobsApi, 'audit').mockResolvedValue([{ id: 'a1', action: 'CHANGE_STATUS', changedByName: 'Admin', changedByUsername: 'admin', changedAt: '2026-01-03T10:00:00Z', reason: 'Status changed from RECEIVED to SENT_TO_COMPANY', beforeValues: { status: 'RECEIVED' }, afterValues: { status: 'SENT_TO_COMPANY' } }]);
     await open('/service/j1');
     await sees('Photo did not load');
-    await sees('Sent to service centre');
+    await sees('Sent to the company');
     expect(text()).not.toMatch(/SENT_TO_COMPANY|CHANGE_STATUS/);
     await click('Retry');
     await waitFor(() => expect(photo).toHaveBeenCalledTimes(2));
@@ -253,7 +253,7 @@ describe('status page', () => {
     const get = vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job(over));
     const status = vi.spyOn(serviceJobsApi, 'status').mockResolvedValue(job());
     await open('/service/j1/status');
-    await sees('Update SV-2026-0001');
+    await sees('New status');
     return { get, status };
   };
 
@@ -273,7 +273,7 @@ describe('status page', () => {
 
   it('asks which supplier covers a warranty repair', async () => {
     const { status } = await start();
-    await pick('Sent to service centre');
+    await pick('Sent to the company');
     await submit('Save status');
     expect(text()).toContain('Say whether the repair is under warranty');
     await pick('Yes, the supplier covers it');
@@ -288,7 +288,7 @@ describe('status page', () => {
 
   it('asks what a repair without warranty costs, and refuses a wrong amount', async () => {
     const { status } = await start();
-    await pick('Sent to service centre');
+    await pick('Sent to the company');
     await pick('No, it is a paid repair');
     await type(field('How much will it cost the customer? (USD)'), 'abc');
     await submit('Save status');
@@ -301,9 +301,38 @@ describe('status page', () => {
 
   it('sends a job a second time although it came back and was handed over before', async () => {
     const { status } = await start({ sentToCompanyDate: '2026-01-03', receivedFromCompanyDate: '2026-01-10', returnedToCustomerDate: '2026-01-11', warrantyStatus: 'NO_WARRANTY' });
-    await pick('Sent to service centre');
+    await pick('Sent to the company');
     await submit('Save status');
     await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+  });
+
+  it('returns a product to its supplier with a debit note, once', async () => {
+    const { status } = await start({ warrantyStatus: 'UNDER_WARRANTY' });
+    await pick('Returned to the company');
+    await submit('Save status');
+    expect(text()).toContain('Choose the supplier the product goes back to');
+    expect(text()).toContain('Enter the amount the company credits');
+    expect(status).not.toHaveBeenCalled();
+    await sees('Beko Lebanon');
+    await act(async () => Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.startsWith('Beko Lebanon'))!.click());
+    await type(field('Amount of the debit note (USD)'), '40.5');
+    expect(text()).toContain('off what the shop owes');
+    await submit('Save status');
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    expect(status).toHaveBeenCalledWith('j1', { status: 'RETURNED_TO_COMPANY', returnedToCompanyDate: expect.any(String), supplierId: 's1', returnAmount: '40.5' });
+  });
+
+  it('keeps a debit note that still stands, and offers staff no return', async () => {
+    const noted = { supplier: { id: 's1', name: 'Beko Lebanon' }, returnNote: { id: 'n1', supplierId: 's1', amount: '40.00', currency: 'USD' as const, status: 'ACTIVE' } };
+    const { status } = await start(noted);
+    await pick('Returned to the company');
+    expect(text()).toContain("already in the supplier's account");
+    await submit('Save status');
+    await waitFor(() => expect(status).toHaveBeenCalledWith('j1', { status: 'RETURNED_TO_COMPANY', returnedToCompanyDate: expect.any(String) }));
+    view.unmount(); view = mount();
+    auth.role = 'EMPLOYEE';
+    await start(noted);
+    expect(text()).not.toContain('Back to the company');
   });
 
   it('says a failed list of admins or suppliers is failed, with Retry', async () => {
@@ -312,7 +341,7 @@ describe('status page', () => {
     await start({ warrantyStatus: 'UNDER_WARRANTY' });
     await pick('Repairing in our workshop');
     await sees('The admins could not be loaded');
-    await pick('Sent to service centre');
+    await pick('Sent to the company');
     await sees('The suppliers could not be loaded');
     expect(text()).not.toContain('This branch has no suppliers yet');
   });
@@ -354,11 +383,11 @@ describe('status page', () => {
     const { status } = await start({ status: 'IN_WORKSHOP_REPAIR', warrantyStatus: 'NO_WARRANTY', estimatedPrice: '30.00' });
     status.mockRejectedValue(refused(400, 'sentToCompanyDate cannot be in the future'));
     expect(text()).not.toContain('Awaiting inspection');
-    await pick('Sent to service centre');
+    await pick('Sent to the company');
     expect(text()).toContain('Only an admin can change this');
     expect((field('How much will it cost the customer? (USD)') as HTMLInputElement).disabled).toBe(true);
     await submit('Save status');
-    await sees('Date sent to service centre cannot be in the future');
+    await sees('Date sent to the company cannot be in the future');
     expect(address).toBe('/service/j1/status');
   });
 });

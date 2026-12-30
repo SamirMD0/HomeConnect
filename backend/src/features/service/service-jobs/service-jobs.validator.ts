@@ -124,15 +124,21 @@ export const changeServiceStatusSchema = z.object({
   // Asked by the status page, on the PC and on the phone. An older phone sends the status alone.
   repairById: uuidSchema.optional(),
   supplierId: uuidSchema.optional(),
-  companyName: userTextSchema({ field: 'Service centre', max: 200 }).optional(),
+  companyName: userTextSchema({ field: 'Company', max: 200 }).optional(),
   warrantyStatus: z.enum([WarrantyStatus.UNDER_WARRANTY, WarrantyStatus.NO_WARRANTY]).optional(),
   estimatedPrice: moneySchema.optional(),
+  // Returned to the company: the day, and the amount of the debit note.
+  returnedToCompanyDate: dateSchema.optional(),
+  returnAmount: moneySchema.refine((value) => Number(value) > 0, 'The debit note needs an amount above zero').optional(),
 }).strict().superRefine((value, context) => {
   const outside = value.status === ServiceJobStatus.SENT_TO_COMPANY || value.status === ServiceJobStatus.COMPANY_HOME_MAINTENANCE;
+  const returning = value.status === ServiceJobStatus.RETURNED_TO_COMPANY;
+  if (!returning && (value.returnAmount || value.returnedToCompanyDate))
+    context.addIssue({ code: 'custom', path: ['status'], message: 'A debit note belongs to a product returned to the company' });
   if (value.repairById && value.status !== ServiceJobStatus.IN_WORKSHOP_REPAIR)
     context.addIssue({ code: 'custom', path: ['repairById'], message: 'Only a repair in our workshop names who repairs it' });
-  if (!outside && (value.supplierId || value.companyName || value.warrantyStatus || value.estimatedPrice))
-    context.addIssue({ code: 'custom', path: ['status'], message: 'Supplier, warranty and cost belong to a repair at the service centre' });
+  if (!outside && ((value.supplierId && !returning) || value.companyName || value.warrantyStatus || value.estimatedPrice))
+    context.addIssue({ code: 'custom', path: ['status'], message: 'Supplier, warranty and cost belong to a repair at the company' });
   if (value.supplierId && value.companyName)
     context.addIssue({ code: 'custom', path: ['supplierId'], message: 'Choose a supplier or write a name, not both' });
 });

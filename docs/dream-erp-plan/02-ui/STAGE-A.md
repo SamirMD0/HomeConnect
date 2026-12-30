@@ -437,7 +437,18 @@ _After review, 2026-12-30:_
 - **Faults fixed:** a repair can be sent a second time, also after a hand-back and reopen (old dates stay in the history); a job closed meanwhile says to reopen it; New repair says which later changes an earlier saved try does not have; 25.5 and 25.50 are the same price in Edit; serial number, accessories, warranty provider and warranty expiry can be entered on New and Edit; a day that does not exist no longer fails the list.
 - **Checked:** both typechecks; ESLint on the changed files; the repair, sync, branch-transfer, address and migration unit tests; the migration, the new server rules and the screens at 1440 or 1024 px on a throwaway database, as admin and staff.
 - **Not checked:** the database suites `service-job-photos-db.integration.test.ts`, `branch-scope-db.integration.test.ts` and `customer-branch-transfer-db.integration.test.ts` (not run, on the owner's order), end-to-end tests, a real phone.
-- **Release order:** PC only. The phone does not ask who takes the repair or which supplier yet.
+- **Release order:** PC first, then a phone update on the owner's yes. A phone sending the new answers to an older PC says the PC needs the update.
+
+_Asked for by the owner after that, 2026-12-30:_
+
+- **Quantity** on a repair, and the phone asks the same status questions as the PC (`20261231110000_service_job_quantity_mobile_status`).
+- **Model first:** the repairs lists lead with the product model (or its name when no model is written), not the job number. The repair page starts with product, customer, company, status and its date in dark text; the job number is small under the title. "Service centre" is now "the company" everywhere in repairs.
+- **Phone filters:** groups with counts (Open, With the company, Waiting, Ready, Closed, All), and a Filters button for company, warranty and when it was received. Active filters show as chips that can be removed.
+- **Returned to the company:** new status (`20261231120000_service_job_company_return`), admin only, on PC and phone. It asks for the supplier, amount and day, and writes a supplier credit (the debit note) in the supplier's account in the same save. The repair stays open until the customer is settled. While the note stands a second one is refused; it is corrected in the supplier's account, and a removed one allows a new one. It moves no stock: the item belongs to the customer. Bought stock going back to a supplier is B06C.
+- **Report:** Products Sent to Companies (`/reports/products-sent-to-company`, PC and phone, admin only): company, product, model, serial, customer, day sent and back, days out, warranty, status and debit note, with CSV and PDF.
+- **ERP comparison:** as in Odoo and ERPNext, goods returned to a vendor make a debit note linked to their source document, and it lowers what is owed.
+- **Checked:** three typechecks; ESLint on the changed files; tests of the changed files; a real return on a throwaway database (refused for staff, supplier balance lowered, second note refused, report and CSV); PC screens at 1440 and 1024 px; phone screens in the browser preview with made-up records.
+- **Not checked:** the database suites named above and those of supplier transactions (not run, on the owner's order), end-to-end tests, a real phone, a return sent from a phone through the relay.
 
 ## A21 · System · Access and identity
 

@@ -24,6 +24,7 @@ import {
   AlertTriangle,
   BadgeCheck,
   BadgeX,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReportHeadlines } from './hooks/useReportHeadlines';
@@ -160,6 +161,16 @@ export const reportDefinitions: ReportDefinition[] = [
     category: 'suppliers',
     kind: 'rows',
     slice: 'suppliers-not-paid',
+  },
+  {
+    id: 'products-sent-to-company',
+    title: 'Products Sent to Companies',
+    description:
+      'Products sent to a company for repair or returned to it for credit in the period: whose they are, the days out, where they stand and the debit note.',
+    icon: Wrench,
+    category: 'suppliers',
+    kind: 'rows',
+    slice: 'products-sent-to-company',
   },
   {
     id: 'inventory-valuation',

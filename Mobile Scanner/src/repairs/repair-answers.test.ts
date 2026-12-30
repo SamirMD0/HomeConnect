@@ -45,6 +45,19 @@ describe('what a new status asks', () => {
     expect(() => send('READY_FOR_PICKUP', { date: '2026-12-15' }, back)).toThrow(/future/);
     expect(send('WAITING_FOR_PART')).toEqual({ serviceJobId: 'j1', fromStatus: 'RECEIVED', status: 'WAITING_FOR_PART' });
   });
+  it('returns a product to its company with a debit note: an admin, a real supplier and an amount', () => {
+    const supplier = { id: 's1', name: 'LG Lebanon' };
+    expect(() => send('RETURNED_TO_COMPANY', { supplier, credit: '40' })).toThrow(/new status/);
+    expect(() => send('RETURNED_TO_COMPANY', { credit: '40', otherName: 'Typed' }, job(), 'ADMIN')).toThrow(/supplier/);
+    for (const credit of ['', '0', 'abc']) expect(() => send('RETURNED_TO_COMPANY', { supplier, credit }, job(), 'ADMIN')).toThrow(/amount/);
+    expect(send('RETURNED_TO_COMPANY', { supplier, credit: '1,040.5' }, job(), 'ADMIN'))
+      .toEqual({ serviceJobId: 'j1', fromStatus: 'RECEIVED', status: 'RETURNED_TO_COMPANY', supplierId: 's1', returnAmount: '1040.5' });
+  });
+  it('asks for no second debit note while the first one stands', () => {
+    const noted = (status: string) => job({ supplier: { id: 's1', name: 'LG Lebanon' }, returnNote: { amount: '40.00', currency: 'USD', status } });
+    expect(send('RETURNED_TO_COMPANY', {}, noted('ACTIVE'), 'ADMIN')).toEqual({ serviceJobId: 'j1', fromStatus: 'RECEIVED', status: 'RETURNED_TO_COMPANY' });
+    expect(() => send('RETURNED_TO_COMPANY', {}, noted('REMOVED'), 'ADMIN')).toThrow(/amount/);
+  });
   it('refuses a status this user may not choose', () => {
     expect(() => send('DELIVERED_TO_CUSTOMER', {}, job({ status: 'WAITING_FOR_PART' }))).toThrow(/new status/);
     expect(send('DELIVERED_TO_CUSTOMER', {}, job({ status: 'READY_FOR_PICKUP' }))).toEqual({ serviceJobId: 'j1', fromStatus: 'READY_FOR_PICKUP', status: 'DELIVERED_TO_CUSTOMER' });

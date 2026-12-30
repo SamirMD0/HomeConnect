@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 import { ArrowRight, Ban, Camera, Check, HandCoins, MessageCircle, PackageCheck, Pencil, Phone, RotateCcw } from 'lucide-react-native';
@@ -13,19 +13,29 @@ import { ChoiceChips } from '../funds/FundsParts';
 import { PartialQueueError } from '../funds/funds-actions';
 import { nextSubmission, type Submission } from '../funds/funds-model';
 import { callUrl, whatsAppUrl } from './RepairParts';
-import { JobHeading, JobPage } from './RepairForm';
+import { JobPage } from './RepairForm';
 import { ROUTING_LABELS } from './repair-answers';
 import { queueJobCancel, queueJobPhotos, queueJobReopen } from './repair-actions';
 import { useDevicePhotos } from './useDevicePhotos';
 import {
-  MAX_NEW_PHOTOS, OPEN_STATUSES, REQUEST_TYPE_LABELS, STATUS_LABELS, WARRANTY_LABELS, allowedMoves, canCancel, canHandBack,
-  canReopen, cancelPayload, jobStatus, reopenPayload, unitsOf,
+  MAX_NEW_PHOTOS, OPEN_STATUSES, REOPEN_STATUSES, REQUEST_TYPE_LABELS, STATUS_LABELS, WARRANTY_LABELS, allowedMoves, canCancel, canHandBack,
+  canReopen, cancelPayload, companyOf, jobLabel, jobStatus, modelOf, reopenPayload, statusDay, unitsOf,
   type JobStatus, type PhotoStage, type ServiceJobRecord,
 } from './repair-model';
 
 type Sheet = 'photos' | 'cancel' | 'reopen';
 const TITLES: Record<Sheet, string> = { photos: 'Photos', cancel: 'Cancel job', reopen: 'Reopen job' };
 const money = (value: string | null, currency: 'USD' | 'LBP') => (value == null ? undefined : formatMoney(value, currency));
+
+/** What people open a repair for, in full-strength text: label on its own small line, the answer under it. */
+function Fact({ label, value, strong, children }: { label: string; value?: string; strong?: boolean; children?: ReactNode }) {
+  return (
+    <View className={strong ? 'gap-0.5 px-4 pb-2 pt-3' : 'flex-row items-center gap-3 px-4 py-2'}>
+      <Text className={strong ? 'text-sm text-foreground' : 'w-24 text-sm text-foreground'}>{label}</Text>
+      {children ?? <Text className={strong ? 'font-sans-bold text-xl text-foreground' : 'flex-1 font-sans-bold text-base text-foreground'} style={{ writingDirection: 'auto', textAlign: 'left' }}>{value}</Text>}
+    </View>
+  );
+}
 
 /** One repair job from the PC, with the moves the PC allows this user. */
 export function JobDetailScreen() {
@@ -47,7 +57,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
   const status = jobStatus(job.status);
   const moves = allowedMoves(job.status, role);
   const update = (to?: JobStatus) => router.push({ pathname: '/(tabs)/home/repair-status/[id]', params: { id: job.id, ...(to ? { to } : {}) } });
-  const label = `${job.jobNumber} · ${job.customer.name}`;
+  const label = jobLabel(job);
   const canPay = session.can('payments.create');
   const ready = job.status === 'READY_FOR_PICKUP';
 
@@ -94,14 +104,19 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
   };
 
   const phone = job.customer.phone;
+  const day = statusDay(job);
   return (
     <>
-      <Stack.Screen options={{ title: job.jobNumber }} />
+      <Stack.Screen options={{ title: 'Repair' }} />
       <View className="flex-1 bg-background">
         <ScrollView className="flex-1" contentContainerClassName="gap-4 px-4 pb-24 pt-4" contentContainerStyle={{ width: '100%', maxWidth: 760, alignSelf: 'center' }}>
-          <View className="gap-2">
-            <JobHeading job={job} />
-            <StatusPill label={status.label} tone={status.tone} />
+          <View className="overflow-hidden rounded-2xl border border-border bg-card" testID="repair-facts">
+            <Fact label="Product" strong value={unitsOf(job) > 1 ? `${(job.product ?? job.manualProduct)?.name ?? 'Device'} × ${unitsOf(job)}` : (job.product ?? job.manualProduct)?.name ?? 'Device'} />
+            <Fact label="Model" value={modelOf(job) ?? 'Not written'} />
+            <Fact label="Customer" value={job.customer.name} />
+            <Fact label="Company" value={companyOf(job) ?? 'Not chosen yet'} />
+            <Fact label="Status"><StatusPill label={status.label} tone={status.tone} /></Fact>
+            <Fact label={day[0]} value={day[1]} />
           </View>
           {queued.map((row) => (
             <OutboxStatus key={row} id={row} />
@@ -113,18 +128,20 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
             </View>
           ) : null}
           <InfoRows rows={[
-            ['Reported problem', job.issueDescription], ['Quantity', String(unitsOf(job))], ['Brand', (job.product ?? job.manualProduct)?.brand], ['Serial number', job.serialNumber], ['Accessories received', job.accessoriesReceived],
+            ['Reported problem', job.issueDescription],
+            ['Debit note', job.returnNote ? `${formatMoney(job.returnNote.amount, job.returnNote.currency)}${job.returnNote.status === 'ACTIVE' ? ", in the supplier's account" : ", removed from the supplier's account"}` : undefined],
+            ['Brand', (job.product ?? job.manualProduct)?.brand], ['Serial number', job.serialNumber], ['Accessories received', job.accessoriesReceived],
             ['Product notes', job.manualProduct?.notes],
             ['Service type', REQUEST_TYPE_LABELS[job.requestType]], ['Requested part', job.requestedPartName],
             ['Repair route', job.routingDecision ? ROUTING_LABELS[job.routingDecision] : 'Not decided yet'], ['Taken by', job.repairBy?.fullName],
-            ['Supplier / service centre', job.supplier?.name ?? job.companyName],
             ['Warranty', [WARRANTY_LABELS[job.warrantyStatus], job.warrantyProvider, job.warrantyExpiresAt ? `until ${displayDate(job.warrantyExpiresAt)}` : null].filter(Boolean).join(' · ')],
             ['Estimate', money(job.estimatedPrice, job.currency)], ['Final charge', money(job.finalPrice, job.currency) ?? (job.warrantyStatus === 'UNDER_WARRANTY' ? 'Free (warranty)' : undefined)],
             ['Received', displayDate(job.serviceCreatedDate)], ['Home visit', job.homeVisitScheduledDate ? displayDate(job.homeVisitScheduledDate) : undefined],
-            ['Sent to service centre', job.sentToCompanyDate ? displayDate(job.sentToCompanyDate) : undefined],
-            ['Back from service centre', job.receivedFromCompanyDate ? displayDate(job.receivedFromCompanyDate) : undefined],
+            ['Sent to the company', job.sentToCompanyDate ? displayDate(job.sentToCompanyDate) : undefined],
+            ['Back from the company', job.receivedFromCompanyDate ? displayDate(job.receivedFromCompanyDate) : undefined],
+            ['Returned to the company', job.returnedToCompanyDate ? displayDate(job.returnedToCompanyDate) : undefined],
             ['Returned to customer', job.returnedToCustomerDate ? displayDate(job.returnedToCustomerDate) : undefined],
-            ['Received by', job.createdByName],
+            ['Received by', job.createdByName], ['Repair number', job.jobNumber],
             ['Last change', job.lastChange ? `${STATUS_LABELS[job.lastChange.status] ?? job.lastChange.status} · ${job.lastChange.byName} · ${displayDate(job.lastChange.at)}` : undefined],
             ['Cancellation note', job.cancelledReason === 'No reason given' ? undefined : job.cancelledReason], ['Notes', job.notes],
             ['Photos', `${job.photos.intake} received · ${job.photos.delivery} handed back, on the shop PC`],
@@ -171,7 +188,7 @@ function Job({ job, role }: { job: ServiceJobRecord; role: string }) {
           ) : null}
           {sheet === 'cancel' || sheet === 'reopen' ? <AppInput label="Note (optional)" value={reason} onChangeText={setReason} /> : null}
           {sheet === 'reopen' ? (
-            <ChoiceChips label="Reopen at" options={OPEN_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }))} value={target} onChange={setTarget} />
+            <ChoiceChips label="Reopen at" options={REOPEN_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }))} value={target} onChange={setTarget} />
           ) : null}
         </View>
       </BottomSheet>

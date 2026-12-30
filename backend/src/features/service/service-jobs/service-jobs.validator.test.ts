@@ -45,6 +45,11 @@ describe('service job validation', () => {
     expect(ok({ status: 'RECEIVED', estimatedPrice: '25.50' })).toBe(false);
     expect(ok({ status: 'SENT_TO_COMPANY', supplierId: id, companyName: 'Other' })).toBe(false);
     expect(ok({ status: 'SENT_TO_COMPANY', estimatedPrice: '-1' })).toBe(false);
+    const returned = { status: 'RETURNED_TO_COMPANY', supplierId: id, returnedToCompanyDate: '2026-08-05' };
+    expect(ok({ ...returned, returnAmount: '40.50' })).toBe(true);
+    expect(ok({ ...returned, returnAmount: '0' })).toBe(false);
+    expect(ok({ ...returned, companyName: 'Typed' })).toBe(false);
+    expect(ok({ status: 'READY_FOR_PICKUP', returnAmount: '40' })).toBe(false);
   });
 
   it('parses the delivered visibility flag without making it the default', () => {

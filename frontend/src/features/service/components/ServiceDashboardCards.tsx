@@ -14,7 +14,7 @@ function overdueUpTo(now = new Date()) {
 export const ServiceDashboardCards: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const summary = useServiceSummary();
   const cards = [
-    ['At service centre', summary.data?.atSupplier, 'status=SENT_TO_COMPANY', Building2, 'text-amber-700 bg-amber-50'],
+    ['At the company', summary.data?.atSupplier, 'status=SENT_TO_COMPANY', Building2, 'text-amber-700 bg-amber-50'],
     ['Waiting for part', summary.data?.waitingForPart, 'status=WAITING_FOR_PART', Clock3, 'text-amber-700 bg-amber-50'],
     ['Awaiting customer', summary.data?.awaitingCustomer, 'status=WAITING_CUSTOMER_APPROVAL', Wrench, 'text-amber-700 bg-amber-50'],
     ['Ready for pickup', summary.data?.readyForPickup, 'status=READY_FOR_PICKUP', PackageCheck, 'text-brand-700 bg-brand-50'],

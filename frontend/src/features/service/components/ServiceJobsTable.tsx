@@ -1,8 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
+import { formatMoney } from '../../customer-financial/utils/financial-format';
 import { ServiceJob, resolveProductDisplay } from '../types/service.types';
 import { REQUEST_TYPE_LABELS, WARRANTY_LABELS } from '../utils/service-labels';
+import { statusDay } from '../utils/service-status';
 import { ServiceJobAgeBadge } from './ServiceJobAgeBadge';
 import { ServiceJobStatusChip } from './ServiceJobStatusChip';
 import { BRANCH_COLUMN_LABEL, BranchBadge, useShowBranchColumn } from '../../branches/scope/branch-ui';
@@ -19,11 +20,10 @@ export const ServiceJobsTable: React.FC<{ jobs: ServiceJob[]; onOpen: (job: Serv
   const showBranch = useShowBranchColumn();
   const columns: Column<ServiceJob>[] = [
     {
-      header: 'Job',
+      header: 'Model',
       accessor: (job) => (
-        <div className="whitespace-nowrap">
-          <bdi dir="ltr" className="block font-semibold text-slate-900">{job.jobNumber}</bdi>
-          <span className="block text-xs text-slate-500">{formatBusinessDate(job.serviceCreatedDate)}</span>
+        <div className="min-w-28">
+          <bdi dir="auto" className="block font-semibold text-slate-900">{resolveProductDisplay(job).model || '—'}</bdi>
           <ServiceJobAgeBadge serviceCreatedDate={job.serviceCreatedDate} status={job.status} />
         </div>
       ),
@@ -44,11 +44,11 @@ export const ServiceJobsTable: React.FC<{ jobs: ServiceJob[]; onOpen: (job: Serv
         </div>
       ),
       note: (job) => {
-        const model = resolveProductDisplay(job).model;
+        const company = job.supplier?.name ?? job.companyName;
         return (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-700">
             <bdi dir="ltr">{job.customer.phone}</bdi>
-            {model && <> · <bdi dir="auto">{model}</bdi></>}
+            {company && <> · Company: <bdi dir="auto">{company}</bdi></>}
           </p>
         );
       },
@@ -60,6 +60,7 @@ export const ServiceJobsTable: React.FC<{ jobs: ServiceJob[]; onOpen: (job: Serv
       accessor: (job) => (
         <div>
           <ServiceJobStatusChip status={job.status} />
+          <span className="mt-1 block whitespace-nowrap text-sm font-medium text-slate-900">{statusDay(job).join(' ')}</span>
           <div className="mt-1 xl:hidden">{typeAndWarranty(job)}</div>
         </div>
       ),
@@ -72,7 +73,7 @@ export const ServiceJobsTable: React.FC<{ jobs: ServiceJob[]; onOpen: (job: Serv
       columns={columns}
       keyExtractor={(job) => job.id}
       onRowClick={onOpen}
-      rowActionsLabel={(job) => `Actions for ${job.jobNumber}`}
+      rowActionsLabel={(job) => `Actions for ${resolveProductDisplay(job).name}, ${job.customer.name}`}
       rowActions={(job) => [
         { label: 'Open repair', onSelect: () => onOpen(job) },
         { label: 'Open customer', onSelect: () => onCustomer(job) },

@@ -18,6 +18,9 @@ vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verify 
 vi.mock('../../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (operation: (client: unknown) => unknown) => operation(tx) }));
 vi.mock('../../../lib/prisma', () => ({ prisma: {}, transactionModel: {}, activityLogModel: {} }));
 
+const createIn = vi.hoisted(() => vi.fn());
+vi.mock('../../suppliers/transactions/supplier-transactions.service', () => ({ SupplierTransactionsService: { createIn } }));
+
 import { ServiceJobsService } from './service-jobs.service';
 const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
 vi.mock('../../branches/parent-branch', async (importOriginal) => ({
@@ -201,6 +204,36 @@ describe('service job security and audit policy', () => {
       await ServiceJobsService.changeStatus(jobId, { status: 'IN_WORKSHOP_REPAIR' }, employee, context);
       expect(saved()).not.toHaveProperty('repairById');
       expect(tx.user.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('returns the product to the company with a debit note in its account, in the same save', async () => {
+      const back = { status: ServiceJobStatus.RETURNED_TO_COMPANY, returnedToCompanyDate: '2026-08-05', supplierId, returnAmount: '40.50' };
+      repository.findById.mockResolvedValue(jobOf({ branchId: 'branch-a', quantity: 2, serialNumber: 'SN9', manualProductName: 'Fridge', manualProductModel: 'RT38' }));
+      tx.supplier.findFirst.mockResolvedValue({ id: supplierId, name: 'Beko Lebanon' });
+      createIn.mockResolvedValue({ id: 'note-1' });
+      await expect(ServiceJobsService.changeStatus(jobId, back, employee, context)).rejects.toThrow();
+      expect(createIn).not.toHaveBeenCalled();
+      await ServiceJobsService.changeStatus(jobId, back, admin, context);
+      expect(createIn).toHaveBeenCalledWith(tx, supplierId, {
+        type: 'SUPPLIER_CREDIT', amount: '40.50', currency: 'USD', transactionDate: '2026-08-05',
+        description: 'Debit note: returned 2 × Fridge RT38', reference: 'SV-2026-0001', notes: 'Serial number: SN9',
+      }, admin, context, { mode: 'single', branchIds: ['branch-a'] });
+      expect(saved()).toMatchObject({ status: 'RETURNED_TO_COMPANY', supplierId, returnNoteId: 'note-1', returnedToCompanyDate: new Date('2026-08-05T00:00:00Z') });
+      expect(saved()).not.toHaveProperty('completedAt');
+    });
+
+    it('writes no second debit note while one stands, asks for what is missing, and refuses a day before the job', async () => {
+      const back = { status: ServiceJobStatus.RETURNED_TO_COMPANY, returnedToCompanyDate: '2026-08-05' };
+      await expect(ServiceJobsService.changeStatus(jobId, back, admin, context)).rejects.toThrow('Choose the supplier');
+      repository.findById.mockResolvedValue(jobOf({ supplierId }));
+      await expect(ServiceJobsService.changeStatus(jobId, back, admin, context)).rejects.toThrow('amount of the debit note');
+      await expect(ServiceJobsService.changeStatus(jobId, { ...back, returnedToCompanyDate: '2026-07-01' }, admin, context)).rejects.toThrow('earlier');
+      const note = { id: 'note-1', supplierId, amount: new Prisma.Decimal('40.00'), currency: 'USD', status: 'ACTIVE' };
+      repository.findById.mockResolvedValue(jobOf({ supplierId, returnNote: note }));
+      await expect(ServiceJobsService.changeStatus(jobId, { ...back, returnAmount: '10' }, admin, context)).rejects.toThrow('already has a debit note');
+      await ServiceJobsService.changeStatus(jobId, back, admin, context);
+      expect(createIn).not.toHaveBeenCalled();
+      expect(saved()).not.toHaveProperty('returnNoteId');
     });
 
     it('sends a job again after it came back: the old dates give way and stay in the history', async () => {

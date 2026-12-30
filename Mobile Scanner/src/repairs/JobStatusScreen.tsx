@@ -14,7 +14,7 @@ import { FieldProblem, FormPage, JobHeading, JobPage, QueuedPage, RepairerChoice
 import { queueHandBack } from './repair-actions';
 import { DATE_LABELS, STATUS_GROUPS, amountProblem, statusForm, statusPayload, statusProblems, statusQuestions, type StatusForm } from './repair-answers';
 import { useRepairers } from './repair-lists';
-import { MAX_NEW_PHOTOS, STATUS_LABELS, WARRANTY_LABELS, allowedMoves, isFinal, type JobStatus, type ServiceJobRecord } from './repair-model';
+import { MAX_NEW_PHOTOS, STATUS_LABELS, WARRANTY_LABELS, allowedMoves, isFinal, jobLabel, type JobStatus, type ServiceJobRecord } from './repair-model';
 import { useDevicePhotos } from './useDevicePhotos';
 
 /**
@@ -46,7 +46,7 @@ function StatusPage({ job, role }: { job: ServiceJobRecord; role: string }) {
   const problems = statusProblems(job, form, role);
   const said = (name: keyof typeof problems) => (tried ? problems[name] : '');
   const repairers = useRepairers(ask.here);
-  const title = `Update ${job.jobNumber}`;
+  const title = 'Update status';
   const handBack = ask.target === 'DELIVERED_TO_CUSTOMER';
 
   const save = async () => {
@@ -63,7 +63,7 @@ function StatusPage({ job, role }: { job: ServiceJobRecord; role: string }) {
       const payload = statusPayload(job, form, role);
       const { randomUUID } = await import('expo-crypto');
       submission.current = nextSubmission(submission.current, { payload, photos: handBack ? photos : [] }, randomUUID);
-      const rows = await queueHandBack(submission.current.key, payload, `${job.jobNumber} · ${job.customer.name}`, handBack ? photos : []);
+      const rows = await queueHandBack(submission.current.key, payload, jobLabel(job), handBack ? photos : []);
       setQueued(rows.map((row) => row.id));
     } catch (failure) {
       if (failure instanceof PartialQueueError) setQueued(failure.rows.map((row) => row.id));
@@ -86,14 +86,17 @@ function StatusPage({ job, role }: { job: ServiceJobRecord; role: string }) {
   const options = allowedMoves(job.status, role);
   const repairer = repairers.data?.find((admin) => admin.id === form.repairerId)?.fullName ?? (form.repairerId === job.repairBy?.id ? job.repairBy?.fullName : undefined);
   const cost = form.cost.trim().replace(/,/g, '');
+  const credit = form.credit.trim().replace(/,/g, '');
   const summary: [string, string | undefined][] = [
     ['Now', STATUS_LABELS[job.status]],
     ['After saving', ask.target ? STATUS_LABELS[ask.target] : 'Not chosen yet'],
     ...(ask.here ? [['Repaired by', repairer ?? 'Not chosen yet'] as [string, string]] : []),
-    ...(ask.outside ? [['Warranty', WARRANTY_LABELS[form.warranty]], ['Supplier / service centre', form.supplier?.name ?? (form.otherName.trim() || 'Not chosen yet')]] as [string, string][] : []),
+    ...(ask.outside ? [['Warranty', WARRANTY_LABELS[form.warranty]], ['Company', form.supplier?.name ?? (form.otherName.trim() || 'Not chosen yet')]] as [string, string][] : []),
     ...(ask.covered ? [['Cost to the customer', job.estimatedPrice
       ? `Under warranty. The estimate of ${formatMoney(job.estimatedPrice, job.currency)} stays on the job until an admin clears it in Edit.` : 'Free (warranty)'] as [string, string]] : []),
     ...(ask.paid ? [['Cost to the customer', cost && !amountProblem(cost) ? formatMoney(cost, job.currency) : 'Not known yet'] as [string, string]] : []),
+    ...(ask.returning ? [['Company', ask.crediting ? form.supplier?.name ?? 'Not chosen yet' : job.supplier?.name],
+      ['Debit note', ask.crediting ? (credit && !problems.credit ? `${formatMoney(credit, 'USD')} off what the shop owes` : 'Not entered yet') : `${formatMoney(job.returnNote!.amount, job.returnNote!.currency)}, already in the supplier's account`]] as [string, string][] : []),
     ...(ask.date ? [[DATE_LABELS[ask.date], displayDate(form.date)] as [string, string]] : []),
   ];
 
@@ -137,6 +140,16 @@ function StatusPage({ job, role }: { job: ServiceJobRecord; role: string }) {
       {ask.covered || ask.paid ? (
         <SupplierChoice job={job} required={ask.covered} chosen={form.supplier} onChoose={(supplier) => set(supplier ? { supplier, otherName: '' } : { supplier })}
           otherName={form.otherName} onOtherName={(otherName) => set({ otherName })} search={search} onSearch={setSearch} error={said('supplier')} />
+      ) : null}
+
+      {ask.crediting ? (
+        <>
+          <SupplierChoice job={job} title="Which supplier is it returned to?" required chosen={form.supplier} onChoose={(supplier) => set({ supplier })}
+            search={search} onSearch={setSearch} error={said('supplier')} />
+          <FormBlock title="Debit note" hint="The amount the company takes off what the shop owes it. It shows in the supplier's account. The repair stays open until the customer is settled.">
+            <AppInput label="Amount (USD)" testID="repair-credit" keyboardType="decimal-pad" placeholder="0.00" value={form.credit} onChangeText={(value) => set({ credit: value })} error={said('credit') || null} />
+          </FormBlock>
+        </>
       ) : null}
 
       {ask.date ? (

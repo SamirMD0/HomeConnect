@@ -22,6 +22,7 @@ import { runFinancialTransaction } from '../../financial/infrastructure/transact
 import { assertServiceAdmin, containsSensitiveServiceJobFields } from '../authorization/service-policy';
 import { serviceJobUpdateReason, serviceStatusChangeReason } from '../audit/audit-reasons';
 import { writeServiceAudit } from '../audit/service-audit';
+import { SupplierTransactionsService } from '../../suppliers/transactions/supplier-transactions.service';
 import { ServiceAuditRepository } from '../audit/service-audit.repository';
 import {
   assertServiceDateOrder,
@@ -166,6 +167,7 @@ export class ServiceJobsService {
       const sending = input.status === ServiceJobStatus.SENT_TO_COMPANY;
       if (sending && input.receivedFromCompanyDate === undefined && existing.receivedFromCompanyDate) input = { ...input, receivedFromCompanyDate: null };
       if (isOpenServiceStatus(input.status) && input.returnedToCustomerDate === undefined && existing.returnedToCustomerDate) input = { ...input, returnedToCustomerDate: null };
+      const returning = input.status === ServiceJobStatus.RETURNED_TO_COMPANY;
       const kept = (field: 'sentToCompanyDate' | 'receivedFromCompanyDate' | 'returnedToCustomerDate') =>
         input[field] === undefined ? dateOrNull(existing[field]) : input[field];
       const dates = {
@@ -173,6 +175,7 @@ export class ServiceJobsService {
         sentToCompanyDate: kept('sentToCompanyDate'),
         receivedFromCompanyDate: kept('receivedFromCompanyDate'),
         returnedToCustomerDate: kept('returnedToCustomerDate'),
+        returnedToCompanyDate: returning ? input.returnedToCompanyDate : null,
       };
       const requiredDate = requiredDateForTransition(existing.status, input.status);
       if (requiredDate && !dates[requiredDate]) {
@@ -180,6 +183,7 @@ export class ServiceJobsService {
       }
       validateInputDates(dates);
       const details = await repairDetails(existing, input, user, tx);
+      if (returning) Object.assign(details, await returnToCompany(existing, input, user, context, tx));
       const data: Prisma.ServiceJobUncheckedUpdateInput = {
         status: input.status,
         ...details,
@@ -332,10 +336,14 @@ function assertJobBusinessRules(values: ReturnType<typeof mergedJobValues>) {
   if (values.routingDecision === ServiceRoutingDecision.COMPANY && !values.companyName) throw new ValidationError('Company name is required when routing to a company');
 }
 
-function validateInputDates(input: { serviceCreatedDate: string; sentToCompanyDate?: string | null; receivedFromCompanyDate?: string | null; returnedToCustomerDate?: string | null; homeVisitScheduledDate?: string | null }) {
+function validateInputDates(input: { returnedToCompanyDate?: string | null; serviceCreatedDate: string; sentToCompanyDate?: string | null; receivedFromCompanyDate?: string | null; returnedToCustomerDate?: string | null; homeVisitScheduledDate?: string | null }) {
   assertServiceDateOrder(input);
+  // The customer may have been settled before or after, so only the days before the return count.
+  const back = input.returnedToCompanyDate;
+  if (back && [input.serviceCreatedDate, input.sentToCompanyDate, input.receivedFromCompanyDate].some((day) => day && day > back))
+    throw new ValidationError('returnedToCompanyDate cannot be earlier than the other dates of this repair', { field: 'returnedToCompanyDate' });
   const today = todayInBusinessTimezone();
-  for (const field of ['serviceCreatedDate','sentToCompanyDate','receivedFromCompanyDate','returnedToCustomerDate'] as const) {
+  for (const field of ['serviceCreatedDate','sentToCompanyDate','receivedFromCompanyDate','returnedToCustomerDate','returnedToCompanyDate'] as const) {
     const value = input[field];
     if (value && value > today) throw new ValidationError(`${field} cannot be in the future`, { field });
   }
@@ -386,6 +394,8 @@ export function serializeServiceJob(job: ServiceJobRecord) {
     warrantyExpiresAt: dateOrNull(job.warrantyExpiresAt),
     homeVisitScheduledDate: dateOrNull(job.homeVisitScheduledDate),
     returnedToCustomerDate: dateOrNull(job.returnedToCustomerDate),
+    returnedToCompanyDate: dateOrNull(job.returnedToCompanyDate),
+    returnNote: job.returnNote ? { ...job.returnNote, amount: moneyToApiString(job.returnNote.amount, job.returnNote.currency) } : null,
     estimatedPrice: job.estimatedPrice ? moneyToApiString(job.estimatedPrice) : null,
     finalPrice: job.finalPrice ? moneyToApiString(job.finalPrice) : null,
   };
@@ -399,13 +409,13 @@ function serviceJobSnapshot(job: ServiceJobRecord): Prisma.InputJsonObject {
 
 function changedSnapshot(job: ServiceJobRecord, fields: string[]): Prisma.InputJsonObject {
   const serialized = serializeServiceJob(job) as Record<string, unknown>;
-  return Object.fromEntries(fields.map((field) => field === 'repairById'
-    ? ['repairBy', job.repairBy?.fullName ?? null] : [field, serialized[field] ?? null])) as Prisma.InputJsonObject;
+  return Object.fromEntries(fields.map((field) => field === 'repairById' ? ['repairBy', job.repairBy?.fullName ?? null]
+    : field === 'returnNoteId' ? ['debitNotePrice', job.returnNote ? moneyToApiString(job.returnNote.amount, job.returnNote.currency) : null] : [field, serialized[field] ?? null])) as Prisma.InputJsonObject;
 }
 
 /** The status, and everything else the move changed: a person or supplier by name. */
 function statusSnapshots(existing: ServiceJobRecord, updated: ServiceJobRecord) {
-  const fields = ['repairById', 'routingDecision', 'companyName', 'warrantyStatus', 'estimatedPrice', 'sentToCompanyDate', 'receivedFromCompanyDate', 'returnedToCustomerDate'];
+  const fields = ['repairById', 'routingDecision', 'companyName', 'warrantyStatus', 'estimatedPrice', 'sentToCompanyDate', 'receivedFromCompanyDate', 'returnedToCustomerDate', 'returnedToCompanyDate', 'returnNoteId'];
   const before = changedSnapshot(existing, fields), after = changedSnapshot(updated, fields);
   const changed = Object.keys(after).filter((key) => after[key] !== before[key]);
   const pick = (values: Prisma.InputJsonObject) => Object.fromEntries(changed.map((key) => [key, values[key]]));
@@ -457,6 +467,30 @@ async function repairDetails(existing: ServiceJobRecord, input: ChangeServiceSta
     data.routingDecision = ServiceRoutingDecision.COMPANY;
   }
   return data;
+}
+
+/**
+ * The product goes back to the company for credit: a debit note in that supplier's account,
+ * in the same transaction as the status. A note still standing is kept, never doubled; one
+ * removed from the supplier account makes room for a new one.
+ */
+async function returnToCompany(existing: ServiceJobRecord, input: ChangeServiceStatusInput, user: ServiceMutationUser, context: RequestContext, tx: Prisma.TransactionClient) {
+  const data = { returnedToCompanyDate: dateOrDb(input.returnedToCompanyDate) };
+  if (existing.returnNote?.status === 'ACTIVE') {
+    if (input.returnAmount || (input.supplierId && input.supplierId !== existing.returnNote.supplierId))
+      throw new AppError('This repair already has a debit note. Correct it in the supplier account.', 409, 'RETURN_NOTE_EXISTS');
+    return data;
+  }
+  const supplierId = input.supplierId ?? existing.supplierId;
+  if (!supplierId) throw new ValidationError('Choose the supplier the product is returned to', { field: 'supplierId' });
+  if (!input.returnAmount) throw new ValidationError('Enter the amount of the debit note', { field: 'returnAmount' });
+  const product = existing.product ?? { name: existing.manualProductName, model: existing.manualProductModel };
+  const note = await SupplierTransactionsService.createIn(tx, supplierId, {
+    type: 'SUPPLIER_CREDIT', amount: input.returnAmount, currency: 'USD', transactionDate: input.returnedToCompanyDate!,
+    description: `Debit note: returned ${existing.quantity} × ${[product.name, product.model].filter(Boolean).join(' ')}`.slice(0, 500),
+    reference: existing.jobNumber, notes: existing.serialNumber ? `Serial number: ${existing.serialNumber}` : null,
+  }, user, context, { mode: 'single', branchIds: [existing.branchId] });
+  return { ...data, returnNoteId: note.id };
 }
 
 async function loadActor(userId: string, tx: Prisma.TransactionClient) {

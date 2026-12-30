@@ -116,11 +116,13 @@ const serviceJobCreate = z.object({
 }).strict().refine((job) => Boolean(job.productId) !== Boolean(job.manualProductName), 'Choose a product or name the device')
   .refine((job) => Boolean(job.customerId) !== Boolean(job.customerActionId), 'Choose the customer');
 /** `fromStatus`: the status the phone saw. A job that moved on since is refused, not moved twice. */
-const serviceJobStatus = z.object({ serviceJobId: id, fromStatus: z.enum([...OPEN_STATUSES]),
-  status: z.enum([...OPEN_STATUSES, 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE']),
+const serviceJobStatus = z.object({ serviceJobId: id, fromStatus: z.enum([...OPEN_STATUSES, 'RETURNED_TO_COMPANY']),
+  status: z.enum([...OPEN_STATUSES, 'RETURNED_TO_COMPANY', 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE']),
   // The answers of the phone's status page; an older phone sends none. The PC decides which status takes which.
   repairById: id.optional(), supplierId: id.optional(), companyName: optionalText(200), warrantyStatus: z.enum(['UNDER_WARRANTY', 'NO_WARRANTY']).optional(),
   estimatedPrice: money.optional(),
+  /** The debit note of a product returned to the company. */
+  returnAmount: money.optional(),
   /** The day of the move (sent, back, returned); without it, the day the phone recorded it. */
   date: day.optional() }).strict();
 const editText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -807,9 +809,9 @@ export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, d
 }
 
 const STATUS_WORDS: Record<string, string> = {
-  RECEIVED: 'received', INSPECTION_PENDING: 'waiting for inspection', IN_WORKSHOP_REPAIR: 'in repair', SENT_TO_COMPANY: 'at the service centre',
+  RECEIVED: 'received', INSPECTION_PENDING: 'waiting for inspection', IN_WORKSHOP_REPAIR: 'in repair', SENT_TO_COMPANY: 'at the company',
   COMPANY_HOME_MAINTENANCE: 'with the company for a home visit', WAITING_FOR_PART: 'waiting for a part', WAITING_CUSTOMER_APPROVAL: 'waiting for the customer',
-  READY_FOR_PICKUP: 'ready for pickup', DELIVERED_TO_CUSTOMER: 'handed back', PRODUCT_EXCHANGE: 'exchanged', CANCELLED: 'cancelled', NOT_REPAIRABLE: 'not repairable',
+  RETURNED_TO_COMPANY: 'returned to the company', READY_FOR_PICKUP: 'ready for pickup', DELIVERED_TO_CUSTOMER: 'handed back', PRODUCT_EXCHANGE: 'exchanged', CANCELLED: 'cancelled', NOT_REPAIRABLE: 'not repairable',
 };
 /**
  * Before a job status move, cancel or reopen: read the job as the user. Already at
@@ -834,7 +836,7 @@ export async function serviceJobPrecheck(request: PcRequest, day: string, read: 
 
 const EDIT_WORDS: Record<keyof ServiceJobEdit, string> = {
   notes: 'note', estimatedPrice: 'estimate', serialNumber: 'serial number', accessoriesReceived: 'accessories', quantity: 'quantity', requestedPartName: 'requested part',
-  issueDescription: 'reported problem', finalPrice: 'final charge', routingDecision: 'repair route', repairById: 'taken by', companyName: 'service centre',
+  issueDescription: 'reported problem', finalPrice: 'final charge', routingDecision: 'repair route', repairById: 'taken by', companyName: 'company',
   warrantyStatus: 'warranty', warrantyProvider: 'warranty provider', warrantyExpiresAt: 'warranty expiry', sentToCompanyDate: 'date sent',
   receivedFromCompanyDate: 'date back', returnedToCustomerDate: 'date returned',
 };

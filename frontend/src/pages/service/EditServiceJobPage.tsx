@@ -85,7 +85,7 @@ function EditForm({ job, reread, from, fromDetail }: {
       issueDescription: issue.length < 3 ? 'Describe the problem (at least 3 letters)' : issue.length > 2000 ? 'Keep the problem under 2000 letters' : '',
       estimatedPrice: money(form.estimatedPrice),
       finalPrice: money(form.finalPrice),
-      companyName: form.routingDecision === 'COMPANY' && !form.companyName.trim() ? 'Enter the service centre' : '',
+      companyName: form.routingDecision === 'COMPANY' && !form.companyName.trim() ? 'Enter the company' : '',
       sentToCompanyDate: inOrder('sentToCompanyDate', [job.serviceCreatedDate]),
       receivedFromCompanyDate: inOrder('receivedFromCompanyDate', [job.serviceCreatedDate, form.sentToCompanyDate]),
       returnedToCustomerDate: inOrder('returnedToCustomerDate', [job.serviceCreatedDate, form.sentToCompanyDate, form.receivedFromCompanyDate]),
@@ -187,7 +187,7 @@ function EditForm({ job, reread, from, fromDetail }: {
                     {admins.map((admin) => <option key={admin.id} value={admin.id}>{admin.fullName}</option>)}
                   </Select>}
                 </FormField>
-                {text('companyName', 'Service centre')}
+                {text('companyName', 'Company')}
                 <FormField label="Warranty">
                   {(wiring) => <Select {...wiring} value={form.warrantyStatus} onChange={(event) => set('warrantyStatus', event.target.value)}>
                     {Object.entries(WARRANTY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -195,8 +195,8 @@ function EditForm({ job, reread, from, fromDetail }: {
                 </FormField>
                 {text('warrantyProvider', 'Warranty provider')}
                 {text('warrantyExpiresAt', 'Warranty expiry', 'date')}
-                {text('sentToCompanyDate', 'Sent to service centre', 'date')}
-                {text('receivedFromCompanyDate', 'Back from service centre', 'date')}
+                {text('sentToCompanyDate', 'Sent to the company', 'date')}
+                {text('receivedFromCompanyDate', 'Back from the company', 'date')}
                 {text('returnedToCustomerDate', 'Returned to customer', 'date')}
               </div>
             </Card>

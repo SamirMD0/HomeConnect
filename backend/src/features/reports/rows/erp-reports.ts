@@ -1,3 +1,4 @@
+import { SERVICE_STATUS_LABELS } from '../../../../../shared/service-statuses';
 import { lowStockLimit } from '../../../../../shared/low-stock';
 import { supplierLedger } from '../../suppliers/domain/supplier-ledger';
 /**
@@ -10,22 +11,22 @@ import { supplierLedger } from '../../suppliers/domain/supplier-ledger';
  */
 import {
   Currency, PaymentMethod, SalesOrderFulfillmentStatus, SalesReturnRefundMethod,
-  SupplierTransactionDirection, SupplierTransactionStatus, SupplierTransactionType,
+  SupplierTransactionDirection, SupplierTransactionStatus, SupplierTransactionType, type ServiceJob,
 } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { prisma } from '../../../lib/prisma';
 import { scopeWhere, type BranchScope } from '../../branches/branch-scope';
 import {
-  businessDateToPrisma, moneyToApiString, prismaDateToBusinessDate, subtractMoney, sumMoney, toBaseAmount, ZERO_MONEY,
+  businessDateToPrisma, moneyToApiString, prismaDateToBusinessDate, subtractMoney, sumMoney, toBaseAmount, todayInBusinessTimezone, ZERO_MONEY,
 } from '../../financial';
-import { addDays } from '../../dashboard/shared/dashboard-range';
+import { addDays, differenceInDays } from '../../dashboard/shared/dashboard-range';
 import type { ResolvedReportsPeriod } from '../shared/reports-period';
 import { currentCostShare, type CostBasis } from '../../inventory/inventory-cost';
 import { inventoryLossReport } from '../shared/inventory-loss-report';
 
 export const ERP_REPORT_SLICES = [
   'sales-summary', 'sales-by-product', 'sales-by-customer', 'cash-flow', 'profit',
-  'inventory-valuation', 'inventory-low-stock', 'suppliers-paid', 'suppliers-not-paid',
+  'inventory-valuation', 'inventory-low-stock', 'suppliers-paid', 'suppliers-not-paid', 'products-sent-to-company',
 ] as const;
 export type ErpReportSlice = (typeof ERP_REPORT_SLICES)[number];
 
@@ -82,6 +83,7 @@ async function calculateErpReport(slice: ErpReportSlice, period: ResolvedReports
     case 'inventory-low-stock': return lowStock(period, scope);
     case 'suppliers-paid':
     case 'suppliers-not-paid': return supplierPayments(slice, period, scope);
+    case 'products-sent-to-company': return sentToCompany(period, scope);
   }
 }
 
@@ -509,6 +511,59 @@ async function supplierPayments(slice: 'suppliers-paid' | 'suppliers-not-paid', 
   };
 }
 
+// ---------------------------------------------------------------- repairs at the company
+
+/** Repairs sent to a company in the period (or handed back for credit in it without a sending), by company. */
+async function sentToCompany(period: ResolvedReportsPeriod, scope: BranchScope) {
+  const { from, toExclusive } = boundaries(period);
+  const within = { gte: from, lt: toExclusive };
+  const jobs = await prisma.serviceJob.findMany({
+    where: { ...scopeWhere(scope), AND: [{ OR: [{ sentToCompanyDate: within }, { sentToCompanyDate: null, returnedToCompanyDate: within }] }] },
+    select: {
+      id: true, quantity: true, serialNumber: true, status: true, companyName: true, warrantyStatus: true,
+      manualProductName: true, manualProductModel: true, sentToCompanyDate: true, receivedFromCompanyDate: true, returnedToCompanyDate: true,
+      product: { select: { name: true, model: true } }, supplier: { select: { name: true } }, customer: { select: { id: true, name: true } },
+      returnNote: { select: { baseAmount: true, status: true } },
+    },
+  });
+  return summarizeSentToCompany(jobs, todayInBusinessTimezone());
+}
+
+type SentJob = Pick<ServiceJob, 'id' | 'quantity' | 'serialNumber' | 'status' | 'companyName' | 'warrantyStatus' | 'manualProductName' | 'manualProductModel'
+  | 'sentToCompanyDate' | 'receivedFromCompanyDate' | 'returnedToCompanyDate'> & {
+  product: { name: string; model: string | null } | null; supplier: { name: string } | null; customer: { id: string; name: string };
+  returnNote: { baseAmount: Decimal; status: SupplierTransactionStatus } | null;
+};
+const WARRANTY_WORDS = { UNDER_WARRANTY: 'Under warranty', NO_WARRANTY: 'Paid repair', UNKNOWN: 'Not checked' };
+
+export function summarizeSentToCompany(jobs: SentJob[], today: string) {
+  const day = (value: Date | null) => (value ? prismaDateToBusinessDate(value) : null);
+  const credits: Decimal[] = [];
+  const rows = jobs.map((job) => {
+    const sent = day(job.sentToCompanyDate), back = day(job.receivedFromCompanyDate);
+    // Days are counted only while the company still holds the product, or up to the day it came back.
+    const until = back ?? (job.status === 'SENT_TO_COMPANY' ? today : null);
+    // A debit note removed from the supplier's account is no longer credit.
+    const credit = job.returnNote?.status === SupplierTransactionStatus.ACTIVE ? job.returnNote.baseAmount : null;
+    if (credit) credits.push(credit);
+    const product = job.product ?? { name: job.manualProductName, model: job.manualProductModel };
+    return {
+      id: job.id, company: { name: job.supplier?.name ?? job.companyName ?? 'No company written' },
+      item: { name: product.name, model: product.model, serialNumber: job.serialNumber }, quantity: job.quantity, customer: job.customer,
+      sentOn: sent ?? day(job.returnedToCompanyDate), backOn: back, daysOut: sent && until ? differenceInDays(sent, until) : null,
+      warranty: WARRANTY_WORDS[job.warrantyStatus], statusLabel: SERVICE_STATUS_LABELS[job.status], debitNote: credit ? money(credit) : null,
+    };
+  }).sort((left, right) => left.company.name.localeCompare(right.company.name) || String(right.sentOn).localeCompare(String(left.sentOn)));
+  const units = (list: { quantity: number }[]) => list.reduce((sum, row) => sum + row.quantity, 0);
+  return {
+    summary: {
+      count: rows.length, units: units(rows), stillThere: units(jobs.filter((job) => job.status === 'SENT_TO_COMPANY')),
+      returnedForCredit: units(jobs.filter((job) => job.returnedToCompanyDate)), debitNotes: money(total(credits)),
+    },
+    rows,
+  };
+}
+
 // ---------------------------------------------------------------- CSV
 
 type CsvCell = string | number | boolean | null | undefined;
@@ -525,6 +580,7 @@ export const ERP_CSV: Record<ErpReportSlice, { headers: string[]; values: (row: 
   'inventory-low-stock': { headers: ['SKU', 'Product', 'On hand', 'Reorder level', 'Sold in period', 'Suggested order', 'Estimated cost', 'Status'], values: (r) => [sku(r.product), name(r.product), r.onHand as number, r.reorderLevel as number, r.soldInPeriod as number, r.suggestedOrder as number, r.estimatedCost as string | null, r.status as string] },
   'suppliers-paid': { headers: ['Supplier', 'Phone', 'Opening balance', 'Billed', 'Paid', 'Credits', 'Balance now', 'Payments', 'Last payment'], values: supplierCsv },
   'suppliers-not-paid': { headers: ['Supplier', 'Phone', 'Opening balance', 'Billed', 'Paid', 'Credits', 'Balance now', 'Payments', 'Last payment'], values: supplierCsv },
+  'products-sent-to-company': { headers: ['Company', 'Product', 'Model', 'Serial number', 'Quantity', 'Customer', 'Date sent', 'Date back', 'Days out', 'Warranty', 'Status', 'Debit note (USD)'], values: (r) => { const item = r.item as { name: string; model: string | null; serialNumber: string | null }; return [name(r.company), item.name, item.model, item.serialNumber, r.quantity as number, name(r.customer), r.sentOn as string, r.backOn as string | null, r.daysOut as number | null, r.warranty as string, r.statusLabel as string, r.debitNote as string | null]; } },
 };
 
 function supplierCsv(r: Record<string, unknown>): CsvCell[] {

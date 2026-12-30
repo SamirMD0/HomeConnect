@@ -29,7 +29,8 @@ export type ReportSlice =
   | 'inventory-valuation'
   | 'inventory-low-stock'
   | 'suppliers-paid'
-  | 'suppliers-not-paid';
+  | 'suppliers-not-paid'
+  | 'products-sent-to-company';
 
 export interface ReportRowsEnvelope<Row = ReportRow> {
   meta: MonthlyReviewMeta;

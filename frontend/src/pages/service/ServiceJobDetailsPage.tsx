@@ -11,7 +11,7 @@ import { ServiceJobStatusChip } from '../../features/service/components/ServiceJ
 import { ServiceJobPhotos } from '../../features/service/components/ServiceJobPhotos';
 import { TerminalWindow } from '../../features/service/components/ServiceJobWindows';
 import { useServiceJob } from '../../features/service/hooks/useServiceJobs';
-import { FINAL_SERVICE_STATUSES } from '../../features/service/utils/service-status';
+import { FINAL_SERVICE_STATUSES, statusDay } from '../../features/service/utils/service-status';
 import { ServiceJob, resolveProductDisplay } from '../../features/service/types/service.types';
 import {
   REQUEST_TYPE_LABELS,
@@ -43,6 +43,7 @@ export const ServiceJobDetailsPage: React.FC = () => {
   const job = jobQuery.data;
   const product = resolveProductDisplay(job);
   const isAdmin = user?.role === 'ADMIN';
+  const day = statusDay(job);
   const isFinal = FINAL_SERVICE_STATUSES.includes(job.status);
   const age = getServiceJobAgeState(job.serviceCreatedDate, job.status);
 
@@ -51,9 +52,8 @@ export const ServiceJobDetailsPage: React.FC = () => {
       <DetailHeader
         backTo={list.to}
         backLabel={list.label}
-        title={job.jobNumber}
-        status={<ServiceJobStatusChip status={job.status} />}
-        subtitle={<span className="user-text" dir="auto">{product.name}{product.model ? ` · ${product.model}` : ''}{job.quantity > 1 && ` × ${job.quantity}`}</span>}
+        title={`${product.name}${job.quantity > 1 ? ` × ${job.quantity}` : ''}`}
+        subtitle={<bdi dir="ltr">{job.jobNumber}</bdi>}
         actions={(
           <>
             {job.productId && (
@@ -77,6 +77,24 @@ export const ServiceJobDetailsPage: React.FC = () => {
         </div>
       )}
       {jobQuery.isError && <RefreshFailed englishOnly onRetry={() => void jobQuery.refetch()} />}
+      <Card dense aria-label="Main facts">
+        <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-3 xl:grid-cols-5">
+          <Lead label="Model">{product.model || 'Not written'}</Lead>
+          <Lead label="Customer"><Link to={`/customers/${job.customer.id}`} className="hover:text-brand-700 hover:underline">{job.customer.name}</Link></Lead>
+          <Lead label="Company">{job.supplier
+            ? <Link to={`/suppliers/${job.supplier.id}`} className="hover:text-brand-700 hover:underline">{job.supplier.name}</Link>
+            : job.companyName || 'Not chosen yet'}</Lead>
+          <Lead label="Status"><ServiceJobStatusChip status={job.status} /></Lead>
+          <Lead label={day[0]}>{day[1]}</Lead>
+        </dl>
+      </Card>
+      {job.returnNote && (
+        <p className={`rounded-lg border p-3 text-sm ${job.returnNote.status === 'ACTIVE' ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+          Debit note of <strong>{formatMoney(job.returnNote.amount, job.returnNote.currency)}</strong>
+          {job.returnNote.status === 'ACTIVE' ? " is in the supplier's account." : " was removed from the supplier's account."}{' '}
+          {isAdmin && <Link to={`/suppliers/${job.returnNote.supplierId}`} className="font-semibold underline">Open the supplier</Link>}
+        </p>
+      )}
       <div className="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside className="min-w-0 space-y-4">
           <Section title="Summary">
@@ -95,8 +113,9 @@ export const ServiceJobDetailsPage: React.FC = () => {
             <Facts values={[
               ['Received from customer', formatBusinessDate(job.serviceCreatedDate)],
               ['Home visit', dateLabel(job.homeVisitScheduledDate)],
-              ['Sent to service centre', dateLabel(job.sentToCompanyDate)],
-              ['Back from service centre', dateLabel(job.receivedFromCompanyDate)],
+              ['Sent to the company', dateLabel(job.sentToCompanyDate)],
+              ['Back from the company', dateLabel(job.receivedFromCompanyDate)],
+              ...(job.returnedToCompanyDate ? [['Returned to the company', dateLabel(job.returnedToCompanyDate)] as [string, React.ReactNode]] : []),
               ['Returned to customer', dateLabel(job.returnedToCustomerDate)],
             ]} />
           </Section>
@@ -123,7 +142,7 @@ export const ServiceJobDetailsPage: React.FC = () => {
             <Facts two values={[
               ['Repair route', job.routingDecision ? ROUTING_LABELS[job.routingDecision] : 'Not decided yet'],
               ['Taken by', job.repairBy?.fullName ?? '—'],
-              ['Supplier / service centre', job.supplier
+              ['Company', job.supplier
                 ? <Link key="supplier" to={`/suppliers/${job.supplier.id}`} className="font-semibold text-brand-700 hover:underline">{job.supplier.name}</Link>
                 : job.companyName || '—'],
               ['Warranty provider', job.warrantyProvider || '—'],
@@ -151,6 +170,13 @@ export const ServiceJobDetailsPage: React.FC = () => {
   );
 };
 
+const Lead: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="min-w-0">
+    <dt className="text-sm text-slate-700">{label}</dt>
+    <dd className="user-text mt-0.5 break-words text-lg font-semibold text-slate-900" dir="auto">{children}</dd>
+  </div>
+);
+
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <Card dense>
     <h2 className="mb-3 text-base font-semibold text-slate-900">{title}</h2>
@@ -158,7 +184,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
   </Card>
 );
 // Long text takes the whole row, so it never becomes a tall narrow column.
-const WIDE_FACTS = new Set(['Product', 'Reported problem', 'Product notes', 'Warranty notes', 'Price notes', 'Cancellation note', 'Supplier / service centre']);
+const WIDE_FACTS = new Set(['Product', 'Reported problem', 'Product notes', 'Warranty notes', 'Price notes', 'Cancellation note', 'Company']);
 
 const Facts: React.FC<{ values: [string, React.ReactNode][]; two?: boolean }> = ({ values, two }) => (
   <dl className={two ? 'grid gap-3 sm:grid-cols-2' : 'space-y-3'}>

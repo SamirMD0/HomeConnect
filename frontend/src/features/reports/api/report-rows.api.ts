@@ -31,6 +31,7 @@ const paths: Record<ReportSlice, string> = {
   'inventory-low-stock': 'inventory/low-stock',
   'suppliers-paid': 'suppliers/paid',
   'suppliers-not-paid': 'suppliers/not-paid',
+  'products-sent-to-company': 'suppliers/products-sent',
 };
 
 function params(query: ReportRowsQuery) {

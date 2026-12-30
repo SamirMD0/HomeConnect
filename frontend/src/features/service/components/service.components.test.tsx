@@ -56,8 +56,8 @@ describe('service frontend components', () => {
   });
 
   it('keeps sent products distinct from company home maintenance and product exchange', () => {
-    expect(renderToStaticMarkup(<ServiceJobStatusChip status="SENT_TO_COMPANY" />)).toContain('Sent to service centre');
-    expect(renderToStaticMarkup(<ServiceJobStatusChip status="COMPANY_HOME_MAINTENANCE" />)).toContain('Service centre home visit');
+    expect(renderToStaticMarkup(<ServiceJobStatusChip status="SENT_TO_COMPANY" />)).toContain('Sent to the company');
+    expect(renderToStaticMarkup(<ServiceJobStatusChip status="COMPANY_HOME_MAINTENANCE" />)).toContain('Company home visit');
     expect(renderToStaticMarkup(<ServiceJobStatusChip status="PRODUCT_EXCHANGE" />)).toContain('Replaced with new unit');
   });
 });

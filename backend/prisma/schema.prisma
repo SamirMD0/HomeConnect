@@ -120,6 +120,7 @@ enum ServiceJobStatus {
   COMPANY_HOME_MAINTENANCE
   WAITING_FOR_PART
   WAITING_CUSTOMER_APPROVAL
+  RETURNED_TO_COMPANY
   READY_FOR_PICKUP
   DELIVERED_TO_CUSTOMER
   PRODUCT_EXCHANGE
@@ -1749,6 +1750,10 @@ model ServiceJob {
   supplier                Supplier?               @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   sentToCompanyDate       DateTime?               @db.Date
   receivedFromCompanyDate DateTime?               @db.Date
+  /// Given back to the company for credit: the day, and the debit note in the supplier's account.
+  returnedToCompanyDate   DateTime?               @db.Date
+  returnNoteId            String?                 @unique @db.Uuid
+  returnNote              SupplierTransaction?    @relation(fields: [returnNoteId], references: [id], onDelete: Restrict)
 
   warrantyStatus    WarrantyStatus @default(UNKNOWN)
   warrantyNotes     String?        @db.Text
@@ -1786,6 +1791,7 @@ model ServiceJob {
   audits ServiceAudit[]
   photos ServiceJobPhoto[]
 
+  @@index([branchId, sentToCompanyDate])
   @@index([customerId])
   @@index([productId])
   @@index([status])
@@ -2581,6 +2587,7 @@ model SupplierPurchaseLine {
 
 /// Raw SQL branch closure: supplier_transactions_supplierId_branchId_fkey.
 model SupplierTransaction {
+  serviceJobReturn ServiceJob?
   counterAccountId String? @db.Uuid
   cheque Cheque?
   fxDifferenceUsd Decimal? @db.Decimal(18, 2)

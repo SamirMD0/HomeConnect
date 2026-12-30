@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ERP_CSV, saleLineMissingCost } from './erp-reports';
+import { Prisma } from '@prisma/client';
+import { ERP_CSV, saleLineMissingCost, summarizeSentToCompany } from './erp-reports';
 
 describe('Phase 2B report exports', () => {
   it('distinguishes sale-time amounts from current linked debt', () => {
@@ -33,5 +34,29 @@ describe('profit report missing cost', () => {
     expect(saleLineMissingCost([], {costBasis: 'MISSING'})).toBe(true);
     expect(saleLineMissingCost([], null)).toBe(true);
     expect(saleLineMissingCost([{costUsd: null, costBasis: null}], {costBasis: 'ACTUAL'})).toBe(false);
+  });
+});
+
+describe('products sent to companies', () => {
+  const day = (value: string) => new Date(`${value}T00:00:00Z`);
+  const sent = (over: object) => ({ id: 'j', quantity: 1, serialNumber: null, status: 'SENT_TO_COMPANY' as const, companyName: null, warrantyStatus: 'UNKNOWN' as const,
+    manualProductName: 'Fridge', manualProductModel: 'RT38', sentToCompanyDate: day('2026-12-01'), receivedFromCompanyDate: null, returnedToCompanyDate: null,
+    product: null, supplier: { name: 'LG Lebanon' }, customer: { id: 'c', name: 'Rami' }, returnNote: null, ...over });
+  const note = (status: 'ACTIVE' | 'REMOVED') => ({ baseAmount: new Prisma.Decimal('40.5'), status: status as never });
+
+  it('counts the days out, and only debit notes that still stand', () => {
+    const report = summarizeSentToCompany([
+      sent({ id: 'a', quantity: 2 }),
+      sent({ id: 'b', status: 'READY_FOR_PICKUP', receivedFromCompanyDate: day('2026-12-06') }),
+      sent({ id: 'c', supplier: null, companyName: 'Beko', status: 'RETURNED_TO_COMPANY', returnedToCompanyDate: day('2026-12-08'), returnNote: note('ACTIVE') }),
+      sent({ id: 'd', sentToCompanyDate: null, status: 'PRODUCT_EXCHANGE', returnedToCompanyDate: day('2026-12-09'), returnNote: note('REMOVED') }),
+    ], '2026-12-11');
+    expect(report.summary).toEqual({ count: 4, units: 5, stillThere: 2, returnedForCredit: 2, debitNotes: '40.50' });
+    expect(report.rows.map((row) => [row.id, row.company.name, row.sentOn, row.daysOut, row.debitNote])).toEqual([
+      ['c', 'Beko', '2026-12-01', null, '40.50'], ['d', 'LG Lebanon', '2026-12-09', null, null],
+      ['a', 'LG Lebanon', '2026-12-01', 10, null], ['b', 'LG Lebanon', '2026-12-01', 5, null],
+    ]);
+    const csv = ERP_CSV['products-sent-to-company'];
+    expect(csv.values(report.rows[0])).toHaveLength(csv.headers.length);
   });
 });

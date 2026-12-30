@@ -36,6 +36,7 @@ const routes: Array<[path: string, slice: ReportSlice]> = [
   ['/inventory/low-stock', 'inventory-low-stock'],
   ['/suppliers/paid', 'suppliers-paid'],
   ['/suppliers/not-paid', 'suppliers-not-paid'],
+  ['/suppliers/products-sent', 'products-sent-to-company'],
 ];
 
 for (const [path, slice] of routes) {

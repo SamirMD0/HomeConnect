@@ -23,16 +23,19 @@ export const STATUS_GROUPS: { title: string; statuses: JobStatus[] }[] = [
   { title: 'Before the repair', statuses: ['RECEIVED', 'INSPECTION_PENDING'] },
   { title: 'Who repairs it', statuses: ['IN_WORKSHOP_REPAIR', 'SENT_TO_COMPANY', 'COMPANY_HOME_MAINTENANCE'] },
   { title: 'Waiting', statuses: ['WAITING_FOR_PART', 'WAITING_CUSTOMER_APPROVAL'] },
+  { title: 'Back to the company', statuses: ['RETURNED_TO_COMPANY'] },
   { title: 'Finished', statuses: ['READY_FOR_PICKUP', 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE'] },
 ];
 
 export const DATE_LABELS = {
-  sentToCompanyDate: 'Date sent to service centre', receivedFromCompanyDate: 'Date back from service centre', returnedToCustomerDate: 'Date returned to customer',
+  sentToCompanyDate: 'Date sent to the company', receivedFromCompanyDate: 'Date back from the company', returnedToCustomerDate: 'Date returned to customer',
+  returnedToCompanyDate: 'Date returned to the company',
 } as const;
 export type MoveDate = keyof typeof DATE_LABELS;
 /** The date a move records, as the PC decides it. */
 export function moveDate(from: JobStatus, to: JobStatus): MoveDate | null {
   if (to === 'SENT_TO_COMPANY') return 'sentToCompanyDate';
+  if (to === 'RETURNED_TO_COMPANY') return 'returnedToCompanyDate';
   if (to === 'DELIVERED_TO_CUSTOMER' || to === 'PRODUCT_EXCHANGE') return 'returnedToCustomerDate';
   return from === 'SENT_TO_COMPANY' && (to === 'READY_FOR_PICKUP' || to === 'IN_WORKSHOP_REPAIR') ? 'receivedFromCompanyDate' : null;
 }
@@ -45,10 +48,12 @@ function dateOrder(date: string, earlier: (string | null)[], today: string) {
 export interface StatusForm {
   target: JobStatus | null; date: string; repairerId: string; warranty: WarrantyStatus;
   supplier: { id: string; name: string } | null; otherName: string; cost: string;
+  /** The debit note of a product returned to the company, in USD. */
+  credit: string;
 }
 export const statusForm = (job: ServiceJobRecord, target: JobStatus | null = null, today = todayIso()): StatusForm => ({
   target, date: today, repairerId: job.repairBy?.id ?? '', warranty: job.warrantyStatus, supplier: job.supplier ?? null,
-  otherName: job.supplier ? '' : job.companyName ?? '', cost: job.estimatedPrice ?? '',
+  otherName: job.supplier ? '' : job.companyName ?? '', cost: job.estimatedPrice ?? '', credit: '',
 });
 
 /** Which questions the chosen status asks, and which of them this user may answer. */
@@ -58,6 +63,9 @@ export function statusQuestions(job: ServiceJobRecord, form: StatusForm, role: s
   return {
     target, outside,
     here: target === 'IN_WORKSHOP_REPAIR',
+    returning: target === 'RETURNED_TO_COMPANY',
+    // A debit note still standing is kept: the PC never writes a second one for the same repair.
+    crediting: target === 'RETURNED_TO_COMPANY' && job.returnNote?.status !== 'ACTIVE',
     covered: outside && form.warranty === 'UNDER_WARRANTY',
     paid: outside && form.warranty === 'NO_WARRANTY',
     date: target ? moveDate(job.status, target) : null,
@@ -66,24 +74,26 @@ export function statusQuestions(job: ServiceJobRecord, form: StatusForm, role: s
     costFixed: role !== 'ADMIN' && Boolean(job.estimatedPrice),
   };
 }
-export type StatusProblems = Record<'target' | 'date' | 'repairer' | 'warranty' | 'supplier' | 'cost', string>;
+export type StatusProblems = Record<'target' | 'date' | 'repairer' | 'warranty' | 'supplier' | 'cost' | 'credit', string>;
 export function statusProblems(job: ServiceJobRecord, form: StatusForm, role: string, today = todayIso()): StatusProblems {
   const ask = statusQuestions(job, form, role);
   // A new sending starts over: only the day the job came in counts before it.
   const earlier = [job.serviceCreatedDate, job.sentToCompanyDate, job.receivedFromCompanyDate]
-    .slice(0, ask.date ? { sentToCompanyDate: 1, receivedFromCompanyDate: 2, returnedToCustomerDate: 3 }[ask.date] : 0);
+    .slice(0, ask.date ? { sentToCompanyDate: 1, receivedFromCompanyDate: 2, returnedToCustomerDate: 3, returnedToCompanyDate: 3 }[ask.date] : 0);
   return {
     target: ask.target ? '' : 'Choose the new status',
     date: ask.date ? (form.date ? dateOrder(form.date, earlier, today) : 'Choose the date') : '',
     repairer: ask.here && !form.repairerId ? 'Choose the admin who takes the repair' : '',
     warranty: ask.outside && form.warranty === 'UNKNOWN' ? 'Say whether the repair is under warranty' : '',
-    supplier: ask.covered && !form.supplier && !form.otherName.trim() ? 'Choose the supplier who repairs it' : '',
+    supplier: ask.covered && !form.supplier && !form.otherName.trim() ? 'Choose the supplier who repairs it'
+      : ask.crediting && !form.supplier ? 'Choose the supplier the product goes back to' : '',
     cost: ask.paid && !ask.costFixed ? amountProblem(form.cost) : '',
+    credit: ask.crediting ? amountProblem(form.credit) || (Number(amountOf(form.credit)) > 0 ? '' : 'Enter the amount the company credits') : '',
   };
 }
 export interface StatusPayload {
   serviceJobId: string; fromStatus: JobStatus; status: JobStatus; date?: string;
-  repairById?: string; supplierId?: string; companyName?: string; warrantyStatus?: WarrantyStatus; estimatedPrice?: string;
+  repairById?: string; supplierId?: string; companyName?: string; warrantyStatus?: WarrantyStatus; estimatedPrice?: string; returnAmount?: string;
 }
 /**
  * The move with its answers. The status the phone saw goes with it, so a job that
@@ -102,18 +112,19 @@ export function statusPayload(job: ServiceJobRecord, form: StatusForm, role: str
     ...(ask.outside ? { warrantyStatus: form.warranty } : {}),
     ...(ask.outside && form.supplier ? { supplierId: form.supplier.id } : ask.outside && other ? { companyName: other } : {}),
     ...(ask.paid && !ask.costFixed && form.cost.trim() ? { estimatedPrice: amountOf(form.cost) } : {}),
+    ...(ask.crediting ? { supplierId: form.supplier!.id, returnAmount: amountOf(form.credit) } : {}),
   };
 }
 
 export const ROUTING_LABELS: Record<string, string> = {
-  WORKSHOP: 'Our workshop', COMPANY: 'Service centre (manufacturer)', CUSTOMER_DECISION: 'Waiting on customer decision', NOT_REPAIRABLE: 'Not repairable',
+  WORKSHOP: 'Our workshop', COMPANY: 'The company (manufacturer)', CUSTOMER_DECISION: 'Waiting on customer decision', NOT_REPAIRABLE: 'Not repairable',
 };
 /** The fields of the PC's edit page, in its order and with its names. */
 export const EDIT_LABELS = {
   issueDescription: 'Reported problem', quantity: 'Quantity', serialNumber: 'Serial number', accessoriesReceived: 'Accessories received',
   requestedPartName: 'Requested part', notes: 'Note (optional)', estimatedPrice: 'Estimate', finalPrice: 'Final charge', routingDecision: 'Repair route',
-  repairById: 'Taken by', companyName: 'Service centre', warrantyStatus: 'Warranty', warrantyProvider: 'Warranty provider', warrantyExpiresAt: 'Warranty expiry',
-  sentToCompanyDate: 'Sent to service centre', receivedFromCompanyDate: 'Back from service centre', returnedToCustomerDate: 'Returned to customer',
+  repairById: 'Taken by', companyName: 'Company', warrantyStatus: 'Warranty', warrantyProvider: 'Warranty provider', warrantyExpiresAt: 'Warranty expiry',
+  sentToCompanyDate: 'Sent to the company', receivedFromCompanyDate: 'Back from the company', returnedToCustomerDate: 'Returned to customer',
 } as const;
 export type EditField = keyof typeof EDIT_LABELS;
 export type EditForm = Record<EditField, string>;
@@ -143,7 +154,7 @@ export function editProblems(job: ServiceJobRecord, form: EditForm, role: string
     ...(role === 'ADMIN' ? {
       issueDescription: issue.length < 3 ? 'Describe the problem (at least 3 letters)' : issue.length > 2000 ? 'Keep the problem under 2000 letters' : '',
       estimatedPrice: amountProblem(form.estimatedPrice), finalPrice: amountProblem(form.finalPrice),
-      companyName: form.routingDecision === 'COMPANY' && !form.companyName.trim() ? 'Enter the service centre' : '',
+      companyName: form.routingDecision === 'COMPANY' && !form.companyName.trim() ? 'Enter the company' : '',
       sentToCompanyDate: after(form.sentToCompanyDate, [job.serviceCreatedDate]),
       receivedFromCompanyDate: after(form.receivedFromCompanyDate, [job.serviceCreatedDate, form.sentToCompanyDate]),
       returnedToCustomerDate: after(form.returnedToCustomerDate, [job.serviceCreatedDate, form.sentToCompanyDate, form.receivedFromCompanyDate]),

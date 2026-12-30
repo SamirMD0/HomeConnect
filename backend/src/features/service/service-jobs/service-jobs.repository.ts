@@ -15,6 +15,7 @@ export const serviceJobInclude = {
   cancelledBy: { select: { id: true, fullName: true, username: true } },
   repairBy: { select: { id: true, fullName: true, username: true } },
   supplier: { select: { id: true, name: true } },
+  returnNote: { select: { id: true, supplierId: true, amount: true, currency: true, status: true } },
 } satisfies Prisma.ServiceJobInclude;
 
 export type ServiceJobRecord = Prisma.ServiceJobGetPayload<{ include: typeof serviceJobInclude }>;

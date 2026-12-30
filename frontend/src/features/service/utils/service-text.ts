@@ -8,11 +8,12 @@ export const FIELD_LABELS: Record<string, string> = {
   quantity: 'Quantity', serialNumber: 'Serial number', accessoriesReceived: 'Accessories received', requestType: 'Service type',
   issueDescription: 'Reported problem', requestedPartName: 'Requested part', routingDecision: 'Repair route',
   repairBy: 'Taken by', repairById: 'Taken by', supplierId: 'Supplier',
-  companyName: 'Service centre', warrantyStatus: 'Warranty', warrantyNotes: 'Warranty notes',
+  companyName: 'Company', warrantyStatus: 'Warranty', warrantyNotes: 'Warranty notes',
   warrantyProvider: 'Warranty provider', warrantyExpiresAt: 'Warranty expiry', estimatedPrice: 'Estimate',
   finalPrice: 'Final charge', priceNotes: 'Price notes', serviceCreatedDate: 'Date received',
-  homeVisitScheduledDate: 'Home visit', sentToCompanyDate: 'Date sent to service centre',
-  receivedFromCompanyDate: 'Date back from service centre', returnedToCustomerDate: 'Date returned to customer',
+  homeVisitScheduledDate: 'Home visit', sentToCompanyDate: 'Date sent to the company',
+  receivedFromCompanyDate: 'Date back from the company', returnedToCustomerDate: 'Date returned to customer',
+  returnedToCompanyDate: 'Date returned to the company', debitNotePrice: 'Debit note', returnAmount: 'Debit note',
   status: 'Status', notes: 'Notes',
 };
 

@@ -9,7 +9,7 @@ import { DateField, FormBlock, PrimaryButton } from '../kit';
 import { FieldProblem, FormPage, JobHeading, JobPage, QueuedPage, RepairerChoice } from './RepairForm';
 import { queueJobUpdate } from './repair-actions';
 import { EDIT_LABELS, ROUTING_LABELS, editForm, editProblems, editedFields, updatePayload, type EditField } from './repair-answers';
-import { WARRANTY_LABELS, type ServiceJobRecord } from './repair-model';
+import { jobLabel, WARRANTY_LABELS, type ServiceJobRecord } from './repair-model';
 
 /** Corrects a repair: the same fields, for the same people, as the shop PC's edit page. */
 export function JobEditScreen() {
@@ -30,7 +30,7 @@ function EditPage({ job, role }: { job: ServiceJobRecord; role: string }) {
   const isAdmin = role === 'ADMIN';
   const changed = editedFields(base, form, role);
   const problems = editProblems(job, form, role);
-  const title = `Edit ${job.jobNumber}`;
+  const title = 'Edit repair';
 
   const save = async () => {
     if (saving) return;
@@ -40,7 +40,7 @@ function EditPage({ job, role }: { job: ServiceJobRecord; role: string }) {
       const payload = updatePayload(job, base, form, role);
       const { randomUUID } = await import('expo-crypto');
       submission.current = nextSubmission(submission.current, payload, randomUUID);
-      setQueued([(await queueJobUpdate(submission.current.key, payload, `${job.jobNumber} · ${job.customer.name}`)).id]);
+      setQueued([(await queueJobUpdate(submission.current.key, payload, jobLabel(job))).id]);
     } catch (failure) {
       setError((failure as Error).message);
     } finally {

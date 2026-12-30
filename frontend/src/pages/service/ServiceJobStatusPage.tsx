@@ -27,6 +27,7 @@ const GROUPS: { title: string; statuses: ServiceJobStatus[] }[] = [
   { title: 'Before the repair', statuses: ['RECEIVED', 'INSPECTION_PENDING'] },
   { title: 'Who repairs it', statuses: ['IN_WORKSHOP_REPAIR', 'SENT_TO_COMPANY', 'COMPANY_HOME_MAINTENANCE'] },
   { title: 'Waiting', statuses: ['WAITING_FOR_PART', 'WAITING_CUSTOMER_APPROVAL'] },
+  { title: 'Back to the company', statuses: ['RETURNED_TO_COMPANY'] },
   { title: 'Finished', statuses: ['READY_FOR_PICKUP', 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE'] },
 ];
 
@@ -64,6 +65,7 @@ function StatusForm({ job, reread, from, fromDetail }: {
   const [warranty, setWarranty] = useState<WarrantyStatus>(job.warrantyStatus);
   const [supplier, setSupplier] = useState<Pick<JobSupplier, 'id' | 'name'> | null>(job.supplier ?? null);
   const [otherName, setOtherName] = useState(job.supplier ? '' : job.companyName ?? '');
+  const [credit, setCredit] = useState('');
   const [cost, setCost] = useState(job.estimatedPrice ?? '');
   const [tried, setTried] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -79,6 +81,10 @@ function StatusForm({ job, reread, from, fromDetail }: {
   const outside = Boolean(status && atServiceCentre(status));
   const covered = outside && warranty === 'UNDER_WARRANTY';
   const paid = outside && warranty === 'NO_WARRANTY';
+  const returning = status === 'RETURNED_TO_COMPANY';
+  // A debit note still standing is kept: the server never writes a second one for the same repair.
+  const note = job.returnNote?.status === 'ACTIVE' ? job.returnNote : null;
+  const crediting = returning && !note;
   const dateField = status ? dateFieldFor(seen, status) : null;
   // Staff may answer what is still open; an answer already given is an admin's to change.
   const warrantyFixed = !isAdmin && job.warrantyStatus !== 'UNKNOWN';
@@ -91,7 +97,8 @@ function StatusForm({ job, reread, from, fromDetail }: {
     date: dateField ? dateProblem(job, dateField, date) : '',
     repairer: here && !repairer ? 'Choose the admin who takes the repair' : '',
     warranty: outside && warranty === 'UNKNOWN' ? 'Say whether the repair is under warranty' : '',
-    supplier: covered && !supplier && !otherName.trim() ? 'Choose the supplier who repairs it' : '',
+    supplier: covered && !supplier && !otherName.trim() ? 'Choose the supplier who repairs it' : crediting && !supplier ? 'Choose the supplier the product goes back to' : '',
+    credit: crediting && !(MONEY.test(credit.trim()) && Number(credit) > 0) ? 'Enter the amount the company credits, such as 25 or 25.50' : '',
     cost: paid && cost.trim() && !MONEY.test(cost.trim()) ? 'Enter an amount such as 25 or 25.50' : '',
   };
   const said = (name: keyof typeof problems) => (tried ? problems[name] : '') || null;
@@ -122,6 +129,7 @@ function StatusForm({ job, reread, from, fromDetail }: {
         ...(here ? { repairById: repairer } : {}),
         ...(outside && warranty !== 'UNKNOWN' ? { warrantyStatus: warranty } : {}),
         ...(outside && supplier ? { supplierId: supplier.id } : outside && otherName.trim() ? { companyName: otherName.trim() } : {}),
+        ...(crediting && supplier ? { supplierId: supplier.id, returnAmount: credit.trim() } : {}),
         ...(paid && cost.trim() ? { estimatedPrice: cost.trim() } : {}),
       });
       toast.success('Status updated');
@@ -139,13 +147,15 @@ function StatusForm({ job, reread, from, fromDetail }: {
     ['Now', <ServiceJobStatusChip key="now" status={seen} />],
     ['After saving', status ? <ServiceJobStatusChip key="after" status={status} /> : null],
     ...(here ? [['Repaired by', repairerName ?? null] as [string, React.ReactNode]] : []),
-    ...(outside ? [['Warranty', WARRANTY_LABELS[warranty]], ['Supplier / service centre', centre || null]] as [string, React.ReactNode][] : []),
+    ...(outside ? [['Warranty', WARRANTY_LABELS[warranty]], ['Company', centre || null]] as [string, React.ReactNode][] : []),
     ...(covered ? [['Cost to the customer', job.estimatedPrice ? `Under warranty. The estimate of ${formatMoney(job.estimatedPrice)} stays on the job until an admin clears it in Edit.` : 'Free (warranty)'] as [string, React.ReactNode]] : []),
     ...(paid ? [['Cost to the customer', MONEY.test(cost.trim()) ? formatMoney(cost.trim()) : <span key="cost" className="text-amber-700">Not known yet</span>] as [string, React.ReactNode]] : []),
+    ...(returning ? [['Company', crediting ? supplier?.name ?? null : job.supplier?.name ?? null],
+      ['Debit note', note ? `${formatMoney(note.amount, note.currency)}, already in the supplier's account` : problems.credit ? null : `${formatMoney(credit.trim())} off what the shop owes`]] as [string, React.ReactNode][] : []),
     ...(dateField ? [[DATE_FIELD_LABELS[dateField], date ? formatBusinessDate(date) : null] as [string, React.ReactNode]] : []),
   ];
-  const header = <DetailHeader backTo={`/service/${job.id}`} backLabel="Back to the repair" title={`Update ${job.jobNumber}`}
-    subtitle={<span className="user-text" dir="auto">{job.customer.name} · {product.name}{job.quantity > 1 && ` × ${job.quantity}`}</span>} />;
+  const header = <DetailHeader backTo={`/service/${job.id}`} backLabel="Back to the repair" title="Update status"
+    subtitle={<span className="user-text" dir="auto">{product.name}{product.model && ` · ${product.model}`} · {job.customer.name}{job.quantity > 1 && ` × ${job.quantity}`}</span>} />;
   const changedNote = changed && (
     <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
       Someone else changed this job. It is now {STATUS_LABELS[seen]}.{closed ? '' : ' Check the choice, then save again.'}
@@ -240,6 +250,19 @@ function StatusForm({ job, reread, from, fromDetail }: {
             </Card>
           )}
 
+          {crediting && (
+            <Card dense className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Debit note</h2>
+                <p className="mt-1 text-sm text-slate-600">The amount comes off what the shop owes the company and shows in the supplier's account. The repair stays open until the customer is settled.</p>
+              </div>
+              <SupplierChoice jobId={job.id} label="Which supplier is it returned to?" required provider={job.warrantyProvider} chosen={supplier} onChoose={setSupplier} error={said('supplier')} />
+              <FormField label="Amount of the debit note (USD)" required error={said('credit')}>
+                {(field) => <Input {...field} inputMode="decimal" placeholder="0.00" value={credit} onChange={(event) => setCredit(event.target.value)} />}
+              </FormField>
+            </Card>
+          )}
+
           {dateField && (
             <Card dense>
               <FormField label={DATE_FIELD_LABELS[dateField]} error={problems.date || null}>
@@ -268,9 +291,10 @@ const ListFailed = ({ what, retry }: { what: string; retry: () => void }) => (
 );
 
 /** The suppliers of the job's branch, or a name typed for one the shop does not buy from. */
-function SupplierChoice({ jobId, required, provider, chosen, onChoose, otherName, onOtherName, error }: {
-  jobId: string; required: boolean; provider: string | null; chosen: Pick<JobSupplier, 'id' | 'name'> | null; onChoose: (supplier: Pick<JobSupplier, 'id' | 'name'> | null) => void;
-  otherName: string; onOtherName: (name: string) => void; error: string | null;
+function SupplierChoice({ jobId, label, required, provider, chosen, onChoose, otherName = '', onOtherName, error }: {
+  /** Without `onOtherName` only a real supplier will do. */
+  jobId: string; label?: string; required: boolean; provider: string | null; chosen: Pick<JobSupplier, 'id' | 'name'> | null; onChoose: (supplier: Pick<JobSupplier, 'id' | 'name'> | null) => void;
+  otherName?: string; onOtherName?: (name: string) => void; error: string | null;
 }) {
   const [search, setSearch] = useState('');
   const list = useJobSuppliers(jobId, useDebouncedValue(search.trim(), 300), !chosen);
@@ -287,7 +311,7 @@ function SupplierChoice({ jobId, required, provider, chosen, onChoose, otherName
   }
   return (
     <div className="space-y-3">
-      <FormField label={required ? 'Which supplier repairs it?' : 'Supplier or service centre (optional)'} required={required} error={error} hint={provider ? `Warranty provider on this job: ${provider}` : undefined}>
+      <FormField label={label ?? (required ? 'Which supplier repairs it?' : 'Company (optional)')} required={required} error={error} hint={provider ? `Warranty provider on this job: ${provider}` : undefined}>
         {(field) => <Input {...field} userText dir="auto" maxLength={200} placeholder="Search supplier name or phone" value={search} onChange={(event) => setSearch(event.target.value)} />}
       </FormField>
       <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
@@ -302,9 +326,11 @@ function SupplierChoice({ jobId, required, provider, chosen, onChoose, otherName
         {list.data?.length === 20 && <p className="p-3 text-xs text-slate-500">Showing the first 20. Search to find others.</p>}
       </div>
       {list.isError && <ListFailed what="The suppliers" retry={() => void list.refetch()} />}
-      <FormField label="Not in the list? Write the name">
-        {(field) => <Input {...field} userText dir="auto" maxLength={200} value={otherName} onChange={(event) => onOtherName(event.target.value)} />}
-      </FormField>
+      {onOtherName && (
+        <FormField label="Not in the list? Write the name">
+          {(field) => <Input {...field} userText dir="auto" maxLength={200} value={otherName} onChange={(event) => onOtherName(event.target.value)} />}
+        </FormField>
+      )}
     </div>
   );
 }

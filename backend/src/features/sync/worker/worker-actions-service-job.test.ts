@@ -120,6 +120,19 @@ describe('service_job.status reads the job first', () => {
     expect(writes()[0]!.body).toEqual({ status: 'IN_WORKSHOP_REPAIR', repairById: userId });
   });
 
+  it('carries a return to the company with its debit note, and never writes it twice', async () => {
+    const supplierId = '44444444-4444-4444-8444-444444444444';
+    routes[`GET /service-jobs/${jobId}`] = () => [200, { data: job('SENT_TO_COMPANY') }];
+    action.payload = { serviceJobId: jobId, fromStatus: 'SENT_TO_COMPANY', status: 'RETURNED_TO_COMPANY', supplierId, returnAmount: '40.50' };
+    await run();
+    expect(writes()[0]!.body).toEqual({ status: 'RETURNED_TO_COMPANY', supplierId, returnAmount: '40.50', returnedToCompanyDate: todayInBusinessTimezone() });
+    vi.clearAllMocks();
+    routes[`GET /service-jobs/${jobId}`] = () => [200, { data: job('RETURNED_TO_COMPANY') }];
+    await run();
+    expect(writes()).toEqual([]);
+    expect(final()).toMatchObject({ status: 'applied', result: { alreadyDone: true } });
+  });
+
   it('treats a job already at the target as done (a repeat after a lost answer) and never posts again', async () => {
     routes[`GET /service-jobs/${jobId}`] = () => [200, { data: job('READY_FOR_PICKUP') }];
     await run();

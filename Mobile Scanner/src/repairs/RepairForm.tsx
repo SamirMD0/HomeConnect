@@ -39,8 +39,8 @@ function LoadedJob({ title, children }: { title: string; children: (job: Service
 export function JobHeading({ job }: { job: ServiceJobRecord }) {
   return (
     <View className="gap-0.5">
-      <Text className="font-sans-bold text-lg text-foreground" style={{ writingDirection: 'auto' }}>{job.customer.name}</Text>
-      <Text className="text-sm text-muted-foreground" style={{ writingDirection: 'auto' }}>{deviceUnits(job)}</Text>
+      <Text className="font-sans-bold text-lg text-foreground" style={{ writingDirection: 'auto' }}>{deviceUnits(job)}</Text>
+      <Text className="font-sans-semibold text-base text-foreground" style={{ writingDirection: 'auto' }}>{job.customer.name}</Text>
     </View>
   );
 }
@@ -94,9 +94,10 @@ export function RepairerChoice({ label, value, current, none, onChange }: {
 }
 
 /** The suppliers of the job's branch, or a name typed for one the shop does not buy from. */
-export function SupplierChoice({ job, required, chosen, onChoose, otherName, onOtherName, search, onSearch, error }: {
-  job: ServiceJobRecord; required: boolean; chosen: { id: string; name: string } | null; onChoose: (supplier: { id: string; name: string } | null) => void;
-  otherName: string; onOtherName: (name: string) => void; search: string; onSearch: (text: string) => void; error?: string;
+export function SupplierChoice({ job, required, title, chosen, onChoose, otherName = '', onOtherName, search, onSearch, error }: {
+  /** Without `onOtherName` only a real supplier will do. */
+  job: ServiceJobRecord; required: boolean; title?: string; chosen: { id: string; name: string } | null; onChoose: (supplier: { id: string; name: string } | null) => void;
+  otherName?: string; onOtherName?: (name: string) => void; search: string; onSearch: (text: string) => void; error?: string;
 }) {
   const colors = useColors();
   const list = useJobSuppliers(job.branchId, useDebouncedSearch(search), !chosen);
@@ -113,7 +114,7 @@ export function SupplierChoice({ job, required, chosen, onChoose, otherName, onO
     );
   const rows = list.data ?? [];
   return (
-    <FormBlock title={required ? 'Which supplier repairs it?' : 'Supplier or service centre (optional)'} hint={job.warrantyProvider ? `Warranty provider on this job: ${job.warrantyProvider}` : undefined}>
+    <FormBlock title={title ?? (required ? 'Which supplier repairs it?' : 'Company (optional)')} hint={job.warrantyProvider ? `Warranty provider on this job: ${job.warrantyProvider}` : undefined}>
       <AppInput label="Search suppliers" hideLabel testID="repair-supplier-search" placeholder="Search supplier name or phone" value={search} onChangeText={onSearch} />
       <View className="overflow-hidden rounded-xl border border-border">
         {rows.map((supplier, index) => (
@@ -127,7 +128,7 @@ export function SupplierChoice({ job, required, chosen, onChoose, otherName, onO
         {rows.length === SUPPLIER_LIMIT ? <Text className="p-3 text-xs text-muted-foreground">Showing the first {SUPPLIER_LIMIT}. Search to find others.</Text> : null}
       </View>
       {list.isError ? <InlineError message="The suppliers could not be read on this phone." onRetry={() => void list.refetch()} /> : null}
-      <AppInput label="Not in the list? Write the name" testID="repair-supplier-other" maxLength={200} value={otherName} onChangeText={onOtherName} />
+      {onOtherName ? <AppInput label="Not in the list? Write the name" testID="repair-supplier-other" maxLength={200} value={otherName} onChangeText={onOtherName} /> : null}
       <FieldProblem message={error} />
     </FormBlock>
   );

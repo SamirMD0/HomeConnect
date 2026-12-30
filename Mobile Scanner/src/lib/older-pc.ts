@@ -24,7 +24,7 @@ export function explainOlderPc(message: string, payload?: Record<string, unknown
   if (message !== UNREADABLE || type === undefined) return message;
   if (type === 'cheque.receive' && (payload?.cheque as { allowDuplicate?: boolean } | undefined)?.allowDuplicate) return OLDER_PC_CHEQUE;
   if (type.startsWith('service_job.') && (NEW_REPAIR_FIELDS.some((field) => payload?.[field] !== undefined)
-    || (type === 'service_job.status' && payload?.warrantyStatus !== undefined))) return OLDER_PC_REPAIR;
+    || (type === 'service_job.status' && (payload?.warrantyStatus !== undefined || payload?.status === 'RETURNED_TO_COMPANY')))) return OLDER_PC_REPAIR;
   // An expense calls it a note; the other actions a reason.
   const blank = !String((type === 'expense.create' ? payload?.note : payload?.reason ?? payload?.shortReason) ?? '').trim();
   return HAD_A_REASON.has(type) && blank ? OLDER_PC_MESSAGE : message;
