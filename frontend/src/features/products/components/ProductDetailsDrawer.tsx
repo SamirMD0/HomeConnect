@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Archive, Copy, Edit3, Printer, RotateCcw, ShoppingCart, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatBusinessDate, formatDateTime, formatMoney } from '../../customer-financial/utils/financial-format';
+import { ServiceJobStatusChip } from '../../service/components/ServiceJobStatusChip';
 import { useAuth } from '../../../hooks/useAuth';
 import { portalToBody } from '../../../components/ui/portal';
 import { FactGroup } from '../../../components/ui/Detail';
@@ -126,7 +127,7 @@ export const ProductDetailsDrawer: React.FC<ProductDetailsDrawerProps> = ({ prod
               <Section id="notes" title={businessLabels.product.notes}><p className="user-text-pre whitespace-pre-wrap text-sm text-slate-700" dir="auto">{item.notes || 'No notes'}</p></Section>
 
               <Section id="jobs" title={productLabels.relatedJobs}>
-                {jobs.isLoading ? <p className="text-sm text-slate-500">Loading related jobs…</p> : jobs.data?.items.length ? <div className="divide-y divide-slate-100">{jobs.data.items.map((job) => <Link key={job.id} to={`/service/${job.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-brand-700"><span><span className="block font-semibold">{job.jobNumber}</span><span className="block text-xs text-slate-500">{formatBusinessDate(job.serviceCreatedDate)} · {job.customer.name}</span></span><span className="text-xs font-medium">{job.status.replaceAll('_', ' ')}</span></Link>)}</div> : <p className="text-sm text-slate-500">No related service jobs</p>}
+                {jobs.isLoading ? <p className="text-sm text-slate-500">Loading related jobs…</p> : jobs.isError && !jobs.data ? <p role="alert" className="text-sm text-red-700">Related jobs could not be loaded. <button type="button" className="font-semibold underline" onClick={() => void jobs.refetch()}>Retry</button></p> : jobs.data?.items.length ? <div className="divide-y divide-slate-100">{jobs.data.items.map((job) => <Link key={job.id} to={`/service/${job.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-brand-700"><span><span className="block font-semibold">{job.jobNumber}</span><span className="block text-xs text-slate-500">{formatBusinessDate(job.serviceCreatedDate)} · {job.customer.name}</span></span><ServiceJobStatusChip status={job.status} /></Link>)}</div> : <p className="text-sm text-slate-500">No related service jobs</p>}
               </Section>
 
               {user?.role === 'ADMIN' && <Section id="audit" title={productLabels.auditHistory}>

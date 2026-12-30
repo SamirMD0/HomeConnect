@@ -87,6 +87,7 @@ export const reportTitleArabic: Record<string, string> = {
   profit: 'الربح',
   'suppliers-paid': 'موردون مدفوع لهم',
   'suppliers-not-paid': 'موردون لم يُدفع لهم',
+  'products-sent-to-company': 'منتجات أُرسلت إلى الشركات',
   'monthly-review': 'المراجعة الشهرية',
   analysis: 'التحليل',
   'receivables-aging': 'أعمار ديون العملاء',

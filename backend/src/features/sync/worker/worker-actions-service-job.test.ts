@@ -59,6 +59,13 @@ describe('service_job.create', () => {
     expect(writes()[0]!.body.serviceCreatedDate < todayInBusinessTimezone()).toBe(true);
   });
 
+  it('takes the quantity and the day the phone typed', async () => {
+    routes['POST /service-jobs'] = () => [201, { data: { id: jobId } }];
+    action.payload = { ...create, quantity: 3, serviceCreatedDate: '2026-12-01', warrantyStatus: 'UNDER_WARRANTY', warrantyProvider: 'Acme', warrantyExpiresAt: '2027-06-01' };
+    await run();
+    expect(writes()[0]!.body).toMatchObject({ quantity: 3, serviceCreatedDate: '2026-12-01', warrantyProvider: 'Acme', warrantyExpiresAt: '2027-06-01' });
+  });
+
   it('refuses a job with both a product and a device name, a .uuid-only id, or extra fields, without calling the PC', async () => {
     for (const payload of [{ ...create, manualProductName: 'TV' }, { ...create, productId: undefined }, { ...create, customerId: 'not-an-id' }, { ...create, technician: 'x' }]) {
       vi.clearAllMocks();
@@ -99,6 +106,31 @@ describe('service_job.status reads the job first', () => {
     action.payload = { serviceJobId: jobId, fromStatus: 'READY_FOR_PICKUP', status: 'DELIVERED_TO_CUSTOMER' };
     await run();
     expect(writes()[0]!.body).toEqual({ status: 'DELIVERED_TO_CUSTOMER', returnedToCustomerDate: todayInBusinessTimezone() });
+  });
+
+  it('carries the answers of the status page, and the day chosen there', async () => {
+    const supplierId = '44444444-4444-4444-8444-444444444444';
+    routes[`GET /service-jobs/${jobId}`] = () => [200, { data: job('RECEIVED') }];
+    action.payload = { serviceJobId: jobId, fromStatus: 'RECEIVED', status: 'SENT_TO_COMPANY', warrantyStatus: 'UNDER_WARRANTY', supplierId, date: '2026-12-01' };
+    await run();
+    expect(writes()[0]!.body).toEqual({ status: 'SENT_TO_COMPANY', warrantyStatus: 'UNDER_WARRANTY', supplierId, sentToCompanyDate: '2026-12-01' });
+    vi.clearAllMocks();
+    action.payload = { serviceJobId: jobId, fromStatus: 'RECEIVED', status: 'IN_WORKSHOP_REPAIR', repairById: userId };
+    await run();
+    expect(writes()[0]!.body).toEqual({ status: 'IN_WORKSHOP_REPAIR', repairById: userId });
+  });
+
+  it('carries a return to the company with its debit note, and never writes it twice', async () => {
+    const supplierId = '44444444-4444-4444-8444-444444444444';
+    routes[`GET /service-jobs/${jobId}`] = () => [200, { data: job('SENT_TO_COMPANY') }];
+    action.payload = { serviceJobId: jobId, fromStatus: 'SENT_TO_COMPANY', status: 'RETURNED_TO_COMPANY', supplierId, returnAmount: '40.50' };
+    await run();
+    expect(writes()[0]!.body).toEqual({ status: 'RETURNED_TO_COMPANY', supplierId, returnAmount: '40.50', returnedToCompanyDate: todayInBusinessTimezone() });
+    vi.clearAllMocks();
+    routes[`GET /service-jobs/${jobId}`] = () => [200, { data: job('RETURNED_TO_COMPANY') }];
+    await run();
+    expect(writes()).toEqual([]);
+    expect(final()).toMatchObject({ status: 'applied', result: { alreadyDone: true } });
   });
 
   it('treats a job already at the target as done (a repeat after a lost answer) and never posts again', async () => {
@@ -147,6 +179,26 @@ describe('service_job.update, cancel and reopen', () => {
     action.payload = { serviceJobId: jobId };
     await run();
     expect(final()).toMatchObject({ status: 'refused', result: { code: 'VALIDATION_ERROR' } });
+  });
+
+  it('refuses an edit of a field somebody changed meanwhile, by name, and saves the rest', async () => {
+    const now = { ...job('RECEIVED'), serialNumber: 'PC-1', quantity: 1, estimatedPrice: '40.00' };
+    routes[`GET /service-jobs/${jobId}`] = () => [200, { data: now }];
+    routes[`PATCH /service-jobs/${jobId}`] = () => [200, { data: now }];
+    action = { ...action, type: 'service_job.update', payload: { serviceJobId: jobId, serialNumber: 'SN-9', was: { serialNumber: null } } };
+    await run();
+    expect(writes()).toEqual([]);
+    expect(final()).toMatchObject({ status: 'refused', result: { code: 'SERVICE_JOB_CHANGED', message: expect.stringContaining('(serial number)') } });
+    vi.clearAllMocks();
+    action.payload = { serviceJobId: jobId, quantity: 3, estimatedPrice: '55', was: { quantity: 1, estimatedPrice: '40' } };
+    await run();
+    expect(writes()[0]).toMatchObject({ method: 'PATCH', body: { quantity: 3, estimatedPrice: '55' } });
+    expect(writes()[0]!.body).not.toHaveProperty('was');
+    vi.clearAllMocks();
+    action.payload = { serviceJobId: jobId, serialNumber: 'PC-1', was: { serialNumber: null } };
+    await run();
+    expect(writes()).toEqual([]);
+    expect(final()).toMatchObject({ status: 'applied', result: { alreadyDone: true } });
   });
 
   it('cancels and reopens through their routes, and a repeat of either is done', async () => {

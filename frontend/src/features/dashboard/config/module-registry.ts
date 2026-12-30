@@ -35,7 +35,7 @@ export const dashboardQuickActions: QuickActionDefinition[] = [
   action('addSupplier', 'Add Supplier', 'إضافة مورّد', Truck, '/suppliers?action=add', true),
   action('supplierTransaction', 'Supplier Transaction', 'حركة مورّد', ArrowLeftRight, '/suppliers?action=add-transaction', true),
   action('addProduct', 'Add Product', 'إضافة منتج', PackagePlus, '/products?action=add', true),
-  action('addService', 'Add Service Job', 'طلب صيانة جديد', Wrench, '/service?action=add', true),
+  action('addService', 'Add Service Job', 'طلب صيانة جديد', Wrench, '/service/new', true),
   action('addSale', 'New Sales Order', 'طلب بيع جديد', ShoppingCart, '/sales-orders?action=add'),
   action('ledger', 'View Ledger', 'عرض دفتر الحسابات', BookOpen, '/ledger'),
   action('reports', 'View Reports', 'عرض التقارير', FileBarChart, '/reports'),

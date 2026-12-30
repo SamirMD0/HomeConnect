@@ -8,7 +8,7 @@ import { requireServiceAdmin } from '../authorization/service-policy';
 import { ServiceJobsController } from './service-jobs.controller';
 import {
   cancelServiceJobSchema, changeServiceStatusSchema, createServiceJobSchema,
-  customerServiceJobsParamsSchema, reopenServiceJobSchema, serviceAuditQuerySchema,
+  customerServiceJobsParamsSchema, jobSuppliersQuerySchema, reopenServiceJobSchema, serviceAuditQuerySchema,
   serviceJobListQuerySchema, serviceJobParamsSchema, updateServiceJobSchema,
 } from './service-jobs.validator';
 
@@ -16,9 +16,11 @@ export const serviceJobsRoutes = Router();
 export const customerServiceJobsRoutes = Router();
 
 serviceJobsRoutes.get('/summary', ServiceJobsController.summary);
+serviceJobsRoutes.get('/repairers', ServiceJobsController.repairers);
 serviceJobsRoutes.get('/', validate(serviceJobListQuerySchema, 'query'), ServiceJobsController.list);
 serviceJobsRoutes.post('/', validate(createServiceJobSchema), ServiceJobsController.create);
 serviceJobsRoutes.get('/:serviceJobId/audit', requireServiceAdmin, validate(serviceJobParamsSchema, 'params'), validate(serviceAuditQuerySchema, 'query'), ServiceJobsController.audit);
+serviceJobsRoutes.get('/:serviceJobId/suppliers', validate(serviceJobParamsSchema, 'params'), validate(jobSuppliersQuerySchema, 'query'), ServiceJobsController.suppliers);
 serviceJobsRoutes.post('/:serviceJobId/status', validate(serviceJobParamsSchema, 'params'), validate(changeServiceStatusSchema), ServiceJobsController.status);
 serviceJobsRoutes.post('/:serviceJobId/cancel', requireServiceAdmin, validate(serviceJobParamsSchema, 'params'), validate(cancelServiceJobSchema), ServiceJobsController.cancel);
 serviceJobsRoutes.post('/:serviceJobId/reopen', requireServiceAdmin, validate(serviceJobParamsSchema, 'params'), validate(reopenServiceJobSchema), ServiceJobsController.reopen);

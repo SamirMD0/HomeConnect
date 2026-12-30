@@ -53,6 +53,14 @@ export class ServiceJobsController {
     try { res.json({ success: true, data: await ServiceJobsService.audit(req.params.serviceJobId, req.query as unknown as ServiceAuditQueryInput) }); }
     catch (error) { next(error); }
   }
+  static async repairers(_req: Request, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await ServiceJobsService.repairers() }); }
+    catch (error) { next(error); }
+  }
+  static async suppliers(req: Request<ServiceJobParamsInput>, res: Response, next: NextFunction) {
+    try { res.json({ success: true, data: await ServiceJobsService.suppliers(req.params.serviceJobId, (req.query as { search?: string }).search) }); }
+    catch (error) { next(error); }
+  }
   static async summary(req: Request, res: Response, next: NextFunction) {
     try { res.json({ success: true, data: await ServiceJobsService.summary(req.branchScope!) }); }
     catch (error) { next(error); }

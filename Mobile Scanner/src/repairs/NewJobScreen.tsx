@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from 'react';
-import * as ImagePicker from 'expo-image-picker';
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { Image, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Camera, Check, ScanLine, Search, UserPlus, UserRound, Wrench, X } from 'lucide-react-native';
@@ -8,7 +7,8 @@ import { Text } from '../components/ui/text';
 import { OutboxStatus } from '../offline/OutboxStatus';
 import { Pressable } from '../ui/Pressable';
 import { useColors } from '../theme/ThemeProvider';
-import { BottomSheet, DockedBar, InlineError, PrimaryButton } from '../kit';
+import { BottomSheet, DateField, DockedBar, InlineError, PrimaryButton } from '../kit';
+import { QuantityStepper } from '../stock/QuantityStepper';
 import { CustomersScreen } from '../lookup/screens/CustomersScreen';
 import { useLookup } from '../lookup/useLookup';
 import { QuickCustomerForm } from '../customers/QuickCustomerForm';
@@ -17,9 +17,10 @@ import { ProductPicker } from '../sales/ProductPicker';
 import { ChoiceChips } from '../funds/FundsParts';
 import { PartialQueueError } from '../funds/funds-actions';
 import { nextSubmission, type Submission } from '../funds/funds-model';
-import { prepareExpensePhoto } from '../funds/expense-photo';
 import { RepairsCloudOnly } from './RepairParts';
 import { queueNewJob } from './repair-actions';
+import { todayIso } from './repair-answers';
+import { useDevicePhotos } from './useDevicePhotos';
 import { takeScanned } from './scan-handoff';
 import {
   MAX_NEW_PHOTOS, REQUEST_TYPE_LABELS, WARRANTY_LABELS, buildCreateJobPayload, emptyJobForm,
@@ -43,8 +44,7 @@ function NewJob() {
   const router = useRouter(),
     colors = useColors(),
     { height } = useWindowDimensions();
-  const [form, setForm] = useState<NewJobForm>(emptyJobForm);
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [form, setForm] = useState<NewJobForm>(() => ({ ...emptyJobForm(), received: todayIso() }));
   const [picker, setPicker] = useState<'customer' | 'product' | 'newCustomer' | null>(null);
   const lookup = useLookup();
   const quickContext = { cloud: lookup.session.mode === 'cloud', client: { ...lookup.client, branchId: lookup.scope.branchId } };
@@ -54,6 +54,7 @@ function NewJob() {
     setPicker(null);
   };
   const [error, setError] = useState('');
+  const { photos, setPhotos, take: takePhoto } = useDevicePhotos(setError);
   const [saving, setSaving] = useState(false);
   const [queued, setQueued] = useState<string[] | null>(null);
   const submission = useRef<Submission | null>(null);
@@ -69,26 +70,12 @@ function NewJob() {
     }, [])
   );
 
-  const takePhoto = async () => {
-    setError('');
-    if (photos.length >= MAX_NEW_PHOTOS) return setError(`Up to ${MAX_NEW_PHOTOS} photos at a time.`);
-    try {
-      const access = await ImagePicker.requestCameraPermissionsAsync();
-      if (!access.granted) return setError('Allow camera access to photograph the device');
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
-      if (result.canceled || !result.assets[0]) return;
-      const uri = await prepareExpensePhoto(result.assets[0]);
-      setPhotos((current) => [...current, uri].slice(0, MAX_NEW_PHOTOS));
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not add the photo');
-    }
-  };
   const save = async () => {
     if (saving) return;
     setError('');
     let payload;
     try {
-      payload = buildCreateJobPayload(form);
+      payload = buildCreateJobPayload(form, todayIso());
     } catch (failure) {
       setError((failure as Error).message);
       return;
@@ -97,7 +84,7 @@ function NewJob() {
     try {
       const { randomUUID } = await import('expo-crypto');
       submission.current = nextSubmission(submission.current, { payload, photos }, randomUUID);
-      const label = `${form.customerName} · ${form.productName || form.deviceName.trim()}`;
+      const label = `${form.customerName} · ${form.productName || form.deviceName.trim()}${form.quantity > 1 ? ` × ${form.quantity}` : ''}`;
       const rows = await queueNewJob(submission.current.key, payload, label, photos);
       setQueued(rows.map((row) => row.id));
     } catch (failure) {
@@ -171,18 +158,34 @@ function NewJob() {
               </View>
               <AppInput label="Device" testID="repair-device" placeholder="Or type the device" value={form.deviceName} onChangeText={set('deviceName')} />
               {form.deviceName.trim() ? <AppInput label="Model" value={form.deviceModel} onChangeText={set('deviceModel')} /> : null}
+              {form.deviceName.trim() ? <AppInput label="Brand" value={form.deviceBrand} onChangeText={set('deviceBrand')} /> : null}
+              {form.deviceName.trim() ? <AppInput label="Product notes" value={form.deviceNotes} onChangeText={set('deviceNotes')} /> : null}
             </>
           )}
-          <AppInput label="Serial number" testID="repair-serial" autoCapitalize="characters" value={form.serialNumber} onChangeText={set('serialNumber')} />
-          <AppInput label="Fault" required multiline testID="repair-issue" value={form.issue} onChangeText={set('issue')} />
+          <View className="gap-1.5">
+            <Text className="font-sans-medium text-sm text-muted-foreground">Quantity</Text>
+            <QuantityStepper label="Quantity" min={1} size="compact" value={form.quantity} onChange={(quantity) => setForm((current) => ({ ...current, quantity: Math.min(999, quantity) }))} />
+          </View>
+          <AppInput label="Serial number" hint={form.quantity > 1 ? 'More than one unit? Write their serial numbers with a comma between them.' : undefined} testID="repair-serial" autoCapitalize="characters" value={form.serialNumber} onChangeText={set('serialNumber')} />
+          <AppInput label="Reported problem" required multiline testID="repair-issue" value={form.issue} onChangeText={set('issue')} />
           <AppInput label="Accessories received" testID="repair-accessories" placeholder="Charger, remote, box…" value={form.accessories} onChangeText={set('accessories')} />
-          <ChoiceChips<RequestType> label="Request" options={(Object.keys(REQUEST_TYPE_LABELS) as RequestType[]).map((value) => ({ value, label: REQUEST_TYPE_LABELS[value] }))}
+          <ChoiceChips<RequestType> label="Service type" options={(Object.keys(REQUEST_TYPE_LABELS) as RequestType[]).map((value) => ({ value, label: REQUEST_TYPE_LABELS[value] }))}
             value={form.requestType} onChange={(requestType) => setForm((current) => ({ ...current, requestType }))} />
-          {form.requestType === 'PART_REPLACEMENT' ? <AppInput label="Part" required value={form.requestedPart} onChangeText={set('requestedPart')} /> : null}
+          {form.requestType === 'PART_REPLACEMENT' ? <AppInput label="Requested part" required value={form.requestedPart} onChangeText={set('requestedPart')} /> : null}
+          {form.requestType === 'ON_CALL' ? (
+            <View className="flex-row"><DateField label="Home visit" optional quick="future" value={form.homeVisit} onChange={set('homeVisit')} /></View>
+          ) : null}
           <ChoiceChips<WarrantyStatus> label="Warranty" options={(Object.keys(WARRANTY_LABELS) as WarrantyStatus[]).map((value) => ({ value, label: WARRANTY_LABELS[value] }))}
             value={form.warrantyStatus} onChange={(warrantyStatus) => setForm((current) => ({ ...current, warrantyStatus }))} />
+          {form.warrantyStatus === 'UNDER_WARRANTY' ? (
+            <>
+              <AppInput label="Warranty provider (optional)" value={form.warrantyProvider} onChangeText={set('warrantyProvider')} />
+              <View className="flex-row"><DateField label="Warranty expiry" optional quick="future" value={form.warrantyExpiry} onChange={set('warrantyExpiry')} /></View>
+            </>
+          ) : null}
+          <View className="flex-row"><DateField label="Date received" value={form.received} onChange={set('received')} /></View>
           <AppInput label="Estimate (USD)" keyboardType="decimal-pad" value={form.estimate} onChangeText={set('estimate')} />
-          <AppInput label="Notes" multiline value={form.notes} onChangeText={set('notes')} />
+          <AppInput label="Note (optional)" multiline value={form.notes} onChangeText={set('notes')} />
           <View className="flex-row flex-wrap gap-2">
             {photos.map((uri, index) => (
               <View key={uri} className="relative">

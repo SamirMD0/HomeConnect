@@ -10,6 +10,7 @@ export const OPEN_SERVICE_STATUSES = [
   ServiceJobStatus.COMPANY_HOME_MAINTENANCE,
   ServiceJobStatus.WAITING_FOR_PART,
   ServiceJobStatus.WAITING_CUSTOMER_APPROVAL,
+  ServiceJobStatus.RETURNED_TO_COMPANY,
   ServiceJobStatus.READY_FOR_PICKUP,
 ] as const;
 
@@ -28,6 +29,7 @@ const STATUS_RANK: Record<ServiceJobStatus, number> = {
   COMPANY_HOME_MAINTENANCE: 2,
   WAITING_FOR_PART: 3,
   WAITING_CUSTOMER_APPROVAL: 3,
+  RETURNED_TO_COMPANY: 4,
   READY_FOR_PICKUP: 4,
   DELIVERED_TO_CUSTOMER: 5,
   PRODUCT_EXCHANGE: 5,
@@ -40,6 +42,7 @@ export interface ServiceDateValues {
   sentToCompanyDate?: string | null;
   receivedFromCompanyDate?: string | null;
   returnedToCustomerDate?: string | null;
+  returnedToCompanyDate?: string | null;
 }
 
 export function isTerminalServiceStatus(status: ServiceJobStatus): boolean {
@@ -58,7 +61,8 @@ export function assertStatusTransitionAllowed(current: ServiceJobStatus, target:
 }
 
 export function isRoutineForwardTransition(current: ServiceJobStatus, target: ServiceJobStatus): boolean {
-  if (isTerminalServiceStatus(target)) return false;
+  // Returning a product to the company changes the supplier's account: an admin's move.
+  if (isTerminalServiceStatus(target) || target === ServiceJobStatus.RETURNED_TO_COMPANY) return false;
   return STATUS_RANK[target] >= STATUS_RANK[current];
 }
 
@@ -76,6 +80,7 @@ export function requiredDateForTransition(
   target: ServiceJobStatus
 ): keyof ServiceDateValues | null {
   if (target === ServiceJobStatus.SENT_TO_COMPANY) return 'sentToCompanyDate';
+  if (target === ServiceJobStatus.RETURNED_TO_COMPANY) return 'returnedToCompanyDate';
   if (
     current === ServiceJobStatus.SENT_TO_COMPANY &&
     (target === ServiceJobStatus.IN_WORKSHOP_REPAIR || target === ServiceJobStatus.READY_FOR_PICKUP)

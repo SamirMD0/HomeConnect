@@ -90,6 +90,7 @@ function allReportColumns(slice: string): ReportColumnSpec[] {
     case 'inventory-low-stock': return [...product(), count('On hand', 'onHand'), count('Reorder level', 'reorderLevel'), count('Sold in period', 'soldInPeriod'), count('Suggested order', 'suggestedOrder'), nullableMoney('Estimated cost', 'estimatedCost'), { label: 'Status', kind: 'status', key: 'status', bad: ['OUT_OF_STOCK'] }];
     case 'suppliers-paid':
     case 'suppliers-not-paid': return supplierMovement();
+    case 'products-sent-to-company': return [{ ...nestedText('Product', 'item', 'name'), width: 190 }, nestedText('Model', 'item', 'model'), party('Customer', 'customer'), nestedText('Company', 'company', 'name'), text('Date sent', 'sentOn'), text('Status', 'statusLabel'), count('Quantity', 'quantity'), text('Date back', 'backOn'), count('Days out', 'daysOut'), nestedText('Serial number', 'item', 'serialNumber'), text('Warranty', 'warranty'), nullableMoney('Debit note', 'debitNote')];
     case 'customers-new': return [text('Date', 'createdOn'), text('Customer', 'name'), text('Phone', 'phone'), text('Status', 'isActive')];
     case 'customers-debts': return [party('Customer', 'customer'), money('Outstanding', 'totalOutstanding'), money('Due', 'amountDueByCutoff'), money('Overdue', 'overdueAmountAtCutoff'), text('Last payment', 'lastPaymentDate')];
     case 'customers-payments': return [text('Date', 'paymentDate'), party('Customer', 'customer'), { label: 'Amount', kind: 'money', key: 'amount', currencyKey: 'currency', numeric: true }, text('Currency', 'currency'), text('Method', 'paymentMethod'), text('Reference', 'reference')];
@@ -149,6 +150,7 @@ const allReportSummaries: Record<string, SummarySpec[]> = {
   'inventory-low-stock': [s('Products to reorder', 'count'), s('Out of stock', 'outOfStock'), s('Suggested units', 'suggestedUnits'), s('Estimated cost', 'estimatedCost', true)],
   'suppliers-paid': [s('Suppliers paid', 'count'), s('Payments', 'paymentCount'), s('Paid', 'paid', true), s('New bills', 'billed', true), s('Still owed', 'closingBalance', true)],
   'suppliers-not-paid': [s('Suppliers not paid', 'count'), s('Owed at start', 'openingBalance', true), s('New bills', 'billed', true), s('Still owed', 'closingBalance', true)],
+  'products-sent-to-company': [s('Repairs sent', 'count'), s('Units', 'units'), s('Still at the company', 'stillThere'), s('Returned for credit', 'returnedForCredit'), s('Debit notes', 'debitNotes', true)],
   'suppliers-financial-integrity': [s('Suppliers checked', 'count'), s('OK', 'ok'), s('Mismatches', 'mismatches'), s('Reported', 'reportedTotal', true), s('Independent', 'independentTotal', true), s('Difference', 'difference', true)],
   'monthly-debts': [s('Customers', 'customerCount'), s('Total outstanding', 'totalOutstanding', true), s('Due by cutoff', 'totalAmountDueByCutoff', true), s('Overdue', 'totalOverdueAtCutoff', true), s('Paid this month', 'totalPaymentsReceivedDuringMonth', true)],
   'monthly-activity': [s('Customers affected', 'customerCountAffected'), s('Net change', 'netFinancialChange', true)],

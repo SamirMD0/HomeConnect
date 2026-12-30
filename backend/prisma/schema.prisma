@@ -120,6 +120,7 @@ enum ServiceJobStatus {
   COMPANY_HOME_MAINTENANCE
   WAITING_FOR_PART
   WAITING_CUSTOMER_APPROVAL
+  RETURNED_TO_COMPANY
   READY_FOR_PICKUP
   DELIVERED_TO_CUSTOMER
   PRODUCT_EXCHANGE
@@ -501,6 +502,7 @@ model User {
   serviceJobsCreated             ServiceJob[]                 @relation("ServiceJobCreatedBy")
   serviceJobsUpdated             ServiceJob[]                 @relation("ServiceJobUpdatedBy")
   serviceJobsCancelled           ServiceJob[]                 @relation("ServiceJobCancelledBy")
+  serviceJobsRepairing           ServiceJob[]                 @relation("ServiceJobRepairBy")
   serviceAudits                  ServiceAudit[]               @relation("ServiceAuditChangedBy")
   salesOrdersCreated             SalesOrder[]                 @relation("SalesOrderCreatedBy")
   salesOrdersUpdated             SalesOrder[]                 @relation("SalesOrderUpdatedBy")
@@ -1725,6 +1727,8 @@ model ServiceJob {
   manualProductModel String?
   manualProductBrand String?
   manualProductNotes String?  @db.Text
+  /// How many units of the product this repair covers. Raw SQL check: 1 to 999.
+  quantity           Int      @default(1)
   /// The device's own serial number, as written on it (M3, any user).
   serialNumber        String? @db.VarChar(120)
   /// What the customer left with the device: charger, box, remote... (M3, any user).
@@ -1738,8 +1742,18 @@ model ServiceJob {
 
   routingDecision         ServiceRoutingDecision?
   companyName             String?
+  /// The admin who took the repair into our own workshop.
+  repairById              String?                 @db.Uuid
+  repairBy                User?                   @relation("ServiceJobRepairBy", fields: [repairById], references: [id], onDelete: Restrict)
+  /// The supplier a warranty repair was sent to; companyName keeps the name if the supplier is deleted.
+  supplierId              String?                 @db.Uuid
+  supplier                Supplier?               @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   sentToCompanyDate       DateTime?               @db.Date
   receivedFromCompanyDate DateTime?               @db.Date
+  /// Given back to the company for credit: the day, and the debit note in the supplier's account.
+  returnedToCompanyDate   DateTime?               @db.Date
+  returnNoteId            String?                 @unique @db.Uuid
+  returnNote              SupplierTransaction?    @relation(fields: [returnNoteId], references: [id], onDelete: Restrict)
 
   warrantyStatus    WarrantyStatus @default(UNKNOWN)
   warrantyNotes     String?        @db.Text
@@ -1777,6 +1791,7 @@ model ServiceJob {
   audits ServiceAudit[]
   photos ServiceJobPhoto[]
 
+  @@index([branchId, sentToCompanyDate])
   @@index([customerId])
   @@index([productId])
   @@index([status])
@@ -1784,6 +1799,8 @@ model ServiceJob {
   @@index([serviceCreatedDate])
   @@index([status, serviceCreatedDate])
   @@index([requestType])
+  @@index([repairById])
+  @@index([supplierId])
   @@index([branchId])
   @@map("service_jobs")
 }
@@ -2368,6 +2385,7 @@ model Supplier {
   audits       SupplierAudit[]
   receivings   SupplierReceiving[]
   receipts     SupplierReceivingReceipt[]
+  serviceJobs  ServiceJob[]
 
   @@unique([id, branchId])
   @@index([name])
@@ -2569,6 +2587,7 @@ model SupplierPurchaseLine {
 
 /// Raw SQL branch closure: supplier_transactions_supplierId_branchId_fkey.
 model SupplierTransaction {
+  serviceJobReturn ServiceJob?
   counterAccountId String? @db.Uuid
   cheque Cheque?
   fxDifferenceUsd Decimal? @db.Decimal(18, 2)

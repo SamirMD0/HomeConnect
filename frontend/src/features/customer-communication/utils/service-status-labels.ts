@@ -16,6 +16,7 @@ export const customerFacingServiceStatus: Record<ServiceJobStatus, Record<Templa
   COMPANY_HOME_MAINTENANCE: { EN: 'Company home visit', AR: 'زيارة منزلية من الشركة' },
   WAITING_FOR_PART: { EN: 'Waiting for a spare part', AR: 'بانتظار وصول القطعة' },
   WAITING_CUSTOMER_APPROVAL: { EN: 'Waiting for your approval', AR: 'بانتظار موافقتكم' },
+  RETURNED_TO_COMPANY: { EN: 'Returned to the company', AR: 'أعيد إلى الشركة' },
   READY_FOR_PICKUP: { EN: 'Ready for pickup', AR: 'جاهز للاستلام' },
   DELIVERED_TO_CUSTOMER: { EN: 'Delivered', AR: 'تم التسليم' },
   PRODUCT_EXCHANGE: { EN: 'Product exchange', AR: 'استبدال المنتج' },

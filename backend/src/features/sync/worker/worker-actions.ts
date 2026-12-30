@@ -102,21 +102,42 @@ const chequeBounce = z.object({ chequeId: id, reason: optionalNote() }).strict()
 const OPEN_STATUSES = ['RECEIVED', 'INSPECTION_PENDING', 'IN_WORKSHOP_REPAIR', 'SENT_TO_COMPANY', 'COMPANY_HOME_MAINTENANCE',
   'WAITING_FOR_PART', 'WAITING_CUSTOMER_APPROVAL', 'READY_FOR_PICKUP'] as const;
 const optionalText = (max: number) => text(max).optional();
+const jobUnits = z.number().int().min(1).max(999);
 const serviceJobCreate = z.object({
   /** A customer the PC has, or the phone's quick add queued before this job (see FOLLOW_UPS). */
   customerId: id.optional(), customerActionId: id.optional(), productId: id.optional(), manualProductName: optionalText(200), manualProductModel: optionalText(120), manualProductBrand: optionalText(120),
+  manualProductNotes: optionalText(2000), quantity: jobUnits.optional(),
   serialNumber: optionalText(120), issueDescription: z.string().trim().min(3).max(2000), accessoriesReceived: optionalText(1000),
   requestType: z.enum(['ON_CALL', 'WORKSHOP_DROP_OFF', 'PART_REPLACEMENT']), requestedPartName: optionalText(200),
   warrantyStatus: z.enum(['UNDER_WARRANTY', 'NO_WARRANTY', 'UNKNOWN']).optional(), estimatedPrice: money.optional(), notes: optionalText(2000),
+  warrantyProvider: optionalText(200), warrantyExpiresAt: day.optional(), homeVisitScheduledDate: day.optional(),
+  /** The day it was received; without it, the day the phone recorded the job. */
+  serviceCreatedDate: day.optional(),
 }).strict().refine((job) => Boolean(job.productId) !== Boolean(job.manualProductName), 'Choose a product or name the device')
   .refine((job) => Boolean(job.customerId) !== Boolean(job.customerActionId), 'Choose the customer');
 /** `fromStatus`: the status the phone saw. A job that moved on since is refused, not moved twice. */
-const serviceJobStatus = z.object({ serviceJobId: id, fromStatus: z.enum([...OPEN_STATUSES]),
-  status: z.enum([...OPEN_STATUSES, 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE']) }).strict();
-const serviceJobUpdate = z.object({ serviceJobId: id, notes: z.string().trim().max(2000).nullable().optional(),
-  estimatedPrice: money.nullable().optional(), serialNumber: z.string().trim().max(120).nullable().optional(),
-  accessoriesReceived: z.string().trim().max(1000).nullable().optional() }).strict()
-  .refine((input) => Object.keys(input).length > 1, 'Change at least one field');
+const serviceJobStatus = z.object({ serviceJobId: id, fromStatus: z.enum([...OPEN_STATUSES, 'RETURNED_TO_COMPANY']),
+  status: z.enum([...OPEN_STATUSES, 'RETURNED_TO_COMPANY', 'DELIVERED_TO_CUSTOMER', 'PRODUCT_EXCHANGE', 'NOT_REPAIRABLE']),
+  // The answers of the phone's status page; an older phone sends none. The PC decides which status takes which.
+  repairById: id.optional(), supplierId: id.optional(), companyName: optionalText(200), warrantyStatus: z.enum(['UNDER_WARRANTY', 'NO_WARRANTY']).optional(),
+  estimatedPrice: money.optional(),
+  /** The debit note of a product returned to the company. */
+  returnAmount: money.optional(),
+  /** The day of the move (sent, back, returned); without it, the day the phone recorded it. */
+  date: day.optional() }).strict();
+const editText = (max: number) => z.string().trim().max(max).nullable().optional();
+const serviceJobEdit = z.object({ notes: editText(2000), estimatedPrice: money.nullable().optional(), serialNumber: editText(120),
+  accessoriesReceived: editText(1000), quantity: jobUnits.optional(), requestedPartName: editText(200),
+  // The rest is an admin's to change; the PC refuses it from anybody else.
+  issueDescription: z.string().trim().min(3).max(2000).optional(), finalPrice: money.nullable().optional(),
+  routingDecision: z.enum(['WORKSHOP', 'COMPANY', 'CUSTOMER_DECISION', 'NOT_REPAIRABLE']).nullable().optional(), repairById: id.nullable().optional(),
+  companyName: editText(200), warrantyStatus: z.enum(['UNDER_WARRANTY', 'NO_WARRANTY', 'UNKNOWN']).optional(), warrantyProvider: editText(200),
+  warrantyExpiresAt: day.nullable().optional(), sentToCompanyDate: day.nullable().optional(), receivedFromCompanyDate: day.nullable().optional(),
+  returnedToCustomerDate: day.nullable().optional() }).strict();
+type ServiceJobEdit = z.infer<typeof serviceJobEdit>;
+/** `was`: what the phone saw in the fields it changes. A field somebody else changed since is refused, not overwritten. */
+const serviceJobUpdate = serviceJobEdit.extend({ serviceJobId: id, was: serviceJobEdit.optional() }).strict()
+  .refine((input) => Object.keys(input).some((key) => key !== 'serviceJobId' && key !== 'was'), 'Change at least one field');
 const serviceJobCancel = z.object({ serviceJobId: id, reason: optionalText(1000) }).strict();
 const serviceJobReopen = z.object({ serviceJobId: id, status: z.enum([...OPEN_STATUSES]), reason: optionalText(1000) }).strict();
 /** A follow-up: a job photo, naming its job's create action, or a job the PC already has. */
@@ -248,7 +269,9 @@ type PcRequest = {
   /** A service job photo: the action id goes as X-Photo-Key, so a repeat returns the first photo. */
   photoKey?: boolean;
   /** A job status move: read the job first (see serviceJobPrecheck). */
-  job?: { id: string; target: ServiceJobStatus; from?: ServiceJobStatus };
+  job?: { id: string; target: ServiceJobStatus; from?: ServiceJobStatus; date?: string };
+  /** A job edit: read the job first, so nothing changed on the PC meanwhile is overwritten (see serviceJobEditPrecheck). */
+  jobEdit?: { id: string; fields: ServiceJobEdit; was: ServiceJobEdit };
   /** A transfer move: read the transfer first (see transferPrecheck). */
   transfer?: { id: string; move: 'send' | 'receive' | 'cancel'; from?: 'DRAFT' | 'SENT';
     lines?: { lineId: string; receivedQuantity: number; shortQuantity: number }[] };
@@ -356,18 +379,18 @@ function actionRequest(action: ClaimedAction, parentResult?: Record<string, unkn
       // A quick-added customer: the one the PC created or matched for that action.
       if (customerActionId) job.customerId = id.parse(parentResult?.id);
       // Received on the day the phone recorded it; the action id makes a repeat return the same job.
-      return { path: '/service-jobs', body: { ...job, serviceCreatedDate: businessDate ?? todayInBusinessTimezone(), status: 'RECEIVED',
+      return { path: '/service-jobs', body: { ...job, serviceCreatedDate: job.serviceCreatedDate ?? businessDate ?? todayInBusinessTimezone(), status: 'RECEIVED',
         warrantyStatus: job.warrantyStatus ?? 'UNKNOWN', idempotencyKey: action.id } };
     }
     case 'service_job.status': {
-      const move = serviceJobStatus.parse(action.payload);
+      const { serviceJobId, fromStatus, date, ...answers } = serviceJobStatus.parse(action.payload);
       // The date this move needs (sent, back from the company, handed back) is added after the job is read.
-      return { path: `/service-jobs/${move.serviceJobId}/status`, body: { status: move.status },
-        job: { id: move.serviceJobId, target: move.status, from: move.fromStatus } };
+      return { path: `/service-jobs/${serviceJobId}/status`, body: answers,
+        job: { id: serviceJobId, target: answers.status, from: fromStatus, date } };
     }
     case 'service_job.update': {
-      const { serviceJobId, ...fields } = serviceJobUpdate.parse(action.payload);
-      return { path: `/service-jobs/${serviceJobId}`, method: 'PATCH', body: fields };
+      const { serviceJobId, was, ...fields } = serviceJobUpdate.parse(action.payload);
+      return { path: `/service-jobs/${serviceJobId}`, method: 'PATCH', body: fields, ...(was ? { jobEdit: { id: serviceJobId, fields, was } } : {}) };
     }
     case 'service_job.cancel': {
       const cancel = serviceJobCancel.parse(action.payload);
@@ -624,11 +647,12 @@ export async function applyAction(action: ClaimedAction, relay: Pick<WorkerRelay
     if (check.refuse) { await remember({ status: 'refused', result: check.refuse }); return; }
     if (check.done) { await remember({ status: 'applied', result: check.done as Prisma.InputJsonObject }); return; }
   }
-  if (request.job) {
+  if (request.job || request.jobEdit) {
     // A job move: the PC's current status decides the date it needs, and tells a
     // repeat (already there) from a move the phone made on an out-of-date copy.
     let check: { done?: Record<string, unknown>; refuse?: { code: string; message: string } };
-    try { check = await serviceJobPrecheck(request, businessDate ?? today, (path) => pcRead(path, action.branchId, user, deadline, deps.fetch)); }
+    const read = (path: string) => pcRead(path, action.branchId, user, deadline, deps.fetch);
+    try { check = request.jobEdit ? await serviceJobEditPrecheck(request, read) : await serviceJobPrecheck(request, businessDate ?? today, read); }
     catch (error) {
       if (error instanceof CycleExpired) throw error;
       if (error instanceof PcReadError && error.status >= 400 && error.status < 500) await remember({ status: 'refused', result: { code: error.code, message: error.pcMessage } });
@@ -785,9 +809,9 @@ export async function applyClaimedActions(relay: Pick<WorkerRelay, 'request'>, d
 }
 
 const STATUS_WORDS: Record<string, string> = {
-  RECEIVED: 'received', INSPECTION_PENDING: 'waiting for inspection', IN_WORKSHOP_REPAIR: 'in repair', SENT_TO_COMPANY: 'at the service centre',
+  RECEIVED: 'received', INSPECTION_PENDING: 'waiting for inspection', IN_WORKSHOP_REPAIR: 'in repair', SENT_TO_COMPANY: 'at the company',
   COMPANY_HOME_MAINTENANCE: 'with the company for a home visit', WAITING_FOR_PART: 'waiting for a part', WAITING_CUSTOMER_APPROVAL: 'waiting for the customer',
-  READY_FOR_PICKUP: 'ready for pickup', DELIVERED_TO_CUSTOMER: 'handed back', PRODUCT_EXCHANGE: 'exchanged', CANCELLED: 'cancelled', NOT_REPAIRABLE: 'not repairable',
+  RETURNED_TO_COMPANY: 'returned to the company', READY_FOR_PICKUP: 'ready for pickup', DELIVERED_TO_CUSTOMER: 'handed back', PRODUCT_EXCHANGE: 'exchanged', CANCELLED: 'cancelled', NOT_REPAIRABLE: 'not repairable',
 };
 /**
  * Before a job status move, cancel or reopen: read the job as the user. Already at
@@ -805,9 +829,32 @@ export async function serviceJobPrecheck(request: PcRequest, day: string, read: 
   }
   if (move.from && !isTerminalServiceStatus(current.status)) {
     const field = requiredDateForTransition(current.status, move.target);
-    if (field) (request.body as Record<string, unknown>)[field] = day;
+    if (field) (request.body as Record<string, unknown>)[field] = move.date ?? day;
   }
   return {};
+}
+
+const EDIT_WORDS: Record<keyof ServiceJobEdit, string> = {
+  notes: 'note', estimatedPrice: 'estimate', serialNumber: 'serial number', accessoriesReceived: 'accessories', quantity: 'quantity', requestedPartName: 'requested part',
+  issueDescription: 'reported problem', finalPrice: 'final charge', routingDecision: 'repair route', repairById: 'taken by', companyName: 'company',
+  warrantyStatus: 'warranty', warrantyProvider: 'warranty provider', warrantyExpiresAt: 'warranty expiry', sentToCompanyDate: 'date sent',
+  receivedFromCompanyDate: 'date back', returnedToCustomerDate: 'date returned',
+};
+/**
+ * Before a job edit: read the job as the user. Every field already as typed (a repeat
+ * after a lost answer): done. A field somebody changed since the phone saw it: refused
+ * by name, so the other person's change is never lost without a word.
+ */
+export async function serviceJobEditPrecheck(request: PcRequest, read: (path: string) => Promise<any>):
+  Promise<{ done?: Record<string, unknown>; refuse?: { code: string; message: string } }> {
+  const { id: jobId, fields, was } = request.jobEdit!;
+  const current = await read(`/service-jobs/${encodeURIComponent(jobId)}`) as { id: string; jobNumber: string; status: ServiceJobStatus } & Record<string, unknown>;
+  const plain = (key: string, value: unknown) => (value === null || value === undefined || value === '' ? '' : key.endsWith('Price') ? Number(value).toFixed(2) : String(value).trim());
+  const keys = Object.keys(fields) as (keyof ServiceJobEdit)[];
+  if (keys.every((key) => plain(key, current[key]) === plain(key, fields[key]))) return { done: { id: current.id, jobNumber: current.jobNumber, status: current.status, alreadyDone: true } };
+  const clashes = keys.filter((key) => key in was && plain(key, current[key]) !== plain(key, was[key]) && plain(key, current[key]) !== plain(key, fields[key]));
+  if (!clashes.length) return {};
+  return { refuse: { code: 'SERVICE_JOB_CHANGED', message: `Job ${current.jobNumber} was changed on the shop PC meanwhile (${clashes.map((key) => EDIT_WORDS[key]).join(', ')}). Nothing was saved. Check it and try again.` } };
 }
 
 const DECISION_WORDS = { APPROVED: 'approved', REJECTED: 'rejected' } as const;

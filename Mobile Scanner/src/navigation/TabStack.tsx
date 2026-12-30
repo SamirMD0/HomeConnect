@@ -21,6 +21,8 @@ const titles: Record<string, string> = {
   repairs: 'Repairs',
   'repair-new': 'New repair',
   'repair/[id]': 'Repair',
+  'repair-status/[id]': 'Update status',
+  'repair-edit/[id]': 'Edit repair',
   returns: 'Returns',
   'return-new': 'New return',
   'return/[id]': 'Return',

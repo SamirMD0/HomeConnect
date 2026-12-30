@@ -20,6 +20,17 @@ import { CreateSupplierTransactionInput, SupplierLedgerQueryInput, SupplierTrans
 
 export class SupplierTransactionsService {
   static async create(supplierId: string, input: CreateSupplierTransactionInput, user: SupplierMutationUser, context: SupplierRequestContext, scope: BranchScope) {
+    return runFinancialTransaction((tx) => this.createIn(tx, supplierId, input, user, context, scope)).catch(async error => {
+      if (input.idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const previous = await prisma.supplierTransaction.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: supplierTransactionInclude });
+        if (previous) return replaySupplierPayment(previous, supplierId, input, user.userId, scope);
+      }
+      throw error;
+    });
+  }
+
+  /** The same entry inside a caller's own transaction (a repair's debit note). */
+  static async createIn(tx: Prisma.TransactionClient, supplierId: string, input: CreateSupplierTransactionInput, user: SupplierMutationUser, context: SupplierRequestContext, scope: BranchScope) {
     if (input.type === 'SUPPLIER_PAYMENT') treasuryWriteBranch(scope);
     else writeBranch(scope);
     assertSupplierAdmin(user);
@@ -27,29 +38,21 @@ export class SupplierTransactionsService {
     const amount = assertPositiveMoney(input.amount, currency);
     const direction = resolveSupplierDirection(input.type, input.direction);
     const transactionDate = businessDateToPrisma(input.transactionDate);
-    return runFinancialTransaction(async (tx) => {
-      if (input.idempotencyKey) {
-        const previous = await tx.supplierTransaction.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: supplierTransactionInclude });
-        if (previous) return replaySupplierPayment(previous, supplierId, input, user.userId, scope, tx);
-      }
-      const supplier = await SuppliersRepository.findById(supplierId, tx);
-      if (!supplier) throw new NotFoundError('Supplier not found');
-      await assertRecordInScope('supplier', supplierId, scope, tx);
-      if (input.supplierReceivingId) await assertRecordInScope('receiving', input.supplierReceivingId, scope, tx, 'Receiving document not found / مستند الإدخال غير موجود');
-      if (!supplier.isActive) throw new AppError('Archived suppliers cannot receive new transactions', 409, 'SUPPLIER_ARCHIVED');
-      await validateReceivingLink(supplierId, input, tx);
-      const exchangeRate = await ExchangeRatesService.snapshotFor(currency, transactionDate, tx);
-      const transaction = await SupplierTransactionsRepository.create({ ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}), supplierId, supplierReceivingId: input.supplierReceivingId ?? null, type: input.type, direction, paymentMethod: input.paymentMethod ?? null, treasuryBoxId: input.treasuryBoxId, cheque: input.cheque, amount, currency, exchangeRate, baseAmount: toBaseAmount(amount, currency, exchangeRate, Prisma.Decimal.ROUND_HALF_UP), transactionDate, dueDate: input.dueDate ? businessDateToPrisma(input.dueDate) : null, description: input.description, reference: input.reference ?? null, notes: input.notes ?? null, createdById: user.userId }, tx);
-      const actor = await loadActor(user.userId, tx);
-      await writeSupplierAudit({ recordType: SupplierAuditRecordType.SUPPLIER_TRANSACTION, recordId: transaction.id, supplierId, supplierTransactionId: transaction.id, action: SupplierAuditAction.CREATE, changedById: user.userId, changedByName: actor.fullName, changedByUsername: actor.username, reason: 'Supplier transaction created', beforeValues: {}, afterValues: supplierTransactionSnapshot(transaction), requestId: context.requestId, ipAddress: context.ipAddress }, tx);
-      return serializeTransaction(transaction);
-    }).catch(async error => {
-      if (input.idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const previous = await prisma.supplierTransaction.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: supplierTransactionInclude });
-        if (previous) return replaySupplierPayment(previous, supplierId, input, user.userId, scope);
-      }
-      throw error;
-    });
+    if (input.idempotencyKey) {
+      const previous = await tx.supplierTransaction.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: supplierTransactionInclude });
+      if (previous) return replaySupplierPayment(previous, supplierId, input, user.userId, scope, tx);
+    }
+    const supplier = await SuppliersRepository.findById(supplierId, tx);
+    if (!supplier) throw new NotFoundError('Supplier not found');
+    await assertRecordInScope('supplier', supplierId, scope, tx);
+    if (input.supplierReceivingId) await assertRecordInScope('receiving', input.supplierReceivingId, scope, tx, 'Receiving document not found / مستند الإدخال غير موجود');
+    if (!supplier.isActive) throw new AppError('Archived suppliers cannot receive new transactions', 409, 'SUPPLIER_ARCHIVED');
+    await validateReceivingLink(supplierId, input, tx);
+    const exchangeRate = await ExchangeRatesService.snapshotFor(currency, transactionDate, tx);
+    const transaction = await SupplierTransactionsRepository.create({ ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}), supplierId, supplierReceivingId: input.supplierReceivingId ?? null, type: input.type, direction, paymentMethod: input.paymentMethod ?? null, treasuryBoxId: input.treasuryBoxId, cheque: input.cheque, amount, currency, exchangeRate, baseAmount: toBaseAmount(amount, currency, exchangeRate, Prisma.Decimal.ROUND_HALF_UP), transactionDate, dueDate: input.dueDate ? businessDateToPrisma(input.dueDate) : null, description: input.description, reference: input.reference ?? null, notes: input.notes ?? null, createdById: user.userId }, tx);
+    const actor = await loadActor(user.userId, tx);
+    await writeSupplierAudit({ recordType: SupplierAuditRecordType.SUPPLIER_TRANSACTION, recordId: transaction.id, supplierId, supplierTransactionId: transaction.id, action: SupplierAuditAction.CREATE, changedById: user.userId, changedByName: actor.fullName, changedByUsername: actor.username, reason: 'Supplier transaction created', beforeValues: {}, afterValues: supplierTransactionSnapshot(transaction), requestId: context.requestId, ipAddress: context.ipAddress }, tx);
+    return serializeTransaction(transaction);
   }
 
   static async get(id: string) { const transaction = await SupplierTransactionsRepository.findById(id); if (!transaction) throw new NotFoundError('Supplier transaction not found'); return serializeTransaction(transaction); }

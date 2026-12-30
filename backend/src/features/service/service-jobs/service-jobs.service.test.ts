@@ -1,9 +1,10 @@
-import { Role, ServiceJobStatus } from '@prisma/client';
+import { Prisma, Role, ServiceJobStatus } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { repository, writeAudit, verify, tx } = vi.hoisted(() => {
   const transaction = {
-    user: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn(), findFirst: vi.fn() },
+    supplier: { findFirst: vi.fn() },
     customer: { findFirst: vi.fn() },
     product: { findFirst: vi.fn() },
   };
@@ -16,6 +17,9 @@ vi.mock('../audit/service-audit.repository', () => ({ ServiceAuditRepository: { 
 vi.mock('../../../lib/admin-verification', () => ({ verifyAdminPassword: verify }));
 vi.mock('../../financial/infrastructure/transaction', () => ({ runFinancialTransaction: (operation: (client: unknown) => unknown) => operation(tx) }));
 vi.mock('../../../lib/prisma', () => ({ prisma: {}, transactionModel: {}, activityLogModel: {} }));
+
+const createIn = vi.hoisted(() => vi.fn());
+vi.mock('../../suppliers/transactions/supplier-transactions.service', () => ({ SupplierTransactionsService: { createIn } }));
 
 import { ServiceJobsService } from './service-jobs.service';
 const phase3bScope = { mode: 'all' as const, branchIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] };
@@ -72,6 +76,14 @@ describe('service job security and audit policy', () => {
       reason: 'Service job updated / تم تحديث طلب الصيانة',
       beforeValues: { notes: null }, afterValues: { notes: 'Left at the counter' },
     });
+  });
+
+  it('lets staff correct the quantity, and writes the old and new one in the history', async () => {
+    repository.findById.mockResolvedValue(jobOf({ quantity: 1 }));
+    repository.update.mockResolvedValue(jobOf({ quantity: 3 }));
+    await ServiceJobsService.update(jobId, { quantity: 3 }, employee, context, phase3bScope);
+    expect(repository.update.mock.calls.at(-1)![1]).toMatchObject({ quantity: 3 });
+    expect(lastAudit()).toMatchObject({ beforeValues: { quantity: 1 }, afterValues: { quantity: 3 } });
   });
 
   it('writes an audit row for a sensitive admin update, with no password', async () => {
@@ -145,6 +157,94 @@ describe('service job security and audit policy', () => {
     await expect(ServiceJobsService.reopen(jobId, { status: ServiceJobStatus.RECEIVED, reason: 'Reopened by request' }, employee, context)).rejects.toThrow();
     await expect(ServiceJobsService.update(jobId, { finalPrice: '30.00' }, employee, context, phase3bScope)).rejects.toThrow();
     expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  describe('who repairs it, which supplier, what it costs', () => {
+    const repairById = '55555555-5555-4555-8555-555555555555';
+    const supplierId = '66666666-6666-4666-8666-666666666666';
+    const saved = () => repository.update.mock.calls.at(-1)![1];
+
+    it('records the admin who takes a workshop repair, and refuses anybody else', async () => {
+      tx.user.findFirst.mockResolvedValueOnce(null);
+      await expect(ServiceJobsService.changeStatus(jobId, { status: 'IN_WORKSHOP_REPAIR', repairById }, employee, context)).rejects.toThrow('active admin');
+      expect(repository.update).not.toHaveBeenCalled();
+      tx.user.findFirst.mockResolvedValue({ id: repairById });
+      await ServiceJobsService.changeStatus(jobId, { status: 'IN_WORKSHOP_REPAIR', repairById }, employee, context);
+      expect(tx.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: repairById, role: 'ADMIN', isActive: true, deletedAt: null } }));
+      expect(saved()).toMatchObject({ repairById, routingDecision: 'WORKSHOP' });
+    });
+
+    it("links a warranty repair to a supplier of the job's branch only", async () => {
+      repository.findById.mockResolvedValue(jobOf({ branchId: 'branch-a', warrantyStatus: 'UNKNOWN' }));
+      const sent = { status: ServiceJobStatus.SENT_TO_COMPANY, sentToCompanyDate: '2026-08-02', warrantyStatus: 'UNDER_WARRANTY' as const, supplierId };
+      tx.supplier.findFirst.mockResolvedValueOnce(null);
+      await expect(ServiceJobsService.changeStatus(jobId, sent, employee, context)).rejects.toThrow('supplier of this branch');
+      tx.supplier.findFirst.mockResolvedValue({ id: supplierId, name: 'Beko Lebanon' });
+      await ServiceJobsService.changeStatus(jobId, sent, employee, context);
+      expect(tx.supplier.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: supplierId, branchId: 'branch-a', isActive: true } }));
+      expect(saved()).toMatchObject({ supplierId, companyName: 'Beko Lebanon', routingDecision: 'COMPANY', warrantyStatus: 'UNDER_WARRANTY' });
+      expect(lastAudit().afterValues).toMatchObject({ companyName: 'Beko Lebanon', warrantyStatus: 'UNDER_WARRANTY' });
+    });
+
+    it('takes the cost of a paid repair; only an admin changes one already given', async () => {
+      repository.findById.mockResolvedValue(jobOf({ warrantyStatus: 'UNKNOWN' }));
+      const paid = { status: ServiceJobStatus.SENT_TO_COMPANY, sentToCompanyDate: '2026-08-02', warrantyStatus: 'NO_WARRANTY' as const, estimatedPrice: '25.5' };
+      await ServiceJobsService.changeStatus(jobId, paid, employee, context);
+      expect(String(saved().estimatedPrice)).toBe('25.5');
+      expect(String(saved().baseEstimatedPrice)).toBe('25.5');
+      repository.update.mockClear();
+      repository.findById.mockResolvedValue(jobOf({ warrantyStatus: 'NO_WARRANTY', estimatedPrice: new Prisma.Decimal('30.00') }));
+      await expect(ServiceJobsService.changeStatus(jobId, paid, employee, context)).rejects.toThrow();
+      expect(repository.update).not.toHaveBeenCalled();
+      await ServiceJobsService.changeStatus(jobId, { ...paid, estimatedPrice: '30' }, employee, context);
+      expect(saved()).not.toHaveProperty('estimatedPrice');
+    });
+
+    it('still takes the status alone, as phones send it', async () => {
+      await ServiceJobsService.changeStatus(jobId, { status: 'IN_WORKSHOP_REPAIR' }, employee, context);
+      expect(saved()).not.toHaveProperty('repairById');
+      expect(tx.user.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('returns the product to the company with a debit note in its account, in the same save', async () => {
+      const back = { status: ServiceJobStatus.RETURNED_TO_COMPANY, returnedToCompanyDate: '2026-08-05', supplierId, returnAmount: '40.50' };
+      repository.findById.mockResolvedValue(jobOf({ branchId: 'branch-a', quantity: 2, serialNumber: 'SN9', manualProductName: 'Fridge', manualProductModel: 'RT38' }));
+      tx.supplier.findFirst.mockResolvedValue({ id: supplierId, name: 'Beko Lebanon' });
+      createIn.mockResolvedValue({ id: 'note-1' });
+      await expect(ServiceJobsService.changeStatus(jobId, back, employee, context)).rejects.toThrow();
+      expect(createIn).not.toHaveBeenCalled();
+      await ServiceJobsService.changeStatus(jobId, back, admin, context);
+      expect(createIn).toHaveBeenCalledWith(tx, supplierId, {
+        type: 'SUPPLIER_CREDIT', amount: '40.50', currency: 'USD', transactionDate: '2026-08-05',
+        description: 'Debit note: returned 2 × Fridge RT38', reference: 'SV-2026-0001', notes: 'Serial number: SN9',
+      }, admin, context, { mode: 'single', branchIds: ['branch-a'] });
+      expect(saved()).toMatchObject({ status: 'RETURNED_TO_COMPANY', supplierId, returnNoteId: 'note-1', returnedToCompanyDate: new Date('2026-08-05T00:00:00Z') });
+      expect(saved()).not.toHaveProperty('completedAt');
+    });
+
+    it('writes no second debit note while one stands, asks for what is missing, and refuses a day before the job', async () => {
+      const back = { status: ServiceJobStatus.RETURNED_TO_COMPANY, returnedToCompanyDate: '2026-08-05' };
+      await expect(ServiceJobsService.changeStatus(jobId, back, admin, context)).rejects.toThrow('Choose the supplier');
+      repository.findById.mockResolvedValue(jobOf({ supplierId }));
+      await expect(ServiceJobsService.changeStatus(jobId, back, admin, context)).rejects.toThrow('amount of the debit note');
+      await expect(ServiceJobsService.changeStatus(jobId, { ...back, returnedToCompanyDate: '2026-07-01' }, admin, context)).rejects.toThrow('earlier');
+      const note = { id: 'note-1', supplierId, amount: new Prisma.Decimal('40.00'), currency: 'USD', status: 'ACTIVE' };
+      repository.findById.mockResolvedValue(jobOf({ supplierId, returnNote: note }));
+      await expect(ServiceJobsService.changeStatus(jobId, { ...back, returnAmount: '10' }, admin, context)).rejects.toThrow('already has a debit note');
+      await ServiceJobsService.changeStatus(jobId, back, admin, context);
+      expect(createIn).not.toHaveBeenCalled();
+      expect(saved()).not.toHaveProperty('returnNoteId');
+    });
+
+    it('sends a job again after it came back: the old dates give way and stay in the history', async () => {
+      repository.findById.mockResolvedValue(jobOf({
+        status: ServiceJobStatus.INSPECTION_PENDING, sentToCompanyDate: new Date('2026-08-02T00:00:00Z'),
+        receivedFromCompanyDate: new Date('2026-08-05T00:00:00Z'), returnedToCustomerDate: new Date('2026-08-06T00:00:00Z'),
+      }));
+      await ServiceJobsService.changeStatus(jobId, { status: 'SENT_TO_COMPANY', sentToCompanyDate: '2026-08-10' }, employee, context);
+      expect(saved()).toMatchObject({ sentToCompanyDate: new Date('2026-08-10T00:00:00Z'), receivedFromCompanyDate: null, returnedToCustomerDate: null });
+      expect(lastAudit().beforeValues).toMatchObject({ receivedFromCompanyDate: '2026-08-05', returnedToCustomerDate: '2026-08-06' });
+    });
   });
 
   it('cancels and reopens without a password, keeping a typed reason', async () => {

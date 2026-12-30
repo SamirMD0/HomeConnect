@@ -1,6 +1,7 @@
 import { enqueueCloudAction } from '../offline/outbox-runtime';
 import type { OutboxRow } from '../offline/outbox';
 import { PartialQueueError } from '../funds/funds-actions';
+import type { StatusPayload } from './repair-answers';
 import { jobPhotoPayload, type CreateJobPayload, type JobStatus, type PhotoStage, STATUS_LABELS } from './repair-model';
 
 const reason = (failure: unknown) => (failure instanceof Error ? failure.message : 'Could not save it.');
@@ -34,12 +35,12 @@ export function queueJobPhotos(submissionKey: string, serviceJobId: string, stag
   return queuePhotos(submissionKey, { serviceJobId }, stage, photos, label, []);
 }
 
-export function queueJobStatus(submissionKey: string, payload: { serviceJobId: string; fromStatus: JobStatus; status: JobStatus }, label: string) {
+export function queueJobStatus(submissionKey: string, payload: StatusPayload, label: string) {
   return enqueueCloudAction({ type: 'service_job.status', submissionKey, payload: { ...payload }, summary: `${STATUS_LABELS[payload.status]} · ${label}` });
 }
 
 /** Hand back: the move to "returned to customer", then any handed-back photos on the job. */
-export async function queueHandBack(submissionKey: string, payload: { serviceJobId: string; fromStatus: JobStatus; status: JobStatus }, label: string, photos: string[]) {
+export async function queueHandBack(submissionKey: string, payload: StatusPayload, label: string, photos: string[]) {
   const moved = await queueJobStatus(submissionKey, payload, label);
   try {
     return [moved, ...(await queuePhotos(submissionKey, { serviceJobId: payload.serviceJobId }, 'delivery', photos, label, []))];
@@ -50,7 +51,7 @@ export async function queueHandBack(submissionKey: string, payload: { serviceJob
 }
 
 export function queueJobUpdate(submissionKey: string, payload: Record<string, unknown>, label: string) {
-  return enqueueCloudAction({ type: 'service_job.update', submissionKey, payload: { ...payload }, summary: `Repair notes · ${label}` });
+  return enqueueCloudAction({ type: 'service_job.update', submissionKey, payload: { ...payload }, summary: `Edit repair · ${label}` });
 }
 
 export function queueJobCancel(submissionKey: string, payload: { serviceJobId: string; reason?: string }, label: string) {

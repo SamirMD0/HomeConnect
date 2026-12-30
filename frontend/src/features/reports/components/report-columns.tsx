@@ -30,7 +30,7 @@ export interface ReportColumn {
  * What names a row, in reading order. In a wide report these take the row's own first line,
  * so a long name never squeezes into a tall narrow column.
  */
-const NAMES = ['Order', 'Product', 'Customer', 'SKU', 'Supplier', 'Phone', 'Category (current catalogue)', 'Branch / location', 'Receipt', 'Reference', 'Description'];
+const NAMES = ['Order', 'Product', 'Model', 'Customer', 'Company', 'SKU', 'Supplier', 'Phone', 'Category (current catalogue)', 'Branch / location', 'Receipt', 'Reference', 'Description'];
 
 export function rowLayout(slice: ReportSlice): { names: ReportColumn[]; figures: ReportColumn[] } {
   const columns = columnsFor(slice);
@@ -230,6 +230,21 @@ export function columnsFor(slice: ReportSlice): ReportColumn[] {
     ];
   if (slice === 'suppliers-paid' || slice === 'suppliers-not-paid')
     return supplierMovementColumns();
+  if (slice === 'products-sent-to-company')
+    return [
+      { label: 'Product', render: (row) => <Link to={`/service/${String(record(row).id)}`} className="user-text font-semibold text-brand-700 hover:underline" dir="auto">{(record(row).item as { name: string }).name}</Link> },
+      nestedText('Model', 'item', 'model'),
+      partyLink('Customer', 'customer', '/customers/'),
+      nestedText('Company', 'company', 'name'),
+      text('Date sent', 'sentOn'),
+      text('Status', 'statusLabel'),
+      count('Quantity', 'quantity'),
+      text('Date back', 'backOn'),
+      count('Days out', 'daysOut'),
+      nestedText('Serial number', 'item', 'serialNumber'),
+      text('Warranty', 'warranty'),
+      nullableMoney('Debit note', 'debitNote'),
+    ];
   if (slice === 'customers-new')
     return [
       text('Date', 'createdOn'),
@@ -635,6 +650,13 @@ export function summariesFor(
       ['Owed at start', 'openingBalance', true],
       ['New bills', 'billed', true],
       ['Still owed', 'closingBalance', true],
+    ],
+    'products-sent-to-company': [
+      ['Repairs sent', 'count'],
+      ['Units', 'units'],
+      ['Still at the company', 'stillThere'],
+      ['Returned for credit', 'returnedForCredit'],
+      ['Debit notes', 'debitNotes', true],
     ],
     'suppliers-financial-integrity': [
       ['Suppliers checked', 'count'],

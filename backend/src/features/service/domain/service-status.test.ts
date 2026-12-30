@@ -25,6 +25,13 @@ describe('service status rules', () => {
     expect(isStaffHandBack(ServiceJobStatus.IN_WORKSHOP_REPAIR, ServiceJobStatus.DELIVERED_TO_CUSTOMER)).toBe(false);
   });
 
+  it('leaves the return to the company to an admin, and keeps the repair open after it', () => {
+    for (const from of [ServiceJobStatus.RECEIVED, ServiceJobStatus.SENT_TO_COMPANY]) expect(isRoutineForwardTransition(from, ServiceJobStatus.RETURNED_TO_COMPANY)).toBe(false);
+    expect(isRoutineForwardTransition(ServiceJobStatus.RETURNED_TO_COMPANY, ServiceJobStatus.READY_FOR_PICKUP)).toBe(true);
+    expect(() => assertStatusTransitionAllowed(ServiceJobStatus.RETURNED_TO_COMPANY, ServiceJobStatus.PRODUCT_EXCHANGE)).not.toThrow();
+    expect(requiredDateForTransition(ServiceJobStatus.SENT_TO_COMPANY, ServiceJobStatus.RETURNED_TO_COMPANY)).toBe('returnedToCompanyDate');
+  });
+
   it('returns required transition dates', () => {
     expect(requiredDateForTransition(ServiceJobStatus.IN_WORKSHOP_REPAIR, ServiceJobStatus.SENT_TO_COMPANY)).toBe('sentToCompanyDate');
     expect(requiredDateForTransition(ServiceJobStatus.SENT_TO_COMPANY, ServiceJobStatus.READY_FOR_PICKUP)).toBe('receivedFromCompanyDate');

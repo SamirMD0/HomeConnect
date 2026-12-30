@@ -1,7 +1,7 @@
 export type ServiceRequestType = 'ON_CALL' | 'WORKSHOP_DROP_OFF' | 'PART_REPLACEMENT';
 export type ServiceJobStatus =
   | 'RECEIVED' | 'INSPECTION_PENDING' | 'IN_WORKSHOP_REPAIR' | 'SENT_TO_COMPANY' | 'COMPANY_HOME_MAINTENANCE'
-  | 'WAITING_FOR_PART' | 'WAITING_CUSTOMER_APPROVAL' | 'READY_FOR_PICKUP'
+  | 'WAITING_FOR_PART' | 'WAITING_CUSTOMER_APPROVAL' | 'RETURNED_TO_COMPANY' | 'READY_FOR_PICKUP'
   | 'DELIVERED_TO_CUSTOMER' | 'PRODUCT_EXCHANGE' | 'CANCELLED' | 'NOT_REPAIRABLE';
 export type ServiceRoutingDecision = 'WORKSHOP' | 'COMPANY' | 'CUSTOMER_DECISION' | 'NOT_REPAIRABLE';
 export type WarrantyStatus = 'UNDER_WARRANTY' | 'NO_WARRANTY' | 'UNKNOWN';
@@ -22,6 +22,8 @@ export interface ServiceJob {
   manualProductModel: string | null;
   manualProductBrand: string | null;
   manualProductNotes: string | null;
+  /** How many units of the product this repair covers. */
+  quantity: number;
   /** Device serial and what the customer left with it (M3). */
   serialNumber?: string | null;
   accessoriesReceived?: string | null;
@@ -30,8 +32,16 @@ export interface ServiceJob {
   requestedPartName: string | null;
   routingDecision: ServiceRoutingDecision | null;
   companyName: string | null;
+  /** The admin who took the repair here, and the supplier it was sent to. */
+  repairById?: string | null;
+  repairBy?: ServiceActor | null;
+  supplierId?: string | null;
+  supplier?: { id: string; name: string } | null;
   sentToCompanyDate: string | null;
   receivedFromCompanyDate: string | null;
+  /** Given back to the company for credit, with the debit note in its account. */
+  returnedToCompanyDate?: string | null;
+  returnNote?: { id: string; supplierId: string; amount: string; currency: 'USD' | 'LBP'; status: string } | null;
   warrantyStatus: WarrantyStatus;
   warrantyNotes: string | null;
   warrantyProvider: string | null;
@@ -51,6 +61,14 @@ export interface ServiceJob {
   completedAt: string | null;
   cancelledAt: string | null;
   cancelledReason: string | null;
+}
+
+export interface JobSupplier { id: string; name: string; companyName: string | null; phone: string }
+export interface Repairer { id: string; fullName: string }
+export interface ChangeStatusInput {
+  status: ServiceJobStatus; sentToCompanyDate?: string; receivedFromCompanyDate?: string; returnedToCustomerDate?: string;
+  repairById?: string; supplierId?: string; companyName?: string; warrantyStatus?: WarrantyStatus; estimatedPrice?: string;
+  returnedToCompanyDate?: string; returnAmount?: string;
 }
 
 export interface ServiceAudit {
@@ -85,11 +103,13 @@ export interface CreateServiceJobInput {
   routingDecision?: ServiceRoutingDecision | null; companyName?: string | null;
   warrantyStatus?: WarrantyStatus; estimatedPrice?: string | null;
   serviceCreatedDate: string; homeVisitScheduledDate?: string | null; notes?: string | null;
+  quantity?: number; serialNumber?: string | null; accessoriesReceived?: string | null;
+  warrantyProvider?: string | null; warrantyExpiresAt?: string | null;
 }
 
 export type UpdateServiceJobInput = Partial<Omit<CreateServiceJobInput, 'serviceCreatedDate'>> & {
   serviceCreatedDate?: string; finalPrice?: string | null; priceNotes?: string | null;
-  warrantyNotes?: string | null; warrantyProvider?: string | null; warrantyExpiresAt?: string | null;
+  warrantyNotes?: string | null; repairById?: string | null;
   sentToCompanyDate?: string | null; receivedFromCompanyDate?: string | null;
   returnedToCustomerDate?: string | null;
 };

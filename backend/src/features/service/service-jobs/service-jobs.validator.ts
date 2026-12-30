@@ -10,7 +10,8 @@ import { optionalAdminReasonSchema } from '../../financial/corrections/correctio
 import { databaseUuidSchema } from '../../../validators/database-uuid';
 
 const uuidSchema = databaseUuidSchema();
-const dateSchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-MM-DD format');
+const dateSchema = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must use YYYY-MM-DD format')
+  .refine((value) => { const day = new Date(`${value}T00:00:00.000Z`); return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value); }, 'This date does not exist');
 const moneySchema = z.string().trim().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, 'Money must be a non-negative decimal string with up to 2 decimal places');
 const optionalText = (field: string, max: number) => userTextSchema({ field, max }).optional().nullable();
 
@@ -21,6 +22,7 @@ const jobFields = {
   manualProductModel: optionalText('Manual product model', 120),
   manualProductBrand: optionalText('Manual product brand', 120),
   manualProductNotes: optionalText('Manual product notes', 2000),
+  quantity: z.number().int('Quantity must be a whole number').min(1, 'Quantity must be at least 1').max(999, 'Quantity cannot be more than 999').optional(),
   serialNumber: optionalText('Serial number', 120),
   accessoriesReceived: optionalText('Accessories received', 1000),
   requestType: z.nativeEnum(ServiceRequestType),
@@ -87,6 +89,7 @@ export const updateServiceJobSchema = z.object({
   manualProductModel: jobFields.manualProductModel,
   manualProductBrand: jobFields.manualProductBrand,
   manualProductNotes: jobFields.manualProductNotes,
+  quantity: jobFields.quantity,
   serialNumber: jobFields.serialNumber,
   accessoriesReceived: jobFields.accessoriesReceived,
   requestType: jobFields.requestType.optional(),
@@ -94,6 +97,7 @@ export const updateServiceJobSchema = z.object({
   requestedPartName: jobFields.requestedPartName,
   routingDecision: jobFields.routingDecision,
   companyName: jobFields.companyName,
+  repairById: uuidSchema.optional().nullable(),
   sentToCompanyDate: jobFields.sentToCompanyDate,
   receivedFromCompanyDate: jobFields.receivedFromCompanyDate,
   warrantyStatus: z.nativeEnum(WarrantyStatus).optional(),
@@ -117,7 +121,27 @@ export const changeServiceStatusSchema = z.object({
   sentToCompanyDate: dateSchema.optional().nullable(),
   receivedFromCompanyDate: dateSchema.optional().nullable(),
   returnedToCustomerDate: dateSchema.optional().nullable(),
-}).strict();
+  // Asked by the status page, on the PC and on the phone. An older phone sends the status alone.
+  repairById: uuidSchema.optional(),
+  supplierId: uuidSchema.optional(),
+  companyName: userTextSchema({ field: 'Company', max: 200 }).optional(),
+  warrantyStatus: z.enum([WarrantyStatus.UNDER_WARRANTY, WarrantyStatus.NO_WARRANTY]).optional(),
+  estimatedPrice: moneySchema.optional(),
+  // Returned to the company: the day, and the amount of the debit note.
+  returnedToCompanyDate: dateSchema.optional(),
+  returnAmount: moneySchema.refine((value) => Number(value) > 0, 'The debit note needs an amount above zero').optional(),
+}).strict().superRefine((value, context) => {
+  const outside = value.status === ServiceJobStatus.SENT_TO_COMPANY || value.status === ServiceJobStatus.COMPANY_HOME_MAINTENANCE;
+  const returning = value.status === ServiceJobStatus.RETURNED_TO_COMPANY;
+  if (!returning && (value.returnAmount || value.returnedToCompanyDate))
+    context.addIssue({ code: 'custom', path: ['status'], message: 'A debit note belongs to a product returned to the company' });
+  if (value.repairById && value.status !== ServiceJobStatus.IN_WORKSHOP_REPAIR)
+    context.addIssue({ code: 'custom', path: ['repairById'], message: 'Only a repair in our workshop names who repairs it' });
+  if (!outside && ((value.supplierId && !returning) || value.companyName || value.warrantyStatus || value.estimatedPrice))
+    context.addIssue({ code: 'custom', path: ['status'], message: 'Supplier, warranty and cost belong to a repair at the company' });
+  if (value.supplierId && value.companyName)
+    context.addIssue({ code: 'custom', path: ['supplierId'], message: 'Choose a supplier or write a name, not both' });
+});
 
 // Cancel and reopen are admin-only and need no password. The reason is optional:
 // a blank one is stored as NO_REASON_GIVEN (cancel also keeps it on the job).
@@ -175,6 +199,7 @@ export const serviceJobListQuerySchema = z.object({
 });
 
 export const serviceJobParamsSchema = z.object({ serviceJobId: uuidSchema });
+export const jobSuppliersQuerySchema = z.object({ search: z.string().trim().max(200).optional() });
 export const customerServiceJobsParamsSchema = z.object({ customerId: uuidSchema });
 export const serviceAuditQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),

@@ -123,7 +123,7 @@ function Warranty() {
               {result.jobs.length ? (
                 <RowGroup>
                   {result.jobs.map((job) => (
-                    <EntityRow key={job.id} icon={Wrench} name={`${job.jobNumber} · ${job.customerName}`}
+                    <EntityRow key={job.id} icon={Wrench} name={`${job.device ?? job.jobNumber} · ${job.customerName}`}
                       meta={[displayDate(job.serviceCreatedDate), job.device, job.serialNumber ? `S/N ${job.serialNumber}` : null, WARRANTY_LABELS[job.warrantyStatus]].filter(Boolean).join(' · ')}
                       pill={{ label: STATUS_LABELS[job.status] ?? job.status, tone: jobStatus(job.status).tone }} />
                   ))}

@@ -68,6 +68,15 @@ export const REPORT_CATALOG = [
     slice: 'suppliers-not-paid',
   },
   {
+    id: 'products-sent-to-company',
+    title: 'Products Sent to Companies',
+    description:
+      'Products sent to a company for repair or returned to it for credit in the period: whose they are, the days out, where they stand and the debit note.',
+    category: 'suppliers',
+    kind: 'rows',
+    slice: 'products-sent-to-company',
+  },
+  {
     id: 'inventory-valuation',
     title: 'Stock Valuation',
     description:
@@ -307,4 +316,5 @@ export const REPORT_PATHS = {
   'inventory-low-stock': 'inventory/low-stock',
   'suppliers-paid': 'suppliers/paid',
   'suppliers-not-paid': 'suppliers/not-paid',
+  'products-sent-to-company': 'suppliers/products-sent',
 } as const;

@@ -178,10 +178,10 @@ export function FormLayout({ children, summary }: { children: ReactNode; summary
   );
 }
 
-export function Summary({ rows }: { rows: [string, ReactNode][] }) {
+export function Summary({ rows, title = 'Summary / الملخص' }: { rows: [string, ReactNode][]; title?: string }) {
   return (
     <>
-      <h2 className="text-base font-semibold">Summary / الملخص</h2>
+      <h2 className="text-base font-semibold">{title}</h2>
       <dl className="space-y-2 text-sm">
         {rows.map(([label, value], index) => (
           <div key={index} className="flex flex-wrap justify-between gap-x-3">
@@ -240,13 +240,13 @@ export function FieldError({ message }: { message?: string }) {
 }
 
 /** Cancel and the one blue action, in the same place on every form. */
-export function FormActions({ to, state, saving, disabled, label }: {
-  to: string; state?: unknown; saving: boolean; disabled: boolean; label: string;
+export function FormActions({ to, state, saving, disabled, label, cancelLabel = 'Cancel / إلغاء' }: {
+  to: string; state?: unknown; saving: boolean; disabled: boolean; label: string; cancelLabel?: string;
 }) {
   return (
     <div className="flex flex-wrap justify-end gap-2">
       <Link to={to} state={state} className={buttonClasses('secondary', 'lg')}>
-        Cancel / إلغاء
+        {cancelLabel}
       </Link>
       <Button type="submit" size="lg" isLoading={saving} disabled={disabled}>
         {label}

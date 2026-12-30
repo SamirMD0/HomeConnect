@@ -22,6 +22,7 @@ import { customerFinancialSummaryQuerySchema } from '../financial/customer-summa
 import { InventoryService } from '../inventory/inventory.service';
 import { isUserScopedEntity } from '../../../../shared/user-scoped-records';
 import { loadCheque, loadExpenseCategory, loadTreasuryBox, loadTreasuryVoucher } from './treasury-records';
+import { ServiceJobsRepository } from '../service/service-jobs/service-jobs.repository';
 import { loadServiceJob } from './service-job-records';
 import { loadStockTransfer } from './stock-transfer-records';
 import { loadPrintJob } from './print-job-records';
@@ -154,6 +155,9 @@ async function loadRecord(change: Pick<SyncChange, 'entity' | 'entityId'>, scope
         .then((rate) => rate && { ...rate, rate: rate.rate.toFixed(6), effectiveFrom: rate.effectiveFrom.toISOString() });
     case 'transfer_branch':
       return prisma.branch.findUnique({ where: { id }, select: { id: true, name: true, isActive: true } });
+    // The admins who may take a workshop repair: names only, for every phone (the user record itself is admin-only).
+    case 'repairer':
+      return ServiceJobsRepository.repairer(id);
     case 'user':
       return prisma.user.findUnique({
         where: { id, deletedAt: null },
@@ -192,7 +196,7 @@ export async function buildSyncRecord(change: Pick<SyncChange, 'entity' | 'entit
     const data = await loadRecord(change, scope);
     if (data === null) return null;
     const ownBranch = (data as { branchId?: string }).branchId;
-    const branchId = ['product', 'category', 'user', 'expense_category', 'transfer_branch', 'exchange_rate'].includes(change.entity) ? null :
+    const branchId = ['product', 'category', 'user', 'expense_category', 'transfer_branch', 'exchange_rate', 'repairer'].includes(change.entity) ? null :
       change.entity === 'branch' || change.entity === 'activity_feed' ? change.entityId : ownBranch ?? change.branchId;
     // Owner withdrawals and capital are admin-only categories. The PC shows its
     // cheque register (amounts, parties, banks) to administrators only.

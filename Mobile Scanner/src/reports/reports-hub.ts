@@ -31,7 +31,7 @@ const planned: Record<Exclude<SectionKey, 'more'>, string[]> = {
   sales: ['sales-summary', 'sales-by-product', 'sales-by-customer', 'profit', 'monthly-review'],
   money: ['cash-flow', 'customer-payments'],
   customers: ['receivables-aging', 'customers-not-paid', 'customers-paid', 'customer-debts', 'new-customers', 'customer-financial-integrity'],
-  suppliers: ['suppliers-paid', 'suppliers-not-paid', 'products-bought', 'product-cost-changes'],
+  suppliers: ['suppliers-paid', 'suppliers-not-paid', 'products-sent-to-company', 'products-bought', 'product-cost-changes'],
   stock: ['inventory-valuation', 'low-stock'],
 };
 /** Reports the plan doesn't name still appear, after the picks, by their PC category. */
@@ -46,6 +46,7 @@ const moneyIds = new Set(['financial-activity']);
 
 /** Short tile names (≤ 4 words); the full PC title stays inside the report. */
 const shortTitles: Record<string, string> = {
+  'products-sent-to-company': 'Sent to companies',
   'low-stock': 'Low stock',
   'inventory-valuation': 'Stock valuation',
   'customers-not-paid': 'Did not pay',
