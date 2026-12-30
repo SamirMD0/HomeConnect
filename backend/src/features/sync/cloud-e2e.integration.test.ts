@@ -1085,7 +1085,7 @@ type Metric = { scenario: string; requests: number; bytesIn: number; bytesOut: n
       });
       expectApplied(await settle(staffPhone, [handBack, deliveryPhoto]));
       const audit = await pc.serviceAudit.findFirstOrThrow({ where: { serviceJobId: job.id, action: 'CHANGE_STATUS' }, orderBy: { changedAt: 'desc' } });
-      expect([audit.changedById, audit.afterValues]).toEqual([staffId, { status: 'DELIVERED_TO_CUSTOMER' }]);
+      expect([audit.changedById, audit.afterValues]).toEqual([staffId, { status: 'DELIVERED_TO_CUSTOMER', returnedToCustomerDate: date }]);
       const closed = await pc.serviceJob.findUniqueOrThrow({ where: { id: job.id } });
       expect([closed.status, closed.returnedToCustomerDate?.toISOString().slice(0, 10)]).toEqual(['DELIVERED_TO_CUSTOMER', date]);
       await cycle();
