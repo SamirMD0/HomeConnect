@@ -115,7 +115,7 @@ describe.runIf(treasuryDbEnabled)('service job photos and repeat-safe create', (
     const job = await f.db.serviceJob.findUniqueOrThrow({ where: { id: jobId } });
     expect([job.status, job.returnedToCustomerDate?.toISOString().slice(0, 10), job.updatedById, job.finalPrice]).toEqual(['DELIVERED_TO_CUSTOMER', today, f.accountant.id, null]);
     const audit = await f.db.serviceAudit.findFirstOrThrow({ where: { serviceJobId: jobId, action: 'CHANGE_STATUS' }, orderBy: { changedAt: 'desc' } });
-    expect([audit.changedById, audit.afterValues]).toEqual([f.accountant.id, { status: 'DELIVERED_TO_CUSTOMER' }]);
+    expect([audit.changedById, audit.afterValues]).toEqual([f.accountant.id, { status: 'DELIVERED_TO_CUSTOMER', returnedToCustomerDate: today }]);
   });
 
   it('returns the first job for a repeated create key and refuses the key for anyone else', async () => {
