@@ -3,6 +3,7 @@ import { prisma } from '../../../lib/prisma';
 import { buildSyncRecord } from '../sync-feed.service';
 import type { BranchScope } from '../../branches/branch-scope';
 import { chequeSnapshotWhere, voucherCutoff } from '../treasury-records';
+import { ACTIVE_ADMIN } from '../../service/service-jobs/service-jobs.repository';
 import { serviceJobSnapshotWhere } from '../service-job-records';
 import { stockTransferSnapshotWhere } from '../stock-transfer-records';
 import { printJobSnapshotWhere } from '../print-job-records';
@@ -23,7 +24,9 @@ export const snapshotEntities = ['product', 'customer', 'supplier', 'supplier_bi
   // M10: the last 60 days of USD to LBP rates, for the phone's New sale.
   'exchange_rate',
   // B04C1, after M10 for the same reason.
-  'warehouse', 'warehouse_stock', 'warehouse_move'] as const;
+  'warehouse', 'warehouse_stock', 'warehouse_move',
+  // The admins who may take a repair; last for the same reason.
+  'repairer'] as const;
 /** User-scoped records (vouchers, a user's own return requests) go only to a relay that keeps them to their user. */
 export const snapshotEntitiesFor = (userRecords: boolean) =>
   snapshotEntities.filter(entity => userRecords || !isUserScopedEntity(entity));
@@ -89,6 +92,7 @@ export async function sourcePage(entity: string, after: string, cutoff: string, 
         OR: [{ effectiveFrom: { gte: new Date(Date.now() - 60 * 86400000) } }, ...(current ? [{ id: current.id }] : [])] }, select: { id: true } });
       break;
     }
+    case 'repairer': rows = await prisma.user.findMany({ ...base, where: { ...base.where, ...ACTIVE_ADMIN }, select: { id: true } }); break;
     default: throw new Error('Unsupported snapshot entity');
   }
   const records = [];

@@ -19,6 +19,8 @@ export const serviceJobInclude = {
 
 export type ServiceJobRecord = Prisma.ServiceJobGetPayload<{ include: typeof serviceJobInclude }>;
 
+export const ACTIVE_ADMIN = { role: Role.ADMIN, isActive: true, deletedAt: null } as const;
+
 export class ServiceJobsRepository {
   static findById(id: string, tx?: Prisma.TransactionClient) {
     return (tx ?? prisma).serviceJob.findUnique({ where: { id }, include: serviceJobInclude });
@@ -30,7 +32,12 @@ export class ServiceJobsRepository {
 
   /** The admins who may take a repair, by name. */
   static repairers() {
-    return prisma.user.findMany({ where: { role: Role.ADMIN, isActive: true, deletedAt: null }, select: { id: true, fullName: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }] });
+    return prisma.user.findMany({ where: ACTIVE_ADMIN, select: { id: true, fullName: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }] });
+  }
+
+  /** One of them, or null once they no longer may. */
+  static repairer(id: string) {
+    return prisma.user.findFirst({ where: { id, ...ACTIVE_ADMIN }, select: { id: true, fullName: true } });
   }
 
   /** Suppliers of the job's own branch: names only, never what the shop owes them. */

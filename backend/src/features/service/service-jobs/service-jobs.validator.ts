@@ -22,6 +22,7 @@ const jobFields = {
   manualProductModel: optionalText('Manual product model', 120),
   manualProductBrand: optionalText('Manual product brand', 120),
   manualProductNotes: optionalText('Manual product notes', 2000),
+  quantity: z.number().int('Quantity must be a whole number').min(1, 'Quantity must be at least 1').max(999, 'Quantity cannot be more than 999').optional(),
   serialNumber: optionalText('Serial number', 120),
   accessoriesReceived: optionalText('Accessories received', 1000),
   requestType: z.nativeEnum(ServiceRequestType),
@@ -88,6 +89,7 @@ export const updateServiceJobSchema = z.object({
   manualProductModel: jobFields.manualProductModel,
   manualProductBrand: jobFields.manualProductBrand,
   manualProductNotes: jobFields.manualProductNotes,
+  quantity: jobFields.quantity,
   serialNumber: jobFields.serialNumber,
   accessoriesReceived: jobFields.accessoriesReceived,
   requestType: jobFields.requestType.optional(),
@@ -119,7 +121,7 @@ export const changeServiceStatusSchema = z.object({
   sentToCompanyDate: dateSchema.optional().nullable(),
   receivedFromCompanyDate: dateSchema.optional().nullable(),
   returnedToCustomerDate: dateSchema.optional().nullable(),
-  // Asked by the PC's status page; a phone sends the status alone.
+  // Asked by the status page, on the PC and on the phone. An older phone sends the status alone.
   repairById: uuidSchema.optional(),
   supplierId: uuidSchema.optional(),
   companyName: userTextSchema({ field: 'Service centre', max: 200 }).optional(),

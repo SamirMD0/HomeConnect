@@ -270,7 +270,7 @@ function createData(input: CreateServiceJobInput, createdById: string, jobNumber
     jobNumber, customerId: input.customerId, productId: input.productId ?? null,
     manualProductName: input.manualProductName ?? null, manualProductModel: input.manualProductModel ?? null,
     manualProductBrand: input.manualProductBrand ?? null, manualProductNotes: input.manualProductNotes ?? null,
-    serialNumber: input.serialNumber ?? null, accessoriesReceived: input.accessoriesReceived ?? null,
+    quantity: input.quantity ?? 1, serialNumber: input.serialNumber ?? null, accessoriesReceived: input.accessoriesReceived ?? null,
     idempotencyKey: input.idempotencyKey ?? null,
     requestType: input.requestType, issueDescription: input.issueDescription,
     requestedPartName: input.requestedPartName ?? null, routingDecision: input.routingDecision ?? null,
@@ -290,7 +290,7 @@ function createData(input: CreateServiceJobInput, createdById: string, jobNumber
 
 function updateData(input: UpdateServiceJobInput, updatedById: string): Prisma.ServiceJobUncheckedUpdateInput {
   const data: Prisma.ServiceJobUncheckedUpdateInput = { updatedById };
-  const plain = ['customerId','productId','manualProductName','manualProductModel','manualProductBrand','manualProductNotes','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','repairById','warrantyStatus','warrantyNotes','warrantyProvider','priceNotes','notes'] as const;
+  const plain = ['customerId','productId','manualProductName','manualProductModel','manualProductBrand','manualProductNotes','quantity','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','repairById','warrantyStatus','warrantyNotes','warrantyProvider','priceNotes','notes'] as const;
   for (const field of plain) if (input[field] !== undefined) (data as Record<string, unknown>)[field] = input[field];
   const dates = ['sentToCompanyDate','receivedFromCompanyDate','warrantyExpiresAt','serviceCreatedDate','homeVisitScheduledDate','returnedToCustomerDate'] as const;
   for (const field of dates) if (input[field] !== undefined) (data as Record<string, unknown>)[field] = dateOrDb(input[field]);
@@ -393,7 +393,7 @@ export function serializeServiceJob(job: ServiceJobRecord) {
 
 function serviceJobSnapshot(job: ServiceJobRecord): Prisma.InputJsonObject {
   const serialized = serializeServiceJob(job);
-  const keys = ['jobNumber','customerId','productId','manualProductName','manualProductModel','manualProductBrand','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','warrantyStatus','estimatedPrice','finalPrice','serviceCreatedDate','status','notes'];
+  const keys = ['jobNumber','customerId','productId','manualProductName','manualProductModel','manualProductBrand','quantity','serialNumber','accessoriesReceived','requestType','issueDescription','requestedPartName','routingDecision','companyName','warrantyStatus','estimatedPrice','finalPrice','serviceCreatedDate','status','notes'];
   return Object.fromEntries(keys.map((key) => [key, (serialized as Record<string, unknown>)[key] ?? null])) as Prisma.InputJsonObject;
 }
 

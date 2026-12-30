@@ -20,7 +20,7 @@ vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() 
 const CUSTOMER = '11111111-1111-4111-8111-111111111111';
 const job = (over: Partial<ServiceJob> = {}): ServiceJob => ({
   id: 'j1', jobNumber: 'SV-2026-0001', customerId: CUSTOMER, customer: { id: CUSTOMER, name: 'Rami', phone: '70111222', isActive: true },
-  productId: null, product: null, manualProductName: 'Fridge', manualProductModel: null, manualProductBrand: null, manualProductNotes: null,
+  productId: null, product: null, manualProductName: 'Fridge', manualProductModel: null, manualProductBrand: null, manualProductNotes: null, quantity: 1,
   requestType: 'WORKSHOP_DROP_OFF', issueDescription: 'Does not cool', requestedPartName: null, routingDecision: null, companyName: null,
   sentToCompanyDate: null, receivedFromCompanyDate: null, warrantyStatus: 'UNKNOWN', warrantyNotes: null, warrantyProvider: null,
   warrantyExpiresAt: null, estimatedPrice: null, finalPrice: null, priceNotes: null, serviceCreatedDate: '2026-01-02',
@@ -394,6 +394,20 @@ describe('edit repair page', () => {
     await submit('Save changes');
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(update).toHaveBeenCalledWith('j1', { notes: 'mine' });
+  });
+
+  it('takes a whole quantity only, and sends it as a number', async () => {
+    auth.role = 'EMPLOYEE';
+    vi.spyOn(serviceJobsApi, 'get').mockResolvedValue(job({ quantity: 2 }));
+    const save = vi.spyOn(serviceJobsApi, 'update').mockResolvedValue(job({ quantity: 4 }));
+    await open('/service/j1/edit');
+    await sees('Nothing changed yet.');
+    await type(field('Quantity'), '0');
+    await sees('Enter a whole number from 1 to 999');
+    await type(field('Quantity'), '4');
+    await sees('2 → 4');
+    await submit('Save changes');
+    await waitFor(() => expect(save).toHaveBeenCalledWith('j1', { quantity: 4 }));
   });
 
   it('lets staff save only what the server takes from them', async () => {

@@ -41,7 +41,7 @@ export const CustomerServiceJobsSection: React.FC<{ customerId: string }> = ({ c
             const product = resolveProductDisplay(job);
             return (
               <Link key={job.id} to={`/service/${job.id}`} className="block py-3 hover:bg-slate-50">
-                <p dir="auto" className="user-text font-semibold text-slate-900">{product.name}{product.model ? ` · ${product.model}` : ''}</p>
+                <p dir="auto" className="user-text font-semibold text-slate-900">{product.name}{product.model ? ` · ${product.model}` : ''}{job.quantity > 1 && <bdi dir="ltr"> × {job.quantity}</bdi>}</p>
                 <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
                   <bdi dir="ltr">{job.jobNumber}</bdi>
                   <span>{formatBusinessDate(job.serviceCreatedDate)}</span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explainOlderPc, OLDER_PC_CHEQUE, OLDER_PC_MESSAGE } from './older-pc';
+import { explainOlderPc, OLDER_PC_CHEQUE, OLDER_PC_MESSAGE, OLDER_PC_REPAIR } from './older-pc';
 
 describe('a shop PC that still wants a typed reason', () => {
   it.each([
@@ -27,6 +27,13 @@ describe('a shop PC that still wants a typed reason', () => {
     expect(explainOlderPc(invalid, { chequeId: 'q' }, 'cheque.bounce')).toBe(OLDER_PC_MESSAGE);
     expect(explainOlderPc(invalid, { cheque: { allowDuplicate: true } }, 'cheque.receive')).toBe(OLDER_PC_CHEQUE);
     expect(explainOlderPc(invalid, { cheque: {} }, 'cheque.receive')).toBe(invalid);
+  });
+
+  it('explains a repair answer or quantity sent to an older PC', () => {
+    const invalid = 'The queued action has invalid fields or is missing its target.';
+    expect(explainOlderPc(invalid, { status: 'IN_WORKSHOP_REPAIR', repairById: 'a' }, 'service_job.status')).toBe(OLDER_PC_REPAIR);
+    expect(explainOlderPc(invalid, { quantity: 3 }, 'service_job.create')).toBe(OLDER_PC_REPAIR);
+    expect(explainOlderPc(invalid, { status: 'READY_FOR_PICKUP' }, 'service_job.status')).toBe(invalid);
   });
 
   it('leaves every other message as it is', () => {

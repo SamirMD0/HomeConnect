@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   allowedMoves, buildCreateJobPayload, canCancel, canHandBack, canReopen, cancelPayload, emptyJobForm, filterJobs, jobCounts, reopenPayload,
-  statusPayload, updatePayload, warrantyHeadline, warrantyPayload, type JobStatus, type ServiceJobRecord, type WarrantyResult,
+  warrantyHeadline, warrantyPayload, type JobStatus, type ServiceJobRecord, type WarrantyResult,
 } from './repair-model';
 
 const job = (over: Partial<ServiceJobRecord> = {}): ServiceJobRecord => ({
@@ -24,9 +24,6 @@ describe('status moves, as the PC allows them', () => {
       expect(allowedMoves('READY_FOR_PICKUP', role)).toEqual(['DELIVERED_TO_CUSTOMER']);
       expect(canHandBack('READY_FOR_PICKUP', role)).toBe(true);
     }
-    expect(statusPayload(job({ status: 'READY_FOR_PICKUP' }), 'DELIVERED_TO_CUSTOMER', 'EMPLOYEE'))
-      .toEqual({ serviceJobId: 'j1', fromStatus: 'READY_FOR_PICKUP', status: 'DELIVERED_TO_CUSTOMER' });
-    expect(() => statusPayload(job({ status: 'READY_FOR_PICKUP' }), 'PRODUCT_EXCHANGE', 'EMPLOYEE')).toThrow(/not allowed/);
   });
   it('lets an admin move anywhere but cancel (its own action), and hand back', () => {
     const moves = allowedMoves('READY_FOR_PICKUP', 'ADMIN');
@@ -45,9 +42,7 @@ describe('status moves, as the PC allows them', () => {
     expect(canCancel('RECEIVED', 'EMPLOYEE')).toBe(false);
     expect(canCancel('RECEIVED', 'ADMIN')).toBe(true);
   });
-  it('sends the status the phone saw with each move and refuses a move the user may not make', () => {
-    expect(statusPayload(job(), 'INSPECTION_PENDING', 'EMPLOYEE')).toEqual({ serviceJobId: 'j1', fromStatus: 'RECEIVED', status: 'INSPECTION_PENDING' });
-    expect(() => statusPayload(job({ status: 'WAITING_FOR_PART' }), 'DELIVERED_TO_CUSTOMER', 'EMPLOYEE')).toThrow(/not allowed/);
+  it('cancels and reopens only for an admin, with an optional note', () => {
     expect(() => cancelPayload(job(), '', 'EMPLOYEE')).toThrow(/administrator/);
     expect(cancelPayload(job(), ' gone ', 'ADMIN')).toEqual({ serviceJobId: 'j1', reason: 'gone' });
     expect(reopenPayload(job({ status: 'CANCELLED' }), 'RECEIVED', '', 'ADMIN')).toEqual({ serviceJobId: 'j1', status: 'RECEIVED' });
@@ -63,17 +58,21 @@ describe('the new job form', () => {
     expect(buildCreateJobPayload({ ...filled, productId: '', deviceName: 'Old fridge', deviceModel: 'X', estimate: '25.5', warrantyStatus: 'NO_WARRANTY' }))
       .toMatchObject({ manualProductName: 'Old fridge', manualProductModel: 'X', estimatedPrice: '25.5', warrantyStatus: 'NO_WARRANTY' });
   });
+  it('sends the quantity, days and warranty details, and leaves out one unit received today', () => {
+    const today = '2026-12-14';
+    expect(buildCreateJobPayload({ ...filled, received: today }, today)).toEqual(buildCreateJobPayload(filled));
+    expect(buildCreateJobPayload({ ...filled, quantity: 3, received: '2026-12-10', requestType: 'ON_CALL', homeVisit: '2026-12-20',
+      warrantyStatus: 'UNDER_WARRANTY', warrantyProvider: 'LG', warrantyExpiry: '2027-06-01' }, today))
+      .toMatchObject({ quantity: 3, serviceCreatedDate: '2026-12-10', homeVisitScheduledDate: '2026-12-20', warrantyProvider: 'LG', warrantyExpiresAt: '2027-06-01' });
+    expect(() => buildCreateJobPayload({ ...filled, quantity: 0 })).toThrow(/quantity/);
+    expect(() => buildCreateJobPayload({ ...filled, received: '2026-12-15' }, today)).toThrow(/future/);
+  });
   it('refuses a form the PC would refuse', () => {
     expect(() => buildCreateJobPayload({ ...filled, customerId: '' })).toThrow(/customer/);
     expect(() => buildCreateJobPayload({ ...filled, productId: '' })).toThrow(/device/);
     expect(() => buildCreateJobPayload({ ...filled, issue: 'x' })).toThrow(/fault/);
     expect(() => buildCreateJobPayload({ ...filled, requestType: 'PART_REPLACEMENT' })).toThrow(/part/);
     expect(() => buildCreateJobPayload({ ...filled, estimate: 'abc' })).toThrow(/amount/);
-  });
-  it('sends only changed notes, and the estimate only for an admin', () => {
-    expect(updatePayload(job(), { notes: 'Called', estimate: '40' }, 'EMPLOYEE')).toEqual({ serviceJobId: 'j1', notes: 'Called' });
-    expect(() => updatePayload(job({ estimatedPrice: '40.00' }), { notes: '', estimate: '40' }, 'ADMIN')).toThrow(/Nothing changed/);
-    expect(updatePayload(job({ estimatedPrice: '40.00' }), { notes: '', estimate: '' }, 'ADMIN')).toEqual({ serviceJobId: 'j1', estimatedPrice: null });
   });
 });
 

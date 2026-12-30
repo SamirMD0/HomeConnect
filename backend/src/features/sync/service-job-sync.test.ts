@@ -9,12 +9,13 @@ const mocks = vi.hoisted(() => ({
     syncChange: { findMany: vi.fn(), findFirst: vi.fn() },
     serviceAudit: { findFirst: vi.fn() },
   },
-  get: vi.fn(), counts: vi.fn(), inScope: vi.fn(),
+  repairer: vi.fn(), get: vi.fn(), counts: vi.fn(), inScope: vi.fn(),
   activity: vi.fn(async (branchId: string) => ({ branchId, items: [] })),
 }));
 vi.mock('../../lib/prisma', () => ({ prisma: mocks.db }));
 vi.mock('../branches/parent-branch', () => ({ assertRecordInScope: mocks.inScope, documentBranch: vi.fn() }));
 vi.mock('../service/service-jobs/service-jobs.service', () => ({ ServiceJobsService: { get: mocks.get } }));
+vi.mock('../service/service-jobs/service-jobs.repository', () => ({ ServiceJobsRepository: { repairer: mocks.repairer }, ACTIVE_ADMIN: {} }));
 vi.mock('../service/service-jobs/service-job-photos', () => ({ serviceJobPhotoCounts: mocks.counts }));
 vi.mock('../treasury/treasury-reads', () => ({ voucherDetail: vi.fn() }));
 vi.mock('../service/products/products.service', () => ({ ProductsService: {} }));
@@ -46,6 +47,7 @@ const job = (over: Record<string, unknown> = {}) => ({
   customerId: 'cust-1', customer: { id: 'cust-1', name: 'Customer One', phone: '+961 70 000 000', isActive: true },
   productId: 'prod-1', product: { id: 'prod-1', name: 'Washer', model: 'W-9', brand: 'Acme', barcode: '123', isActive: true },
   manualProductName: null, manualProductModel: null, manualProductBrand: null, manualProductNotes: null,
+  quantity: 2, repairBy: { id: 'admin-1', fullName: 'Samir', username: 'samir' }, supplier: { id: 'sup-1', name: 'Acme Lebanon' },
   serialNumber: 'SN-9', accessoriesReceived: 'Hose', idempotencyKey: 'action-1',
   requestType: 'WORKSHOP_DROP_OFF', issueDescription: 'Does not spin', requestedPartName: null,
   routingDecision: null, companyName: null, warrantyStatus: 'UNDER_WARRANTY', warrantyNotes: 'internal', warrantyProvider: 'Acme',
@@ -76,6 +78,7 @@ describe('service job records', () => {
     expect(record).toMatchObject({ entity: 'service_job', id: 'job-1', branchId: 'branch-a', minRole: null, op: 'upsert', data: {
       jobNumber: 'SV-2027-0007', customer: { id: 'cust-1', name: 'Customer One', phone: '+961 70 000 000' },
       product: { id: 'prod-1', name: 'Washer', model: 'W-9' }, manualProduct: null, serialNumber: 'SN-9', accessoriesReceived: 'Hose',
+      quantity: 2, repairBy: { id: 'admin-1', fullName: 'Samir' }, supplier: { id: 'sup-1', name: 'Acme Lebanon' },
       issueDescription: 'Does not spin', status: 'IN_WORKSHOP_REPAIR', warrantyStatus: 'UNDER_WARRANTY', warrantyExpiresAt: '2027-06-01',
       estimatedPrice: '40.00', finalPrice: null, serviceCreatedDate: '2027-02-27', photos: { intake: 2, delivery: 0 }, closedAt: null,
       lastChange: { status: 'IN_WORKSHOP_REPAIR', at: '2027-02-28T09:00:00.000Z', byName: 'Rami' } } });
@@ -84,6 +87,13 @@ describe('service job records', () => {
     // Audit-only, accounting and repeat-protection fields stay on the PC.
     for (const hidden of ['idempotencyKey', 'exchangeRate', 'baseEstimatedPrice', 'priceNotes', 'warrantyNotes', 'createdById', 'username'])
       expect(data).not.toContain(hidden);
+  });
+
+  it("sends the admins' names to every role, and a removal once somebody is no longer an active admin", async () => {
+    mocks.repairer.mockResolvedValueOnce({ id: 'admin-1', fullName: 'Samir' });
+    expect(await buildSyncRecord(change(1, 'repairer', 'admin-1'), scope)).toEqual({ entity: 'repairer', id: 'admin-1', branchId: null, minRole: null, op: 'upsert', data: { id: 'admin-1', fullName: 'Samir' } });
+    mocks.repairer.mockResolvedValueOnce(null);
+    expect(await buildSyncRecord(change(1, 'repairer', 'admin-1'), scope)).toBeNull();
   });
 
   it('drops a job closed before the 90-day cutoff, keeps one closed after it, and keeps any open job', async () => {

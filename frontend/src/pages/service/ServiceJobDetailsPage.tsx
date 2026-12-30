@@ -53,7 +53,7 @@ export const ServiceJobDetailsPage: React.FC = () => {
         backLabel={list.label}
         title={job.jobNumber}
         status={<ServiceJobStatusChip status={job.status} />}
-        subtitle={<span className="user-text" dir="auto">{product.name}{product.model ? ` · ${product.model}` : ''}</span>}
+        subtitle={<span className="user-text" dir="auto">{product.name}{product.model ? ` · ${product.model}` : ''}{job.quantity > 1 && ` × ${job.quantity}`}</span>}
         actions={(
           <>
             {job.productId && (
@@ -109,6 +109,7 @@ export const ServiceJobDetailsPage: React.FC = () => {
               ['Product', job.productId
                 ? <Link key="product" to={`/products?focus=${job.productId}`} className="font-semibold text-brand-700 hover:underline">{product.name}</Link>
                 : product.name],
+              ['Quantity', job.quantity],
               ['Model', product.model || '—'],
               ['Brand', product.brand || '—'],
               ['Serial number', job.serialNumber || '—'],

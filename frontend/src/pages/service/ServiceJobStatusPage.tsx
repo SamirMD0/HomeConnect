@@ -145,7 +145,7 @@ function StatusForm({ job, reread, from, fromDetail }: {
     ...(dateField ? [[DATE_FIELD_LABELS[dateField], date ? formatBusinessDate(date) : null] as [string, React.ReactNode]] : []),
   ];
   const header = <DetailHeader backTo={`/service/${job.id}`} backLabel="Back to the repair" title={`Update ${job.jobNumber}`}
-    subtitle={<span className="user-text" dir="auto">{job.customer.name} · {product.name}</span>} />;
+    subtitle={<span className="user-text" dir="auto">{job.customer.name} · {product.name}{job.quantity > 1 && ` × ${job.quantity}`}</span>} />;
   const changedNote = changed && (
     <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
       Someone else changed this job. It is now {STATUS_LABELS[seen]}.{closed ? '' : ' Check the choice, then save again.'}

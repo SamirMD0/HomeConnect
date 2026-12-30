@@ -13,25 +13,25 @@ import { branchIdOf, useRecordBranch } from '../../features/branches/scope/branc
 import { useRepairers, useServiceJob, useUpdateServiceJob } from '../../features/service/hooks/useServiceJobs';
 import { resolveProductDisplay, type ServiceJob, type UpdateServiceJobInput } from '../../features/service/types/service.types';
 import { ROUTING_LABELS, WARRANTY_LABELS } from '../../features/service/utils/service-labels';
-import { FIELD_LABELS, fieldValue, MONEY, refusalOrError, sameMoney, todayIso } from '../../features/service/utils/service-text';
+import { FIELD_LABELS, fieldValue, MONEY, quantityProblem, refusalOrError, sameMoney, todayIso } from '../../features/service/utils/service-text';
 import { ChangedMeanwhile, clashingFields, LeaveDialog, mergeUntouched } from '../../features/pricing-card/components/config-parts';
 import { FormActions, FormLayout, ReadProblem, SaveError, Summary } from '../../features/treasury/extras-page';
 import { useAuth } from '../../hooks/useAuth';
 import { businessLabels, englishLabel } from '../../shared/labels/business-labels';
 
 const ADMIN_FIELDS = [
-  'issueDescription', 'serialNumber', 'accessoriesReceived', 'requestedPartName', 'notes', 'estimatedPrice', 'finalPrice',
+  'issueDescription', 'quantity', 'serialNumber', 'accessoriesReceived', 'requestedPartName', 'notes', 'estimatedPrice', 'finalPrice',
   'routingDecision', 'repairById', 'companyName', 'warrantyStatus', 'warrantyProvider', 'warrantyExpiresAt',
   'sentToCompanyDate', 'receivedFromCompanyDate', 'returnedToCustomerDate',
 ] as const;
 /** Staff may correct only these; the server refuses the rest from them. */
-const STAFF_FIELDS = ['serialNumber', 'accessoriesReceived', 'requestedPartName', 'notes'] as const;
+const STAFF_FIELDS = ['quantity', 'serialNumber', 'accessoriesReceived', 'requestedPartName', 'notes'] as const;
 type Field = (typeof ADMIN_FIELDS)[number];
 const LIMITS: Partial<Record<Field, number>> = { serialNumber: 120, accessoriesReceived: 1000, requestedPartName: 200, companyName: 200, warrantyProvider: 200 };
 type Words = Record<Field, string>;
 /** Prices as the server writes them, so 25.5 typed here is not a change when it comes back as 25.50. */
 const likeServer = (words: Words): Words => ({ ...words, estimatedPrice: sameMoney(words.estimatedPrice), finalPrice: sameMoney(words.finalPrice) });
-const wordsOf = (job: ServiceJob) => Object.fromEntries(ADMIN_FIELDS.map((field) => [field, job[field] ?? ''])) as Words;
+const wordsOf = (job: ServiceJob) => Object.fromEntries(ADMIN_FIELDS.map((field) => [field, String(job[field] ?? '')])) as Words;
 
 export const EditServiceJobPage: React.FC = () => {
   const { id = '' } = useParams();
@@ -79,6 +79,7 @@ function EditForm({ job, reread, from, fromDetail }: {
     return earliest && value < earliest ? `The date cannot be before ${fieldValue('serviceCreatedDate', earliest)}` : '';
   };
   const problems: Partial<Record<Field, string>> = {
+    quantity: quantityProblem(form.quantity),
     requestedPartName: job.requestType === 'PART_REPLACEMENT' && !form.requestedPartName.trim() ? 'Enter the part that is needed' : '',
     ...(isAdmin ? {
       issueDescription: issue.length < 3 ? 'Describe the problem (at least 3 letters)' : issue.length > 2000 ? 'Keep the problem under 2000 letters' : '',
@@ -117,7 +118,7 @@ function EditForm({ job, reread, from, fromDetail }: {
       }
       // Already what was typed: an earlier try got through.
       if (changed.every((field) => fresh[field].trim() === form[field].trim())) { toast.success('Service job updated'); leavePage(); return; }
-      const input = Object.fromEntries(changed.map((field) => [field, form[field].trim() === '' ? null : form[field]])) as UpdateServiceJobInput;
+      const input = Object.fromEntries(changed.map((field) => [field, field === 'quantity' ? Number(form.quantity) : form[field].trim() === '' ? null : form[field]])) as UpdateServiceJobInput;
       await update.mutateAsync(input);
       toast.success('Service job updated');
       leavePage();
@@ -159,6 +160,7 @@ function EditForm({ job, reread, from, fromDetail }: {
               <FormField label="Reported problem" wide error={problems.issueDescription || null}>
                 {(wiring) => <Textarea {...wiring} dir="auto" disabled={!isAdmin} value={form.issueDescription} onChange={(event) => set('issueDescription', event.target.value)} />}
               </FormField>
+              {text('quantity', 'Quantity', 'number')}
               {text('serialNumber', 'Serial number')}
               {text('accessoriesReceived', 'Accessories received')}
               {text('requestedPartName', englishLabel(businessLabels.service.requestedPart))}

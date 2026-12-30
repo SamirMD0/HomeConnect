@@ -20,7 +20,7 @@ import { useProduct } from '../../features/products/hooks/useProducts';
 import { useCreateServiceJob } from '../../features/service/hooks/useServiceJobs';
 import type { CreateServiceJobInput, ServiceJob, ServiceRequestType, WarrantyStatus } from '../../features/service/types/service.types';
 import { REQUEST_TYPE_LABELS, WARRANTY_LABELS } from '../../features/service/utils/service-labels';
-import { FIELD_LABELS, MONEY, refusalOrError, sameMoney, todayIso } from '../../features/service/utils/service-text';
+import { FIELD_LABELS, MONEY, quantityProblem, refusalOrError, sameMoney, todayIso } from '../../features/service/utils/service-text';
 import { answerLost, FormActions, FormLayout, ReadProblem, SaveError, Summary } from '../../features/treasury/extras-page';
 import { LeaveDialog } from '../../features/pricing-card/components/config-parts';
 import { businessLabels, englishLabel } from '../../shared/labels/business-labels';
@@ -29,7 +29,7 @@ const emptyProduct: ProductSelection = { productId: null, manualProductName: '',
 const emptyForm = () => ({
   requestType: 'WORKSHOP_DROP_OFF' as ServiceRequestType, issueDescription: '', requestedPartName: '',
   warrantyStatus: 'UNKNOWN' as WarrantyStatus, estimatedPrice: '', serviceCreatedDate: todayIso(), homeVisitScheduledDate: '', notes: '',
-  serialNumber: '', accessoriesReceived: '', warrantyProvider: '', warrantyExpiresAt: '',
+  quantity: '1', serialNumber: '', accessoriesReceived: '', warrantyProvider: '', warrantyExpiresAt: '',
 });
 
 /** An earlier try that was answered too late: the server hands back that job, which may differ from the form now. */
@@ -72,7 +72,7 @@ export const NewServiceJobPage: React.FC = () => {
   const dirty = !done && Boolean(
     picked || product.productId || product.manualProductName || product.manualProductModel || product.manualProductBrand || product.manualProductNotes
     || form.issueDescription || form.requestedPartName || form.estimatedPrice || form.notes || form.homeVisitScheduledDate
-    || form.serialNumber || form.accessoriesReceived || form.warrantyProvider || form.warrantyExpiresAt
+    || form.quantity !== '1' || form.serialNumber || form.accessoriesReceived || form.warrantyProvider || form.warrantyExpiresAt
     || form.requestType !== 'WORKSHOP_DROP_OFF' || form.warrantyStatus !== 'UNKNOWN' || form.serviceCreatedDate !== todayIso(),
   );
   const leave = useLeaveWarning(dirty, () => { setPicked(null); setProduct(emptyProduct); setForm(emptyForm()); setTried(false); }, true);
@@ -81,6 +81,7 @@ export const NewServiceJobPage: React.FC = () => {
   const problems = {
     customer: customer ? '' : 'Choose a customer',
     product: product.productId || product.manualProductName.trim() ? '' : 'Choose a product or enter its name',
+    quantity: quantityProblem(form.quantity),
     issue: issue.length < 3 ? 'Describe the problem (at least 3 letters)' : issue.length > 2000 ? 'Keep the problem under 2000 letters' : '',
     part: form.requestType === 'PART_REPLACEMENT' && !form.requestedPartName.trim() ? 'Enter the part that is needed' : '',
     price: form.estimatedPrice.trim() && !MONEY.test(form.estimatedPrice.trim()) ? 'Enter an amount such as 25 or 25.50' : '',
@@ -96,7 +97,7 @@ export const NewServiceJobPage: React.FC = () => {
       customerId: customer!.id, ...product, requestType: form.requestType, issueDescription: form.issueDescription,
       requestedPartName: form.requestedPartName || null, warrantyStatus: form.warrantyStatus, estimatedPrice: form.estimatedPrice.trim() || null,
       serviceCreatedDate: form.serviceCreatedDate, homeVisitScheduledDate: form.requestType === 'ON_CALL' ? form.homeVisitScheduledDate || null : null,
-      notes: form.notes || null, serialNumber: form.serialNumber || null, accessoriesReceived: form.accessoriesReceived || null,
+      notes: form.notes || null, quantity: Number(form.quantity), serialNumber: form.serialNumber || null, accessoriesReceived: form.accessoriesReceived || null,
       warrantyProvider: form.warrantyStatus === 'UNDER_WARRANTY' ? form.warrantyProvider || null : null,
       warrantyExpiresAt: form.warrantyStatus === 'UNDER_WARRANTY' ? form.warrantyExpiresAt || null : null,
     };
@@ -128,6 +129,7 @@ export const NewServiceJobPage: React.FC = () => {
             <Summary title="Summary" rows={[
               ['Customer', customer?.name],
               ['Product', productName || null],
+              ['Quantity', problems.quantity ? null : String(Number(form.quantity))],
               ['Service type', REQUEST_TYPE_LABELS[form.requestType]],
               ['Warranty', WARRANTY_LABELS[form.warrantyStatus]],
               ...(form.serialNumber.trim() ? [['Serial number', form.serialNumber.trim()] as [string, React.ReactNode]] : []),
@@ -179,7 +181,10 @@ export const NewServiceJobPage: React.FC = () => {
                   {(field) => <Input {...field} userText dir="auto" maxLength={200} value={form.requestedPartName} onChange={(event) => update('requestedPartName', event.target.value)} />}
                 </FormField>
               )}
-              <FormField label="Serial number (optional)">
+              <FormField label="Quantity" required error={said('quantity')}>
+                {(field) => <Input {...field} type="number" inputMode="numeric" min={1} max={999} step={1} value={form.quantity} onChange={(event) => update('quantity', event.target.value)} />}
+              </FormField>
+              <FormField label="Serial number (optional)" hint={Number(form.quantity) > 1 ? 'More than one unit? Write their serial numbers with a comma between them.' : undefined}>
                 {(field) => <Input {...field} dir="auto" maxLength={120} value={form.serialNumber} onChange={(event) => update('serialNumber', event.target.value)} />}
               </FormField>
               <FormField label="Accessories received (optional)">

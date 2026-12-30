@@ -5,7 +5,7 @@ import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/
 export const FIELD_LABELS: Record<string, string> = {
   jobNumber: 'Repair number', customerId: 'Customer', productId: 'Product', manualProductName: 'Product name',
   manualProductModel: 'Model', manualProductBrand: 'Brand', manualProductNotes: 'Product notes',
-  serialNumber: 'Serial number', accessoriesReceived: 'Accessories received', requestType: 'Service type',
+  quantity: 'Quantity', serialNumber: 'Serial number', accessoriesReceived: 'Accessories received', requestType: 'Service type',
   issueDescription: 'Reported problem', requestedPartName: 'Requested part', routingDecision: 'Repair route',
   repairBy: 'Taken by', repairById: 'Taken by', supplierId: 'Supplier',
   companyName: 'Service centre', warrantyStatus: 'Warranty', warrantyNotes: 'Warranty notes',
@@ -66,5 +66,8 @@ export const todayIso = () => {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
+
+/** What a typed quantity needs: a whole number of units, 1 to 999. */
+export const quantityProblem = (value: string) => (/^\d{1,3}$/.test(value.trim()) && Number(value) >= 1 ? '' : 'Enter a whole number from 1 to 999');
 
 export const MONEY = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/;

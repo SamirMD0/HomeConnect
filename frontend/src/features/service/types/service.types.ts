@@ -22,6 +22,8 @@ export interface ServiceJob {
   manualProductModel: string | null;
   manualProductBrand: string | null;
   manualProductNotes: string | null;
+  /** How many units of the product this repair covers. */
+  quantity: number;
   /** Device serial and what the customer left with it (M3). */
   serialNumber?: string | null;
   accessoriesReceived?: string | null;
@@ -97,7 +99,7 @@ export interface CreateServiceJobInput {
   routingDecision?: ServiceRoutingDecision | null; companyName?: string | null;
   warrantyStatus?: WarrantyStatus; estimatedPrice?: string | null;
   serviceCreatedDate: string; homeVisitScheduledDate?: string | null; notes?: string | null;
-  serialNumber?: string | null; accessoriesReceived?: string | null;
+  quantity?: number; serialNumber?: string | null; accessoriesReceived?: string | null;
   warrantyProvider?: string | null; warrantyExpiresAt?: string | null;
 }
 

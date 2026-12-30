@@ -40,7 +40,7 @@ export const ServiceJobsTable: React.FC<{ jobs: ServiceJob[]; onOpen: (job: Serv
           <p>
             <Link className="user-text font-semibold text-slate-900 hover:text-brand-700" dir="auto" to={`/customers/${job.customer.id}`} onClick={(event) => event.stopPropagation()}>{job.customer.name}</Link>
           </p>
-          <p className="user-text text-slate-700" dir="auto">{resolveProductDisplay(job).name}</p>
+          <p className="user-text text-slate-700" dir="auto">{resolveProductDisplay(job).name}{job.quantity > 1 && <bdi dir="ltr" className="font-semibold"> × {job.quantity}</bdi>}</p>
         </div>
       ),
       note: (job) => {

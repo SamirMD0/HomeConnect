@@ -6,7 +6,7 @@ import { EmptyState } from '../components/EmptyState';
 import { useSession } from '../session/SessionProvider';
 import { EntityRow, RowGroup, displayDate } from '../kit';
 import { contactPhone } from '../lookup/filters';
-import { deviceName, jobCounts, jobStatus, type ServiceJobRecord } from './repair-model';
+import { deviceUnits, jobCounts, jobStatus, type ServiceJobRecord } from './repair-model';
 import { useRepairs } from './useRepairs';
 
 /** Repairs reach the phone through the cloud pairing. */
@@ -22,7 +22,7 @@ export function JobRow({ job, onPress }: { job: ServiceJobRecord; onPress?: () =
     <EntityRow
       testID={`repair-${job.id}`}
       icon={Wrench}
-      name={`${job.customer.name} · ${deviceName(job)}`}
+      name={`${job.customer.name} · ${deviceUnits(job)}`}
       meta={[job.jobNumber, displayDate(job.serviceCreatedDate), job.serialNumber ? `S/N ${job.serialNumber}` : null].filter(Boolean).join(' · ')}
       pill={jobStatus(job.status)}
       onPress={onPress}

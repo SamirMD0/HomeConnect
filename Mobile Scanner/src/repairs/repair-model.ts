@@ -21,7 +21,11 @@ export interface ServiceJobRecord {
   id: string; branchId: string; jobNumber: string;
   customer: { id: string; name: string; phone: string | null };
   product: { id: string; name: string; model: string | null; brand: string | null; barcode: string | null } | null;
-  manualProduct: { name: string; model: string | null; brand: string | null } | null;
+  manualProduct: { name: string; model: string | null; brand: string | null; notes?: string | null } | null;
+  /** How many units the repair covers. An older PC does not send it: one. */
+  quantity?: number;
+  /** The admin who took the repair here, and the supplier it was sent to (absent from an older PC). */
+  repairBy?: { id: string; fullName: string } | null; supplier?: { id: string; name: string } | null;
   serialNumber: string | null; issueDescription: string; accessoriesReceived: string | null;
   requestType: RequestType; requestedPartName: string | null; routingDecision: string | null; companyName: string | null;
   status: JobStatus; warrantyStatus: WarrantyStatus; warrantyProvider: string | null; warrantyExpiresAt: string | null;
@@ -57,9 +61,10 @@ const RANK: Record<JobStatus, number> = {
 export type Tone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger';
 /** The PC's status colours (service-status.ts serviceStatusTone). */
 export function statusTone(status: JobStatus): Tone {
-  if (status === 'CANCELLED' || status === 'NOT_REPAIRABLE') return 'danger';
+  if (status === 'CANCELLED') return 'neutral';
+  if (status === 'NOT_REPAIRABLE') return 'danger';
   if (status === 'DELIVERED_TO_CUSTOMER' || status === 'PRODUCT_EXCHANGE' || status === 'READY_FOR_PICKUP') return 'success';
-  if (status === 'SENT_TO_COMPANY' || status === 'COMPANY_HOME_MAINTENANCE' || status === 'WAITING_FOR_PART') return 'warning';
+  if (status === 'SENT_TO_COMPANY' || status === 'COMPANY_HOME_MAINTENANCE' || status === 'WAITING_FOR_PART' || status === 'WAITING_CUSTOMER_APPROVAL') return 'warning';
   return 'brand';
 }
 export const jobStatus = (status: JobStatus) => ({ label: STATUS_LABELS[status] ?? status, tone: statusTone(status) });
@@ -82,8 +87,10 @@ export function allowedMoves(status: JobStatus, role: string): JobStatus[] {
 export const canHandBack = (status: JobStatus, role: string) => allowedMoves(status, role).includes('DELIVERED_TO_CUSTOMER');
 export const canCancel = (status: JobStatus, role: string) => role === 'ADMIN' && !isFinal(status);
 export const canReopen = (status: JobStatus, role: string) => role === 'ADMIN' && isFinal(status);
-/** The PC lets only administrators change the estimate after the job is opened. */
-export const canEditEstimate = (role: string) => role === 'ADMIN';
+export const unitsOf = (job: Pick<ServiceJobRecord, 'quantity'>) => job.quantity ?? 1;
+/** The device with its quantity when there is more than one: "Split AC 12k × 3". */
+export const deviceUnits = (job: Pick<ServiceJobRecord, 'product' | 'manualProduct' | 'quantity'>) =>
+  (unitsOf(job) > 1 ? `${deviceName(job)} × ${unitsOf(job)}` : deviceName(job));
 
 export const deviceName = (job: Pick<ServiceJobRecord, 'product' | 'manualProduct'>) => {
   const device = job.product ?? job.manualProduct;
@@ -121,42 +128,58 @@ export interface NewJobForm {
   /** A customer quick-added on this phone and still queued: the job names that action. */
   customerActionId: string;
   /** A product found by its barcode, or a device typed in. */
-  productId: string; productName: string; deviceName: string; deviceModel: string;
+  productId: string; productName: string; deviceName: string; deviceModel: string; deviceBrand: string; deviceNotes: string; quantity: number;
   serialNumber: string; issue: string; accessories: string; requestType: RequestType; requestedPart: string;
-  warrantyStatus: WarrantyStatus; estimate: string; notes: string;
+  warrantyStatus: WarrantyStatus; warrantyProvider: string; warrantyExpiry: string; estimate: string; notes: string;
+  /** The day it came in, and the day of a home visit (empty = not planned). */
+  received: string; homeVisit: string;
 }
-export const emptyJobForm = (): NewJobForm => ({ customerId: '', customerName: '', customerActionId: '', productId: '', productName: '', deviceName: '', deviceModel: '',
-  serialNumber: '', issue: '', accessories: '', requestType: 'WORKSHOP_DROP_OFF', requestedPart: '', warrantyStatus: 'UNKNOWN', estimate: '', notes: '' });
+export const emptyJobForm = (): NewJobForm => ({ customerId: '', customerName: '', customerActionId: '', productId: '', productName: '', deviceName: '', deviceModel: '', deviceBrand: '', deviceNotes: '', quantity: 1,
+  serialNumber: '', issue: '', accessories: '', requestType: 'WORKSHOP_DROP_OFF', requestedPart: '', warrantyStatus: 'UNKNOWN', warrantyProvider: '', warrantyExpiry: '',
+  estimate: '', notes: '', received: '', homeVisit: '' });
 export interface CreateJobPayload {
   /** One of the two: the PC's customer, or the queued quick add the PC applies first. */
-  customerId?: string; customerActionId?: string; productId?: string; manualProductName?: string; manualProductModel?: string; serialNumber?: string;
+  customerId?: string; customerActionId?: string; productId?: string; manualProductName?: string; manualProductModel?: string; manualProductBrand?: string; manualProductNotes?: string; quantity?: number; serialNumber?: string;
   issueDescription: string; accessoriesReceived?: string; requestType: RequestType; requestedPartName?: string;
-  warrantyStatus?: WarrantyStatus; estimatedPrice?: string; notes?: string;
+  warrantyStatus?: WarrantyStatus; warrantyProvider?: string; warrantyExpiresAt?: string; estimatedPrice?: string; notes?: string;
+  serviceCreatedDate?: string; homeVisitScheduledDate?: string;
 }
 const optional = (value: string, max: number, label: string) => {
   const clean = value.trim();
   if (clean.length > max) throw new Error(`${label} is too long.`);
   return clean || undefined;
 };
-/** The service_job.create payload the worker accepts (the PC checks it again). */
-export function buildCreateJobPayload(form: NewJobForm): CreateJobPayload {
+/**
+ * The service_job.create payload the worker accepts (the PC checks it again). One unit
+ * and a device received today go unsaid: the PC fills both in.
+ */
+export function buildCreateJobPayload(form: NewJobForm, today = ''): CreateJobPayload {
   if (!form.customerId && !form.customerActionId) throw new Error('Choose the customer.');
   const deviceName = optional(form.deviceName, 200, 'The device name');
   if (!form.productId && !deviceName) throw new Error('Scan the product or name the device.');
   const issue = form.issue.trim();
   if (issue.length < 3) throw new Error('Describe the fault.');
   if (issue.length > 2000) throw new Error('The fault description is too long.');
+  if (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > 999) throw new Error('Enter a quantity from 1 to 999.');
+  if (today && form.received > today) throw new Error('The date received cannot be in the future.');
+  const covered = form.warrantyStatus === 'UNDER_WARRANTY';
   const requestedPart = optional(form.requestedPart, 200, 'The part');
   if (form.requestType === 'PART_REPLACEMENT' && !requestedPart) throw new Error('Name the part to replace.');
   // cleanAmount refuses a bad amount with its own message; empty means no estimate.
   const estimate = cleanAmount(form.estimate) ?? undefined;
   const payload: CreateJobPayload = {
     ...customerRef(form),
-    ...(form.productId ? { productId: form.productId } : { manualProductName: deviceName, manualProductModel: optional(form.deviceModel, 120, 'The model') }),
+    ...(form.productId ? { productId: form.productId } : { manualProductName: deviceName, manualProductModel: optional(form.deviceModel, 120, 'The model'),
+      manualProductBrand: optional(form.deviceBrand, 120, 'The brand'), manualProductNotes: optional(form.deviceNotes, 2000, 'The product note') }),
+    quantity: form.quantity === 1 ? undefined : form.quantity,
     serialNumber: optional(form.serialNumber, 120, 'The serial number'), issueDescription: issue,
     accessoriesReceived: optional(form.accessories, 1000, 'The accessories'), requestType: form.requestType,
     requestedPartName: form.requestType === 'PART_REPLACEMENT' ? requestedPart : undefined,
-    warrantyStatus: form.warrantyStatus === 'UNKNOWN' ? undefined : form.warrantyStatus, estimatedPrice: estimate,
+    warrantyStatus: form.warrantyStatus === 'UNKNOWN' ? undefined : form.warrantyStatus,
+    warrantyProvider: covered ? optional(form.warrantyProvider, 200, 'The warranty provider') : undefined,
+    warrantyExpiresAt: covered ? form.warrantyExpiry || undefined : undefined, estimatedPrice: estimate,
+    serviceCreatedDate: form.received && form.received !== today ? form.received : undefined,
+    homeVisitScheduledDate: form.requestType === 'ON_CALL' ? form.homeVisit || undefined : undefined,
     notes: optional(form.notes, 2000, 'The notes'),
   };
   return Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined)) as unknown as CreateJobPayload;
@@ -168,25 +191,6 @@ export const jobPhotoPayload = (target: { jobActionId: string } | { serviceJobId
 /** At most this many photos per job from the phone at once (the PC keeps up to 30 per job). */
 export const MAX_NEW_PHOTOS = 6;
 
-/** A move: the status the phone saw goes with it, so a job that moved on meanwhile is refused, not moved twice. */
-export function statusPayload(job: Pick<ServiceJobRecord, 'id' | 'status'>, target: JobStatus, role: string) {
-  if (!allowedMoves(job.status, role).includes(target)) throw new Error('This move is not allowed for this job.');
-  return { serviceJobId: job.id, fromStatus: job.status, status: target };
-}
-export interface JobEdit { notes: string; estimate: string }
-/** Only what changed. The estimate is sent only by an admin (the PC refuses it for staff). */
-export function updatePayload(job: Pick<ServiceJobRecord, 'id' | 'notes' | 'estimatedPrice'>, edit: JobEdit, role: string) {
-  const payload: { serviceJobId: string; notes?: string | null; estimatedPrice?: string | null } = { serviceJobId: job.id };
-  const notes = edit.notes.trim();
-  if (notes.length > 2000) throw new Error('The notes are too long.');
-  if (notes !== (job.notes ?? '')) payload.notes = notes || null;
-  if (canEditEstimate(role)) {
-    const estimate = cleanAmount(edit.estimate);
-    if (Number(estimate ?? NaN) !== Number(job.estimatedPrice ?? NaN) && !(estimate === null && job.estimatedPrice === null)) payload.estimatedPrice = estimate;
-  }
-  if (Object.keys(payload).length === 1) throw new Error('Nothing changed.');
-  return payload;
-}
 export function cancelPayload(job: Pick<ServiceJobRecord, 'id' | 'status'>, reason: string, role: string) {
   if (!canCancel(job.status, role)) throw new Error('Only an administrator can cancel an open job.');
   const clean = reason.trim();

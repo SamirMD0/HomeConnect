@@ -1726,6 +1726,8 @@ model ServiceJob {
   manualProductModel String?
   manualProductBrand String?
   manualProductNotes String?  @db.Text
+  /// How many units of the product this repair covers. Raw SQL check: 1 to 999.
+  quantity           Int      @default(1)
   /// The device's own serial number, as written on it (M3, any user).
   serialNumber        String? @db.VarChar(120)
   /// What the customer left with the device: charger, box, remote... (M3, any user).

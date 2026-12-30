@@ -75,6 +75,14 @@ describe('service job security and audit policy', () => {
     });
   });
 
+  it('lets staff correct the quantity, and writes the old and new one in the history', async () => {
+    repository.findById.mockResolvedValue(jobOf({ quantity: 1 }));
+    repository.update.mockResolvedValue(jobOf({ quantity: 3 }));
+    await ServiceJobsService.update(jobId, { quantity: 3 }, employee, context, phase3bScope);
+    expect(repository.update.mock.calls.at(-1)![1]).toMatchObject({ quantity: 3 });
+    expect(lastAudit()).toMatchObject({ beforeValues: { quantity: 1 }, afterValues: { quantity: 3 } });
+  });
+
   it('writes an audit row for a sensitive admin update, with no password', async () => {
     await ServiceJobsService.update(jobId, { finalPrice: '75.00' }, admin, context, phase3bScope);
     expect(writeAudit).toHaveBeenCalledTimes(1);

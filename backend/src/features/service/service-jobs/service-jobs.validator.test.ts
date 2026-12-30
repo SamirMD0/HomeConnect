@@ -22,6 +22,12 @@ describe('service job validation', () => {
     expect(() => createServiceJobSchema.parse({ ...base, manualProductName: 'Fan', routingDecision: ServiceRoutingDecision.COMPANY })).toThrow('Company name');
   });
 
+  it('takes a whole quantity from 1 to 999, and none from an older screen', () => {
+    const ok = (quantity: unknown) => createServiceJobSchema.safeParse({ ...base, manualProductName: 'Fan', quantity }).success;
+    expect([1, 3, 999, undefined].map(ok)).toEqual([true, true, true, true]);
+    expect([0, -1, 1.5, 1000, '3'].map(ok)).toEqual([false, false, false, false, false]);
+  });
+
   it('refuses a day that does not exist', () => {
     for (const day of ['2026-99-99', '2026-02-31']) {
       expect(serviceJobListQuerySchema.safeParse({ dateFrom: day }).success).toBe(false);
