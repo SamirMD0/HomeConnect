@@ -4,6 +4,8 @@ import {
   ServiceJobFilters, ServiceJobStatus, ServiceSummary, UpdateServiceJobInput,
 } from '../types/service.types';
 
+export const AUDIT_PAGE_SIZE = 50;
+
 export function serviceJobParams(filters: ServiceJobFilters = {}) {
   return Object.fromEntries(Object.entries(filters).flatMap(([key, value]) => {
     if (value === undefined || value === '') return [];
@@ -21,12 +23,12 @@ export const serviceJobsApi = {
     return { items: response.data.data, pagination: response.data.meta.pagination };
   },
   get: async (id: string): Promise<ServiceJob> => (await api.get(`/service-jobs/${id}`)).data.data,
-  create: async (input: CreateServiceJobInput): Promise<ServiceJob> => (await api.post('/service-jobs', input)).data.data,
+  create: async (input: CreateServiceJobInput & { idempotencyKey?: string }): Promise<ServiceJob> => (await api.post('/service-jobs', input)).data.data,
   update: async (id: string, input: UpdateServiceJobInput): Promise<ServiceJob> => (await api.patch(`/service-jobs/${id}`, input)).data.data,
   status: async (id: string, input: { status: ServiceJobStatus; sentToCompanyDate?: string | null; receivedFromCompanyDate?: string | null; returnedToCustomerDate?: string | null }): Promise<ServiceJob> => (await api.post(`/service-jobs/${id}/status`, input)).data.data,
   cancel: async (id: string, input: { reason?: string }): Promise<ServiceJob> => (await api.post(`/service-jobs/${id}/cancel`, input)).data.data,
   reopen: async (id: string, input: { status: ServiceJobStatus; reason?: string }): Promise<ServiceJob> => (await api.post(`/service-jobs/${id}/reopen`, input)).data.data,
-  audit: async (id: string): Promise<ServiceAudit[]> => (await api.get(`/service-jobs/${id}/audit`)).data.data,
+  audit: async (id: string, page = 1): Promise<ServiceAudit[]> => (await api.get(`/service-jobs/${id}/audit`, { params: { page, pageSize: AUDIT_PAGE_SIZE } })).data.data,
   photos: async (id: string): Promise<ServiceJobPhoto[]> => (await api.get(`/service-jobs/${id}/photos`)).data.data,
   photo: async (id: string, photoId: string): Promise<Blob> =>
     (await api.get<Blob>(`/service-jobs/${id}/photos/${photoId}`, { responseType: 'blob' })).data,

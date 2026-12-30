@@ -103,6 +103,12 @@ const ServiceJobDetailsPage = lazy(() =>
     default: m.ServiceJobDetailsPage,
   }))
 );
+const NewServiceJobPage = lazy(() =>
+  import('./pages/service/NewServiceJobPage').then((m) => ({ default: m.NewServiceJobPage }))
+);
+const EditServiceJobPage = lazy(() =>
+  import('./pages/service/EditServiceJobPage').then((m) => ({ default: m.EditServiceJobPage }))
+);
 const ProductLabelPage = lazy(() =>
   import('./pages/products/ProductLabelPage').then((m) => ({ default: m.ProductLabelPage }))
 );
@@ -325,7 +331,9 @@ const App: React.FC = () => {
                     <Route path="receivables" element={<AccountsReceivablePage />} />
                     <Route path="prepaid" element={<DepositsPage />} />
                     <Route path="service" element={<ServiceJobsPage />} />
+                    <Route path="service/new" element={<NewServiceJobPage />} />
                     <Route path="service/:id" element={<ServiceJobDetailsPage />} />
+                    <Route path="service/:id/edit" element={<EditServiceJobPage />} />
                     <Route path="sales-orders" element={<SalesOrdersPage />} />
                     <Route path="sales-orders/new" element={<NewSalePage />} />
                     <Route path="sales-orders/:id" element={<SalesOrderDetailsPage />} />

@@ -406,7 +406,7 @@ _After review, 2026-12-29:_
 
 ## A20 · Support · Repairs and Warranty
 
-- [ ] Restyle each row below using its linked pattern. Keep all current actions and destinations.
+- [x] Restyle each row below using its linked pattern. Keep all current actions and destinations.
 
 | Current route | Source under frontend/src | Dream IDs | Presentation |
 |---|---|---|---|
@@ -418,6 +418,16 @@ _After review, 2026-12-29:_
 **Targeted tests** `service-job-photos-db.integration.test.ts`, `branch-scope-db.integration.test.ts` for affected paths.
 
 **Pass when** Repair numbers, warranties, photos and customer links remain distinct from tickets.
+
+_Built, 2026-12-30:_
+
+- **Built:** the repair register and job page use the shared header, table, pager and status chip. New repair (`/service/new`) and Edit (`/service/:id/edit`) are full pages with a summary before saving; the New repair dialog is gone. Status, cancel and reopen stay small windows with an optional note. Search, filters, sort and page stay in the address, and old links such as `/service?customerId=` still work. Every loading, failed, refused, lost-answer and changed-meanwhile case says what happened and keeps what was typed.
+- **Fixed:** the dashboard's "new repair" shortcut now opens the form; the customer page no longer leaves out jobs at company/home maintenance or in product exchange; status codes no longer show in the product panel or history; a failed read is no longer shown as "no jobs"; staff are only offered status steps the server accepts; a photo that does not load says so.
+- **ERP comparison:** [Odoo Repairs](https://www.odoo.com/documentation/master/applications/inventory_and_mrp/repairs/repair_orders.html) keeps customer, product and warranty on one full-page form, with parts and notes in tabs. Taken: full-page intake and edit with warranty in view. Left out: parts and services lines (no data for them). The one search found nothing on ERPNext warranty claims.
+- **Checked:** frontend typecheck; ESLint on the changed files; the tests of the changed code (`service-screens`, `service.components`, status, age, product and customer page tests); the screens with made-up data at 1440 and 1024 px as admin, and the job and edit pages (with one save) as staff.
+- **Not checked:** `service-job-photos-db.integration.test.ts` and `branch-scope-db.integration.test.ts` (not run, on the owner's order), treasury tests (shared labels only gained options, defaults unchanged), end-to-end tests, a phone, real printing of the repair label, lost connection and refused states by hand on screen (tests only).
+- **Left out:** no parts list or stock use (a job stores one "requested part" line only); "repair history" is the change history, admin only; photos are added from the phone only, so the PC has no wrong-file or too-large case. Server unchanged, so no list query changed.
+- **Release order:** PC only. No phone update is needed.
 
 ## A21 · System · Access and identity
 

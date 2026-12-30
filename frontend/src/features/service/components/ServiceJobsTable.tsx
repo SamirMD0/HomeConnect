@@ -1,18 +1,82 @@
 import React from 'react';
-import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatBusinessDate, formatMoney } from '../../customer-financial/utils/financial-format';
 import { ServiceJob, resolveProductDisplay } from '../types/service.types';
-import { getServiceJobAgeState } from '../utils/service-age';
 import { REQUEST_TYPE_LABELS, WARRANTY_LABELS } from '../utils/service-labels';
 import { ServiceJobAgeBadge } from './ServiceJobAgeBadge';
 import { ServiceJobStatusChip } from './ServiceJobStatusChip';
 import { BRANCH_COLUMN_LABEL, BranchBadge, useShowBranchColumn } from '../../branches/scope/branch-ui';
+import { Table, type Column } from '../../../components/ui/Table';
+import { titleColumn } from '../../../components/ui/title-column';
 
-export const ServiceJobsTable: React.FC<{ jobs: ServiceJob[] }> = ({ jobs }) => {
+const price = (job: ServiceJob) => job.finalPrice ? formatMoney(job.finalPrice) : job.estimatedPrice ? formatMoney(job.estimatedPrice) : '—';
+
+const typeAndWarranty = (job: ServiceJob) => (
+  <>{REQUEST_TYPE_LABELS[job.requestType]}<span className="block text-xs text-slate-500">{WARRANTY_LABELS[job.warrantyStatus]}</span></>
+);
+
+export const ServiceJobsTable: React.FC<{ jobs: ServiceJob[]; onOpen: (job: ServiceJob) => void; onCustomer: (job: ServiceJob) => void }> = ({ jobs, onOpen, onCustomer }) => {
   const showBranch = useShowBranchColumn();
-  return <>
-  <div className="hidden overflow-x-auto rounded-lg border border-slate-200 bg-white md:block"><table className="w-full text-left text-sm"><thead className="border-b border-slate-200 bg-slate-100 text-xs text-slate-700 font-semibold"><tr>{['Job',...(showBranch ? [BRANCH_COLUMN_LABEL] : []),'Customer','Product','Type & warranty','Status','Received','Price',''].map((heading) => <th key={heading} className="whitespace-nowrap px-4 py-3 font-semibold">{heading || <span className="sr-only">Actions</span>}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{jobs.map((job) => { const product = resolveProductDisplay(job); const overdue = getServiceJobAgeState(job.serviceCreatedDate, job.status)?.state === 'OVERDUE'; return <tr key={job.id} className={overdue ? 'bg-red-50/60 hover:bg-red-50' : 'hover:bg-slate-50'}><td className={`px-4 py-3 font-semibold text-slate-900 ${overdue ? 'border-l-4 border-red-500' : ''}`}>{job.jobNumber}</td>{showBranch && <td className="px-4 py-3"><BranchBadge branchId={job.branchId} /></td>}<td className="px-4 py-3"><Link className="user-text font-medium text-slate-900 hover:text-brand-700" dir="auto" to={`/customers/${job.customer.id}`}>{job.customer.name}</Link><p className="text-xs text-slate-500">{job.customer.phone}</p></td><td className="px-4 py-3"><p className="user-text font-medium" dir="auto">{product.name}</p>{product.model && <p className="user-text text-xs text-slate-500" dir="auto">{product.model}</p>}</td><td className="px-4 py-3">{REQUEST_TYPE_LABELS[job.requestType]}<span className={`block text-xs ${job.warrantyStatus === 'UNDER_WARRANTY' ? 'text-emerald-700' : job.warrantyStatus === 'NO_WARRANTY' ? 'text-amber-700' : 'text-slate-500'}`}>{WARRANTY_LABELS[job.warrantyStatus]}</span></td><td className="px-4 py-3"><ServiceJobStatusChip status={job.status} /></td><td className="whitespace-nowrap px-4 py-3"><div>{formatBusinessDate(job.serviceCreatedDate)}</div><ServiceJobAgeBadge serviceCreatedDate={job.serviceCreatedDate} status={job.status} /></td><td className="whitespace-nowrap px-4 py-3 font-medium">{job.finalPrice ? formatMoney(job.finalPrice) : job.estimatedPrice ? formatMoney(job.estimatedPrice) : '—'}</td><td className="px-4 py-3"><Link to={`/service/${job.id}`} aria-label={`Open ${job.jobNumber}`} className="inline-flex rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100"><ExternalLink className="h-4 w-4" /></Link></td></tr>; })}</tbody></table></div>
-  <div className="space-y-3 md:hidden">{jobs.map((job) => { const product = resolveProductDisplay(job); const overdue = getServiceJobAgeState(job.serviceCreatedDate, job.status)?.state === 'OVERDUE'; return <article key={job.id} className={`rounded-lg border bg-white p-4 shadow-sm ${overdue ? 'border-red-300 bg-red-50/60' : 'border-slate-200'}`}><div className="flex items-start justify-between gap-3"><div><p className="font-bold text-slate-900">{job.jobNumber}</p><p className="user-text text-sm text-slate-600" dir="auto">{job.customer.name} · {job.customer.phone}</p></div><ServiceJobStatusChip status={job.status} /></div><dl className="mt-4 grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-slate-500">Product</dt><dd className="user-text font-medium" dir="auto">{product.name}</dd></div><div><dt className="text-xs text-slate-500">Created</dt><dd>{formatBusinessDate(job.serviceCreatedDate)}</dd><ServiceJobAgeBadge serviceCreatedDate={job.serviceCreatedDate} status={job.status} /></div><div><dt className="text-xs text-slate-500">Type & warranty</dt><dd>{REQUEST_TYPE_LABELS[job.requestType]}<span className="block text-xs text-slate-500">{WARRANTY_LABELS[job.warrantyStatus]}</span></dd></div><div><dt className="text-xs text-slate-500">Price</dt><dd>{job.finalPrice ? formatMoney(job.finalPrice) : job.estimatedPrice ? formatMoney(job.estimatedPrice) : '—'}</dd></div></dl><Link to={`/service/${job.id}`} className="mt-4 inline-flex items-center gap-2 font-medium text-brand-700">View Details <ExternalLink className="h-4 w-4" /></Link></article>; })}</div>
-</>
+  const columns: Column<ServiceJob>[] = [
+    {
+      header: 'Job',
+      accessor: (job) => (
+        <div className="whitespace-nowrap">
+          <bdi dir="ltr" className="block font-semibold text-slate-900">{job.jobNumber}</bdi>
+          <span className="block text-xs text-slate-500">{formatBusinessDate(job.serviceCreatedDate)}</span>
+          <ServiceJobAgeBadge serviceCreatedDate={job.serviceCreatedDate} status={job.status} />
+        </div>
+      ),
+    },
+    ...(showBranch ? [{ header: BRANCH_COLUMN_LABEL, accessor: (job: ServiceJob) => <BranchBadge branchId={job.branchId} /> }] : []),
+    titleColumn<ServiceJob>({
+      header: 'Customer & product',
+      text: (job) => {
+        const product = resolveProductDisplay(job);
+        return product.name.length > job.customer.name.length ? product.name : job.customer.name;
+      },
+      name: (job) => (
+        <div className="min-w-0">
+          <p>
+            <Link className="user-text font-semibold text-slate-900 hover:text-brand-700" dir="auto" to={`/customers/${job.customer.id}`} onClick={(event) => event.stopPropagation()}>{job.customer.name}</Link>
+          </p>
+          <p className="user-text text-slate-700" dir="auto">{resolveProductDisplay(job).name}</p>
+        </div>
+      ),
+      note: (job) => {
+        const model = resolveProductDisplay(job).model;
+        return (
+          <p className="text-xs text-slate-500">
+            <bdi dir="ltr">{job.customer.phone}</bdi>
+            {model && <> · <bdi dir="auto">{model}</bdi></>}
+          </p>
+        );
+      },
+    }),
+    // Narrow windows have no room for this column: the same words sit under the status.
+    { header: 'Type & warranty', className: 'hidden xl:table-cell', accessor: (job) => <div>{typeAndWarranty(job)}</div> },
+    {
+      header: 'Status',
+      accessor: (job) => (
+        <div>
+          <ServiceJobStatusChip status={job.status} />
+          <div className="mt-1 xl:hidden">{typeAndWarranty(job)}</div>
+        </div>
+      ),
+    },
+    { header: 'Price', align: 'end', accessor: (job) => <span className="whitespace-nowrap font-medium">{price(job)}</span> },
+  ];
+  return (
+    <Table
+      data={jobs}
+      columns={columns}
+      keyExtractor={(job) => job.id}
+      onRowClick={onOpen}
+      rowActionsLabel={(job) => `Actions for ${job.jobNumber}`}
+      rowActions={(job) => [
+        { label: 'Open repair', onSelect: () => onOpen(job) },
+        { label: 'Open customer', onSelect: () => onCustomer(job) },
+      ]}
+    />
+  );
 };

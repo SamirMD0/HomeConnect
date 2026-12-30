@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { serviceJobParams } from '../api/service-jobs.api';
 import { ProductLabel } from '../../products/components/ProductLabel';
 import { ProductPicker } from '../../products/components/ProductPicker';
-import { CreateServiceJobDialog } from './CreateServiceJobDialog';
+import { NewServiceJobPage } from '../../../pages/service/NewServiceJobPage';
+import { MemoryRouter } from 'react-router-dom';
 import { ServiceJobStatusChip } from './ServiceJobStatusChip';
 
 describe('service frontend components', () => {
@@ -39,7 +40,7 @@ describe('service frontend components', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const html = renderToStaticMarkup(
       <QueryClientProvider client={queryClient}>
-        <CreateServiceJobDialog isOpen onClose={() => undefined} customerId="customer-1" />
+        <MemoryRouter><NewServiceJobPage /></MemoryRouter>
       </QueryClientProvider>
     );
 
